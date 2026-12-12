@@ -572,8 +572,6 @@ func (s *SQLMessageStore) autoMigrate() error {
 		);`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_creator_earnings_ledger ON creator_earnings(ledger_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_creator_earnings_creator ON creator_earnings(tenant_id, creator_id, created_at);`,
-		`CREATE INDEX IF NOT EXISTS idx_creator_earnings_buyer_status ON creator_earnings(buyer_id, status, created_at);`,
-		`CREATE INDEX IF NOT EXISTS idx_creator_earnings_item ON creator_earnings(item_type, item_id);`,
 		`CREATE TABLE IF NOT EXISTS paid_group_creators (
 			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
 			user_id VARCHAR(64) NOT NULL,
@@ -615,7 +613,6 @@ func (s *SQLMessageStore) autoMigrate() error {
 			updated_at TIMESTAMP NOT NULL
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_paid_groups_creator ON paid_groups(creator_id);`,
-		`CREATE INDEX IF NOT EXISTS idx_paid_groups_enabled ON paid_groups(enabled, group_id);`,
 		// Escrow Star: menahan Star sementara untuk grup berbayar ber-approval (dan siap untuk item_type lain).
 		`CREATE TABLE IF NOT EXISTS star_escrows (
 			id VARCHAR(64) PRIMARY KEY,

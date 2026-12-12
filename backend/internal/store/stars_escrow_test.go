@@ -1,8 +1,10 @@
 package store_test
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -413,4 +415,93 @@ func TestEscrow_AccountEraserAndDebtRepayOnRefund(t *testing.T) {
 		t.Fatalf("buyer2 setelah escrow refund + debt_repay harus debt=0 bal=110 held=0, got %+v", w2)
 	}
 	f.assertInvariant(t, buyer2.ID)
+}
+
+func TestUpgradeExistingPreEscrowSchema_AutoMigrate(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy_pre_escrow.db")
+	raw, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	// Buat tabel lama (sebelum 39d7090) TANPA kolom item_type, item_id, dispute_reason, kyc_verified, admin_permissions.
+	legacyDDL := []string{
+		`CREATE TABLE star_ledger (
+			id VARCHAR(64) PRIMARY KEY,
+			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
+			user_id VARCHAR(64) NOT NULL,
+			delta INTEGER NOT NULL,
+			kind VARCHAR(16) NOT NULL,
+			idempotency_key VARCHAR(200) NOT NULL,
+			group_id VARCHAR(128) NOT NULL DEFAULT '',
+			ref_id VARCHAR(64) NOT NULL DEFAULT '',
+			reason TEXT NOT NULL DEFAULT '',
+			created_by VARCHAR(64) NOT NULL DEFAULT '',
+			created_at TIMESTAMP NOT NULL
+		);`,
+		`CREATE TABLE creator_earnings (
+			id VARCHAR(64) PRIMARY KEY,
+			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
+			creator_id VARCHAR(64) NOT NULL,
+			group_id VARCHAR(128) NOT NULL,
+			buyer_id VARCHAR(64) NOT NULL,
+			ledger_id VARCHAR(64) NOT NULL,
+			stars INTEGER NOT NULL,
+			gross_minor BIGINT NOT NULL,
+			amount_minor BIGINT NOT NULL,
+			currency VARCHAR(3) NOT NULL,
+			star_value_minor BIGINT NOT NULL,
+			store_fee_pct INTEGER NOT NULL,
+			platform_pct INTEGER NOT NULL,
+			status VARCHAR(16) NOT NULL DEFAULT 'pending',
+			available_at TIMESTAMP NOT NULL,
+			reversed_at TIMESTAMP DEFAULT NULL,
+			created_at TIMESTAMP NOT NULL
+		);`,
+		`CREATE TABLE paid_group_creators (
+			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
+			user_id VARCHAR(64) NOT NULL,
+			status VARCHAR(16) NOT NULL DEFAULT 'active',
+			granted_by VARCHAR(64) NOT NULL DEFAULT '',
+			revoked_by VARCHAR(64) NOT NULL DEFAULT '',
+			note TEXT NOT NULL DEFAULT '',
+			created_at TIMESTAMP NOT NULL,
+			updated_at TIMESTAMP NOT NULL,
+			PRIMARY KEY (tenant_id, user_id)
+		);`,
+		`CREATE TABLE paid_groups (
+			group_id VARCHAR(128) PRIMARY KEY,
+			creator_id VARCHAR(64) NOT NULL,
+			price_stars INTEGER NOT NULL,
+			enabled BOOLEAN NOT NULL DEFAULT FALSE,
+			updated_by VARCHAR(64) NOT NULL DEFAULT '',
+			created_at TIMESTAMP NOT NULL,
+			updated_at TIMESTAMP NOT NULL
+		);`,
+	}
+	for _, q := range legacyDDL {
+		if _, err := raw.Exec(q); err != nil {
+			t.Fatalf("seed legacy ddl: %v", err)
+		}
+	}
+	_ = raw.Close()
+
+	// Jalankan NewSQLMessageStore (auto-migrate penuh di atas tabel lama): tidak boleh gagal pada idx_creator_earnings_item!
+	ms, err := store.NewSQLMessageStore("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("upgrade auto-migrate di atas skema lama gagal: %v", err)
+	}
+	defer ms.Close()
+
+	// Pastikan kolom baru dan indeks item_type/item_id kini ada.
+	var colCount int
+	if err := ms.DB().QueryRow(`SELECT COUNT(*) FROM pragma_table_info('creator_earnings') WHERE name IN ('item_type', 'item_id', 'dispute_reason')`).Scan(&colCount); err != nil {
+		t.Fatalf("cek pragma_table_info: %v", err)
+	}
+	if colCount != 3 {
+		t.Fatalf("ekspektasi 3 kolom baru di creator_earnings, got %d", colCount)
+	}
+	var idxName string
+	if err := ms.DB().QueryRow(`SELECT name FROM sqlite_master WHERE type='index' AND name='idx_creator_earnings_item'`).Scan(&idxName); err != nil {
+		t.Fatalf("indeks idx_creator_earnings_item tidak terbuat setelah ALTER TABLE: %v", err)
+	}
 }
