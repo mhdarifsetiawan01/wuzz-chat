@@ -44,11 +44,17 @@ type Store interface {
 	Debt(ctx context.Context, userID string) (int, error)
 }
 
+// detailedVoidStore adalah ekstensi opsional untuk melaporkan anggota yang auto-kick akibat voided.
+type detailedVoidStore interface {
+	VoidPlayPurchaseDetailed(ctx context.Context, tokenHash string, voidedReason int) (store.VoidPlayResult, error)
+}
+
 // Service memverifikasi pembelian Star ke Google Play, mengkreditkan, dan menyapu konsumsi/voided.
 type Service struct {
-	api   API
-	store Store
-	now   func() time.Time
+	api        API
+	store      Store
+	now        func() time.Time
+	onVoidKick func(groupID, userID string)
 }
 
 func NewService(api API, st Store) *Service {
@@ -57,6 +63,9 @@ func NewService(api API, st Store) *Service {
 
 // SetClock dipakai tes.
 func (s *Service) SetClock(now func() time.Time) { s.now = now }
+
+// SetOnVoidKick mendaftarkan callback saat pembeli dikeluarkan otomatis akibat refund/voided Google Play.
+func (s *Service) SetOnVoidKick(fn func(groupID, userID string)) { s.onVoidKick = fn }
 
 // AccountHash adalah nilai obfuscatedAccountId yang wajib dipasang aplikasi saat membeli: SHA-256 heksadesimal dari ID
 // pengguna Wuzz (64 karakter, batas Google). Tidak membocorkan ID asli ke Google.
@@ -242,6 +251,21 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 			return r, err
 		}
 		for _, v := range items {
+			if ds, ok := s.store.(detailedVoidStore); ok {
+				vres, err := ds.VoidPlayPurchaseDetailed(ctx, TokenHash(v.PurchaseToken), v.Reason)
+				if err != nil {
+					return r, err
+				}
+				if vres.Voided {
+					r.Voided++
+				}
+				if s.onVoidKick != nil {
+					for _, k := range vres.Kicked {
+						s.onVoidKick(k.GroupID, k.UserID)
+					}
+				}
+				continue
+			}
 			changed, err := s.store.VoidPlayPurchase(ctx, TokenHash(v.PurchaseToken), v.Reason)
 			if err != nil {
 				return r, err

@@ -59,6 +59,9 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
   const [title, setTitle] = useState(group.title || '');
   const [description, setDescription] = useState(group.description || '');
   const [isPublic, setIsPublic] = useState(!!group.is_public);
+  const [requireApproval, setRequireApproval] = useState(
+    group.require_approval !== undefined ? Boolean(group.require_approval) : !group.is_public
+  );
   const [username, setUsername] = useState(group.group_username || '');
   const [isSaving, setIsSaving] = useState(false);
   // Kursor awal di posisi 0; dilepas saat kotak difokuskan supaya kursor bebas dipindah.
@@ -94,6 +97,7 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
         description: description.trim(),
         is_public: isPublic,
         group_username: cleanUsername,
+        require_approval: requireApproval,
       });
       onSaved();
       onClose();
@@ -104,7 +108,7 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
       savingRef.current = false;
       setIsSaving(false);
     }
-  }, [isSaving, title, description, isPublic, username, group.id, onSaved, onClose, savingRef]);
+  }, [isSaving, title, description, isPublic, requireApproval, username, group.id, onSaved, onClose, savingRef]);
 
   const canSave = !!title.trim() && !isSaving;
 
@@ -175,13 +179,31 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
                 <Text style={styles.toggleTitle}>{isPublic ? 'Grup Publik' : 'Grup Privat'}</Text>
                 <Text style={styles.toggleHint}>
                   {isPublic
-                    ? 'Bisa ditemukan lewat pencarian dan siapa pun dapat bergabung.'
-                    : 'Hanya anggota yang bisa masuk. @username akan dilepas.'}
+                    ? 'Bisa ditemukan lewat pencarian dan tautan publik.'
+                    : 'Tersembunyi dari pencarian. Hanya lewat tautan undangan atau ditambahkan admin.'}
                 </Text>
               </View>
               <Switch
                 value={isPublic}
                 onValueChange={setIsPublic}
+                disabled={isSaving}
+                trackColor={{ false: colors.borderSubtle, true: colors.accentPrimary }}
+                thumbColor="#ffffff"
+              />
+            </View>
+
+            <View style={[styles.toggleRow, styles.fieldGap]}>
+              <View style={styles.toggleInfo}>
+                <Text style={styles.toggleTitle}>Perlu Persetujuan Admin</Text>
+                <Text style={styles.toggleHint}>
+                  {requireApproval
+                    ? 'Calon anggota menunggu persetujuan admin sebelum masuk. Untuk grup berbayar, Star ditahan di escrow hingga disetujui.'
+                    : 'Calon anggota langsung masuk begitu memenuhi syarat (atau selesai membayar Star).'}
+                </Text>
+              </View>
+              <Switch
+                value={requireApproval}
+                onValueChange={setRequireApproval}
                 disabled={isSaving}
                 trackColor={{ false: colors.borderSubtle, true: colors.accentPrimary }}
                 thumbColor="#ffffff"

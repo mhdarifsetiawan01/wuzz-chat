@@ -4,6 +4,15 @@ Dokumen ini mencatat seluruh riwayat pengerjaan, status kapabilitas, dan rencana
 
 ---
 
+### `/admin/stars`: Sakelar Grup Berbayar Terbuka, KYC/Blokir Darurat Kreator, Moderasi Sengketa & Escrow Dompet (12–13 Des 2026, di `dev`, belum dideploy)
+
+- **Pengaturan Dinamis**: 6 kontrol baru di `/admin/stars` (`open_creators_enabled`, `public_paid_groups_enabled`, `non_kyc_price_max`, `creator_min_account_age_days`, `escrow_expiry_days`, `auto_kick_on_void`) lengkap dengan validasi dan dialog ringkasan perubahan sebelum simpan.
+- **Manajemen Kreator**: badge & aksi **KYC Verified**, **Blokir Darurat** (mematikan grup berbayar + auto-refund escrow tertahan), serta **Override** per kreator (`custom_price_max`, `custom_platform_pct`).
+- **Moderasi Sengketa (`Disputed Earnings`)**: daftar `creator_earnings` berstatus `disputed` akibat voided Play pembeli dengan tombol **Lepas (Release)** atau **Batalkan (Reverse)** + catatan wajib.
+- **Dompet Pengguna**: menampilkan `held_stars` (Star tertahan di escrow) dan daftar escrow aktif.
+- Berkas: `app/admin/stars/page.tsx`, `lib/adminStars.ts`, `lib/admin-api.ts`, tes `scripts/test/admin-stars.cjs`.
+- **Bukti (*tes saja*)**: `npm run build` (19/19 route, 0 error TypeScript) & `node scripts/test/admin-stars.cjs` → **PASS**.
+
 ### `/admin/stars`: Pendaftar Creator, Pembelian Star (Google Play) dan utang; `/privacy` (15 Nov 2026, di `dev`, belum dideploy)
 
 - Kartu **Pendaftar Creator** (tampil bila grup berbayar menyala): filter Menunggu/Semua, pesan pemohon, Setujui (= jadikan mitra kreator) / Tolak dengan catatan yang terlihat pemohon. Kartu **Pembelian Star (Google Play)**: 200 terbaru semua pengguna, filter status dan "sertakan pembelian uji", ringkasan, nomor pesanan GPA untuk dicocokkan dengan Play Console, klik username membuka dompetnya; daftar **Utang Star**. Badge sakelar menambah "Pembelian Play"; dompet menampilkan utang dan pembelian Play. Teks pembuka tidak lagi menyebut "belum boleh dibuka".

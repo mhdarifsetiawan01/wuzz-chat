@@ -8,16 +8,21 @@ import {
   getStarUser,
   grantTestStars,
   listCreatorApplications,
+  listDisputedEarnings,
   listPaidCreators,
   listPlayPurchases,
   listStarDebtors,
   refundStarSpend,
+  resolveDisputedEarning,
+  setCreatorBlocked,
+  setCreatorKYC,
   setPaidCreator,
   updateStarSettings,
 } from '@/lib/admin-api'
 import {
   CREATOR_APP_STATUS_LABEL,
   CreatorApplication,
+  DisputedEarning,
   PaidCreator,
   PlayPurchase,
   PlayPurchaseSummary,
@@ -45,9 +50,49 @@ const MAX_NOTE = 500
 type Pending =
   | { kind: 'settings'; settings: StarSettings; diff: string[] }
   | { kind: 'creator'; user: string; label: string; active: boolean }
+  | { kind: 'kyc'; user: string; label: string; verified: boolean }
+  | { kind: 'block'; user: string; label: string; blocked: boolean }
+  | { kind: 'dispute'; item: DisputedEarning; action: 'reverse' | 'release' }
   | { kind: 'refund'; entry: StarLedgerEntry }
   | { kind: 'grant'; stars: number; key: string }
   | { kind: 'application'; app: CreatorApplication; approve: boolean }
+
+function getPendingTitle(p: Pending): string {
+  switch (p.kind) {
+    case 'settings':
+      return 'Simpan pengaturan Star?'
+    case 'creator':
+      return p.active ? 'Jadikan mitra kreator?' : 'Cabut hak mitra?'
+    case 'kyc':
+      return p.verified ? 'Verifikasi KYC kreator?' : 'Cabut status KYC?'
+    case 'block':
+      return p.blocked ? 'Blokir fitur berbayar akun ini?' : 'Buka blokir fitur berbayar?'
+    case 'dispute':
+      return p.action === 'reverse' ? 'Batalkan Star diterima (reverse)?' : 'Lepaskan sengketa ke pending?'
+    case 'refund':
+      return 'Kembalikan Star?'
+    case 'application':
+      return p.approve ? 'Setujui pendaftar Creator?' : 'Tolak pendaftar Creator?'
+    case 'grant':
+      return 'Kreditkan Star uji?'
+  }
+}
+
+function getPendingNoteLabel(p: Pending): string {
+  if (p.kind === 'creator' || p.kind === 'kyc') return 'Catatan (opsional)'
+  if (p.kind === 'application') return 'Catatan untuk pemohon (opsional, terlihat oleh pemohon)'
+  if (p.kind === 'block' && !p.blocked) return 'Catatan (opsional)'
+  return 'Alasan (wajib, tercatat di riwayat)'
+}
+
+function isPendingDanger(p: Pending): boolean {
+  if (p.kind === 'refund') return true
+  if (p.kind === 'creator' && !p.active) return true
+  if (p.kind === 'block' && p.blocked) return true
+  if (p.kind === 'dispute' && p.action === 'reverse') return true
+  if (p.kind === 'application' && !p.approve) return true
+  return false
+}
 
 // Halaman Star (V2 Tahap 2a): khusus wuzz_admin; backend menolak peran lain dan menjawab 404 bila STARS_ENABLED mati.
 export default function StarsAdminPage() {
@@ -88,6 +133,8 @@ export default function StarsAdminPage() {
   const [purchaseError, setPurchaseError] = useState('')
   const [purchaseLoading, setPurchaseLoading] = useState(false)
   const [debtors, setDebtors] = useState<StarDebtor[]>([])
+  const [disputes, setDisputes] = useState<DisputedEarning[]>([])
+  const [disputeError, setDisputeError] = useState('')
 
   // Konfirmasi
   const [pending, setPending] = useState<Pending | null>(null)
@@ -139,9 +186,20 @@ export default function StarsAdminPage() {
     if (loadState === 'ready' && flags?.paid_groups_enabled) loadApplications(appFilter)
   }, [loadState, flags, appFilter, loadApplications])
 
+  const loadDisputes = useCallback(async () => {
+    setDisputeError('')
+    const res = await listDisputedEarnings()
+    if (res.status === 401) return expire()
+    if (!res.data) return setDisputeError(starErrorMessage(res.code, res.error || 'Gagal memuat daftar sengketa.'))
+    setDisputes(res.data.disputes ?? [])
+  }, [expire])
+
   useEffect(() => {
-    if (loadState === 'ready') loadPurchases(purchaseState, includeTest)
-  }, [loadState, purchaseState, includeTest, loadPurchases])
+    if (loadState === 'ready') {
+      loadPurchases(purchaseState, includeTest)
+      loadDisputes()
+    }
+  }, [loadState, purchaseState, includeTest, loadPurchases, loadDisputes])
 
   const loadWallet = async (ref = walletRef) => {
     if (!ref.trim() || walletLoading) return
@@ -194,11 +252,19 @@ export default function StarsAdminPage() {
   const confirm = async () => {
     if (!pending || busy) return
     setActionError('')
-    if ((pending.kind === 'refund' || pending.kind === 'grant') && !note.trim()) return setActionError('Alasan wajib diisi.')
+    const needsReason =
+      pending.kind === 'refund' ||
+      pending.kind === 'grant' ||
+      pending.kind === 'dispute' ||
+      (pending.kind === 'block' && pending.blocked)
+    if (needsReason && !note.trim()) return setActionError('Alasan wajib diisi.')
     setBusy(true)
     let res: { status: number; data?: unknown; error?: string; code?: string }
     if (pending.kind === 'settings') res = await updateStarSettings(pending.settings)
     else if (pending.kind === 'creator') res = await setPaidCreator(pending.user, pending.active, note.trim())
+    else if (pending.kind === 'kyc') res = await setCreatorKYC(pending.user, pending.verified, note.trim())
+    else if (pending.kind === 'block') res = await setCreatorBlocked(pending.user, pending.blocked, note.trim())
+    else if (pending.kind === 'dispute') res = await resolveDisputedEarning(pending.item.id, pending.action, note.trim())
     else if (pending.kind === 'refund') res = await refundStarSpend(pending.entry.id, note.trim())
     else if (pending.kind === 'application') res = await decideCreatorApplication(pending.app.id, pending.approve, note.trim())
     else res = await grantTestStars(walletUser, pending.stars, note.trim(), pending.key)
@@ -215,6 +281,28 @@ export default function StarsAdminPage() {
       setCreatorUser('')
       const c = await listPaidCreators()
       setCreators(c.data?.creators ?? creators)
+    } else if (pending.kind === 'kyc') {
+      setMessage(pending.verified ? `KYC ${pending.label} terverifikasi (limit harga penuh aktif).` : `Status KYC ${pending.label} dicabut.`)
+      setCreatorUser('')
+      const c = await listPaidCreators()
+      setCreators(c.data?.creators ?? creators)
+    } else if (pending.kind === 'block') {
+      const refunded = (res.data as { refunded_escrows?: number }).refunded_escrows ?? 0
+      setMessage(
+        pending.blocked
+          ? `${pending.label} diblokir dari fitur berbayar (${refunded} escrow dikembalikan ke pembeli).`
+          : `Blokir fitur berbayar pada ${pending.label} dibuka.`,
+      )
+      setCreatorUser('')
+      const c = await listPaidCreators()
+      setCreators(c.data?.creators ?? creators)
+    } else if (pending.kind === 'dispute') {
+      setMessage(
+        pending.action === 'reverse'
+          ? `Transaksi sengketa ${pending.item.stars} Star dibatalkan (reversed).`
+          : `Transaksi sengketa ${pending.item.stars} Star dikembalikan ke pending.`,
+      )
+      await loadDisputes()
     } else if (pending.kind === 'application') {
       const who = pending.app.username ? `@${pending.app.username}` : 'Pemohon'
       setMessage(pending.approve ? `${who} disetujui dan sekarang mitra kreator.` : `Permohonan ${who} ditolak. Pemohon bisa mengajukan lagi setelah 7 hari.`)
@@ -294,7 +382,13 @@ export default function StarsAdminPage() {
                 ['store_fee_pct', 'Potongan toko (%)'],
                 ['platform_pct', 'Bagian platform (%)'],
                 ['hold_days', 'Masa tahan (hari)'],
-              ] as [keyof SettingsForm, string][]).map(([key, label]) => (
+                ['creator_min_account_days', 'Umur akun minimum kreator (hari)'],
+                ['unverified_price_max', 'Batas harga sebelum KYC (Star)'],
+                ['escrow_expire_days', 'Masa tunggu escrow (hari, 1-30)'],
+              ] as [
+                'star_value_minor' | 'currency' | 'packages' | 'group_price_min' | 'group_price_max' | 'store_fee_pct' | 'platform_pct' | 'hold_days' | 'creator_min_account_days' | 'unverified_price_max' | 'escrow_expire_days',
+                string,
+              ][]).map(([key, label]) => (
                 <div className="form-group" key={key}>
                   <label className="form-label" htmlFor={`adm-star-${key}`}>{label}</label>
                   <input
@@ -306,6 +400,32 @@ export default function StarsAdminPage() {
                   />
                 </div>
               ))}
+              <div className="adm-stars-grid-full" style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
+                <label className="adm-muted">
+                  <input
+                    type="checkbox"
+                    checked={form.open_creators_enabled}
+                    onChange={(e) => setForm({ ...form, open_creators_enabled: e.target.checked })}
+                  />{' '}
+                  Semua pembuat grup boleh berbayar (tanpa approval Mitra)
+                </label>
+                <label className="adm-muted">
+                  <input
+                    type="checkbox"
+                    checked={form.public_paid_groups_enabled}
+                    onChange={(e) => setForm({ ...form, public_paid_groups_enabled: e.target.checked })}
+                  />{' '}
+                  Izinkan grup publik berbayar
+                </label>
+                <label className="adm-muted">
+                  <input
+                    type="checkbox"
+                    checked={form.auto_kick_on_void}
+                    onChange={(e) => setForm({ ...form, auto_kick_on_void: e.target.checked })}
+                  />{' '}
+                  Auto-kick pembeli saat pembelian dibatalkan Google (voided)
+                </label>
+              </div>
               <div className="adm-actions adm-stars-grid-full">
                 <button type="submit" className="btn btn-primary">Simpan pengaturan</button>
               </div>
@@ -371,8 +491,10 @@ export default function StarsAdminPage() {
           )}
 
           <div className="adm-card">
-            <h2 className="adm-h2">Mitra kreator</h2>
-            <p className="adm-muted">Hanya mitra yang juga pembuat grup yang dapat menjadikan grup privatnya berbayar. Mencabut hak menonaktifkan semua grup berbayarnya.</p>
+            <h2 className="adm-h2">Kreator, KYC & Rem Darurat Blokir</h2>
+            <p className="adm-muted">
+              Kelola status KYC (membuka batas harga penuh) atau blokir darurat akun pelanggar (menonaktifkan semua grup berbayar & mengembalikan escrow tertahan).
+            </p>
             <form
               className="adm-inline-form"
               onSubmit={(e) => {
@@ -380,43 +502,129 @@ export default function StarsAdminPage() {
                 if (!creatorUser.trim()) return
                 setActionError('')
                 setNote('')
-                setPending({ kind: 'creator', user: creatorUser.trim(), label: `@${creatorUser.trim().replace(/^@/, '')}`, active: true })
+                setPending({ kind: 'kyc', user: creatorUser.trim(), label: `@${creatorUser.trim().replace(/^@/, '')}`, verified: true })
               }}
             >
               <input
                 className="form-input"
-                aria-label="Username calon mitra"
+                aria-label="Username kreator"
                 placeholder="Username (tanpa @)"
                 autoCapitalize="none"
                 autoComplete="off"
                 value={creatorUser}
                 onChange={(e) => setCreatorUser(e.target.value)}
               />
-              <button type="submit" className="btn btn-secondary" disabled={!creatorUser.trim()}>Jadikan mitra</button>
+              <button type="submit" className="btn btn-primary" disabled={!creatorUser.trim()}>Verifikasi KYC</button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={!creatorUser.trim()}
+                onClick={() => {
+                  setActionError('')
+                  setNote('')
+                  setPending({ kind: 'creator', user: creatorUser.trim(), label: `@${creatorUser.trim().replace(/^@/, '')}`, active: true })
+                }}
+              >
+                Jadikan mitra
+              </button>
+              <button
+                type="button"
+                className="btn adm-btn-danger"
+                disabled={!creatorUser.trim()}
+                onClick={() => {
+                  setActionError('')
+                  setNote('')
+                  setPending({ kind: 'block', user: creatorUser.trim(), label: `@${creatorUser.trim().replace(/^@/, '')}`, blocked: true })
+                }}
+              >
+                Blokir berbayar
+              </button>
             </form>
             {creators.length === 0 ? (
-              <p className="adm-muted">Belum ada mitra kreator.</p>
+              <p className="adm-muted">Belum ada catatan kreator.</p>
             ) : (
               <div className="adm-list">
-                {creators.map((c) => (
-                  <div className="adm-row adm-row-static" key={c.user_id}>
+                {creators.map((c) => {
+                  const statusClass = c.status === 'blocked' ? 'adm-badge-danger' : c.status === 'active' ? 'adm-badge-warn' : 'adm-badge-muted'
+                  const statusLabel = c.status === 'blocked' ? 'Diblokir' : c.status === 'active' ? 'Aktif' : 'Nonaktif'
+                  return (
+                    <div className="adm-row adm-row-static" key={c.user_id}>
+                      <div className="adm-staff-main">
+                        <span className="adm-staff-name">{c.display_name || c.username}</span>
+                        <span className="adm-muted adm-mono">@{c.username}</span>
+                        <span className="adm-muted">Diperbarui {formatDate(c.updated_at)}{c.note ? ` · ${c.note}` : ''}</span>
+                      </div>
+                      <div className="adm-row-side">
+                        {c.kyc_verified && <span className="adm-badge adm-badge-warn">KYC ✓</span>}
+                        <span className={`adm-badge ${statusClass}`}>{statusLabel}</span>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => {
+                            setActionError('')
+                            setNote('')
+                            setPending({ kind: 'kyc', user: c.user_id, label: `@${c.username}`, verified: !c.kyc_verified })
+                          }}
+                        >
+                          {c.kyc_verified ? 'Cabut KYC' : 'Set KYC'}
+                        </button>
+                        <button
+                          type="button"
+                          className={c.status === 'blocked' ? 'btn btn-secondary' : 'btn adm-btn-danger'}
+                          onClick={() => {
+                            setActionError('')
+                            setNote('')
+                            setPending({ kind: 'block', user: c.user_id, label: `@${c.username}`, blocked: c.status !== 'blocked' })
+                          }}
+                        >
+                          {c.status === 'blocked' ? 'Buka blokir' : 'Blokir'}
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="adm-card">
+            <h2 className="adm-h2">Sengketa Star Diterima (Disputed)</h2>
+            <p className="adm-muted">
+              Transaksi kreator yang otomatis ditahan karena pembelian Star pembeli dibatalkan/direfund Google Play dalam masa tahan.
+            </p>
+            <div className="adm-actions">
+              <button type="button" className="btn adm-link-btn" onClick={loadDisputes}>Muat ulang</button>
+            </div>
+            {disputeError && <div className="adm-alert adm-alert-error" role="alert">{disputeError}</div>}
+            {disputes.length === 0 ? (
+              <p className="adm-muted">Tidak ada transaksi sengketa.</p>
+            ) : (
+              <div className="adm-list">
+                {disputes.map((d) => (
+                  <div className="adm-row adm-row-static" key={d.id}>
                     <div className="adm-staff-main">
-                      <span className="adm-staff-name">{c.display_name || c.username}</span>
-                      <span className="adm-muted adm-mono">@{c.username}</span>
-                      <span className="adm-muted">Diperbarui {formatDate(c.updated_at)}{c.note ? ` · ${c.note}` : ''}</span>
+                      <span className="adm-staff-name">
+                        {d.stars.toLocaleString('id-ID')} Star ({formatMinor(d.amount_minor, d.currency)}) · {d.group_title || d.item_id}
+                      </span>
+                      <span className="adm-muted">
+                        Kreator @{d.creator_username || d.creator_id} · Pembeli @{d.buyer_username || d.buyer_id} · {formatDate(d.created_at)}
+                      </span>
+                      <span className="adm-muted adm-mono">{d.dispute_reason}</span>
                     </div>
                     <div className="adm-row-side">
-                      <span className={`adm-badge ${c.status === 'active' ? 'adm-badge-warn' : 'adm-badge-muted'}`}>{c.status === 'active' ? 'Aktif' : 'Dicabut'}</span>
                       <button
                         type="button"
-                        className={c.status === 'active' ? 'btn adm-btn-danger' : 'btn btn-secondary'}
-                        onClick={() => {
-                          setActionError('')
-                          setNote('')
-                          setPending({ kind: 'creator', user: c.user_id, label: `@${c.username}`, active: c.status !== 'active' })
-                        }}
+                        className="btn adm-btn-danger"
+                        onClick={() => { setActionError(''); setNote(''); setPending({ kind: 'dispute', item: d, action: 'reverse' }) }}
                       >
-                        {c.status === 'active' ? 'Cabut' : 'Aktifkan lagi'}
+                        Batalkan (Reverse)
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => { setActionError(''); setNote(''); setPending({ kind: 'dispute', item: d, action: 'release' }) }}
+                      >
+                        Lepaskan
                       </button>
                     </div>
                   </div>
@@ -520,6 +728,7 @@ export default function StarsAdminPage() {
               <div className="adm-block">
                 <p>
                   <strong>@{walletUser}</strong> · Saldo <strong>{wallet.balance.toLocaleString('id-ID')} Star</strong>
+                  {wallet.held_stars ? <> · Ditahan (escrow) <strong>{wallet.held_stars.toLocaleString('id-ID')} Star</strong></> : null}
                   {wallet.debt ? <> · Utang <strong>{wallet.debt.toLocaleString('id-ID')} Star</strong></> : null}
                 </p>
                 {walletPurchases.length > 0 && (
@@ -581,15 +790,7 @@ export default function StarsAdminPage() {
           <div className="modal-card-unified" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header-unified">
               <h3 id="adm-stars-confirm" className="modal-title-unified">
-                {pending.kind === 'settings'
-                  ? 'Simpan pengaturan Star?'
-                  : pending.kind === 'creator'
-                    ? pending.active ? 'Jadikan mitra kreator?' : 'Cabut hak mitra?'
-                    : pending.kind === 'refund'
-                      ? 'Kembalikan Star?'
-                      : pending.kind === 'application'
-                        ? pending.approve ? 'Setujui pendaftar Creator?' : 'Tolak pendaftar Creator?'
-                        : 'Kreditkan Star uji?'}
+                {getPendingTitle(pending)}
               </h3>
               <button type="button" className="modal-close-btn" onClick={() => !busy && setPending(null)} aria-label="Tutup" disabled={busy}>✕</button>
             </div>
@@ -606,8 +807,32 @@ export default function StarsAdminPage() {
                 <p className="adm-pre">
                   <strong>{pending.label}</strong>{' '}
                   {pending.active
-                    ? 'akan bisa menjadikan grup privat buatannya berbayar.'
-                    : 'tidak lagi bisa membuat grup berbayar, dan semua grup berbayarnya dinonaktifkan (anggota yang sudah membayar tetap anggota).'}
+                    ? 'akan bisa menjadikan grup buatannya berbayar.'
+                    : 'tidak lagi berstatus mitra aktif, dan semua grup berbayarnya dinonaktifkan.'}
+                </p>
+              )}
+              {pending.kind === 'kyc' && (
+                <p className="adm-pre">
+                  <strong>{pending.label}</strong>{' '}
+                  {pending.verified
+                    ? 'akan ditandai terverifikasi KYC (batas harga penuh grup berbayar terbuka).'
+                    : 'akan dicabut status KYC-nya (kembali tunduk pada batas harga sebelum KYC).'}
+                </p>
+              )}
+              {pending.kind === 'block' && (
+                <p className="adm-pre">
+                  <strong>{pending.label}</strong>{' '}
+                  {pending.blocked
+                    ? 'akan diblokir dari fitur berbayar. Semua grup berbayarnya dinonaktifkan dan seluruh escrow yang masih tertahan dikembalikan otomatis ke pembeli.'
+                    : 'akan dibuka blokir fitur berbayarnya.'}
+                </p>
+              )}
+              {pending.kind === 'dispute' && (
+                <p className="adm-pre">
+                  Transaksi sengketa <strong>{pending.item.stars} Star</strong> ({pending.item.group_title || pending.item.item_id}) akan{' '}
+                  {pending.action === 'reverse'
+                    ? 'dibatalkan permanen (reversed) dan tidak masuk hitungan tersedia kreator.'
+                    : 'dikembalikan ke status pending normal.'}
                 </p>
               )}
               {pending.kind === 'refund' && (
@@ -621,7 +846,7 @@ export default function StarsAdminPage() {
                 <p className="adm-pre">
                   <strong>{pending.app.username ? `@${pending.app.username}` : 'Pemohon'}</strong>{' '}
                   {pending.approve
-                    ? 'akan menjadi mitra kreator dan bisa menjadikan grup privat buatannya berbayar. Pastikan perjanjian bagi hasil sudah disepakati.'
+                    ? 'akan menjadi mitra kreator dan bisa menjadikan grup buatannya berbayar.'
                     : 'ditolak dan baru bisa mengajukan lagi setelah 7 hari.'}
                 </p>
               )}
@@ -634,11 +859,7 @@ export default function StarsAdminPage() {
               {pending.kind !== 'settings' && (
                 <div className="form-group">
                   <label className="form-label" htmlFor="adm-stars-note">
-                    {pending.kind === 'creator'
-                      ? 'Catatan (opsional)'
-                      : pending.kind === 'application'
-                        ? 'Catatan untuk pemohon (opsional, terlihat oleh pemohon)'
-                        : 'Alasan (wajib, tercatat di riwayat)'}
+                    {getPendingNoteLabel(pending)}
                   </label>
                   <textarea id="adm-stars-note" className="form-input adm-textarea" rows={2} maxLength={MAX_NOTE} value={note} onChange={(e) => setNote(e.target.value)} />
                 </div>
@@ -648,11 +869,7 @@ export default function StarsAdminPage() {
               <button type="button" className="btn btn-secondary" onClick={() => setPending(null)} disabled={busy}>Batal</button>
               <button
                 type="button"
-                className={
-                  pending.kind === 'refund' || (pending.kind === 'creator' && !pending.active) || (pending.kind === 'application' && !pending.approve)
-                    ? 'btn adm-btn-danger'
-                    : 'btn btn-primary'
-                }
+                className={isPendingDanger(pending) ? 'btn adm-btn-danger' : 'btn btn-primary'}
                 onClick={confirm}
                 disabled={busy}
               >

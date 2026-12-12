@@ -6,6 +6,7 @@ import type { AdminEntitlementRow, AdminEntitlementStatus, GrandfatherPreview } 
 import type {
   CreatorApplication,
   CreatorApplicationStatus,
+  DisputedEarning,
   PaidCreator,
   PlayPurchase,
   PlayPurchaseSummary,
@@ -460,6 +461,31 @@ export function refundStarSpend(spendId: string, reason: string) {
   return adminFetch<{ balance: number }>('/api/admin/stars/refund', {
     method: 'POST',
     body: JSON.stringify({ spend_id: spendId, reason }),
+  })
+}
+
+export function setCreatorKYC(user: string, verified: boolean, note: string) {
+  return adminFetch<{ user_id: string; kyc_verified: boolean }>('/api/admin/stars/creators/kyc', {
+    method: 'POST',
+    body: JSON.stringify({ user, verified, note }),
+  })
+}
+
+export function setCreatorBlocked(user: string, blocked: boolean, reason: string) {
+  return adminFetch<{ user_id: string; blocked: boolean; refunded_escrows: number }>('/api/admin/stars/creators/block', {
+    method: 'POST',
+    body: JSON.stringify({ user, blocked, reason }),
+  })
+}
+
+export function listDisputedEarnings() {
+  return adminFetch<{ disputes: DisputedEarning[] }>('/api/admin/stars/disputes')
+}
+
+export function resolveDisputedEarning(id: string, action: 'reverse' | 'release', reason: string) {
+  return adminFetch<{ resolved: boolean }>(`/api/admin/stars/disputes/${encodeURIComponent(id)}/resolve`, {
+    method: 'POST',
+    body: JSON.stringify({ action, reason }),
   })
 }
 

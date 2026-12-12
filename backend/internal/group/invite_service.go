@@ -27,7 +27,10 @@ type InviteRepository interface {
 	RevokeForGroup(ctx context.Context, groupID, actorID string) error
 	Preview(ctx context.Context, token, userID string) (*store.InvitePreview, error)
 	RequestJoin(ctx context.Context, token, userID string) (*store.InviteJoinResult, error)
+	RequestPublicJoin(ctx context.Context, groupID, userID string) (*store.InviteJoinResult, error)
 	CancelRequest(ctx context.Context, token, userID string) (string, error)
+	CancelPublicRequest(ctx context.Context, groupID, userID string) error
+	PublicJoinStatus(ctx context.Context, groupID, userID string) (status string, retryAfterSec int, escrowStars int, err error)
 	ListPending(ctx context.Context, groupID, actorID string) ([]store.JoinRequestItem, error)
 	Respond(ctx context.Context, groupID, requestID, actorID string, approve bool) (string, error)
 	GroupAdmins(ctx context.Context, groupID string) ([]string, error)
@@ -97,33 +100,77 @@ func (s *InviteService) Preview(ctx context.Context, token, userID string) (*Inv
 	return s.repo.Preview(ctx, token, userID)
 }
 
-// RequestJoin mengajukan gabung lewat token. Admin/creator diberi tahu hanya bila pengajuan baru dibuat; tag push
-// per grup membuat notifikasi beruntun menumpuk menjadi satu di perangkat.
+// RequestJoin mengajukan gabung lewat token (mode approval atau mode direct).
 func (s *InviteService) RequestJoin(ctx context.Context, token, userID string) (*InviteJoinResult, error) {
 	res, err := s.repo.RequestJoin(ctx, token, userID)
-	if err != nil || !res.Created {
+	if err != nil {
 		return res, err
 	}
-	admins, aerr := s.repo.GroupAdmins(ctx, res.GroupID)
-	if aerr != nil || len(admins) == 0 {
+	if res.Status == store.InviteStatusMember {
+		if res.Created && s.broadcaster != nil {
+			s.broadcaster.InvalidateRoomMembersCache(res.GroupID)
+			s.broadcaster.BroadcastRoomUsers(res.GroupID)
+			s.broadcaster.BroadcastGroupSystemEvent(res.GroupID, "group_member_joined",
+				fmt.Sprintf("%s bergabung lewat tautan undangan.", s.displayName(userID)))
+		}
 		return res, nil
 	}
-	content := fmt.Sprintf("%s meminta bergabung ke grup '%s'", s.displayName(userID), s.groupTitle(ctx, res.GroupID))
+	if res.Created {
+		s.notifyAdminsJoinRequest(ctx, res.GroupID, userID, 0)
+	}
+	return res, nil
+}
+
+// RequestPublicJoin mengajukan gabung ke grup publik gratis yang menyalakan require_approval=true.
+func (s *InviteService) RequestPublicJoin(ctx context.Context, groupID, userID string) (*InviteJoinResult, error) {
+	res, err := s.repo.RequestPublicJoin(ctx, groupID, userID)
+	if err != nil {
+		return res, err
+	}
+	if res.Created {
+		s.notifyAdminsJoinRequest(ctx, res.GroupID, userID, 0)
+	}
+	return res, nil
+}
+
+// NotifyEscrowJoinRequest memberi tahu admin/creator saat pendaftar baru menitipkan Star di escrow.
+func (s *InviteService) NotifyEscrowJoinRequest(ctx context.Context, groupID, userID string, escrowStars int) {
+	s.notifyAdminsJoinRequest(ctx, groupID, userID, escrowStars)
+}
+
+func (s *InviteService) notifyAdminsJoinRequest(ctx context.Context, groupID, userID string, escrowStars int) {
+	admins, aerr := s.repo.GroupAdmins(ctx, groupID)
+	if aerr != nil || len(admins) == 0 {
+		return
+	}
+	var content string
+	if escrowStars > 0 {
+		content = fmt.Sprintf("%s meminta bergabung ke grup '%s' (⭐ %d Star ditahan)", s.displayName(userID), s.groupTitle(ctx, groupID), escrowStars)
+	} else {
+		content = fmt.Sprintf("%s meminta bergabung ke grup '%s'", s.displayName(userID), s.groupTitle(ctx, groupID))
+	}
 	if s.broadcaster != nil {
 		s.broadcaster.NotifyUsers(admins, ws.Message{
-			ID: uuid.New().String(), Type: ws.TypeJoinRequest, Room: res.GroupID, From: userID,
+			ID: uuid.New().String(), Type: ws.TypeJoinRequest, Room: groupID, From: userID,
 			Nickname: s.displayName(userID), Content: content, Timestamp: time.Now().UTC(),
 		})
 	}
 	if s.notifier != nil {
-		s.notifier.NotifyUsers(admins, "Permohonan Bergabung Grup", content, "join-request-"+res.GroupID, "/chat?room="+res.GroupID)
+		s.notifier.NotifyUsers(admins, "Permohonan Bergabung Grup", content, "join-request-"+groupID, "/chat?room="+groupID)
 	}
-	return res, nil
 }
 
 func (s *InviteService) CancelRequest(ctx context.Context, token, userID string) error {
 	_, err := s.repo.CancelRequest(ctx, token, userID)
 	return err
+}
+
+func (s *InviteService) CancelPublicRequest(ctx context.Context, groupID, userID string) error {
+	return s.repo.CancelPublicRequest(ctx, groupID, userID)
+}
+
+func (s *InviteService) PublicJoinStatus(ctx context.Context, groupID, userID string) (string, int, int, error) {
+	return s.repo.PublicJoinStatus(ctx, groupID, userID)
 }
 
 func (s *InviteService) ListPending(ctx context.Context, groupID, actorID string) ([]JoinRequestItem, error) {

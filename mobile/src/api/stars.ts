@@ -11,7 +11,27 @@
 import * as Crypto from 'expo-crypto';
 import { apiClient } from './client';
 
-export type StarLedgerKind = 'purchase' | 'spend' | 'refund' | 'test_grant' | 'adjustment' | 'reversal' | 'debt_repay';
+export type StarLedgerKind =
+  | 'purchase'
+  | 'spend'
+  | 'escrow_hold'
+  | 'escrow_refund'
+  | 'refund'
+  | 'test_grant'
+  | 'adjustment'
+  | 'reversal'
+  | 'debt_repay';
+
+export interface StarEscrowItem {
+  id: string;
+  group_id: string;
+  group_title: string;
+  join_request_id: string;
+  stars: number;
+  status: string;
+  expires_at: string;
+  created_at: string;
+}
 
 export interface StarLedgerEntry {
   id: string;
@@ -19,6 +39,8 @@ export interface StarLedgerEntry {
   kind: StarLedgerKind | string;
   group_id?: string;
   group_title?: string;
+  item_type?: string;
+  item_id?: string;
   ref_id?: string;
   reason?: string;
   created_by?: string;
@@ -29,6 +51,9 @@ export interface StarWallet {
   balance: number;
   /** Utang Star dari pembelian Play yang dibatalkan Google. Selama > 0, bayar akses grup ditolak (402 stars_debt). */
   debt: number;
+  /** Total Star yang sedang ditahan di escrow menunggu persetujuan admin grup. */
+  held_stars?: number;
+  escrows?: StarEscrowItem[];
   /** 50 entri terbaru, terbaru lebih dulu. */
   history: StarLedgerEntry[];
 }
@@ -39,14 +64,28 @@ export interface StarsReceivedGroup {
   purchases: number;
   stars: number;
   pending_stars: number;
+  disputed_stars?: number;
   available_stars: number;
   amount_minor: number;
   currency: string;
 }
 
+export interface CreatorEligibility {
+  eligible: boolean;
+  ineligible_reason?: string;
+  kyc_verified: boolean;
+  blocked?: boolean;
+  price_max_for_me: number;
+  platform_pct: number;
+  open_creators_enabled: boolean;
+  public_paid_groups_enabled: boolean;
+}
+
 export interface StarsReceived {
-  /** Mitra kreator aktif (boleh mengaktifkan grup berbayar). */
+  /** Pemanggil memenuhi syarat mengaktifkan grup berbayar. */
   is_creator: boolean;
+  open_creators_enabled?: boolean;
+  eligibility?: CreatorEligibility;
   groups: StarsReceivedGroup[];
 }
 
@@ -59,10 +98,13 @@ export interface PaidGroupInfo {
 
 export interface PaidGroupSettings {
   paid: PaidGroupInfo | null;
-  /** Pemanggil adalah mitra kreator aktif (bukan role grup). */
+  /** Pemanggil memenuhi syarat mengaktifkan grup berbayar. */
   is_creator: boolean;
+  eligibility?: CreatorEligibility;
   price_min: number;
   price_max: number;
+  global_price_max?: number;
+  active_escrow_count?: number;
 }
 
 /** Paket Star yang dijual lewat Google Play (Tahap 2b). */
@@ -111,9 +153,11 @@ export const CREATOR_APP_MESSAGE_MAX = 500;
 
 export interface StarPurchaseResult {
   group_id: string;
-  status: 'member';
+  status: 'member' | 'pending';
   stars_paid: number;
   balance: number;
+  escrow_id?: string;
+  expires_at?: string;
 }
 
 /** 404 dari endpoint Star = sakelar mati atau tenant bukan default: sembunyikan UI. */
@@ -123,10 +167,16 @@ export const isStarsUnavailable = (err: any): boolean => err?.status === 404;
 export const newIdempotencyKey = (): string => Crypto.randomUUID();
 
 export const starsApi = {
-  /** GET /api/me/stars: saldo + 50 entri terakhir. 404 bila STARS_ENABLED mati. */
+  /** GET /api/me/stars: saldo + escrow aktif + 50 entri terakhir. 404 bila STARS_ENABLED mati. */
   async getWallet(signal?: AbortSignal): Promise<StarWallet> {
     const res = await apiClient<StarWallet>('/api/me/stars', { method: 'GET', signal });
-    return { balance: res?.balance ?? 0, debt: res?.debt ?? 0, history: Array.isArray(res?.history) ? res.history : [] };
+    return {
+      balance: res?.balance ?? 0,
+      debt: res?.debt ?? 0,
+      held_stars: res?.held_stars ?? 0,
+      escrows: Array.isArray(res?.escrows) ? res.escrows : [],
+      history: Array.isArray(res?.history) ? res.history : [],
+    };
   },
 
   /** GET /api/me/stars/packages: paket Star yang dijual. 404 bila STARS_PLAY_BILLING mati. */
@@ -148,10 +198,15 @@ export const starsApi = {
     });
   },
 
-  /** GET /api/me/stars/received: ringkasan Star diterima per grup (untuk mitra kreator). */
+  /** GET /api/me/stars/received: ringkasan Star diterima per grup. */
   async getReceived(signal?: AbortSignal): Promise<StarsReceived> {
     const res = await apiClient<StarsReceived>('/api/me/stars/received', { method: 'GET', signal });
-    return { is_creator: Boolean(res?.is_creator), groups: Array.isArray(res?.groups) ? res.groups : [] };
+    return {
+      is_creator: Boolean(res?.is_creator),
+      open_creators_enabled: Boolean(res?.open_creators_enabled),
+      eligibility: res?.eligibility,
+      groups: Array.isArray(res?.groups) ? res.groups : [],
+    };
   },
 
   /** GET /api/me/stars/creator-application. 404 bila PAID_GROUPS_ENABLED mati. */
@@ -186,11 +241,28 @@ export const starsApi = {
   },
 
   /**
-   * POST /api/invites/{token}/purchase: bayar Star lalu langsung masuk (atomik di server).
+   * POST /api/invites/{token}/purchase: bayar Star untuk grup privat berbayar (langsung masuk atau escrow).
    * Kunci idempoten yang sama = hasil yang sama tanpa potongan ganda, jadi aman diulang setelah timeout.
    */
   async purchase(token: string, expectedPrice: number, idempotencyKey: string, signal?: AbortSignal): Promise<StarPurchaseResult> {
     return apiClient<StarPurchaseResult>(`/api/invites/${encodeURIComponent(token)}/purchase`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify({ expected_price: expectedPrice }),
+      signal,
+    });
+  },
+
+  /**
+   * POST /api/groups/{grp_id}/purchase: bayar Star untuk grup PUBLIK berbayar (langsung masuk atau escrow).
+   */
+  async purchasePublicGroup(
+    groupId: string,
+    expectedPrice: number,
+    idempotencyKey: string,
+    signal?: AbortSignal
+  ): Promise<StarPurchaseResult> {
+    return apiClient<StarPurchaseResult>(`/api/groups/${encodeURIComponent(groupId)}/purchase`, {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
       body: JSON.stringify({ expected_price: expectedPrice }),
@@ -246,6 +318,10 @@ export const starKindLabel = (kind: string): string => {
   switch (kind) {
     case 'spend':
       return 'Akses grup';
+    case 'escrow_hold':
+      return 'Star ditahan (escrow)';
+    case 'escrow_refund':
+      return 'Pengembalian escrow';
     case 'refund':
       return 'Star dikembalikan';
     case 'test_grant':

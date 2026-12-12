@@ -35,7 +35,11 @@ Dokumen ini adalah spesifikasi definitif untuk domain **Obrolan Grup, Forum Topi
 9. **Tautan Undangan Grup Privat (V2 Tahap 1, 14 Nov 2026; backend dideploy, mobile terbukti di HP, landing web dideploy)**:
    - Hanya untuk grup utama privat (`grp_`, `is_public = false`). Tabel `group_invite_links`: token acak 16 karakter (alfabet tautan pendek), **paling banyak satu aktif per grup** (indeks unik parsial `WHERE revoked_at IS NULL`). Reset = cabut + buat baru dalam satu transaksi; riwayat tautan disimpan. Hanya creator/admin yang bisa melihat, membuat, mereset, atau mematikan; tautan milik grup (tetap aktif bila pembuatnya turun peran).
    - Tautan publik: `https://chat.wuzzhub.id/join/<token>` dan `wuzzchat://join/<token>` (prefiks baru agar APK lama tidak mencegatnya).
-   - Mode Tahap 1 hanya **`approval`**: token memberi hak **mengajukan**, bukan masuk. `direct` dicadangkan. **`paid` dibangun di V2 Tahap 2a (14 Nov 2026, backend, sakelar mati):** grup berbayar memakai mode `paid` (bayar Star lalu langsung masuk; `join` approval ditolak 402), grup berbayar tidak bisa dijadikan publik. Aturan lengkap: `docs/domains/STARS_WALLET.md`.
+   - Mode tautan undangan (diperluas 12 Des 2026): `direct` (privat gratis, `require_approval=false`), `approval` (privat gratis, `require_approval=true`), `paid` (privat berbayar, `require_approval=false`), dan `paid_approval` (privat berbayar, `require_approval=true`, memakai Star Escrow). Aturan lengkap: `docs/domains/STARS_WALLET.md`.
+10. **Permission Grup Induk (`group_permissions`, 12 Des 2026)**:
+    - Tiga kontrol independen pada grup utama (`grp_`): **Visibilitas** (`conversations.is_public`, hanya menentukan apakah grup muncul di pencarian publik `/g/...` vs tersembunyi `/join/<token>`), **Persetujuan Admin** (`group_permissions.require_approval`, berlaku untuk Publik maupun Privat), dan **Berbayar** (`paid_groups.enabled`).
+    - Tabel `group_permissions` menyimpan `require_approval` (bool), `member_permissions` (JSON extensible: `send_messages`, `send_media`, `invite_members`, dll.), dan `default_admin_permissions` (JSON extensible: `approve_members`, `invite_members`, `pin_messages`, `manage_subgroups`, `sell_paid_media`, dll.), ditambah override per admin di `conversation_members.admin_permissions`.
+    - Endpoint: `GET|PATCH /api/groups/{id}/permissions`, `PATCH /api/groups/{id}/members/{uid}/permissions`, serta `POST|DELETE /api/groups/{id}/join-request` dan `POST /api/groups/{id}/purchase` untuk grup publik yang memerlukan persetujuan dan/atau berbayar.
    - Pratinjau (`GET /api/invites/{token}`) **wajib login**: nama, avatar, jumlah anggota, `my_status` (`member`/`pending`/`rejected`/`none`), `retry_after_seconds` saat dalam jeda. Tanpa deskripsi dan daftar anggota. Token tak dikenal, dicabut, grup sudah publik, atau beda tenant semuanya 404 `invite_not_found` yang sama.
    - Pengajuan (`POST /api/invites/{token}/join`) idempoten: anggota = 200 `member`, pending = 202 tanpa notifikasi ulang. Ditolak kurang dari **24 jam** lalu = 429 `rejoin_cooldown` + `Retry-After`. Pengajuan lama (ditolak/dibatalkan/disetujui lalu keluar atau dikeluarkan) diaktifkan lagi pada baris yang sama. Maksimal **500** pending per grup (429 `too_many_pending`). Batal sendiri: `DELETE /api/invites/{token}/request` (juga lewat tautan yang sudah dicabut).
    - Pengajuan menunggu **tetap ada** saat tautan direset/dimatikan; admin yang memutuskan. Grup dijadikan publik mencabut tautan aktif (`GroupService.SetInviteRevoker`); store juga selalu menolak token grup publik.
@@ -67,7 +71,8 @@ backend/internal/group/
 ## 🗄️ 3. Skema Basis Data
 
 - `conversations`: Kolom `parent_id` (UUID), `title`, `group_username`, `is_public`, `expires_at`, `status` (`active`/`expired`), `ai_summary`.
-- `conversation_members`: Kolom `role` (`creator`/`admin`/`member`).
+- `conversation_members`: Kolom `role` (`creator`/`admin`/`member`), `admin_permissions` (JSON override per admin, opsional).
+- `group_permissions`: `conversation_id` (PK), `require_approval`, `member_permissions` (JSON), `default_admin_permissions` (JSON), `updated_at`, `updated_by`.
 - `conversation_join_requests`: `id`, `conversation_id`, `user_id`, `status` (`pending`/`approved`/`rejected`), `created_at`.
 
 ---
@@ -80,14 +85,17 @@ backend/internal/group/
 | `GET` | `/api/groups/search?q={query}` | Mencari grup publik |
 | `GET` | `/api/groups/{id}` | Detail informasi grup |
 | `GET` | `/api/groups/{id}/members` | Daftar anggota grup & peran |
-| `POST` | `/api/groups/{id}/join` | Bergabung ke grup terbuka |
+| `POST` | `/api/groups/{id}/join` | Bergabung ke grup publik terbuka gratis (menolak grup berbayar / `require_approval`) |
+| `POST` | `/api/groups/{id}/purchase` | Bayar Star untuk masuk grup publik berbayar (langsung atau tahan escrow bila `require_approval=true`) |
+| `GET` / `PATCH` | `/api/groups/{id}/permissions` | Lihat / ubah permission grup induk (`require_approval`, `member_permissions`, `default_admin_permissions`) |
+| `PATCH` | `/api/groups/{id}/members/{uid}/permissions` | Atur / reset override permission per admin (Creator only) |
 | `GET` | `/api/groups/{id}/subgroups` | Daftar forum aktif dan berakhir di grup induk |
 | `POST` | `/api/groups/{id}/subgroups` | Membuat topik forum baru (Admin/Creator only) |
 | `POST` | `/api/groups/{id}/subgroups/{sub_id}/extend` | Perpanjang masa aktif 1-3 hari (pembuat forum berpaket Pro, total maks 30 hari; forum expired tidak bisa) |
 | `POST` | `/api/groups/{id}/subgroups/{sub_id}/expire` | Mengakhiri topik seketika (Admin/Creator grup induk). Respons memuat `memory`: `queued` / `quota_exceeded` / `not_queued` |
 | `GET` | `/api/forums/mine` | Forum yang diikuti user (aktif dan berakhir) beserta `memory_state` |
 | `GET` | `/api/me/entitlement` | Paket, jatah forum aktif, durasi yang diizinkan, dan kuota ringkasan AI milik pemanggil |
-| `POST` | `/api/groups/{sub_id}/join-request` | Mengajukan izin gabung ke forum privat |
+| `POST` / `DELETE` | `/api/groups/{id}/join-request` | Ajukan / batalkan izin gabung (`sub_` forum privat atau `grp_` grup publik `require_approval=true`; DELETE melepas escrow Star bila ada) |
 | `GET` | `/api/groups/{id}/join-requests` | Daftar pengajuan izin (Admin only; `sub_` forum atau `grp_` grup privat) |
 | `POST` | `/api/groups/{id}/join-requests/{req_id}/action` | Setujui / tolak pengajuan izin (`sub_` atau `grp_`) |
 | `GET` / `POST` / `DELETE` | `/api/groups/{grp_id}/invite-link` | Lihat / buat atau reset / matikan tautan undangan grup privat (Admin/Creator) |

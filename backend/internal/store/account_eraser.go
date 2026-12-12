@@ -149,7 +149,43 @@ func (s *SQLAccountEraser) EraseUser(ctx context.Context, userID string) error {
 	}
 	_ = rows.Close()
 
+	starHelper := NewStarStore(s.db, s.driverName, nil)
+	refundEscrowsForQuery := func(whereSQL string, arg string, reason string) error {
+		type er struct {
+			id, groupID, buyerID, itemType, itemID string
+			stars                                  int
+		}
+		rs, qerr := tx.QueryContext(ctx, s.rebind(`SELECT id, group_id, buyer_id, stars, COALESCE(item_type, 'group_access'), COALESCE(item_id, '')
+			FROM star_escrows WHERE `+whereSQL+` AND status = ?`), arg, EscrowStatusHeld)
+		if qerr != nil {
+			return qerr
+		}
+		var list []er
+		for rs.Next() {
+			var r er
+			if serr := rs.Scan(&r.id, &r.groupID, &r.buyerID, &r.stars, &r.itemType, &r.itemID); serr != nil {
+				_ = rs.Close()
+				return serr
+			}
+			list = append(list, r)
+		}
+		_ = rs.Close()
+		if err := rs.Err(); err != nil {
+			return err
+		}
+		for _, r := range list {
+			if _, rerr := starHelper.releaseEscrowRowTx(ctx, tx, r.id, r.groupID, r.buyerID, r.itemType, r.itemID, r.stars, EscrowStatusReleased, "system", reason, now); rerr != nil && rerr != ErrEscrowAlreadyResolved {
+				return rerr
+			}
+		}
+		return nil
+	}
+
 	for _, convID := range ownedConvs {
+		// Selalu refund escrow tertahan pada grup milik pembuat yang menghapus akun (baik dibubarkan maupun diwariskan).
+		if err := refundEscrowsForQuery(`group_id = ?`, convID, "pembuat grup menghapus akun"); err != nil {
+			return fmt.Errorf("gagal mengembalikan escrow grup %s: %w", convID, err)
+		}
 		var heir string
 		err := tx.QueryRowContext(ctx, s.rebind(`SELECT user_id FROM conversation_members
 			WHERE conversation_id = ? AND user_id <> ?
@@ -172,7 +208,10 @@ func (s *SQLAccountEraser) EraseUser(ctx context.Context, userID string) error {
 			if err := exec(`DELETE FROM group_invite_links WHERE conversation_id = ?`, convID); err != nil {
 				return err
 			}
-			// Pengaturan berbayar ikut grup; catatan keuangan (star_ledger, creator_earnings, paid_group_access) dipertahankan (K1).
+			if err := exec(`DELETE FROM group_permissions WHERE group_id = ?`, convID); err != nil {
+				return err
+			}
+			// Pengaturan berbayar ikut grup; catatan keuangan (star_ledger, creator_earnings, paid_group_access, star_escrows) dipertahankan (K1).
 			if err := exec(`DELETE FROM paid_groups WHERE group_id = ?`, convID); err != nil {
 				return err
 			}
@@ -185,6 +224,10 @@ func (s *SQLAccountEraser) EraseUser(ctx context.Context, userID string) error {
 		case err != nil:
 			return fmt.Errorf("gagal mencari pewaris grup: %w", err)
 		default:
+			// Nonaktifkan fitur berbayar saat kepemilikan berpindah ke pewaris agar pembayaran tidak nyasar ke akun terhapus.
+			if err := exec(`UPDATE paid_groups SET enabled = ?, updated_by = 'system', updated_at = ? WHERE group_id = ? AND enabled = ?`, false, now, convID, true); err != nil {
+				return err
+			}
 			if err := exec(`UPDATE conversation_members SET role = 'creator' WHERE conversation_id = ? AND user_id = ?`, convID, heir); err != nil {
 				return err
 			}
@@ -192,6 +235,11 @@ func (s *SQLAccountEraser) EraseUser(ctx context.Context, userID string) error {
 				return err
 			}
 		}
+	}
+
+	// Lepas bersih escrow tertahan milik user sebagai pembeli agar tidak ada baris 'held' yatim.
+	if err := refundEscrowsForQuery(`buyer_id = ?`, userID, "pembeli menghapus akun"); err != nil {
+		return fmt.Errorf("gagal melepaskan escrow pembeli: %w", err)
 	}
 
 	// 2. Pesan yang ditulis user (DM dan grup) beserta pin-nya.

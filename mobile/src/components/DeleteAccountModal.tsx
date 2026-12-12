@@ -56,7 +56,7 @@ export const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({ visible,
     starsApi
       .getWallet(controller.signal)
       .then((w) => {
-        if (!controller.signal.aborted) setStarBalance(w.balance);
+        if (!controller.signal.aborted) setStarBalance(w.balance + (w.held_stars ?? 0));
       })
       .catch(() => {
         // 404 = fitur mati; galat jaringan: tidak menahan penghapusan (server tetap menyimpan catatan transaksi).

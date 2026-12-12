@@ -20,6 +20,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { searchUsers, startDirectChat } from '../api/users';
 import { groupsApi } from '../api/groups';
+import { formatStars } from '../api/stars';
 import { Conversation, GroupDetails, User } from '../api/types';
 import { Avatar } from '../components/Avatar';
 import { GroupPreviewModal } from '../components/GroupPreviewModal';
@@ -317,6 +318,11 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
             <View style={styles.publicBadgeSmall}>
               <IconText style={styles.publicBadgeSmallText}>🌐 Publik</IconText>
             </View>
+            {item.is_paid && (item.price_stars ?? 0) > 0 ? (
+              <View style={styles.publicBadgeSmall}>
+                <IconText style={styles.publicBadgeSmallText}>⭐ {formatStars(item.price_stars!)}</IconText>
+              </View>
+            ) : null}
           </View>
 
           <View style={styles.groupMetaRow}>

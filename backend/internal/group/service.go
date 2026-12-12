@@ -65,6 +65,12 @@ type PaidGroupChecker interface {
 	IsPaidGroup(ctx context.Context, groupID string) (bool, error)
 }
 
+// paidGroupPolicyChecker adalah ekstensi opsional untuk mendukung grup publik berbayar.
+type paidGroupPolicyChecker interface {
+	CanMakePaidGroupPublic(ctx context.Context) (bool, error)
+	ActivePaidGroup(ctx context.Context, groupID string) (*store.PaidGroupInfo, error)
+}
+
 // SetPaidGroupChecker memasang pemeriksa grup berbayar: grup berbayar tidak boleh dijadikan publik (keputusan K3).
 func (s *GroupService) SetPaidGroupChecker(c PaidGroupChecker) { s.paidChecker = c }
 
@@ -202,7 +208,23 @@ func (s *GroupService) GetGroupMembers(ctx context.Context, groupID, currentUser
 }
 
 // JoinPublicGroup menambahkan current user ke dalam grup publik.
+// Menutup celah bypass masuk gratis untuk grup publik berbayar (402 payment_required).
 func (s *GroupService) JoinPublicGroup(ctx context.Context, groupID, currentUserID string) error {
+	if s.paidChecker != nil {
+		if ext, ok := s.paidChecker.(paidGroupPolicyChecker); ok {
+			paid, err := ext.ActivePaidGroup(ctx, groupID)
+			if err != nil {
+				return err
+			}
+			if paid != nil {
+				return store.ErrPaymentRequired
+			}
+		} else if paid, err := s.paidChecker.IsPaidGroup(ctx, groupID); err != nil {
+			return err
+		} else if paid {
+			return store.ErrPaymentRequired
+		}
+	}
 	if err := s.repo.JoinPublicGroup(groupID, currentUserID); err != nil {
 		return err
 	}
@@ -312,12 +334,20 @@ func (s *GroupService) UpdateGroupInfo(ctx context.Context, input UpdateGroupInp
 	}
 
 	if s.paidChecker != nil && input.IsPublic != nil && *input.IsPublic {
-		paid, err := s.paidChecker.IsPaidGroup(ctx, input.ConversationID)
-		if err != nil {
-			return err
+		allowPublic := false
+		if ext, ok := s.paidChecker.(paidGroupPolicyChecker); ok {
+			if can, cerr := ext.CanMakePaidGroupPublic(ctx); cerr == nil {
+				allowPublic = can
+			}
 		}
-		if paid {
-			return store.ErrPaidGroupPublic
+		if !allowPublic {
+			paid, err := s.paidChecker.IsPaidGroup(ctx, input.ConversationID)
+			if err != nil {
+				return err
+			}
+			if paid {
+				return store.ErrPaidGroupPublic
+			}
 		}
 	}
 

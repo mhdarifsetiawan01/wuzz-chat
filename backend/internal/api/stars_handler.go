@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bms-del112/wuzz-chat/internal/auth"
+	"github.com/bms-del112/wuzz-chat/internal/group"
 	"github.com/bms-del112/wuzz-chat/internal/notify"
 	"github.com/bms-del112/wuzz-chat/internal/playbilling"
 	"github.com/bms-del112/wuzz-chat/internal/store"
@@ -31,8 +33,10 @@ type StarsHandler struct {
 	stars      bool
 	paid       bool
 	testGrants bool
-	// onJoined (opsional): menyiarkan anggota baru setelah pembayaran akses (pesan sistem + daftar anggota).
+	// onJoined (opsional): menyiarkan anggota baru setelah pembayaran akses instan (pesan sistem + daftar anggota).
 	onJoined func(groupID, userID string)
+	// onEscrowRequested (opsional): memberi tahu admin grup saat pendaftar baru menitipkan Star di escrow.
+	onEscrowRequested func(ctx context.Context, groupID, userID string, stars int)
 	// play (opsional): pembelian Star lewat Google Play (Tahap 2b). nil = STARS_PLAY_BILLING mati = 404.
 	play *playbilling.Service
 	// notifier (opsional): memberi tahu staf (Telegram) saat ada pendaftar Creator baru.
@@ -52,6 +56,51 @@ func NewStarsHandler(s *store.StarStore, starsEnabled, paidEnabled, testGrants b
 // SetOnJoined memasang penyiar anggota baru.
 func (h *StarsHandler) SetOnJoined(fn func(groupID, userID string)) { h.onJoined = fn }
 
+// SetOnEscrowRequested memasang pemberi tahu admin untuk permohonan gabung ber-escrow.
+func (h *StarsHandler) SetOnEscrowRequested(fn func(ctx context.Context, groupID, userID string, stars int)) {
+	h.onEscrowRequested = fn
+}
+
+// EnrichPublicSearch mengisi is_paid dan price_stars pada hasil pencarian grup publik dalam 1 batch query (zero N+1).
+func (h *StarsHandler) EnrichPublicSearch(ctx context.Context, groups []group.GroupDetails) {
+	if !h.PaidGroupsEnabled() || len(groups) == 0 {
+		return
+	}
+	ids := make([]string, len(groups))
+	for i := range groups {
+		ids[i] = groups[i].ID
+	}
+	prices, err := h.store.ActivePaidPrices(ctx, ids)
+	if err != nil {
+		return
+	}
+	for i := range groups {
+		if price, ok := prices[groups[i].ID]; ok {
+			groups[i].IsPaid = true
+			groups[i].PriceStars = price
+		}
+	}
+}
+
+// EnrichGroupDetails mengisi is_paid, price_stars, dan saldo pemanggil pada pratinjau/detail grup induk.
+func (h *StarsHandler) EnrichGroupDetails(ctx context.Context, g *store.GroupDetails, userID string) {
+	if !h.PaidGroupsEnabled() || g == nil || g.ParentID != "" {
+		return
+	}
+	paid, err := h.store.ActivePaidGroup(ctx, g.ID)
+	if err != nil || paid == nil {
+		return
+	}
+	g.IsPaid = true
+	g.PriceStars = paid.PriceStars
+	if g.MyRole == "" && userID != "" {
+		if w, werr := h.store.Wallet(ctx, g.TenantID, userID); werr == nil && w != nil {
+			b := w.Balance
+			g.MyBalance = &b
+		}
+	}
+}
+
 // PaidGroupsEnabled dipakai GroupHandler untuk merutekan /paid dan /purchase.
 func (h *StarsHandler) PaidGroupsEnabled() bool { return h != nil && h.paid }
 
@@ -66,6 +115,18 @@ func writeStarError(w http.ResponseWriter, err error) {
 		writeInviteJSON(w, http.StatusBadRequest, e{"error": "Header Idempotency-Key wajib diisi", "code": "idempotency_key_required"})
 	case errors.Is(err, store.ErrNotPaidCreator):
 		writeInviteJSON(w, http.StatusForbidden, e{"error": "Akun Anda belum terdaftar sebagai mitra kreator", "code": "not_paid_creator"})
+	case errors.Is(err, store.ErrCreatorBlocked):
+		writeInviteJSON(w, http.StatusForbidden, e{"error": "Fitur grup berbayar diblokir pada akun ini", "code": "creator_blocked"})
+	case errors.Is(err, store.ErrCreatorNotEligible):
+		writeInviteJSON(w, http.StatusForbidden, e{"error": err.Error(), "code": "creator_not_eligible"})
+	case errors.Is(err, store.ErrPublicPaidDisabled):
+		writeInviteJSON(w, http.StatusNotFound, e{"error": "Grup publik berbayar belum aktif", "code": "public_paid_disabled"})
+	case errors.Is(err, store.ErrEscrowNotFound):
+		writeInviteJSON(w, http.StatusNotFound, e{"error": "Escrow Star tidak ditemukan", "code": "escrow_not_found"})
+	case errors.Is(err, store.ErrEscrowAlreadyResolved):
+		writeInviteJSON(w, http.StatusConflict, e{"error": "Escrow Star sudah diselesaikan", "code": "escrow_already_resolved"})
+	case errors.Is(err, store.ErrApprovalRequired):
+		writeInviteJSON(w, http.StatusForbidden, e{"error": "Grup ini memerlukan persetujuan admin", "code": "approval_required"})
 	case errors.Is(err, store.ErrNotGroupCreator):
 		writeInviteJSON(w, http.StatusForbidden, e{"error": "Hanya pembuat grup yang dapat mengatur harga", "code": "not_group_creator"})
 	case errors.Is(err, store.ErrPaidGroupNotPrivate):
@@ -194,12 +255,22 @@ func (h *StarsHandler) HandleMe(w http.ResponseWriter, r *http.Request) {
 			writeStarError(w, err)
 			return
 		}
+		el, err := h.store.CheckCreatorEligibility(r.Context(), c.TenantID, c.UserID)
+		if err != nil {
+			writeStarError(w, err)
+			return
+		}
 		groups, err := h.store.StarsReceived(r.Context(), c.TenantID, c.UserID)
 		if err != nil {
 			writeStarError(w, err)
 			return
 		}
-		writeInviteJSON(w, http.StatusOK, map[string]any{"is_creator": isCreator, "groups": groups})
+		writeInviteJSON(w, http.StatusOK, map[string]any{
+			"is_creator":            isCreator || el.Eligible,
+			"open_creators_enabled": el.OpenCreatorsMode,
+			"eligibility":           el,
+			"groups":                groups,
+		})
 	default:
 		http.NotFound(w, r)
 	}
@@ -291,13 +362,25 @@ func (h *StarsHandler) HandleGroupPaid(w http.ResponseWriter, r *http.Request, c
 			writeStarError(w, err)
 			return
 		}
+		el, err := h.store.CheckCreatorEligibility(r.Context(), c.TenantID, c.UserID)
+		if err != nil {
+			writeStarError(w, err)
+			return
+		}
 		st, err := h.store.GetSettings(r.Context())
 		if err != nil {
 			writeStarError(w, err)
 			return
 		}
+		escCount, _ := h.store.ActiveEscrowCountForGroup(r.Context(), groupID)
 		writeInviteJSON(w, http.StatusOK, map[string]any{
-			"paid": info, "is_creator": isCreator, "price_min": st.GroupPriceMin, "price_max": st.GroupPriceMax,
+			"paid":                info,
+			"is_creator":          isCreator || el.Eligible,
+			"eligibility":         el,
+			"price_min":           st.GroupPriceMin,
+			"price_max":           el.PriceMax,
+			"global_price_max":    st.GroupPriceMax,
+			"active_escrow_count": escCount,
 		})
 	case http.MethodPut:
 		var req struct {
@@ -333,10 +416,38 @@ func (h *StarsHandler) HandlePurchase(w http.ResponseWriter, r *http.Request, c 
 		writeStarError(w, err)
 		return
 	}
-	if !res.AlreadyPaid && h.onJoined != nil {
-		h.onJoined(res.GroupID, c.UserID)
-	}
+	h.notifyPurchaseResult(r.Context(), c.UserID, res)
 	writeInviteJSON(w, http.StatusOK, res)
+}
+
+// HandlePublicPurchase melayani POST /api/groups/{grp_id}/purchase (dipanggil GroupHandler).
+func (h *StarsHandler) HandlePublicPurchase(w http.ResponseWriter, r *http.Request, c *auth.UserClaims, groupID string) {
+	var req struct {
+		ExpectedPrice int `json:"expected_price"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil {
+		writeInviteJSON(w, http.StatusBadRequest, map[string]string{"error": "Payload tidak valid"})
+		return
+	}
+	res, err := h.store.PurchasePublicGroup(r.Context(), groupID, c.UserID, req.ExpectedPrice, r.Header.Get("Idempotency-Key"))
+	if err != nil {
+		writeStarError(w, err)
+		return
+	}
+	h.notifyPurchaseResult(r.Context(), c.UserID, res)
+	writeInviteJSON(w, http.StatusOK, res)
+}
+
+func (h *StarsHandler) notifyPurchaseResult(ctx context.Context, userID string, res *store.PurchaseResult) {
+	if res == nil {
+		return
+	}
+	if res.Status == store.InviteStatusMember && !res.AlreadyPaid && h.onJoined != nil {
+		h.onJoined(res.GroupID, userID)
+	}
+	if res.Status == store.InviteStatusPending && res.CreatedRequest && h.onEscrowRequested != nil {
+		h.onEscrowRequested(ctx, res.GroupID, userID, res.StarsPaid)
+	}
 }
 
 // ── Admin ─────────────────────────────────────────────────────────────────────
@@ -505,6 +616,82 @@ func (h *StarsHandler) HandleAdmin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeInviteJSON(w, http.StatusOK, map[string]any{"user_id": uid, "balance": bal})
+	case len(parts) == 2 && parts[0] == "creators" && parts[1] == "block" && r.Method == http.MethodPost:
+		var req struct {
+			User    string `json:"user"`
+			Blocked bool   `json:"blocked"`
+			Reason  string `json:"reason"`
+		}
+		if !decode(&req) {
+			return
+		}
+		uid, err := h.store.ResolveUserRef(ctx, req.User)
+		var refunded int
+		if err == nil {
+			refunded, err = h.store.SetCreatorBlocked(ctx, c.TenantID, c.UserID, uid, req.Blocked, req.Reason)
+		}
+		if err != nil {
+			writeStarError(w, err)
+			return
+		}
+		writeInviteJSON(w, http.StatusOK, map[string]any{"user_id": uid, "blocked": req.Blocked, "refunded_escrows": refunded})
+	case len(parts) == 2 && parts[0] == "creators" && parts[1] == "kyc" && r.Method == http.MethodPost:
+		var req struct {
+			User     string `json:"user"`
+			Verified bool   `json:"verified"`
+			Note     string `json:"note"`
+		}
+		if !decode(&req) {
+			return
+		}
+		uid, err := h.store.ResolveUserRef(ctx, req.User)
+		if err == nil {
+			err = h.store.SetCreatorKYC(ctx, c.TenantID, c.UserID, uid, req.Verified, req.Note)
+		}
+		if err != nil {
+			writeStarError(w, err)
+			return
+		}
+		writeInviteJSON(w, http.StatusOK, map[string]any{"user_id": uid, "kyc_verified": req.Verified})
+	case len(parts) == 2 && parts[0] == "creators" && parts[1] == "overrides" && r.Method == http.MethodPost:
+		var req struct {
+			User              string `json:"user"`
+			CustomPriceMax    *int   `json:"custom_price_max"`
+			CustomPlatformPct *int   `json:"custom_platform_pct"`
+			Note              string `json:"note"`
+		}
+		if !decode(&req) {
+			return
+		}
+		uid, err := h.store.ResolveUserRef(ctx, req.User)
+		if err == nil {
+			err = h.store.SetCreatorOverrides(ctx, c.TenantID, c.UserID, uid, req.CustomPriceMax, req.CustomPlatformPct, req.Note)
+		}
+		if err != nil {
+			writeStarError(w, err)
+			return
+		}
+		writeInviteJSON(w, http.StatusOK, map[string]any{"user_id": uid})
+	case len(parts) == 1 && parts[0] == "disputes" && r.Method == http.MethodGet:
+		list, err := h.store.ListDisputedEarnings(ctx, c.TenantID, 100)
+		if err != nil {
+			writeStarError(w, err)
+			return
+		}
+		writeInviteJSON(w, http.StatusOK, map[string]any{"disputes": list})
+	case len(parts) == 3 && parts[0] == "disputes" && parts[2] == "resolve" && r.Method == http.MethodPost:
+		var req struct {
+			Action string `json:"action"`
+			Reason string `json:"reason"`
+		}
+		if !decode(&req) {
+			return
+		}
+		if err := h.store.ResolveDisputedEarning(ctx, c.TenantID, c.UserID, parts[1], req.Action, req.Reason); err != nil {
+			writeStarError(w, err)
+			return
+		}
+		writeInviteJSON(w, http.StatusOK, map[string]any{"resolved": true})
 	case len(parts) == 1 && parts[0] == "refund" && r.Method == http.MethodPost:
 		var req struct {
 			SpendID string `json:"spend_id"`

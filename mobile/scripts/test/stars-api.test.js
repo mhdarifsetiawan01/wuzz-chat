@@ -34,11 +34,21 @@ const stars = loadFresh(['api/stars.ts']).stars;
 
   // Dompet: jawaban tanpa history tetap aman dirender.
   nextResponse = { balance: 7 };
-  assert.deepEqual(await stars.starsApi.getWallet(), { balance: 7, debt: 0, history: [] });
+  assert.deepEqual(await stars.starsApi.getWallet(), { balance: 7, debt: 0, held_stars: 0, escrows: [], history: [] });
   assert.equal(calls[1].path, '/api/me/stars');
 
   nextResponse = {};
-  assert.deepEqual(await stars.starsApi.getReceived(), { is_creator: false, groups: [] });
+  assert.deepEqual(await stars.starsApi.getReceived(), { is_creator: false, open_creators_enabled: false, eligibility: undefined, groups: [] });
+
+  // Bayar grup publik berbayar (instan & escrow).
+  nextResponse = { group_id: 'grp_pub', status: 'pending', stars_paid: 50, balance: 100, escrow_id: 'esc_1' };
+  const pubRes = await stars.starsApi.purchasePublicGroup('grp_pub', 50, 'pub-key-1', controller.signal);
+  assert.equal(pubRes.status, 'pending');
+  assert.equal(pubRes.escrow_id, 'esc_1');
+  const pubCall = calls[calls.length - 1];
+  assert.equal(pubCall.path, '/api/groups/grp_pub/purchase');
+  assert.equal(pubCall.headers['Idempotency-Key'], 'pub-key-1');
+  assert.deepEqual(JSON.parse(pubCall.body), { expected_price: 50 });
 
   // Tahap 2b: paket dan pembelian Play.
   nextResponse = { packages: [{ product_id: 'star_50', stars: 50 }], account_id: 'abc' };
@@ -79,7 +89,7 @@ const stars = loadFresh(['api/stars.ts']).stars;
   assert.equal(stars.formatStars(5000), '5.000 Star');
 
   // Label riwayat netral (tanpa "pendapatan/tarik/cairkan").
-  for (const kind of ['spend', 'refund', 'test_grant', 'adjustment', 'purchase', 'reversal', 'debt_repay', 'lain']) {
+  for (const kind of ['spend', 'escrow_hold', 'escrow_refund', 'refund', 'test_grant', 'adjustment', 'purchase', 'reversal', 'debt_repay', 'lain']) {
     const label = stars.starKindLabel(kind);
     assert.ok(label.length > 0);
     assert.doesNotMatch(label, /pendapatan|tarik|cair/i);

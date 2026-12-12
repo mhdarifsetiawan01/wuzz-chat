@@ -140,8 +140,18 @@ func (s *SQLMessageStore) autoMigrate() error {
 			conversation_id VARCHAR(128) NOT NULL,
 			user_id VARCHAR(64) NOT NULL,
 			role VARCHAR(32) NOT NULL DEFAULT 'member',
+			admin_permissions TEXT DEFAULT NULL,
 			joined_at TIMESTAMP NOT NULL,
 			PRIMARY KEY (conversation_id, user_id)
+		);`,
+		// Kebijakan izin grup induk (grp_): require_approval, izin anggota, & izin bawaan admin.
+		`CREATE TABLE IF NOT EXISTS group_permissions (
+			group_id VARCHAR(128) PRIMARY KEY,
+			require_approval BOOLEAN NOT NULL DEFAULT FALSE,
+			member_permissions TEXT NOT NULL DEFAULT '{}',
+			default_admin_permissions TEXT NOT NULL DEFAULT '{}',
+			updated_by VARCHAR(64) NOT NULL DEFAULT '',
+			updated_at TIMESTAMP NOT NULL
 		);`,
 		// Tabel Messages
 		`CREATE TABLE IF NOT EXISTS messages (
@@ -526,9 +536,11 @@ func (s *SQLMessageStore) autoMigrate() error {
 			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
 			user_id VARCHAR(64) NOT NULL,
 			delta INTEGER NOT NULL,
-			kind VARCHAR(16) NOT NULL,
+			kind VARCHAR(24) NOT NULL,
 			idempotency_key VARCHAR(200) NOT NULL,
 			group_id VARCHAR(128) NOT NULL DEFAULT '',
+			item_type VARCHAR(32) NOT NULL DEFAULT '',
+			item_id VARCHAR(128) NOT NULL DEFAULT '',
 			ref_id VARCHAR(64) NOT NULL DEFAULT '',
 			reason TEXT NOT NULL DEFAULT '',
 			created_by VARCHAR(64) NOT NULL DEFAULT '',
@@ -541,6 +553,8 @@ func (s *SQLMessageStore) autoMigrate() error {
 			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
 			creator_id VARCHAR(64) NOT NULL,
 			group_id VARCHAR(128) NOT NULL,
+			item_type VARCHAR(32) NOT NULL DEFAULT 'group_access',
+			item_id VARCHAR(128) NOT NULL DEFAULT '',
 			buyer_id VARCHAR(64) NOT NULL,
 			ledger_id VARCHAR(64) NOT NULL,
 			stars INTEGER NOT NULL,
@@ -551,16 +565,22 @@ func (s *SQLMessageStore) autoMigrate() error {
 			store_fee_pct INTEGER NOT NULL,
 			platform_pct INTEGER NOT NULL,
 			status VARCHAR(16) NOT NULL DEFAULT 'pending',
+			dispute_reason TEXT NOT NULL DEFAULT '',
 			available_at TIMESTAMP NOT NULL,
 			reversed_at TIMESTAMP DEFAULT NULL,
 			created_at TIMESTAMP NOT NULL
 		);`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_creator_earnings_ledger ON creator_earnings(ledger_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_creator_earnings_creator ON creator_earnings(tenant_id, creator_id, created_at);`,
+		`CREATE INDEX IF NOT EXISTS idx_creator_earnings_buyer_status ON creator_earnings(buyer_id, status, created_at);`,
+		`CREATE INDEX IF NOT EXISTS idx_creator_earnings_item ON creator_earnings(item_type, item_id);`,
 		`CREATE TABLE IF NOT EXISTS paid_group_creators (
 			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
 			user_id VARCHAR(64) NOT NULL,
 			status VARCHAR(16) NOT NULL DEFAULT 'active',
+			kyc_verified BOOLEAN NOT NULL DEFAULT FALSE,
+			custom_price_max INTEGER DEFAULT NULL,
+			custom_platform_pct INTEGER DEFAULT NULL,
 			granted_by VARCHAR(64) NOT NULL DEFAULT '',
 			revoked_by VARCHAR(64) NOT NULL DEFAULT '',
 			note TEXT NOT NULL DEFAULT '',
@@ -595,6 +615,38 @@ func (s *SQLMessageStore) autoMigrate() error {
 			updated_at TIMESTAMP NOT NULL
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_paid_groups_creator ON paid_groups(creator_id);`,
+		`CREATE INDEX IF NOT EXISTS idx_paid_groups_enabled ON paid_groups(enabled, group_id);`,
+		// Escrow Star: menahan Star sementara untuk grup berbayar ber-approval (dan siap untuk item_type lain).
+		`CREATE TABLE IF NOT EXISTS star_escrows (
+			id VARCHAR(64) PRIMARY KEY,
+			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
+			item_type VARCHAR(32) NOT NULL DEFAULT 'group_access',
+			item_id VARCHAR(128) NOT NULL DEFAULT '',
+			group_id VARCHAR(128) NOT NULL DEFAULT '',
+			creator_id VARCHAR(64) NOT NULL,
+			buyer_id VARCHAR(64) NOT NULL,
+			join_request_id VARCHAR(64) NOT NULL DEFAULT '',
+			stars INTEGER NOT NULL CHECK (stars > 0),
+			hold_ledger_id VARCHAR(64) NOT NULL,
+			refund_ledger_id VARCHAR(64) NOT NULL DEFAULT '',
+			earning_id VARCHAR(64) NOT NULL DEFAULT '',
+			status VARCHAR(24) NOT NULL DEFAULT 'held',
+			star_value_minor BIGINT NOT NULL,
+			store_fee_pct INTEGER NOT NULL,
+			platform_pct INTEGER NOT NULL,
+			currency VARCHAR(3) NOT NULL,
+			expires_at TIMESTAMP NOT NULL,
+			resolved_at TIMESTAMP DEFAULT NULL,
+			resolved_by VARCHAR(64) NOT NULL DEFAULT '',
+			resolve_reason TEXT NOT NULL DEFAULT '',
+			created_at TIMESTAMP NOT NULL
+		);`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_star_escrows_active_buyer ON star_escrows(group_id, buyer_id) WHERE status = 'held';`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_star_escrows_hold_ledger ON star_escrows(hold_ledger_id);`,
+		`CREATE INDEX IF NOT EXISTS idx_star_escrows_expiry ON star_escrows(status, expires_at);`,
+		`CREATE INDEX IF NOT EXISTS idx_star_escrows_join_req ON star_escrows(join_request_id);`,
+		`CREATE INDEX IF NOT EXISTS idx_star_escrows_buyer_status ON star_escrows(buyer_id, status);`,
+		`CREATE INDEX IF NOT EXISTS idx_star_escrows_item ON star_escrows(item_type, item_id);`,
 		`CREATE TABLE IF NOT EXISTS paid_group_access (
 			ledger_id VARCHAR(64) PRIMARY KEY,
 			group_id VARCHAR(128) NOT NULL,
@@ -834,6 +886,20 @@ func (s *SQLMessageStore) autoMigrate() error {
 		_, _ = s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_canonical_connection ON user_connections (tenant_id, LEAST(requester_id, receiver_id), GREATEST(requester_id, receiver_id));`)
 		// Wuzz Grid: sembunyikan hasil dari papan teman dan grup (tabel game_settings sudah ada di produksi sejak 25 Okt 2026).
 		_, _ = s.db.Exec(`ALTER TABLE game_settings ADD COLUMN IF NOT EXISTS hide_from_social BOOLEAN NOT NULL DEFAULT FALSE;`)
+		// Grup berbayar terbuka, permission grup, escrow Star, & generalisasi multi-item (non-destruktif).
+		_, _ = s.db.Exec(`ALTER TABLE conversation_members ADD COLUMN IF NOT EXISTS admin_permissions TEXT DEFAULT NULL;`)
+		_, _ = s.db.Exec(`ALTER TABLE star_ledger ALTER COLUMN kind TYPE VARCHAR(24);`)
+		_, _ = s.db.Exec(`ALTER TABLE star_ledger ADD COLUMN IF NOT EXISTS item_type VARCHAR(32) NOT NULL DEFAULT '';`)
+		_, _ = s.db.Exec(`ALTER TABLE star_ledger ADD COLUMN IF NOT EXISTS item_id VARCHAR(128) NOT NULL DEFAULT '';`)
+		_, _ = s.db.Exec(`ALTER TABLE creator_earnings ADD COLUMN IF NOT EXISTS item_type VARCHAR(32) NOT NULL DEFAULT 'group_access';`)
+		_, _ = s.db.Exec(`ALTER TABLE creator_earnings ADD COLUMN IF NOT EXISTS item_id VARCHAR(128) NOT NULL DEFAULT '';`)
+		_, _ = s.db.Exec(`ALTER TABLE creator_earnings ADD COLUMN IF NOT EXISTS dispute_reason TEXT NOT NULL DEFAULT '';`)
+		_, _ = s.db.Exec(`ALTER TABLE paid_group_creators ADD COLUMN IF NOT EXISTS kyc_verified BOOLEAN NOT NULL DEFAULT FALSE;`)
+		_, _ = s.db.Exec(`ALTER TABLE paid_group_creators ADD COLUMN IF NOT EXISTS custom_price_max INTEGER DEFAULT NULL;`)
+		_, _ = s.db.Exec(`ALTER TABLE paid_group_creators ADD COLUMN IF NOT EXISTS custom_platform_pct INTEGER DEFAULT NULL;`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_creator_earnings_buyer_status ON creator_earnings(buyer_id, status, created_at);`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_creator_earnings_item ON creator_earnings(item_type, item_id);`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_paid_groups_enabled ON paid_groups(enabled, group_id);`)
 	} else {
 		// SQLite ALTER TABLE ADD COLUMN
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN status_message VARCHAR(255) DEFAULT 'Tersedia untuk mengobrol';`)
@@ -918,6 +984,19 @@ func (s *SQLMessageStore) autoMigrate() error {
 		// Auto-migration Milestone M-Mobile-10: User Connections & Private Profile (SQLite)
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN is_private_account BOOLEAN DEFAULT 0;`)
 		_, _ = s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_canonical_connection ON user_connections (tenant_id, MIN(requester_id, receiver_id), MAX(requester_id, receiver_id));`)
+		// Grup berbayar terbuka, permission grup, escrow Star, & generalisasi multi-item (SQLite).
+		_, _ = s.db.Exec(`ALTER TABLE conversation_members ADD COLUMN admin_permissions TEXT DEFAULT NULL;`)
+		_, _ = s.db.Exec(`ALTER TABLE star_ledger ADD COLUMN item_type VARCHAR(32) NOT NULL DEFAULT '';`)
+		_, _ = s.db.Exec(`ALTER TABLE star_ledger ADD COLUMN item_id VARCHAR(128) NOT NULL DEFAULT '';`)
+		_, _ = s.db.Exec(`ALTER TABLE creator_earnings ADD COLUMN item_type VARCHAR(32) NOT NULL DEFAULT 'group_access';`)
+		_, _ = s.db.Exec(`ALTER TABLE creator_earnings ADD COLUMN item_id VARCHAR(128) NOT NULL DEFAULT '';`)
+		_, _ = s.db.Exec(`ALTER TABLE creator_earnings ADD COLUMN dispute_reason TEXT NOT NULL DEFAULT '';`)
+		_, _ = s.db.Exec(`ALTER TABLE paid_group_creators ADD COLUMN kyc_verified BOOLEAN NOT NULL DEFAULT 0;`)
+		_, _ = s.db.Exec(`ALTER TABLE paid_group_creators ADD COLUMN custom_price_max INTEGER DEFAULT NULL;`)
+		_, _ = s.db.Exec(`ALTER TABLE paid_group_creators ADD COLUMN custom_platform_pct INTEGER DEFAULT NULL;`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_creator_earnings_buyer_status ON creator_earnings(buyer_id, status, created_at);`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_creator_earnings_item ON creator_earnings(item_type, item_id);`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_paid_groups_enabled ON paid_groups(enabled, group_id);`)
 		_, _ = s.db.Exec(`ALTER TABLE game_settings ADD COLUMN hide_from_social BOOLEAN NOT NULL DEFAULT 0;`)
 	}
 
@@ -925,9 +1004,25 @@ func (s *SQLMessageStore) autoMigrate() error {
 	if err := s.seedDefaultTenant(); err != nil {
 		return fmt.Errorf("seeder default tenant gagal: %w", err)
 	}
+	// Backfill sekali jalan: mitra aktif lama ditandai kyc_verified=true (tidak menimpa perubahan admin sesudahnya).
+	s.backfillStarCommerceOnce()
 
 	log.Printf("🛠️ [Auto-Migration] Tabel 'users' (dengan tenant_id & is_verified), 'tenants', 'tenant_api_keys', 'conversations', 'conversation_members', dan 'messages' berhasil dipastikan ada!")
 	return nil
+}
+
+func (s *SQLMessageStore) backfillStarCommerceOnce() {
+	const markerKey = "_migration_kyc_backfill_v1"
+	var existing string
+	qCheck := rebindQuery(s.driverName, `SELECT setting_value FROM star_settings WHERE tenant_id = ? AND setting_key = ?`)
+	if err := s.db.QueryRow(qCheck, "default", markerKey).Scan(&existing); err == nil && existing != "" {
+		return
+	}
+	now := time.Now().UTC()
+	_, _ = s.db.Exec(rebindQuery(s.driverName, `UPDATE paid_group_creators SET kyc_verified = ? WHERE status = 'active' AND kyc_verified = ?`), true, false)
+	_, _ = s.db.Exec(rebindQuery(s.driverName, `UPDATE creator_earnings SET item_id = group_id WHERE COALESCE(item_id, '') = '' AND COALESCE(group_id, '') <> ''`))
+	_, _ = s.db.Exec(rebindQuery(s.driverName, `INSERT INTO star_settings (tenant_id, setting_key, setting_value, updated_by, updated_at)
+		VALUES (?, ?, ?, 'system', ?) ON CONFLICT (tenant_id, setting_key) DO NOTHING`), "default", markerKey, "1", now)
 }
 
 // seedDefaultTenant memastikan record tenant 'default' otomatis tersedia di database.

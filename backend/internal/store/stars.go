@@ -23,18 +23,35 @@ import (
 // Star hanya bisa dibelanjakan di aplikasi; tidak ada transfer antarpengguna maupun penarikan (kebijakan Play).
 
 const (
-	StarKindPurchase   = "purchase" // Tahap 2b (Play Billing)
-	StarKindSpend      = "spend"
-	StarKindRefund     = "refund"
-	StarKindTestGrant  = "test_grant"
-	StarKindAdjustment = "adjustment"
+	StarKindPurchase     = "purchase" // Tahap 2b (Play Billing)
+	StarKindSpend        = "spend"
+	StarKindRefund       = "refund"
+	StarKindTestGrant    = "test_grant"
+	StarKindAdjustment   = "adjustment"
+	StarKindEscrowHold   = "escrow_hold"
+	StarKindEscrowRefund = "escrow_refund"
 
 	EarningPending  = "pending"
+	EarningDisputed = "disputed"
 	EarningReversed = "reversed"
 	EarningPaid     = "paid" // Tahap 3
 
-	// Mode tautan undangan grup berbayar (lihat InviteModeApproval).
-	InviteModePaid = "paid"
+	CreatorStatusActive  = "active"
+	CreatorStatusRevoked = "revoked"
+	CreatorStatusBlocked = "blocked"
+
+	StarItemGroupAccess = "group_access"
+
+	EscrowStatusHeld         = "held"
+	EscrowStatusCaptured     = "captured"
+	EscrowStatusReleased     = "released"
+	EscrowStatusExpired      = "expired"
+	EscrowStatusVoidedCancel = "voided_cancel"
+
+	// Mode tautan undangan grup privat (lihat InviteModeApproval).
+	InviteModeDirect       = "direct"
+	InviteModePaid         = "paid"
+	InviteModePaidApproval = "paid_approval"
 
 	starTenantDefault  = "default"
 	starTestGrantMax   = 10000
@@ -47,6 +64,9 @@ var (
 	ErrInsufficientStars     = errors.New("saldo Star tidak cukup")
 	ErrPriceChanged          = errors.New("harga grup berubah")
 	ErrNotPaidCreator        = errors.New("akun belum terdaftar sebagai mitra kreator")
+	ErrCreatorBlocked        = errors.New("fitur grup berbayar diblokir pada akun ini")
+	ErrCreatorNotEligible    = errors.New("akun belum memenuhi syarat untuk mengaktifkan grup berbayar")
+	ErrPublicPaidDisabled    = errors.New("grup publik berbayar belum diaktifkan")
 	ErrPaidPriceOutOfRange   = errors.New("harga di luar rentang yang diizinkan")
 	ErrPaidGroupNotPrivate   = errors.New("grup berbayar harus privat")
 	ErrPaidGroupPublic       = errors.New("nonaktifkan grup berbayar sebelum menjadikan grup publik")
@@ -58,30 +78,51 @@ var (
 	ErrStarReasonRequired    = errors.New("alasan wajib diisi")
 	ErrStarSettingsInvalid   = errors.New("pengaturan Star tidak valid")
 	ErrIdempotencyKeyMissing = errors.New("Idempotency-Key wajib diisi")
+	ErrEscrowNotFound        = errors.New("escrow Star tidak ditemukan")
+	ErrEscrowAlreadyResolved = errors.New("escrow Star sudah diselesaikan")
 )
 
-// StarSettings adalah angka yang bisa diubah tanpa deploy (tabel star_settings). Nilai bawaan = angka sementara
-// (keputusan pengguna 14 Nov 2026) sampai Tahap 0 selesai.
+// StarSettings adalah angka yang bisa diubah tanpa deploy (tabel star_settings).
 type StarSettings struct {
-	StarValueMinor int64  `json:"star_value_minor"`
-	Currency       string `json:"currency"`
-	Packages       []int  `json:"packages"`
-	GroupPriceMin  int    `json:"group_price_min"`
-	GroupPriceMax  int    `json:"group_price_max"`
-	StoreFeePct    int    `json:"store_fee_pct"`
-	PlatformPct    int    `json:"platform_pct"`
-	HoldDays       int    `json:"hold_days"`
+	StarValueMinor          int64  `json:"star_value_minor"`
+	Currency                string `json:"currency"`
+	Packages                []int  `json:"packages"`
+	GroupPriceMin           int    `json:"group_price_min"`
+	GroupPriceMax           int    `json:"group_price_max"`
+	StoreFeePct             int    `json:"store_fee_pct"`
+	PlatformPct             int    `json:"platform_pct"`
+	HoldDays                int    `json:"hold_days"`
+	OpenCreatorsEnabled     bool   `json:"open_creators_enabled"`
+	PublicPaidGroupsEnabled bool   `json:"public_paid_groups_enabled"`
+	CreatorMinAccountDays   int    `json:"creator_min_account_days"`
+	UnverifiedPriceMax      int    `json:"unverified_price_max"`
+	EscrowExpireDays        int    `json:"escrow_expire_days"`
+	AutoKickOnVoid          bool   `json:"auto_kick_on_void"`
 }
 
 func DefaultStarSettings() StarSettings {
-	return StarSettings{StarValueMinor: 100, Currency: starDefaultCurrent, Packages: []int{50, 100, 500},
-		GroupPriceMin: 10, GroupPriceMax: 5000, StoreFeePct: 15, PlatformPct: 20, HoldDays: 14}
+	return StarSettings{
+		StarValueMinor: 100, Currency: starDefaultCurrent, Packages: []int{50, 100, 500},
+		GroupPriceMin: 10, GroupPriceMax: 5000, StoreFeePct: 15, PlatformPct: 20, HoldDays: 14,
+		OpenCreatorsEnabled: false, PublicPaidGroupsEnabled: false,
+		CreatorMinAccountDays: 7, UnverifiedPriceMax: 100, EscrowExpireDays: 7, AutoKickOnVoid: true,
+	}
+}
+
+func (s *StarSettings) normalize() {
+	if s.EscrowExpireDays == 0 {
+		s.EscrowExpireDays = 7
+	}
 }
 
 func (s StarSettings) validate() error {
+	s.normalize()
 	if s.StarValueMinor <= 0 || len(s.Currency) != 3 || s.GroupPriceMin < 1 || s.GroupPriceMax < s.GroupPriceMin ||
 		s.GroupPriceMax > 1_000_000 || s.StoreFeePct < 0 || s.StoreFeePct > 50 || s.PlatformPct < 0 || s.PlatformPct > 90 ||
-		s.HoldDays < 0 || s.HoldDays > 365 || len(s.Packages) == 0 || len(s.Packages) > 10 {
+		s.HoldDays < 0 || s.HoldDays > 365 || len(s.Packages) == 0 || len(s.Packages) > 10 ||
+		s.CreatorMinAccountDays < 0 || s.CreatorMinAccountDays > 365 ||
+		s.UnverifiedPriceMax < 0 || s.UnverifiedPriceMax > 1_000_000 ||
+		s.EscrowExpireDays < 1 || s.EscrowExpireDays > 30 {
 		return ErrStarSettingsInvalid
 	}
 	for _, p := range s.Packages {
@@ -95,8 +136,16 @@ func (s StarSettings) validate() error {
 // CreatorShareMinor menghitung bagian kreator dalam satuan minor: harga × nilai Star, dipotong biaya toko lalu bagian
 // platform, dibulatkan ke bawah.
 func (s StarSettings) CreatorShareMinor(stars int) (gross, share int64) {
+	return s.CreatorShareMinorWithPct(stars, s.PlatformPct)
+}
+
+// CreatorShareMinorWithPct menghitung bagian kreator dengan override persen platform tertentu.
+func (s StarSettings) CreatorShareMinorWithPct(stars, platformPct int) (gross, share int64) {
+	if platformPct < 0 || platformPct > 90 {
+		platformPct = s.PlatformPct
+	}
 	gross = int64(stars) * s.StarValueMinor
-	share = gross * int64(100-s.StoreFeePct) * int64(100-s.PlatformPct) / 10000
+	share = gross * int64(100-s.StoreFeePct) * int64(100-platformPct) / 10000
 	return gross, share
 }
 
@@ -106,17 +155,33 @@ type StarLedgerEntry struct {
 	Kind       string    `json:"kind"`
 	GroupID    string    `json:"group_id,omitempty"`
 	GroupTitle string    `json:"group_title,omitempty"`
+	ItemType   string    `json:"item_type,omitempty"`
+	ItemID     string    `json:"item_id,omitempty"`
 	RefID      string    `json:"ref_id,omitempty"`
 	Reason     string    `json:"reason,omitempty"`
 	CreatedBy  string    `json:"created_by,omitempty"`
 	CreatedAt  time.Time `json:"created_at"`
 }
 
+// StarEscrowItem merangkum satu escrow aktif (ditahan sementara menunggu persetujuan admin).
+type StarEscrowItem struct {
+	ID            string    `json:"id"`
+	GroupID       string    `json:"group_id"`
+	GroupTitle    string    `json:"group_title"`
+	JoinRequestID string    `json:"join_request_id"`
+	Stars         int       `json:"stars"`
+	Status        string    `json:"status"`
+	ExpiresAt     time.Time `json:"expires_at"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
 type StarWallet struct {
-	Balance int `json:"balance"`
+	Balance   int `json:"balance"`
 	// Debt: utang Star dari pembelian Play yang dibatalkan (0 bila tidak ada). Selama > 0 belanja Star ditolak.
-	Debt    int               `json:"debt"`
-	History []StarLedgerEntry `json:"history"`
+	Debt      int               `json:"debt"`
+	HeldStars int               `json:"held_stars"`
+	Escrows   []StarEscrowItem  `json:"escrows,omitempty"`
+	History   []StarLedgerEntry `json:"history"`
 }
 
 // StarsReceivedGroup merangkum Star yang diterima kreator per grup (UI netral: "Star diterima").
@@ -126,6 +191,7 @@ type StarsReceivedGroup struct {
 	Purchases      int    `json:"purchases"`
 	Stars          int    `json:"stars"`
 	PendingStars   int    `json:"pending_stars"`
+	DisputedStars  int    `json:"disputed_stars,omitempty"`
 	AvailableStars int    `json:"available_stars"`
 	AmountMinor    int64  `json:"amount_minor"`
 	Currency       string `json:"currency"`
@@ -138,35 +204,61 @@ type PaidGroupInfo struct {
 	Enabled    bool   `json:"enabled"`
 }
 
+// CreatorEligibility memuat hasil pemeriksaan kelayakan seorang pembuat grup untuk mengaktifkan fitur berbayar.
+type CreatorEligibility struct {
+	Eligible          bool   `json:"eligible"`
+	Reason            string `json:"ineligible_reason,omitempty"`
+	KYCVerified       bool   `json:"kyc_verified"`
+	Blocked           bool   `json:"blocked,omitempty"`
+	PriceMax          int    `json:"price_max_for_me"`
+	PlatformPct       int    `json:"platform_pct"`
+	OpenCreatorsMode  bool   `json:"open_creators_enabled"`
+	PublicPaidEnabled bool   `json:"public_paid_groups_enabled"`
+}
+
 type PaidCreator struct {
-	UserID      string    `json:"user_id"`
-	Username    string    `json:"username"`
-	DisplayName string    `json:"display_name"`
-	Status      string    `json:"status"`
-	GrantedBy   string    `json:"granted_by"`
-	Note        string    `json:"note"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	UserID            string    `json:"user_id"`
+	Username          string    `json:"username"`
+	DisplayName       string    `json:"display_name"`
+	Status            string    `json:"status"`
+	KYCVerified       bool      `json:"kyc_verified"`
+	CustomPriceMax    *int      `json:"custom_price_max,omitempty"`
+	CustomPlatformPct *int      `json:"custom_platform_pct,omitempty"`
+	GrantedBy         string    `json:"granted_by"`
+	Note              string    `json:"note"`
+	UpdatedAt         time.Time `json:"updated_at"`
 }
 
-// PurchaseResult adalah hasil pembayaran akses grup.
+// PurchaseResult adalah hasil pembayaran akses grup (langsung masuk atau ditahan di escrow).
 type PurchaseResult struct {
-	GroupID     string `json:"group_id"`
-	Status      string `json:"status"` // member
-	StarsPaid   int    `json:"stars_paid"`
-	Balance     int    `json:"balance"`
-	AlreadyPaid bool   `json:"-"`
+	GroupID     string     `json:"group_id"`
+	Status      string     `json:"status"` // member | pending
+	StarsPaid   int        `json:"stars_paid"`
+	Balance     int        `json:"balance"`
+	EscrowID    string     `json:"escrow_id,omitempty"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	AlreadyPaid bool       `json:"-"`
+	// CreatedRequest bernilai true bila pembayaran ini baru membuat antrean izin (perlu notif admin).
+	CreatedRequest bool `json:"-"`
 }
 
-// StarStore menyimpan dompet, buku besar, mitra kreator, dan grup berbayar.
+// StarStore menyimpan dompet, buku besar, profil kreator, grup berbayar, dan escrow Star.
 type StarStore struct {
 	db         *sql.DB
 	driverName string
 	invites    *InviteLinkStore
+	perms      *GroupPermissionStore
 	now        func() time.Time
 }
 
 func NewStarStore(db *sql.DB, driverName string, invites *InviteLinkStore) *StarStore {
-	return &StarStore{db: db, driverName: driverName, invites: invites, now: func() time.Time { return time.Now().UTC() }}
+	return &StarStore{
+		db:         db,
+		driverName: driverName,
+		invites:    invites,
+		perms:      NewGroupPermissionStore(db, driverName),
+		now:        func() time.Time { return time.Now().UTC() },
+	}
 }
 
 func (s *StarStore) SetClock(now func() time.Time) { s.now = now }
@@ -197,7 +289,12 @@ func requireDefaultTenant(t string) error {
 
 // ── Pengaturan ────────────────────────────────────────────────────────────────
 
-var starSettingKeys = []string{"star_value_minor", "currency", "packages", "group_price_min", "group_price_max", "store_fee_pct", "platform_pct", "hold_days"}
+var starSettingKeys = []string{
+	"star_value_minor", "currency", "packages", "group_price_min", "group_price_max",
+	"store_fee_pct", "platform_pct", "hold_days",
+	"open_creators_enabled", "public_paid_groups_enabled", "creator_min_account_days",
+	"unverified_price_max", "escrow_expire_days", "auto_kick_on_void",
+}
 
 func (s *StarStore) GetSettings(ctx context.Context) (StarSettings, error) {
 	return s.settings(ctx, s.db)
@@ -243,6 +340,20 @@ func (s *StarStore) settings(ctx context.Context, ex interface {
 			st.PlatformPct = int(n)
 		case "hold_days":
 			st.HoldDays = int(n)
+		case "open_creators_enabled":
+			st.OpenCreatorsEnabled = v == "true" || v == "1"
+		case "public_paid_groups_enabled":
+			st.PublicPaidGroupsEnabled = v == "true" || v == "1"
+		case "creator_min_account_days":
+			st.CreatorMinAccountDays = int(n)
+		case "unverified_price_max":
+			st.UnverifiedPriceMax = int(n)
+		case "escrow_expire_days":
+			if int(n) > 0 {
+				st.EscrowExpireDays = int(n)
+			}
+		case "auto_kick_on_void":
+			st.AutoKickOnVoid = v == "true" || v == "1"
 		}
 	}
 	return st, rows.Err()
@@ -250,6 +361,7 @@ func (s *StarStore) settings(ctx context.Context, ex interface {
 
 // UpdateSettings menyimpan seluruh pengaturan (staf; peran diperiksa handler). Tidak mengubah baris yang sudah ada.
 func (s *StarStore) UpdateSettings(ctx context.Context, actorID string, st StarSettings) error {
+	st.normalize()
 	if err := st.validate(); err != nil {
 		return err
 	}
@@ -258,10 +370,20 @@ func (s *StarStore) UpdateSettings(ctx context.Context, actorID string, st StarS
 		pk[i] = strconv.Itoa(p)
 	}
 	vals := map[string]string{
-		"star_value_minor": strconv.FormatInt(st.StarValueMinor, 10), "currency": strings.ToUpper(st.Currency),
-		"packages": strings.Join(pk, ","), "group_price_min": strconv.Itoa(st.GroupPriceMin),
-		"group_price_max": strconv.Itoa(st.GroupPriceMax), "store_fee_pct": strconv.Itoa(st.StoreFeePct),
-		"platform_pct": strconv.Itoa(st.PlatformPct), "hold_days": strconv.Itoa(st.HoldDays),
+		"star_value_minor":           strconv.FormatInt(st.StarValueMinor, 10),
+		"currency":                   strings.ToUpper(st.Currency),
+		"packages":                   strings.Join(pk, ","),
+		"group_price_min":            strconv.Itoa(st.GroupPriceMin),
+		"group_price_max":            strconv.Itoa(st.GroupPriceMax),
+		"store_fee_pct":              strconv.Itoa(st.StoreFeePct),
+		"platform_pct":               strconv.Itoa(st.PlatformPct),
+		"hold_days":                  strconv.Itoa(st.HoldDays),
+		"open_creators_enabled":      strconv.FormatBool(st.OpenCreatorsEnabled),
+		"public_paid_groups_enabled": strconv.FormatBool(st.PublicPaidGroupsEnabled),
+		"creator_min_account_days":   strconv.Itoa(st.CreatorMinAccountDays),
+		"unverified_price_max":       strconv.Itoa(st.UnverifiedPriceMax),
+		"escrow_expire_days":         strconv.Itoa(st.EscrowExpireDays),
+		"auto_kick_on_void":          strconv.FormatBool(st.AutoKickOnVoid),
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -282,8 +404,8 @@ func (s *StarStore) UpdateSettings(ctx context.Context, actorID string, st StarS
 // ── Buku besar & dompet ───────────────────────────────────────────────────────
 
 type ledgerInsert struct {
-	tenantID, userID, kind, idemKey, groupID, refID, reason, createdBy string
-	delta                                                              int
+	tenantID, userID, kind, idemKey, groupID, itemType, itemID, refID, reason, createdBy string
+	delta                                                                                int
 }
 
 // applyLedger menulis satu entri dan menyesuaikan saldo dalam transaksi tx. Mengembalikan ID entri.
@@ -294,8 +416,8 @@ func (s *StarStore) applyLedger(ctx context.Context, tx *sql.Tx, e ledgerInsert,
 		return "", err
 	}
 	id := "stl_" + uuid.New().String()
-	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO star_ledger (id, tenant_id, user_id, delta, kind, idempotency_key, group_id, ref_id, reason, created_by, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`), id, e.tenantID, e.userID, e.delta, e.kind, e.idemKey, e.groupID, e.refID, e.reason, e.createdBy, now); err != nil {
+	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO star_ledger (id, tenant_id, user_id, delta, kind, idempotency_key, group_id, item_type, item_id, ref_id, reason, created_by, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`), id, e.tenantID, e.userID, e.delta, e.kind, e.idemKey, e.groupID, e.itemType, e.itemID, e.refID, e.reason, e.createdBy, now); err != nil {
 		return "", err
 	}
 	res, err := tx.ExecContext(ctx, s.q(`UPDATE star_wallets SET balance = balance + ?, updated_at = ?
@@ -334,6 +456,7 @@ func (s *StarStore) Wallet(ctx context.Context, tenantID, userID string) (*StarW
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, s.q(`SELECT l.id, l.delta, l.kind, COALESCE(l.group_id, ''), COALESCE(c.title, ''),
+		COALESCE(l.item_type, ''), COALESCE(l.item_id, ''),
 		COALESCE(l.ref_id, ''), COALESCE(l.reason, ''), COALESCE(l.created_by, ''), l.created_at
 		FROM star_ledger l LEFT JOIN conversations c ON c.id = l.group_id
 		WHERE l.tenant_id = ? AND l.user_id = ? ORDER BY l.created_at DESC, l.id DESC LIMIT ?`), starTenantDefault, userID, starHistoryLimit)
@@ -344,12 +467,23 @@ func (s *StarStore) Wallet(ctx context.Context, tenantID, userID string) (*StarW
 	w := &StarWallet{Balance: b, Debt: d, History: []StarLedgerEntry{}}
 	for rows.Next() {
 		var e StarLedgerEntry
-		if err := rows.Scan(&e.ID, &e.Delta, &e.Kind, &e.GroupID, &e.GroupTitle, &e.RefID, &e.Reason, &e.CreatedBy, &e.CreatedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.Delta, &e.Kind, &e.GroupID, &e.GroupTitle, &e.ItemType, &e.ItemID, &e.RefID, &e.Reason, &e.CreatedBy, &e.CreatedAt); err != nil {
 			return nil, err
 		}
 		w.History = append(w.History, e)
 	}
-	return w, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	escrows, held, err := s.activeEscrowsForBuyer(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	w.HeldStars = held
+	if len(escrows) > 0 {
+		w.Escrows = escrows
+	}
+	return w, nil
 }
 
 // TestGrant mengkreditkan Star uji (staf; sakelar STARS_TEST_GRANTS diperiksa handler).
@@ -408,11 +542,11 @@ func (s *StarStore) RefundSpend(ctx context.Context, tenantID, actorID, spendID,
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	var userID, kind, groupID string
+	var userID, kind, groupID, itemType, itemID string
 	var delta int
-	err := s.db.QueryRowContext(ctx, s.q(`SELECT user_id, kind, delta, COALESCE(group_id, '') FROM star_ledger WHERE id = ? AND tenant_id = ?`),
-		spendID, starTenantDefault).Scan(&userID, &kind, &delta, &groupID)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && kind != StarKindSpend) {
+	err := s.db.QueryRowContext(ctx, s.q(`SELECT user_id, kind, delta, COALESCE(group_id, ''), COALESCE(item_type, ''), COALESCE(item_id, '') FROM star_ledger WHERE id = ? AND tenant_id = ?`),
+		spendID, starTenantDefault).Scan(&userID, &kind, &delta, &groupID, &itemType, &itemID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && kind != StarKindSpend && kind != StarKindEscrowHold) {
 		return 0, ErrStarLedgerNotFound
 	}
 	if err != nil {
@@ -422,6 +556,10 @@ func (s *StarStore) RefundSpend(ctx context.Context, tenantID, actorID, spendID,
 	err = s.db.QueryRowContext(ctx, s.q(`SELECT status FROM creator_earnings WHERE ledger_id = ?`), spendID).Scan(&earnStatus)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return 0, err
+	}
+	// Untuk escrow_hold yang belum di-capture (tidak ada creator_earnings), gunakan alur cancel/reject escrow.
+	if kind == StarKindEscrowHold && earnStatus == "" {
+		return 0, ErrStarLedgerNotFound
 	}
 	if earnStatus == EarningPaid {
 		return 0, ErrEarningAlreadyPaid
@@ -433,14 +571,18 @@ func (s *StarStore) RefundSpend(ctx context.Context, tenantID, actorID, spendID,
 	defer func() { _ = tx.Rollback() }()
 	now := s.now()
 	if _, err := s.applyLedger(ctx, tx, ledgerInsert{tenantID: starTenantDefault, userID: userID, kind: StarKindRefund,
-		idemKey: "refund:" + spendID, groupID: groupID, refID: spendID, reason: reason, createdBy: actorID, delta: -delta}, now); err != nil {
+		idemKey: "refund:" + spendID, groupID: groupID, itemType: itemType, itemID: itemID, refID: spendID, reason: reason, createdBy: actorID, delta: -delta}, now); err != nil {
 		if isUniqueViolation(err) {
 			return 0, ErrStarAlreadyRefunded
 		}
 		return 0, err
 	}
-	res, err := tx.ExecContext(ctx, s.q(`UPDATE creator_earnings SET status = ?, reversed_at = ? WHERE ledger_id = ? AND status = ?`),
-		EarningReversed, now, spendID, EarningPending)
+	// Bila pembeli punya utang star_debts, refund langsung melunasi utang dulu.
+	if err := s.repayDebtTx(ctx, tx, userID, -delta, "debt_repay:refund:"+spendID, spendID, now); err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, s.q(`UPDATE creator_earnings SET status = ?, reversed_at = ? WHERE ledger_id = ? AND status IN (?, ?)`),
+		EarningReversed, now, spendID, EarningPending, EarningDisputed)
 	if err != nil {
 		return 0, err
 	}
@@ -524,6 +666,7 @@ func (s *StarStore) ListCreators(ctx context.Context, tenantID string) ([]PaidCr
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, s.q(`SELECT p.user_id, COALESCE(u.username, ''), COALESCE(u.display_name, ''), p.status,
+		COALESCE(p.kyc_verified, false), p.custom_price_max, p.custom_platform_pct,
 		p.granted_by, p.note, p.updated_at FROM paid_group_creators p LEFT JOIN users u ON u.id = p.user_id
 		WHERE p.tenant_id = ? ORDER BY p.updated_at DESC`), starTenantDefault)
 	if err != nil {
@@ -533,34 +676,300 @@ func (s *StarStore) ListCreators(ctx context.Context, tenantID string) ([]PaidCr
 	out := []PaidCreator{}
 	for rows.Next() {
 		var c PaidCreator
-		if err := rows.Scan(&c.UserID, &c.Username, &c.DisplayName, &c.Status, &c.GrantedBy, &c.Note, &c.UpdatedAt); err != nil {
+		var cMax, cPct sql.NullInt64
+		if err := rows.Scan(&c.UserID, &c.Username, &c.DisplayName, &c.Status, &c.KYCVerified, &cMax, &cPct, &c.GrantedBy, &c.Note, &c.UpdatedAt); err != nil {
 			return nil, err
+		}
+		if cMax.Valid {
+			v := int(cMax.Int64)
+			c.CustomPriceMax = &v
+		}
+		if cPct.Valid {
+			v := int(cPct.Int64)
+			c.CustomPlatformPct = &v
 		}
 		out = append(out, c)
 	}
 	return out, rows.Err()
 }
 
+// CheckCreatorEligibility memeriksa kelayakan pembuat grup mengaktifkan fitur berbayar + batas harga & persen platform.
+func (s *StarStore) CheckCreatorEligibility(ctx context.Context, tenantID, userID string) (*CreatorEligibility, error) {
+	if err := requireDefaultTenant(tenantID); err != nil {
+		return nil, err
+	}
+	st, err := s.GetSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.checkCreatorEligibilityWithSettings(ctx, userID, st)
+}
+
+func (s *StarStore) checkCreatorEligibilityWithSettings(ctx context.Context, userID string, st StarSettings) (*CreatorEligibility, error) {
+	el := &CreatorEligibility{
+		PriceMax:          st.GroupPriceMax,
+		PlatformPct:       st.PlatformPct,
+		OpenCreatorsMode:  st.OpenCreatorsEnabled,
+		PublicPaidEnabled: st.PublicPaidGroupsEnabled,
+	}
+	var status string
+	var kyc bool
+	var customMax, customPct sql.NullInt64
+	err := s.db.QueryRowContext(ctx, s.q(`SELECT status, COALESCE(kyc_verified, false), custom_price_max, custom_platform_pct
+		FROM paid_group_creators WHERE tenant_id = ? AND user_id = ?`), starTenantDefault, userID).
+		Scan(&status, &kyc, &customMax, &customPct)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	el.KYCVerified = kyc
+	if customPct.Valid && customPct.Int64 >= 0 && customPct.Int64 <= 90 {
+		el.PlatformPct = int(customPct.Int64)
+	}
+	if status == CreatorStatusBlocked {
+		el.Blocked = true
+		el.Reason = "Fitur grup berbayar diblokir pada akun ini"
+		return el, nil
+	}
+	// Hitung batas harga maksimum efektif untuk kreator ini.
+	if customMax.Valid && customMax.Int64 >= int64(st.GroupPriceMin) {
+		el.PriceMax = int(customMax.Int64)
+	} else if !kyc && st.OpenCreatorsEnabled && st.UnverifiedPriceMax > 0 && st.UnverifiedPriceMax < st.GroupPriceMax {
+		el.PriceMax = st.UnverifiedPriceMax
+	}
+
+	if !st.OpenCreatorsEnabled {
+		if status != CreatorStatusActive {
+			el.Reason = "Akun belum terdaftar sebagai mitra kreator"
+			return el, nil
+		}
+		el.Eligible = true
+		return el, nil
+	}
+
+	// Mode terbuka untuk semua pembuat grup: wajib tautkan Google + umur akun minimal.
+	var createdAt time.Time
+	if err := s.db.QueryRowContext(ctx, s.q(`SELECT created_at FROM users WHERE id = ? AND COALESCE(tenant_id, 'default') = ?`),
+		userID, starTenantDefault).Scan(&createdAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrUserNotFound
+		}
+		return nil, err
+	}
+	var hasGoogle int
+	if err := s.db.QueryRowContext(ctx, s.q(`SELECT COUNT(1) FROM user_credentials WHERE user_id = ? AND type = 'oauth' AND identifier LIKE 'google:%'`),
+		userID).Scan(&hasGoogle); err != nil {
+		return nil, err
+	}
+	if hasGoogle == 0 {
+		el.Reason = "Tautkan akun Google terlebih dahulu untuk mengaktifkan grup berbayar"
+		return el, nil
+	}
+	if st.CreatorMinAccountDays > 0 {
+		minAge := time.Duration(st.CreatorMinAccountDays) * 24 * time.Hour
+		if s.now().Sub(createdAt) < minAge {
+			el.Reason = fmt.Sprintf("Umur akun minimal %d hari untuk mengaktifkan grup berbayar", st.CreatorMinAccountDays)
+			return el, nil
+		}
+	}
+	el.Eligible = true
+	return el, nil
+}
+
+// SetCreatorKYC menandai/mencabut status KYC terverifikasi kreator (membuka limit harga penuh & persiapan withdraw).
+func (s *StarStore) SetCreatorKYC(ctx context.Context, tenantID, actorID, userID string, verified bool, note string) error {
+	if err := requireDefaultTenant(tenantID); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	tenant, err := s.invites.userTenant(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if tenant != starTenantDefault {
+		return ErrStarsTenant
+	}
+	now := s.now()
+	_, err = s.db.ExecContext(ctx, s.q(`INSERT INTO paid_group_creators (tenant_id, user_id, status, kyc_verified, granted_by, note, created_at, updated_at)
+		VALUES (?, ?, 'active', ?, ?, ?, ?, ?)
+		ON CONFLICT (tenant_id, user_id) DO UPDATE SET kyc_verified = excluded.kyc_verified,
+		note = CASE WHEN excluded.note <> '' THEN excluded.note ELSE paid_group_creators.note END,
+		updated_at = excluded.updated_at`),
+		starTenantDefault, userID, verified, actorID, strings.TrimSpace(note), now, now)
+	return err
+}
+
+// SetCreatorOverrides mengatur override batas harga atau komisi platform opsional untuk kreator strategis (nil = ikut global).
+func (s *StarStore) SetCreatorOverrides(ctx context.Context, tenantID, actorID, userID string, priceMax, platformPct *int, note string) error {
+	if err := requireDefaultTenant(tenantID); err != nil {
+		return err
+	}
+	if priceMax != nil && (*priceMax < 1 || *priceMax > 1_000_000) {
+		return ErrPaidPriceOutOfRange
+	}
+	if platformPct != nil && (*platformPct < 0 || *platformPct > 90) {
+		return ErrStarSettingsInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if tenant, err := s.invites.userTenant(ctx, userID); err != nil {
+		return err
+	} else if tenant != starTenantDefault {
+		return ErrStarsTenant
+	}
+	now := s.now()
+	_, err := s.db.ExecContext(ctx, s.q(`INSERT INTO paid_group_creators (tenant_id, user_id, status, custom_price_max, custom_platform_pct, granted_by, note, created_at, updated_at)
+		VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (tenant_id, user_id) DO UPDATE SET custom_price_max = excluded.custom_price_max,
+		custom_platform_pct = excluded.custom_platform_pct,
+		note = CASE WHEN excluded.note <> '' THEN excluded.note ELSE paid_group_creators.note END,
+		updated_at = excluded.updated_at`),
+		starTenantDefault, userID, priceMax, platformPct, actorID, strings.TrimSpace(note), now, now)
+	return err
+}
+
+// SetCreatorBlocked adalah rem darurat admin: memblokir akun dari fitur berbayar, menonaktifkan semua grup berbayar
+// miliknya, dan mengembalikan seluruh escrow yang masih tertahan pada grup-grupnya dalam satu transaksi atomik.
+func (s *StarStore) SetCreatorBlocked(ctx context.Context, tenantID, actorID, userID string, blocked bool, reason string) (int, error) {
+	if err := requireDefaultTenant(tenantID); err != nil {
+		return 0, err
+	}
+	reason = strings.TrimSpace(reason)
+	if blocked && reason == "" {
+		return 0, ErrStarReasonRequired
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	if tenant, err := s.invites.userTenant(ctx, userID); err != nil {
+		return 0, err
+	} else if tenant != starTenantDefault {
+		return 0, ErrStarsTenant
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := s.now()
+	nextStatus := CreatorStatusRevoked
+	if blocked {
+		nextStatus = CreatorStatusBlocked
+	}
+	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO paid_group_creators (tenant_id, user_id, status, revoked_by, note, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (tenant_id, user_id) DO UPDATE SET status = excluded.status, revoked_by = excluded.revoked_by,
+		note = excluded.note, updated_at = excluded.updated_at`),
+		starTenantDefault, userID, nextStatus, actorID, reason, now, now); err != nil {
+		return 0, err
+	}
+	refundedEscrows := 0
+	if blocked {
+		if _, err := tx.ExecContext(ctx, s.q(`UPDATE paid_groups SET enabled = ?, updated_by = ?, updated_at = ? WHERE creator_id = ? AND enabled = ?`),
+			false, actorID, now, userID, true); err != nil {
+			return 0, err
+		}
+		n, err := s.refundCreatorHeldEscrowsTx(ctx, tx, userID, actorID, "fitur berbayar pemilik grup dinonaktifkan admin: "+reason, now)
+		if err != nil {
+			return 0, err
+		}
+		refundedEscrows = n
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return refundedEscrows, nil
+}
+
 // ── Grup berbayar ─────────────────────────────────────────────────────────────
 
-// activePaidGroup mengembalikan info grup berbayar yang BERLAKU: diaktifkan, dan pembuatnya masih mitra aktif.
-// nil = bukan grup berbayar (tautan undangan kembali ke mode approval).
+// activePaidGroup mengembalikan info grup berbayar yang BERLAKU: diaktifkan, pembuat tidak diblokir,
+// dan (bila open_creators_enabled=false) pembuatnya masih mitra aktif. Untuk grup publik butuh public_paid_groups_enabled=true.
 func (s *StarStore) activePaidGroup(ctx context.Context, ex starQueryer, groupID string) (*PaidGroupInfo, error) {
+	st, err := s.GetSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.activePaidGroupWithSettings(ctx, ex, groupID, st)
+}
+
+func (s *StarStore) activePaidGroupWithSettings(ctx context.Context, ex starQueryer, groupID string, st StarSettings) (*PaidGroupInfo, error) {
 	var p PaidGroupInfo
 	var creatorStatus sql.NullString
-	err := ex.QueryRowContext(ctx, s.q(`SELECT g.group_id, g.creator_id, g.price_stars, g.enabled, c.status
-		FROM paid_groups g LEFT JOIN paid_group_creators c ON c.tenant_id = ? AND c.user_id = g.creator_id
-		WHERE g.group_id = ?`), starTenantDefault, groupID).Scan(&p.GroupID, &p.CreatorID, &p.PriceStars, &p.Enabled, &creatorStatus)
+	var isPublic bool
+	var tenantID string
+	err := ex.QueryRowContext(ctx, s.q(`SELECT g.group_id, g.creator_id, g.price_stars, g.enabled, c.status, cv.is_public, COALESCE(cv.tenant_id, 'default')
+		FROM paid_groups g
+		JOIN conversations cv ON cv.id = g.group_id
+		LEFT JOIN paid_group_creators c ON c.tenant_id = ? AND c.user_id = g.creator_id
+		WHERE g.group_id = ?`), starTenantDefault, groupID).Scan(&p.GroupID, &p.CreatorID, &p.PriceStars, &p.Enabled, &creatorStatus, &isPublic, &tenantID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if !p.Enabled || creatorStatus.String != "active" {
+	if !p.Enabled || tenantID != starTenantDefault || creatorStatus.String == CreatorStatusBlocked {
+		return nil, nil
+	}
+	if !st.OpenCreatorsEnabled && creatorStatus.String != CreatorStatusActive {
+		return nil, nil
+	}
+	if isPublic && !st.PublicPaidGroupsEnabled {
 		return nil, nil
 	}
 	return &p, nil
+}
+
+// ActivePaidGroup adalah wrapper publik untuk memeriksa apakah suatu grup sedang berbayar aktif.
+func (s *StarStore) ActivePaidGroup(ctx context.Context, groupID string) (*PaidGroupInfo, error) {
+	return s.activePaidGroup(ctx, s.db, groupID)
+}
+
+// ActivePaidPrices memuat harga grup berbayar aktif untuk banyak groupID dalam satu query (zero N+1 di SearchPublicGroups).
+func (s *StarStore) ActivePaidPrices(ctx context.Context, groupIDs []string) (map[string]int, error) {
+	out := map[string]int{}
+	if len(groupIDs) == 0 {
+		return out, nil
+	}
+	st, err := s.GetSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	placeholders := make([]string, len(groupIDs))
+	args := make([]any, 0, len(groupIDs)+1)
+	args = append(args, starTenantDefault)
+	for i, id := range groupIDs {
+		placeholders[i] = "?"
+		args = append(args, id)
+	}
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT g.group_id, g.price_stars, COALESCE(c.status, ''), cv.is_public, COALESCE(cv.tenant_id, 'default')
+		FROM paid_groups g
+		JOIN conversations cv ON cv.id = g.group_id
+		LEFT JOIN paid_group_creators c ON c.tenant_id = ? AND c.user_id = g.creator_id
+		WHERE g.enabled = true AND g.group_id IN (`+strings.Join(placeholders, ",")+`)`), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var gid, cStatus, tid string
+		var price int
+		var isPublic bool
+		if err := rows.Scan(&gid, &price, &cStatus, &isPublic, &tid); err != nil {
+			return nil, err
+		}
+		if tid != starTenantDefault || cStatus == CreatorStatusBlocked {
+			continue
+		}
+		if !st.OpenCreatorsEnabled && cStatus != CreatorStatusActive {
+			continue
+		}
+		if isPublic && !st.PublicPaidGroupsEnabled {
+			continue
+		}
+		out[gid] = price
+	}
+	return out, rows.Err()
 }
 
 // PaidGroup mengembalikan pengaturan berbayar grup apa adanya (untuk layar kreator), nil bila belum pernah diatur.
@@ -574,15 +983,25 @@ func (s *StarStore) PaidGroup(ctx context.Context, groupID string) (*PaidGroupIn
 	return &p, err
 }
 
-// IsPaidGroup dipakai GroupService untuk menolak menjadikan grup berbayar publik (keputusan K3).
+// IsPaidGroup dipakai GroupService untuk mengecek status berbayar; bila public_paid_groups_enabled=true,
+// grup berbayar diizinkan beralih ke publik (mengembalikan false untuk larangan ubah ke publik).
 func (s *StarStore) IsPaidGroup(ctx context.Context, groupID string) (bool, error) {
 	p, err := s.PaidGroup(ctx, groupID)
 	return p != nil && p.Enabled, err
 }
 
-// SetGroupPaid mengatur harga dan status berbayar grup. Hanya pembuat grup (role creator) yang juga mitra aktif
-// (keputusan K2), grup harus utama dan privat. Bila status berbayar berubah dan ada tautan undangan aktif, tautan
-// direset agar mode tautan mengikuti (tautan lama berhenti bekerja).
+// CanMakePaidGroupPublic mengembalikan true bila sakelar grup publik berbayar menyala.
+func (s *StarStore) CanMakePaidGroupPublic(ctx context.Context) (bool, error) {
+	st, err := s.GetSettings(ctx)
+	if err != nil {
+		return false, err
+	}
+	return st.PublicPaidGroupsEnabled, nil
+}
+
+// SetGroupPaid mengatur harga dan status berbayar grup. Hanya pembuat grup (role creator).
+// Mendukung grup publik bila public_paid_groups_enabled=true, dan semua pembuat grup yang lolos pagar otomatis
+// bila open_creators_enabled=true.
 func (s *StarStore) SetGroupPaid(ctx context.Context, tenantID, actorID, groupID string, price int, enabled bool) (*PaidGroupInfo, error) {
 	if err := requireDefaultTenant(tenantID); err != nil {
 		return nil, err
@@ -603,26 +1022,34 @@ func (s *StarStore) SetGroupPaid(ctx context.Context, tenantID, actorID, groupID
 	if role != "creator" {
 		return nil, ErrNotGroupCreator
 	}
-	if g.isPublic {
-		return nil, ErrPaidGroupNotPrivate
-	}
-	if enabled {
-		ok, err := s.IsCreator(ctx, starTenantDefault, actorID)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			return nil, ErrNotPaidCreator
-		}
-	}
 	st, err := s.GetSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if price < st.GroupPriceMin || price > st.GroupPriceMax {
+	if g.isPublic && !st.PublicPaidGroupsEnabled {
+		return nil, ErrPaidGroupNotPrivate
+	}
+	priceMax := st.GroupPriceMax
+	if enabled {
+		el, err := s.checkCreatorEligibilityWithSettings(ctx, actorID, st)
+		if err != nil {
+			return nil, err
+		}
+		if el.Blocked {
+			return nil, ErrCreatorBlocked
+		}
+		if !el.Eligible {
+			if !st.OpenCreatorsEnabled {
+				return nil, ErrNotPaidCreator
+			}
+			return nil, fmt.Errorf("%w: %s", ErrCreatorNotEligible, el.Reason)
+		}
+		priceMax = el.PriceMax
+	}
+	if price < st.GroupPriceMin || price > priceMax {
 		return nil, ErrPaidPriceOutOfRange
 	}
-	prev, err := s.activePaidGroup(ctx, s.db, groupID)
+	prev, err := s.activePaidGroupWithSettings(ctx, s.db, groupID, st)
 	if err != nil {
 		return nil, err
 	}
@@ -633,7 +1060,7 @@ func (s *StarStore) SetGroupPaid(ctx context.Context, tenantID, actorID, groupID
 		groupID, actorID, price, enabled, actorID, now, now); err != nil {
 		return nil, err
 	}
-	if (prev != nil) != enabled {
+	if !g.isPublic && (prev != nil) != enabled {
 		if l, err := s.invites.activeLink(ctx, groupID); err == nil && l != nil {
 			if _, err := s.invites.CreateOrReset(ctx, groupID, actorID, true); err != nil {
 				return nil, fmt.Errorf("harga tersimpan, tetapi tautan undangan gagal direset: %w", err)
@@ -643,8 +1070,8 @@ func (s *StarStore) SetGroupPaid(ctx context.Context, tenantID, actorID, groupID
 	return &PaidGroupInfo{GroupID: groupID, CreatorID: actorID, PriceStars: price, Enabled: enabled}, nil
 }
 
-// PurchaseAccess membayar akses grup berbayar lewat token undangan lalu memasukkan pembeli sebagai anggota, dalam satu
-// transaksi. Idempoten per (pengguna, idemKey): mengulang tidak memotong saldo lagi. Sudah anggota = tanpa potongan.
+// PurchaseAccess membayar akses grup privat berbayar lewat token undangan.
+// Bila require_approval=false -> langsung masuk instan; bila require_approval=true -> tahan di Escrow (Opsi C).
 func (s *StarStore) PurchaseAccess(ctx context.Context, token, userID string, expectedPrice int, idemKey string) (*PurchaseResult, error) {
 	idemKey = strings.TrimSpace(idemKey)
 	if idemKey == "" || len(idemKey) > 100 {
@@ -652,34 +1079,108 @@ func (s *StarStore) PurchaseAccess(ctx context.Context, token, userID string, ex
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	g, _, err := s.invites.resolveToken(ctx, token, userID, false)
+	g, linkID, err := s.invites.resolveToken(ctx, token, userID, false)
 	if err != nil {
 		return nil, err
 	}
 	if g.tenantID != starTenantDefault {
 		return nil, ErrInviteNotFound
 	}
-	paid, err := s.activePaidGroup(ctx, s.db, g.id)
+	return s.purchaseOrEscrowGroup(ctx, g, linkID, userID, expectedPrice, idemKey)
+}
+
+// PurchasePublicGroup membayar akses grup PUBLIK berbayar secara langsung lewat ID grup.
+// Bila require_approval=false -> langsung masuk instan; bila require_approval=true -> tahan di Escrow (Opsi C).
+func (s *StarStore) PurchasePublicGroup(ctx context.Context, groupID, userID string, expectedPrice int, idemKey string) (*PurchaseResult, error) {
+	idemKey = strings.TrimSpace(idemKey)
+	if idemKey == "" || len(idemKey) > 100 {
+		return nil, ErrIdempotencyKeyMissing
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	g, err := s.invites.loadMainGroup(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	if !g.isPublic {
+		return nil, ErrNotPublicGroup
+	}
+	if g.tenantID != starTenantDefault {
+		return nil, ErrGroupNotFound
+	}
+	uTenant, err := s.invites.userTenant(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if uTenant != starTenantDefault {
+		return nil, ErrGroupNotFound
+	}
+	return s.purchaseOrEscrowGroup(ctx, g, "", userID, expectedPrice, idemKey)
+}
+
+func (s *StarStore) purchaseOrEscrowGroup(ctx context.Context, g *inviteGroup, linkID, userID string, expectedPrice int, idemKey string) (*PurchaseResult, error) {
+	settings, err := s.GetSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	paid, err := s.activePaidGroupWithSettings(ctx, s.db, g.id, settings)
 	if err != nil {
 		return nil, err
 	}
 	if paid == nil {
-		return nil, ErrInviteNotFound // bukan (lagi) grup berbayar: klien memuat ulang pratinjau
+		if g.isPublic {
+			return nil, ErrPublicPaidDisabled
+		}
+		return nil, ErrInviteNotFound
 	}
 	if paid.PriceStars != expectedPrice {
 		return nil, ErrPriceChanged
 	}
-	key := "spend:" + userID + ":" + idemKey
 	// Utang Star dari pembelian yang dibatalkan Google memblokir belanja sampai lunas (STARS_PLAY_BILLING.md K4).
 	if debt, err := s.debt(ctx, s.db, userID); err != nil {
 		return nil, err
 	} else if debt > 0 {
 		return nil, ErrStarsDebt
 	}
-	settings, err := s.GetSettings(ctx)
+
+	// Cek apakah grup memerlukan persetujuan admin (hanya jika bukan grup privat legacy tanpa baris?
+	// PERHATIAN: grup privat berbayar lama tanpa baris di group_permissions tetap langsung masuk kecuali
+	// pembuat grup menyalakan require_approval secara eksplisit — atau pakai aturan group_permissions!).
+	reqApproval, err := s.paidGroupRequiresApproval(ctx, g.id)
 	if err != nil {
 		return nil, err
 	}
+	if reqApproval {
+		return s.holdEscrowForGroup(ctx, g, linkID, paid, settings, userID, idemKey)
+	}
+	return s.purchaseInstantGroup(ctx, g, paid, settings, userID, idemKey)
+}
+
+// paidGroupRequiresApproval mengecek apakah grup berbayar mengaktifkan persetujuan admin.
+// Bila belum pernah disimpan di group_permissions, default untuk grup berbayar adalah false (langsung masuk)
+// agar perilaku grup privat berbayar yang sudah live tidak berubah mendadak sebelum pembuat grup mengaktifkannya.
+func (s *StarStore) paidGroupRequiresApproval(ctx context.Context, groupID string) (bool, error) {
+	var reqApp sql.NullBool
+	err := s.db.QueryRowContext(ctx, s.q(`SELECT require_approval FROM group_permissions WHERE group_id = ?`), groupID).Scan(&reqApp)
+	if errors.Is(err, sql.ErrNoRows) || !reqApp.Valid {
+		return false, nil
+	}
+	return reqApp.Bool, err
+}
+
+func (s *StarStore) creatorPlatformPct(ctx context.Context, creatorID string, st StarSettings) int {
+	var customPct sql.NullInt64
+	err := s.db.QueryRowContext(ctx, s.q(`SELECT custom_platform_pct FROM paid_group_creators WHERE tenant_id = ? AND user_id = ?`),
+		starTenantDefault, creatorID).Scan(&customPct)
+	if err == nil && customPct.Valid && customPct.Int64 >= 0 && customPct.Int64 <= 90 {
+		return int(customPct.Int64)
+	}
+	return st.PlatformPct
+}
+
+func (s *StarStore) purchaseInstantGroup(ctx context.Context, g *inviteGroup, paid *PaidGroupInfo, settings StarSettings, userID, idemKey string) (*PurchaseResult, error) {
+	key := "spend:" + userID + ":" + idemKey
+	platformPct := s.creatorPlatformPct(ctx, paid.CreatorID, settings)
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -704,7 +1205,7 @@ func (s *StarStore) PurchaseAccess(ctx context.Context, token, userID string, ex
 		return &PurchaseResult{GroupID: g.id, Status: InviteStatusMember, Balance: b, AlreadyPaid: true}, nil
 	}
 	ledgerID, err := s.applyLedger(ctx, tx, ledgerInsert{tenantID: starTenantDefault, userID: userID, kind: StarKindSpend,
-		idemKey: key, groupID: g.id, createdBy: userID, delta: -paid.PriceStars}, now)
+		idemKey: key, groupID: g.id, itemType: StarItemGroupAccess, itemID: g.id, createdBy: userID, delta: -paid.PriceStars}, now)
 	if isUniqueViolation(err) {
 		_ = tx.Rollback()
 		return s.replayPurchase(ctx, key, userID, g.id)
@@ -712,12 +1213,12 @@ func (s *StarStore) PurchaseAccess(ctx context.Context, token, userID string, ex
 	if err != nil {
 		return nil, err
 	}
-	gross, share := settings.CreatorShareMinor(paid.PriceStars)
-	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO creator_earnings (id, tenant_id, creator_id, group_id, buyer_id, ledger_id, stars,
+	gross, share := settings.CreatorShareMinorWithPct(paid.PriceStars, platformPct)
+	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO creator_earnings (id, tenant_id, creator_id, group_id, item_type, item_id, buyer_id, ledger_id, stars,
 		gross_minor, amount_minor, currency, star_value_minor, store_fee_pct, platform_pct, status, available_at, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`), "earn_"+uuid.New().String(), starTenantDefault, paid.CreatorID, g.id,
-		userID, ledgerID, paid.PriceStars, gross, share, settings.Currency, settings.StarValueMinor, settings.StoreFeePct,
-		settings.PlatformPct, EarningPending, now.Add(time.Duration(settings.HoldDays)*24*time.Hour), now); err != nil {
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`), "earn_"+uuid.New().String(), starTenantDefault, paid.CreatorID, g.id,
+		StarItemGroupAccess, g.id, userID, ledgerID, paid.PriceStars, gross, share, settings.Currency, settings.StarValueMinor, settings.StoreFeePct,
+		platformPct, EarningPending, now.Add(time.Duration(settings.HoldDays)*24*time.Hour), now); err != nil {
 		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO paid_group_access (group_id, user_id, ledger_id, stars_paid, created_at)
@@ -788,9 +1289,12 @@ func (s *StarStore) StarsReceived(ctx context.Context, tenantID, creatorID strin
 		g.Purchases++
 		g.Stars += stars
 		g.AmountMinor += amount
-		if status == EarningPending && availableAt.After(now) {
+		switch {
+		case status == EarningDisputed:
+			g.DisputedStars += stars
+		case status == EarningPending && availableAt.After(now):
 			g.PendingStars += stars
-		} else if status == EarningPending {
+		case status == EarningPending:
 			g.AvailableStars += stars
 		}
 	}

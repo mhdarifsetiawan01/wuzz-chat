@@ -88,9 +88,11 @@ type InvitePreview struct {
 	MyStatus    string `json:"my_status"`
 	// RetryAfterSeconds hanya diisi bila MyStatus = rejected dan jeda belum lewat.
 	RetryAfterSeconds int `json:"retry_after_seconds,omitempty"`
-	// Grup berbayar (Mode = paid, V2 Tahap 2a): harga dan saldo Star pemanggil.
-	PriceStars int  `json:"price_stars,omitempty"`
-	MyBalance  *int `json:"my_balance,omitempty"`
+	// Grup berbayar (Mode = paid / paid_approval, V2 Tahap 2a+): harga, saldo, dan escrow pemanggil.
+	PriceStars      int        `json:"price_stars,omitempty"`
+	MyBalance       *int       `json:"my_balance,omitempty"`
+	MyEscrowStars   int        `json:"my_escrow_stars,omitempty"`
+	EscrowExpiresAt *time.Time `json:"escrow_expires_at,omitempty"`
 }
 
 // InviteJoinResult adalah hasil POST /api/invites/{token}/join.
@@ -101,19 +103,20 @@ type InviteJoinResult struct {
 	Created bool `json:"-"`
 }
 
-// InviteLinkStore menyimpan tautan undangan dan pengajuan gabung grup utama privat.
+// InviteLinkStore menyimpan tautan undangan dan pengajuan gabung grup utama (privat maupun publik ber-approval).
 type InviteLinkStore struct {
 	db         *sql.DB
 	driverName string
 	now        func() time.Time
-	// stars (opsional, PAID_GROUPS_ENABLED): grup berbayar memakai mode paid. nil = semua tautan mode approval.
+	perms      *GroupPermissionStore
+	// stars (opsional, PAID_GROUPS_ENABLED): grup berbayar memakai mode paid/paid_approval.
 	stars *StarStore
 }
 
 // SetStarStore mengaktifkan grup berbayar pada tautan undangan. nil = mati.
 func (s *InviteLinkStore) SetStarStore(st *StarStore) { s.stars = st }
 
-// effectivePaid mengembalikan info grup berbayar yang berlaku, atau nil (mode approval).
+// effectivePaid mengembalikan info grup berbayar yang berlaku, atau nil.
 func (s *InviteLinkStore) effectivePaid(ctx context.Context, groupID string) (*PaidGroupInfo, error) {
 	if s.stars == nil {
 		return nil, nil
@@ -121,8 +124,26 @@ func (s *InviteLinkStore) effectivePaid(ctx context.Context, groupID string) (*P
 	return s.stars.activePaidGroup(ctx, s.db, groupID)
 }
 
+func (s *InviteLinkStore) effectiveRequireApproval(ctx context.Context, groupID string, isPublic, isPaid bool) (bool, error) {
+	if isPaid && s.stars != nil {
+		return s.stars.paidGroupRequiresApproval(ctx, groupID)
+	}
+	if s.perms != nil {
+		p, err := s.perms.Get(ctx, groupID)
+		if err == nil && p != nil {
+			return p.RequireApproval, nil
+		}
+	}
+	return !isPublic, nil
+}
+
 func NewInviteLinkStore(db *sql.DB, driverName string) *InviteLinkStore {
-	return &InviteLinkStore{db: db, driverName: driverName, now: func() time.Time { return time.Now().UTC() }}
+	return &InviteLinkStore{
+		db:         db,
+		driverName: driverName,
+		perms:      NewGroupPermissionStore(db, driverName),
+		now:        func() time.Time { return time.Now().UTC() },
+	}
 }
 
 // SetClock mengganti sumber waktu (untuk tes jeda pengajuan ulang).
@@ -280,10 +301,23 @@ func (s *InviteLinkStore) insertLink(ctx context.Context, groupID, actorID, toke
 	defer func() { _ = tx.Rollback() }()
 	now := s.now()
 	mode := InviteModeApproval
-	if paid, err := s.effectivePaid(ctx, groupID); err != nil {
+	paid, err := s.effectivePaid(ctx, groupID)
+	if err != nil {
 		return nil, err
-	} else if paid != nil {
+	}
+	reqApp, err := s.effectiveRequireApproval(ctx, groupID, false, paid != nil)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case paid != nil && reqApp:
+		mode = InviteModePaidApproval
+	case paid != nil:
 		mode = InviteModePaid
+	case reqApp:
+		mode = InviteModeApproval
+	default:
+		mode = InviteModeDirect
 	}
 	if revokeExisting {
 		if _, err := tx.ExecContext(ctx, s.q(`UPDATE group_invite_links SET revoked_at = ?, revoked_by = ?
@@ -408,8 +442,21 @@ func (s *InviteLinkStore) Preview(ctx context.Context, token, userID string) (*I
 	if err != nil {
 		return nil, err
 	}
-	if paid != nil {
+	reqApproval, err := s.effectiveRequireApproval(ctx, g.id, g.isPublic, paid != nil)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case paid != nil && reqApproval:
+		p.Mode = InviteModePaidApproval
+	case paid != nil:
 		p.Mode = InviteModePaid
+	case reqApproval:
+		p.Mode = InviteModeApproval
+	default:
+		p.Mode = InviteModeDirect
+	}
+	if paid != nil {
 		p.PriceStars = paid.PriceStars
 		b, err := s.stars.balance(ctx, s.db, starTenantDefault, userID)
 		if err != nil {
@@ -421,8 +468,15 @@ func (s *InviteLinkStore) Preview(ctx context.Context, token, userID string) (*I
 		p.MyStatus = InviteStatusMember
 		return p, nil
 	}
-	if paid != nil {
-		return p, nil // grup berbayar: tidak ada status pengajuan/jeda
+	if paid != nil && !reqApproval {
+		return p, nil // grup berbayar instan: tidak ada status pengajuan/jeda
+	}
+	if paid != nil && reqApproval {
+		if esc, err := s.stars.ActiveEscrowForGroupBuyer(ctx, g.id, userID); err == nil && esc != nil {
+			p.MyEscrowStars = esc.Stars
+			exp := esc.ExpiresAt
+			p.EscrowExpiresAt = &exp
+		}
 	}
 	row, err := s.requestRow(ctx, g.id, userID)
 	if err != nil {
@@ -438,9 +492,8 @@ func (s *InviteLinkStore) Preview(ctx context.Context, token, userID string) (*I
 	return p, nil
 }
 
-// RequestJoin mengajukan gabung lewat token (mode approval). Idempoten: sudah anggota = member, sudah menunggu = pending
-// tanpa Created. Ditolak < 24 jam lalu = RejoinCooldownError. Pengajuan ditolak lama, dibatalkan, atau milik anggota
-// yang sudah keluar/dikeluarkan diaktifkan lagi pada baris yang sama (indeks unik conversation_id+user_id).
+// RequestJoin mengajukan gabung lewat token undangan (mode approval atau mode direct).
+// Grup berbayar menolak RequestJoin dengan ErrPaymentRequired (wajib lewat PurchaseAccess).
 func (s *InviteLinkStore) RequestJoin(ctx context.Context, token, userID string) (*InviteJoinResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -460,51 +513,108 @@ func (s *InviteLinkStore) RequestJoin(ctx context.Context, token, userID string)
 	} else if paid != nil {
 		return nil, ErrPaymentRequired
 	}
-	row, err := s.requestRow(ctx, g.id, userID)
+	reqApproval, err := s.effectiveRequireApproval(ctx, g.id, g.isPublic, false)
+	if err != nil {
+		return nil, err
+	}
+	if !reqApproval {
+		// Mode direct: grup privat gratis dengan require_approval=false -> langsung masuk via tautan undangan.
+		now := s.now()
+		res, err := s.db.ExecContext(ctx, s.q(`INSERT INTO conversation_members (conversation_id, user_id, role, joined_at)
+			VALUES (?, ?, 'member', ?) ON CONFLICT (conversation_id, user_id) DO NOTHING`), g.id, userID, now)
+		if err != nil {
+			return nil, err
+		}
+		n, _ := res.RowsAffected()
+		if n == 1 {
+			_, _ = s.db.ExecContext(ctx, s.q(`UPDATE conversations SET updated_at = ? WHERE id = ?`), now, g.id)
+		}
+		return &InviteJoinResult{GroupID: g.id, Status: InviteStatusMember, Created: n == 1}, nil
+	}
+	return s.submitJoinRequest(ctx, g.id, linkID, userID)
+}
+
+// RequestPublicJoin mengajukan gabung ke grup PUBLIK gratis yang menyalakan require_approval=true.
+func (s *InviteLinkStore) RequestPublicJoin(ctx context.Context, groupID, userID string) (*InviteJoinResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	g, err := s.loadMainGroup(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	if !g.isPublic {
+		return nil, ErrNotPublicGroup
+	}
+	uTenant, err := s.userTenant(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if uTenant != g.tenantID {
+		return nil, ErrGroupNotFound
+	}
+	role, err := s.roleIn(ctx, g.id, userID)
+	if err != nil {
+		return nil, err
+	}
+	if role != "" {
+		return &InviteJoinResult{GroupID: g.id, Status: InviteStatusMember}, nil
+	}
+	if paid, err := s.effectivePaid(ctx, g.id); err != nil {
+		return nil, err
+	} else if paid != nil {
+		return nil, ErrPaymentRequired
+	}
+	return s.submitJoinRequest(ctx, g.id, "", userID)
+}
+
+func (s *InviteLinkStore) submitJoinRequest(ctx context.Context, groupID, linkID, userID string) (*InviteJoinResult, error) {
+	row, err := s.requestRow(ctx, groupID, userID)
 	if err != nil {
 		return nil, err
 	}
 	if row != nil && row.status == InviteStatusPending {
-		return &InviteJoinResult{GroupID: g.id, Status: InviteStatusPending}, nil
+		return &InviteJoinResult{GroupID: groupID, Status: InviteStatusPending}, nil
 	}
 	if left := s.cooldownLeft(row); left > 0 {
 		return nil, &RejoinCooldownError{RetryAfter: left}
 	}
 	var pending int
 	if err := s.db.QueryRowContext(ctx, s.q(`SELECT COUNT(*) FROM conversation_join_requests WHERE conversation_id = ? AND status = 'pending'`),
-		g.id).Scan(&pending); err != nil {
+		groupID).Scan(&pending); err != nil {
 		return nil, err
 	}
 	if pending >= InviteMaxPendingPerGroup {
 		return nil, ErrTooManyPending
 	}
 	now := s.now()
+	var linkArg any
+	if linkID != "" {
+		linkArg = linkID
+	}
 	if row != nil {
-		// UPDATE bersyarat pada status lama: dua pengajuan bersamaan tidak saling menimpa.
 		res, err := s.db.ExecContext(ctx, s.q(`UPDATE conversation_join_requests
 			SET status = 'pending', reviewed_by = '', invite_link_id = ?, created_at = ?, updated_at = ?
-			WHERE id = ? AND status = ?`), linkID, now, now, row.id, row.status)
+			WHERE id = ? AND status = ?`), linkArg, now, now, row.id, row.status)
 		if err != nil {
 			return nil, err
 		}
 		n, _ := res.RowsAffected()
-		return &InviteJoinResult{GroupID: g.id, Status: InviteStatusPending, Created: n == 1}, nil
+		return &InviteJoinResult{GroupID: groupID, Status: InviteStatusPending, Created: n == 1}, nil
 	}
 	_, err = s.db.ExecContext(ctx, s.q(`INSERT INTO conversation_join_requests
 		(id, conversation_id, user_id, status, reviewed_by, invite_link_id, created_at, updated_at)
-		VALUES (?, ?, ?, 'pending', '', ?, ?, ?)`), "req_"+uuid.New().String(), g.id, userID, linkID, now, now)
+		VALUES (?, ?, ?, 'pending', '', ?, ?, ?)`), "req_"+uuid.New().String(), groupID, userID, linkArg, now, now)
 	if isUniqueViolation(err) {
-		// Kalah balapan dengan pengajuan bersamaan dari pengguna yang sama: pengajuan sudah ada.
-		return &InviteJoinResult{GroupID: g.id, Status: InviteStatusPending}, nil
+		return &InviteJoinResult{GroupID: groupID, Status: InviteStatusPending}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &InviteJoinResult{GroupID: g.id, Status: InviteStatusPending, Created: true}, nil
+	return &InviteJoinResult{GroupID: groupID, Status: InviteStatusPending, Created: true}, nil
 }
 
-// CancelRequest membatalkan pengajuan menunggu milik pemanggil (juga lewat tautan yang sudah dicabut).
-// Mengembalikan ID grup. Tidak ada pengajuan menunggu = ErrJoinRequestNotFound.
+// CancelRequest membatalkan pengajuan menunggu milik pemanggil lewat token (juga lewat tautan yang sudah dicabut).
+// Bila ada escrow held, Star otomatis dikembalikan (+ debt_repay) dalam transaksi yang sama.
 func (s *InviteLinkStore) CancelRequest(ctx context.Context, token, userID string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -512,18 +622,78 @@ func (s *InviteLinkStore) CancelRequest(ctx context.Context, token, userID strin
 	if err != nil {
 		return "", err
 	}
-	res, err := s.db.ExecContext(ctx, s.q(`UPDATE conversation_join_requests SET status = 'cancelled', updated_at = ?
-		WHERE conversation_id = ? AND user_id = ? AND status = 'pending'`), s.now(), g.id, userID)
-	if err != nil {
+	if err := s.cancelPendingByGroup(ctx, g.id, userID); err != nil {
 		return "", err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return "", ErrJoinRequestNotFound
 	}
 	return g.id, nil
 }
 
-// ListPending mengembalikan pengajuan menunggu grup utama untuk creator/admin, terlama dulu.
+// CancelPublicRequest membatalkan pengajuan menunggu milik pemanggil berdasarkan groupID (publik maupun privat).
+func (s *InviteLinkStore) CancelPublicRequest(ctx context.Context, groupID, userID string) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return s.cancelPendingByGroup(ctx, groupID, userID)
+}
+
+func (s *InviteLinkStore) cancelPendingByGroup(ctx context.Context, groupID, userID string) error {
+	var reqID string
+	err := s.db.QueryRowContext(ctx, s.q(`SELECT id FROM conversation_join_requests
+		WHERE conversation_id = ? AND user_id = ? AND status = 'pending'`), groupID, userID).Scan(&reqID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrJoinRequestNotFound
+	}
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := s.now()
+	// Urutan kunci deterministik: star_escrows -> star_wallets -> star_debts -> conversation_join_requests.
+	if s.stars != nil {
+		if _, err := s.stars.ReleaseEscrowForJoinRequestTx(ctx, tx, reqID, EscrowStatusReleased, userID, "permohonan gabung dibatalkan pemohon", now); err != nil {
+			if errors.Is(err, ErrEscrowAlreadyResolved) {
+				return ErrJoinRequestProcessed
+			}
+			return err
+		}
+	}
+	res, err := tx.ExecContext(ctx, s.q(`UPDATE conversation_join_requests SET status = 'cancelled', updated_at = ?
+		WHERE id = ? AND conversation_id = ? AND user_id = ? AND status = 'pending'`), now, reqID, groupID, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrJoinRequestNotFound
+	}
+	return tx.Commit()
+}
+
+// PublicJoinStatus memuat status pengajuan/keanggotaan non-anggota pada grup publik (untuk GetGroupDetails).
+func (s *InviteLinkStore) PublicJoinStatus(ctx context.Context, groupID, userID string) (status string, retryAfterSec int, escrowStars int, err error) {
+	status = InviteStatusNone
+	row, rerr := s.requestRow(ctx, groupID, userID)
+	if rerr != nil {
+		return status, 0, 0, rerr
+	}
+	switch {
+	case row != nil && row.status == InviteStatusPending:
+		status = InviteStatusPending
+	case s.cooldownLeft(row) > 0:
+		status = InviteStatusRejected
+		retryAfterSec = int(s.cooldownLeft(row).Seconds()) + 1
+	}
+	if status == InviteStatusPending && s.stars != nil {
+		if esc, eerr := s.stars.ActiveEscrowForGroupBuyer(ctx, groupID, userID); eerr == nil && esc != nil {
+			escrowStars = esc.Stars
+		}
+	}
+	return status, retryAfterSec, escrowStars, nil
+}
+
+// ListPending mengembalikan pengajuan menunggu grup utama untuk creator/admin, terlama dulu, beserta info escrow.
 func (s *InviteLinkStore) ListPending(ctx context.Context, groupID, actorID string) ([]JoinRequestItem, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -531,9 +701,13 @@ func (s *InviteLinkStore) ListPending(ctx context.Context, groupID, actorID stri
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, s.q(`SELECT cjr.id, cjr.conversation_id, cjr.user_id, u.username,
-		COALESCE(u.display_name, u.username), COALESCE(u.avatar_url, ''), COALESCE(u.is_verified, false), cjr.status, cjr.created_at
-		FROM conversation_join_requests cjr JOIN users u ON u.id = cjr.user_id
-		WHERE cjr.conversation_id = ? AND cjr.status = 'pending' ORDER BY cjr.created_at ASC LIMIT ?`), groupID, InviteMaxPendingPerGroup)
+		COALESCE(u.display_name, u.username), COALESCE(u.avatar_url, ''), COALESCE(u.is_verified, false), cjr.status, cjr.created_at,
+		COALESCE(e.stars, 0), e.expires_at
+		FROM conversation_join_requests cjr
+		JOIN users u ON u.id = cjr.user_id
+		LEFT JOIN star_escrows e ON e.join_request_id = cjr.id AND e.status = ?
+		WHERE cjr.conversation_id = ? AND cjr.status = 'pending' ORDER BY cjr.created_at ASC LIMIT ?`),
+		EscrowStatusHeld, groupID, InviteMaxPendingPerGroup)
 	if err != nil {
 		return nil, err
 	}
@@ -541,24 +715,37 @@ func (s *InviteLinkStore) ListPending(ctx context.Context, groupID, actorID stri
 	items := []JoinRequestItem{}
 	for rows.Next() {
 		var it JoinRequestItem
+		var exp sql.NullTime
 		if err := rows.Scan(&it.ID, &it.ConversationID, &it.UserID, &it.Username, &it.DisplayName, &it.AvatarURL,
-			&it.IsVerified, &it.Status, &it.CreatedAt); err != nil {
+			&it.IsVerified, &it.Status, &it.CreatedAt, &it.EscrowStars, &exp); err != nil {
 			return nil, err
+		}
+		if exp.Valid {
+			t := exp.Time
+			it.EscrowExpiresAt = &t
 		}
 		items = append(items, it)
 	}
 	return items, rows.Err()
 }
 
-// Respond menyetujui/menolak pengajuan grup utama. Hanya creator/admin. Persetujuan memasukkan anggota dalam transaksi
-// yang sama dengan perubahan status; UPDATE bersyarat status='pending' mencegah dua admin memproses ganda.
-// Mengembalikan ID pemohon.
+// Respond menyetujui/menolak pengajuan grup utama. Hanya creator/admin (dengan izin ApproveJoinRequests).
+// Bila pengajuan memiliki escrow Star: approve -> capture ke creator_earnings; reject -> release & refund (+ debt_repay).
 func (s *InviteLinkStore) Respond(ctx context.Context, groupID, requestID, actorID string, approve bool) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	g, err := s.requireAdmin(ctx, groupID, actorID)
 	if err != nil {
 		return "", err
+	}
+	if s.perms != nil {
+		_, eff, perr := s.perms.EffectiveAdminPermissions(ctx, groupID, actorID)
+		if perr != nil {
+			return "", perr
+		}
+		if !eff.ApproveJoinRequests {
+			return "", ErrUnauthorizedGroup
+		}
 	}
 	var targetID, status string
 	err = s.db.QueryRowContext(ctx, s.q(`SELECT user_id, status FROM conversation_join_requests WHERE id = ? AND conversation_id = ?`),
@@ -588,6 +775,21 @@ func (s *InviteLinkStore) Respond(ctx context.Context, groupID, requestID, actor
 	}
 	defer func() { _ = tx.Rollback() }()
 	now := s.now()
+	// Urutan kunci deterministik: star_escrows -> star_wallets -> star_debts -> creator_earnings -> conversation_join_requests -> conversation_members.
+	if s.stars != nil {
+		if approve {
+			if _, err := s.stars.CaptureEscrowForJoinRequestTx(ctx, tx, requestID, actorID, now); err != nil {
+				return "", err
+			}
+		} else {
+			if _, err := s.stars.ReleaseEscrowForJoinRequestTx(ctx, tx, requestID, EscrowStatusReleased, actorID, "permohonan gabung ditolak admin", now); err != nil {
+				if errors.Is(err, ErrEscrowAlreadyResolved) {
+					return "", ErrJoinRequestProcessed
+				}
+				return "", err
+			}
+		}
+	}
 	newStatus := InviteStatusRejected
 	if approve {
 		newStatus = "approved"

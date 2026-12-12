@@ -1,5 +1,13 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Grup Berbayar Terbuka (Publik & Privat), Permission Grup, dan Star Escrow (12–13 Des 2026, di `dev`, butuh build baru)
+
+- **API & Tipe (`src/api/{types,groups,invites,stars}.ts`)**: dukungan penuh `GET|PATCH /api/groups/{id}/permissions`, `POST /api/groups/{id}/purchase`, `POST|DELETE /api/groups/{id}/join-request`, 4 mode tautan undangan (`direct`, `approval`, `paid`, `paid_approval`), `held_stars` + daftar `escrows` di `StarWallet`, `disputed_stars` di `StarsReceived`, serta field kelayakan kreator (`can_enable`, `is_kyc`, `public_paid_enabled`).
+- **Pengaturan Grup (`EditGroupInfoModal.tsx`, `PaidGroupSection.tsx`, `GroupInfoScreen.tsx`)**: pemisahan kontrol **Visibilitas** (Publik/Privat), saklar **Perlu Persetujuan Admin** (`require_approval`) untuk grup Publik maupun Privat, serta aktivasi **Grup Berbayar** untuk semua kreator yang lolos syarat (termasuk grup Publik saat `public_paid_groups_enabled=true`, indikator batas harga non-KYC vs KYC).
+- **Alur Gabung & Escrow (`GroupPreviewModal.tsx`, `InviteScreen.tsx`, `NewChatScreen.tsx`, `JoinRequestsModal.tsx`)**: badge harga Star di hasil pencarian publik; pratinjau grup publik & undangan privat mendukung 4 skenario (langsung gratis, ajukan gratis, bayar & langsung masuk, bayar & tahan escrow dengan tombol batal + pengembalian Star); panel admin `JoinRequestsModal` menampilkan badge escrow Star tertahan & batas kedaluwarsa.
+- **Dompet & Hapus Akun (`StarsScreen.tsx`, `DeleteAccountModal.tsx`)**: kartu **Star Tertahan (Escrow)** beserta daftar pengajuan aktif & batas waktu, label riwayat `escrow_hold`/`escrow_refund`, tampilan `disputed_stars`, dan peringatan saldo + escrow tertahan di modal Hapus Akun.
+- **Bukti (*tes saja*)**: `npx tsc --noEmit` (0 error) & `npm run test:unit` (**48/48 berkas uji lulus**, termasuk perluasan `scripts/test/stars-api.test.js`). Uji nyata di HP akan dilakukan via APK lokal (`-PskipSmartBump`) setelah backend dideploy.
+
 ## Perbaikan gambar chat "Gagal Mengunduh Gambar" sesaat setelah diunggah (12 Des 2026, di `dev`, butuh build baru)
 
 - **Gejala:** pengirim di chat (Grup, Forum, DM) melihat kartu `"Gagal Mengunduh Gambar — Ketuk untuk mencoba lagi"` segera setelah mengunggah gambar, padahal unggahan ke R2 sukses dan gambar tampil normal setelah keluar lalu masuk ulang ke chat.

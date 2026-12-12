@@ -10,6 +10,12 @@ export interface StarSettings {
   store_fee_pct: number
   platform_pct: number
   hold_days: number
+  open_creators_enabled: boolean
+  public_paid_groups_enabled: boolean
+  creator_min_account_days: number
+  unverified_price_max: number
+  escrow_expire_days: number
+  auto_kick_on_void: boolean
 }
 
 export interface StarFlags {
@@ -34,7 +40,26 @@ export interface StarLedgerEntry {
 export interface StarWallet {
   balance: number
   debt?: number
+  held_stars?: number
   history: StarLedgerEntry[]
+}
+
+export interface DisputedEarning {
+  id: string
+  creator_id: string
+  creator_username: string
+  buyer_id: string
+  buyer_username: string
+  group_id: string
+  group_title: string
+  item_type: string
+  item_id: string
+  stars: number
+  amount_minor: number
+  currency: string
+  status: string
+  dispute_reason: string
+  created_at: string
 }
 
 // Pembelian Star lewat Google Play (Tahap 2b). Token pembelian tidak pernah dikirim ke klien admin.
@@ -100,7 +125,10 @@ export interface PaidCreator {
   user_id: string
   username: string
   display_name: string
-  status: 'active' | 'revoked'
+  status: 'active' | 'revoked' | 'blocked'
+  kyc_verified?: boolean
+  custom_price_max?: number | null
+  custom_platform_pct?: number | null
   granted_by: string
   note: string
   updated_at: string
@@ -110,7 +138,11 @@ export interface PaidCreator {
 export const STAR_KIND_LABEL: Record<string, string> = {
   purchase: 'Pembelian Star',
   spend: 'Bayar akses grup',
+  escrow_hold: 'Star ditahan (escrow)',
+  escrow_refund: 'Pengembalian escrow',
   refund: 'Pengembalian',
+  reversal: 'Pembatalan Google Play',
+  debt_repay: 'Pelunasan utang Star',
   test_grant: 'Kredit uji',
   adjustment: 'Penyesuaian',
 }
@@ -138,7 +170,22 @@ export function creatorShare(s: StarSettings, stars: number): { gross: number; s
   return { gross, share }
 }
 
-export type SettingsForm = Record<keyof StarSettings, string>
+export interface SettingsForm {
+  star_value_minor: string
+  currency: string
+  packages: string
+  group_price_min: string
+  group_price_max: string
+  store_fee_pct: string
+  platform_pct: string
+  hold_days: string
+  open_creators_enabled: boolean
+  public_paid_groups_enabled: boolean
+  creator_min_account_days: string
+  unverified_price_max: string
+  escrow_expire_days: string
+  auto_kick_on_void: boolean
+}
 
 export function settingsToForm(s: StarSettings): SettingsForm {
   return {
@@ -150,6 +197,12 @@ export function settingsToForm(s: StarSettings): SettingsForm {
     store_fee_pct: String(s.store_fee_pct),
     platform_pct: String(s.platform_pct),
     hold_days: String(s.hold_days),
+    open_creators_enabled: Boolean(s.open_creators_enabled),
+    public_paid_groups_enabled: Boolean(s.public_paid_groups_enabled),
+    creator_min_account_days: String(s.creator_min_account_days ?? 7),
+    unverified_price_max: String(s.unverified_price_max ?? 100),
+    escrow_expire_days: String(s.escrow_expire_days ?? 7),
+    auto_kick_on_void: s.auto_kick_on_void !== false,
   }
 }
 
@@ -167,6 +220,9 @@ export function parseSettingsForm(f: SettingsForm): { settings?: StarSettings; e
     store_fee_pct: int(f.store_fee_pct),
     platform_pct: int(f.platform_pct),
     hold_days: int(f.hold_days),
+    creator_min_account_days: int(f.creator_min_account_days ?? '7'),
+    unverified_price_max: int(f.unverified_price_max ?? '100'),
+    escrow_expire_days: int(f.escrow_expire_days ?? '7'),
   }
   const currency = f.currency.trim().toUpperCase()
   const packages = f.packages.split(',').map((p) => p.trim()).filter(Boolean).map((p) => int(p))
@@ -182,6 +238,9 @@ export function parseSettingsForm(f: SettingsForm): { settings?: StarSettings; e
   if (n.store_fee_pct === null || n.store_fee_pct > 50) return { error: 'Potongan toko 0-50%.' }
   if (n.platform_pct === null || n.platform_pct > 90) return { error: 'Bagian platform 0-90%.' }
   if (n.hold_days === null || n.hold_days > 365) return { error: 'Masa tahan 0-365 hari.' }
+  if (n.creator_min_account_days === null || n.creator_min_account_days > 365) return { error: 'Umur akun minimum 0-365 hari.' }
+  if (n.unverified_price_max === null || n.unverified_price_max > 1_000_000) return { error: 'Batas harga non-KYC 0-1.000.000.' }
+  if (n.escrow_expire_days === null || n.escrow_expire_days < 1 || n.escrow_expire_days > 30) return { error: 'Masa tunggu escrow 1-30 hari.' }
   return {
     settings: {
       star_value_minor: n.star_value_minor,
@@ -192,6 +251,12 @@ export function parseSettingsForm(f: SettingsForm): { settings?: StarSettings; e
       store_fee_pct: n.store_fee_pct,
       platform_pct: n.platform_pct,
       hold_days: n.hold_days,
+      open_creators_enabled: Boolean(f.open_creators_enabled),
+      public_paid_groups_enabled: Boolean(f.public_paid_groups_enabled),
+      creator_min_account_days: n.creator_min_account_days,
+      unverified_price_max: n.unverified_price_max,
+      escrow_expire_days: n.escrow_expire_days,
+      auto_kick_on_void: f.auto_kick_on_void !== false,
     },
   }
 }
@@ -207,11 +272,24 @@ export function settingsDiff(before: StarSettings, after: StarSettings): string[
     store_fee_pct: 'Potongan toko (%)',
     platform_pct: 'Bagian platform (%)',
     hold_days: 'Masa tahan (hari)',
+    open_creators_enabled: 'Semua pembuat grup boleh berbayar',
+    public_paid_groups_enabled: 'Grup publik berbayar',
+    creator_min_account_days: 'Umur akun minimum kreator (hari)',
+    unverified_price_max: 'Batas harga sebelum KYC (Star)',
+    escrow_expire_days: 'Masa tunggu escrow (hari)',
+    auto_kick_on_void: 'Auto-kick pembeli saat voided Play',
   }
   const out: string[] = []
   for (const k of Object.keys(label) as (keyof StarSettings)[]) {
-    const a = Array.isArray(before[k]) ? (before[k] as number[]).join(', ') : String(before[k])
-    const b = Array.isArray(after[k]) ? (after[k] as number[]).join(', ') : String(after[k])
+    const rawA = before[k]
+    const rawB = after[k]
+    const fmt = (v: unknown) => {
+      if (Array.isArray(v)) return v.join(', ')
+      if (typeof v === 'boolean') return v ? 'Aktif' : 'Mati'
+      return String(v)
+    }
+    const a = fmt(rawA)
+    const b = fmt(rawB)
     if (a !== b) out.push(`${label[k]}: ${a} → ${b}`)
   }
   return out

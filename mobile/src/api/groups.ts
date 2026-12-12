@@ -143,12 +143,35 @@ export const groupsApi = {
    * POST /api/groups/{id}/join
    * Joins a public group.
    */
-  async joinPublicGroup(groupId: string): Promise<{ success: boolean; message: string }> {
+  async joinPublicGroup(groupId: string, signal?: AbortSignal): Promise<{ success: boolean; message: string }> {
     return apiClient<{ success: boolean; message: string }>(
       `/api/groups/${encodeURIComponent(groupId)}/join`,
       {
         method: 'POST',
+        signal,
       }
+    );
+  },
+
+  /**
+   * POST /api/groups/{id}/join-request
+   * Submits a join request for a public group that requires admin approval.
+   */
+  async requestPublicJoin(groupId: string, signal?: AbortSignal): Promise<{ group_id: string; status: 'member' | 'pending' }> {
+    return apiClient<{ group_id: string; status: 'member' | 'pending' }>(
+      `/api/groups/${encodeURIComponent(groupId)}/join-request`,
+      { method: 'POST', signal }
+    );
+  },
+
+  /**
+   * DELETE /api/groups/{id}/join-request
+   * Cancels a pending join request (and refunds any held escrow Stars).
+   */
+  async cancelPublicJoinRequest(groupId: string, signal?: AbortSignal): Promise<{ cancelled: boolean }> {
+    return apiClient<{ cancelled: boolean }>(
+      `/api/groups/${encodeURIComponent(groupId)}/join-request`,
+      { method: 'DELETE', signal }
     );
   },
 };

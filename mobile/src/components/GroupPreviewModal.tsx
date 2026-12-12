@@ -21,6 +21,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { groupsApi } from '../api/groups';
+import { formatStars, newIdempotencyKey, starsApi } from '../api/stars';
 import { GroupDetails } from '../api/types';
 import { Avatar } from './Avatar';
 import { useTheme, useThemedStyles, ColorTokens } from '../theme';
@@ -29,6 +30,7 @@ import { Icon } from './Icon';
 import { CollapsibleText } from './CollapsibleText';
 import { spacing, radius, shadows } from '../theme/spacing';
 import { typography } from '../theme/typography';
+import { showAlert } from '../services/dialog';
 
 export interface GroupPreviewModalProps {
   visible: boolean;
@@ -48,36 +50,154 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
   const insets = useSafeAreaInsets();
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [freshGroup, setFreshGroup] = useState<GroupDetails | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const payIntentRef = useRef<{ key: string; price: number } | null>(null);
 
   useEffect(() => {
-    if (visible) {
+    if (visible && group?.id) {
       setIsLoading(false);
       setErrorMessage(null);
+      setFreshGroup(group);
+      payIntentRef.current = null;
+      const controller = new AbortController();
+      groupsApi
+        .getGroupDetails(group.id, controller.signal)
+        .then((det) => {
+          if (!controller.signal.aborted && det) setFreshGroup(det);
+        })
+        .catch(() => {});
+      return () => controller.abort();
     } else {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
         abortControllerRef.current = null;
       }
+      setFreshGroup(null);
     }
-  }, [visible]);
+  }, [visible, group]);
 
   if (!visible || !group) return null;
 
-  const isMember = Boolean(group.my_role || (group as any).is_member);
-  const memberCount = group.member_count ?? 1;
-  const title = group.title || (group as any).name || 'Grup Publik';
+  const activeGroup = freshGroup || group;
+  const isMember = Boolean(activeGroup.my_role || (activeGroup as any).is_member || activeGroup.my_join_status === 'member');
+  const isPaid = Boolean(activeGroup.is_paid && (activeGroup.price_stars ?? 0) > 0);
+  const priceStars = activeGroup.price_stars ?? 0;
+  const requireApproval = Boolean(activeGroup.require_approval);
+  const isPending = !isMember && activeGroup.my_join_status === 'pending';
+  const myBalance = activeGroup.my_balance;
+  const enoughBalance = myBalance === undefined || myBalance >= priceStars;
+  const memberCount = activeGroup.member_count ?? 1;
+  const title = activeGroup.title || (activeGroup as any).name || 'Grup Publik';
+
+  const runPublicPurchase = async () => {
+    setIsLoading(true);
+    setErrorMessage(null);
+    const intent =
+      payIntentRef.current && payIntentRef.current.price === priceStars
+        ? payIntentRef.current
+        : { key: newIdempotencyKey(), price: priceStars };
+    payIntentRef.current = intent;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+    try {
+      const res = await starsApi.purchasePublicGroup(activeGroup.id, priceStars, intent.key, controller.signal);
+      clearTimeout(timeoutId);
+      payIntentRef.current = null;
+      if (res.status === 'member') {
+        onJoined({ ...activeGroup, my_role: 'member', my_join_status: 'member', member_count: memberCount + 1 });
+      } else {
+        setFreshGroup({
+          ...activeGroup,
+          my_join_status: 'pending',
+          my_escrow_stars: res.stars_paid,
+          my_balance: res.balance,
+        });
+      }
+    } catch (err: any) {
+      clearTimeout(timeoutId);
+      const definitive = err?.status >= 400 && err?.status < 500 && err?.status !== 408 && err?.status !== 429;
+      if (definitive) payIntentRef.current = null;
+      if (err?.name === 'AbortError' || err?.status === 408) {
+        setErrorMessage('Pembayaran belum terkonfirmasi (timeout). Ketuk lagi — Star tidak akan terpotong dua kali.');
+      } else if (err?.code === 'insufficient_stars') {
+        setErrorMessage('Saldo Star Anda belum cukup. Tambah Star melalui Pengaturan → Saldo Star.');
+      } else if (err?.code === 'stars_debt') {
+        setErrorMessage('Ada pembelian Star yang dibatalkan. Lunasi dulu melalui Pengaturan → Saldo Star.');
+      } else if (err?.code === 'price_changed') {
+        setErrorMessage('Harga grup baru saja berubah. Tutup lalu buka ulang pratinjau.');
+      } else {
+        setErrorMessage(err?.detail || err?.message || 'Gagal membayar akses grup.');
+      }
+    } finally {
+      setIsLoading(false);
+      abortControllerRef.current = null;
+    }
+  };
+
+  const handleCancelPending = async () => {
+    if (isLoading) return;
+    setIsLoading(true);
+    setErrorMessage(null);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    try {
+      await groupsApi.cancelPublicJoinRequest(activeGroup.id, controller.signal);
+      clearTimeout(timeoutId);
+      const refunded = activeGroup.my_escrow_stars ?? 0;
+      setFreshGroup({
+        ...activeGroup,
+        my_join_status: 'none',
+        my_escrow_stars: 0,
+        my_balance: myBalance !== undefined ? myBalance + refunded : undefined,
+      });
+    } catch (err: any) {
+      clearTimeout(timeoutId);
+      setErrorMessage(err?.detail || err?.message || 'Gagal membatalkan permohonan.');
+    } finally {
+      setIsLoading(false);
+      abortControllerRef.current = null;
+    }
+  };
 
   const handleAction = async () => {
-    if (isLoading) return; // Anti-double-action guard
+    if (isLoading) return;
 
-    // Case A: User is already a member -> Directly open chat without calling join API
     if (isMember) {
-      onJoined(group);
+      onJoined(activeGroup);
       return;
     }
 
-    // Case B: Not a member -> Call POST /api/groups/{id}/join with 15s timeout
+    if (isPending) {
+      const esc = activeGroup.my_escrow_stars ?? 0;
+      const msg = esc > 0
+        ? `${formatStars(esc)} yang ditahan akan langsung dikembalikan ke Saldo Star Anda.`
+        : 'Admin tidak akan melihat permohonan Anda lagi.';
+      showAlert('Batalkan Permohonan?', msg, [
+        { text: 'Tidak', style: 'cancel' },
+        { text: esc > 0 ? 'Batalkan & Kembalikan' : 'Batalkan', style: 'destructive', onPress: () => void handleCancelPending() },
+      ]);
+      return;
+    }
+
+    if (isPaid) {
+      if (!enoughBalance) {
+        setErrorMessage('Saldo Star Anda belum cukup. Isi saldo melalui Pengaturan → Saldo Star.');
+        return;
+      }
+      const msg = requireApproval
+        ? `${formatStars(priceStars)} akan ditahan sementara di escrow hingga admin menyetujui. Otomatis dikembalikan bila ditolak, dibatalkan, atau lewat 7 hari.`
+        : `${formatStars(priceStars)} akan dipotong dari Saldo Star Anda dan Anda langsung masuk ke grup ini.`;
+      showAlert(`Bayar ${formatStars(priceStars)}?`, msg, [
+        { text: 'Batal', style: 'cancel' },
+        { text: requireApproval ? 'Bayar & Ajukan' : 'Bayar & Gabung', onPress: () => void runPublicPurchase() },
+      ]);
+      return;
+    }
+
     setIsLoading(true);
     setErrorMessage(null);
 
@@ -88,13 +208,24 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
     }, 15000);
 
     try {
-      await groupsApi.joinPublicGroup(group.id);
-      clearTimeout(timeoutId);
-      onJoined({
-        ...group,
-        my_role: 'member',
-        member_count: memberCount + 1,
-      });
+      if (requireApproval) {
+        const res = await groupsApi.requestPublicJoin(activeGroup.id, controller.signal);
+        clearTimeout(timeoutId);
+        if (res.status === 'member') {
+          onJoined({ ...activeGroup, my_role: 'member', my_join_status: 'member', member_count: memberCount + 1 });
+        } else {
+          setFreshGroup({ ...activeGroup, my_join_status: 'pending' });
+        }
+      } else {
+        await groupsApi.joinPublicGroup(activeGroup.id, controller.signal);
+        clearTimeout(timeoutId);
+        onJoined({
+          ...activeGroup,
+          my_role: 'member',
+          my_join_status: 'member',
+          member_count: memberCount + 1,
+        });
+      }
     } catch (err: any) {
       clearTimeout(timeoutId);
       console.warn('[GroupPreviewModal] Failed to join group:', err);
@@ -109,11 +240,40 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
     }
   };
 
+  let noticeText = 'Grup ini bersifat publik dan dapat diikuti oleh siapa saja. Anda akan mendapatkan pembaruan pesan setelah bergabung.';
+  if (isMember) {
+    noticeText = 'Anda sudah menjadi anggota grup publik ini. Tekan tombol di bawah untuk langsung membuka ruang obrolan.';
+  } else if (isPending && (activeGroup.my_escrow_stars ?? 0) > 0) {
+    noticeText = `Menunggu persetujuan admin. ${formatStars(activeGroup.my_escrow_stars!)} ditahan aman di escrow dan otomatis kembali jika ditolak, dibatalkan, atau tidak ditanggapi dalam 7 hari.`;
+  } else if (isPending) {
+    noticeText = 'Permohonan bergabung Anda sedang menunggu persetujuan admin grup.';
+  } else if (isPaid && requireApproval) {
+    noticeText = `Grup publik berbayar (${formatStars(priceStars)}) + izin admin. Star ditahan di escrow sampai disetujui.${myBalance !== undefined ? ` Saldo Anda: ${formatStars(myBalance)}.` : ''}`;
+  } else if (isPaid) {
+    noticeText = `Grup publik berbayar. Bayar sekali ${formatStars(priceStars)} untuk langsung masuk.${myBalance !== undefined ? ` Saldo Anda: ${formatStars(myBalance)}.` : ''}`;
+  } else if (requireApproval) {
+    noticeText = 'Grup publik ini memerlukan persetujuan admin sebelum Anda bisa masuk.';
+  }
+
+  let primaryLabel = '➕ Gabung ke Grup';
+  if (isMember) {
+    primaryLabel = '💬 Buka Obrolan';
+  } else if (isPending) {
+    primaryLabel = (activeGroup.my_escrow_stars ?? 0) > 0 ? 'Batalkan & Kembalikan Star' : 'Batalkan Permohonan';
+  } else if (isPaid && requireApproval) {
+    primaryLabel = `⭐ Bayar ${formatStars(priceStars)} & Ajukan`;
+  } else if (isPaid) {
+    primaryLabel = `⭐ Bayar ${formatStars(priceStars)} & Gabung`;
+  } else if (requireApproval) {
+    primaryLabel = 'Ajukan Bergabung';
+  }
+
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
+      <Modal
+        visible={visible}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
       onRequestClose={() => {
         if (!isLoading) onClose();
       }}
@@ -171,6 +331,16 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
                 <View style={styles.membersBadge}>
                   <IconText style={styles.membersBadgeText}>👥 {memberCount} Anggota</IconText>
                 </View>
+                {isPaid ? (
+                  <View style={styles.publicBadge}>
+                    <IconText style={styles.publicBadgeText}>⭐ {formatStars(priceStars)}</IconText>
+                  </View>
+                ) : null}
+                {requireApproval ? (
+                  <View style={styles.membersBadge}>
+                    <IconText style={styles.membersBadgeText}>🔒 Perlu Izin</IconText>
+                  </View>
+                ) : null}
               </View>
 
               <Text style={styles.groupTitle} numberOfLines={2}>
@@ -200,11 +370,7 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
             {/* Info notice */}
             <View style={styles.noticeBox}>
               <IconText style={styles.noticeIcon}>ℹ️</IconText>
-              <Text style={styles.noticeText}>
-                {isMember
-                  ? 'Anda sudah menjadi anggota grup publik ini. Tekan tombol di bawah untuk langsung membuka ruang obrolan.'
-                  : 'Grup ini bersifat publik dan dapat diikuti oleh siapa saja. Anda akan mendapatkan pembaruan pesan setelah bergabung.'}
-              </Text>
+              <Text style={styles.noticeText}>{noticeText}</Text>
             </View>
 
             {/* Error Message */}
@@ -239,9 +405,7 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
               {isLoading ? (
                 <ActivityIndicator size="small" color={colors.textPrimary} />
               ) : (
-                <IconText style={styles.primaryBtnText}>
-                  {isMember ? '💬 Buka Obrolan' : '➕ Gabung ke Grup'}
-                </IconText>
+                <IconText style={styles.primaryBtnText}>{primaryLabel}</IconText>
               )}
             </TouchableOpacity>
           </View>

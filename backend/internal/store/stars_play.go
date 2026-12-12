@@ -253,18 +253,65 @@ func (s *StarStore) PlayConsumePending(ctx context.Context, limit int) ([]PlayPu
 	return out, rows.Err()
 }
 
-// VoidPlayPurchase membalik Star sebuah pembelian yang dibatalkan Google. Saldo dikurangi sampai paling rendah 0; sisanya
-// menjadi utang. Mengembalikan false bila token tidak dikenal atau sudah dibalik (tidak ada perubahan).
+// VoidKickInfo mencatat anggota yang dikeluarkan otomatis akibat pembayaran Star dibatalkan Google Play.
+type VoidKickInfo struct {
+	GroupID string
+	UserID  string
+}
+
+// VoidPlayResult merangkum dampak 4-lapis dari pembalikan pembelian Google Play (voided).
+type VoidPlayResult struct {
+	Voided           bool
+	CancelledEscrows int
+	DisputedEarnings int
+	Kicked           []VoidKickInfo
+}
+
+// DisputedEarning adalah baris creator_earnings berstatus disputed untuk panel moderasi /admin/stars.
+type DisputedEarning struct {
+	ID            string    `json:"id"`
+	CreatorID     string    `json:"creator_id"`
+	CreatorName   string    `json:"creator_username"`
+	BuyerID       string    `json:"buyer_id"`
+	BuyerName     string    `json:"buyer_username"`
+	GroupID       string    `json:"group_id"`
+	GroupTitle    string    `json:"group_title"`
+	ItemType      string    `json:"item_type"`
+	ItemID        string    `json:"item_id"`
+	Stars         int       `json:"stars"`
+	AmountMinor   int64     `json:"amount_minor"`
+	Currency      string    `json:"currency"`
+	Status        string    `json:"status"`
+	DisputeReason string    `json:"dispute_reason"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+// VoidPlayPurchase membalik Star sebuah pembelian yang dibatalkan Google (wrapper kompatibel mundur).
 func (s *StarStore) VoidPlayPurchase(ctx context.Context, tokenHash string, voidedReason int) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	res, err := s.VoidPlayPurchaseDetailed(ctx, tokenHash, voidedReason)
+	return res.Voided, err
+}
+
+// VoidPlayPurchaseDetailed menjalankan pertahanan anti-fraud 4-lapis saat Google membatalkan pembelian Star:
+//  1. Potong saldo dompet (reversal) hingga paling rendah 0.
+//  2. Bila masih kurang: batalkan escrow 'held' milik pembeli (voided_cancel) untuk menutup kekurangan sebelum admin approve.
+//  3. Catat sisa kekurangan sebagai star_debts (blokir belanja Star berikutnya).
+//  4. Tandai creator_earnings 'pending' milik pembeli (LIFO hingga menutup kekurangan) menjadi 'disputed' (tutup self-dealing),
+//     dan bila auto_kick_on_void=true, keluarkan pembeli otomatis dari grup berbayar terkait.
+func (s *StarStore) VoidPlayPurchaseDetailed(ctx context.Context, tokenHash string, voidedReason int) (VoidPlayResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	p, err := s.PlayPurchaseByHash(ctx, tokenHash)
 	if err != nil || p == nil || p.State == PlayStateVoided {
-		return false, err
+		return VoidPlayResult{}, err
+	}
+	st, err := s.GetSettings(ctx)
+	if err != nil {
+		return VoidPlayResult{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return false, err
+		return VoidPlayResult{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	now := s.now()
@@ -272,33 +319,223 @@ func (s *StarStore) VoidPlayPurchase(ctx context.Context, tokenHash string, void
 	res, err := tx.ExecContext(ctx, s.q(`UPDATE play_purchases SET state = ?, voided_reason = ?, updated_at = ?
 		WHERE token_hash = ? AND state = ?`), PlayStateVoided, voidedReason, now, tokenHash, PlayStateCredited)
 	if err != nil {
-		return false, err
+		return VoidPlayResult{}, err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return false, nil
+		return VoidPlayResult{}, nil
 	}
+
+	out := VoidPlayResult{Voided: true}
 	bal, err := s.balance(ctx, tx, starTenantDefault, p.UserID)
 	if err != nil {
-		return false, err
+		return VoidPlayResult{}, err
 	}
-	take := min(p.Stars, bal)
+	remaining := p.Stars
+	take := min(remaining, bal)
+
+	// Lapis 1: bila saldo tidak cukup, batalkan escrow 'held' milik pembeli (LIFO) agar Star-nya langsung ditarik balik.
+	if remaining > take {
+		type heldRow struct {
+			id, groupID, joinReqID, itemType, itemID string
+			stars                                    int
+		}
+		rows, qerr := tx.QueryContext(ctx, s.q(`SELECT id, group_id, join_request_id, stars, COALESCE(item_type, 'group_access'), COALESCE(item_id, '')
+			FROM star_escrows WHERE tenant_id = ? AND buyer_id = ? AND status = ? ORDER BY created_at DESC`),
+			starTenantDefault, p.UserID, EscrowStatusHeld)
+		if qerr != nil {
+			return VoidPlayResult{}, qerr
+		}
+		var heldList []heldRow
+		for rows.Next() {
+			var r heldRow
+			if serr := rows.Scan(&r.id, &r.groupID, &r.joinReqID, &r.stars, &r.itemType, &r.itemID); serr != nil {
+				rows.Close()
+				return VoidPlayResult{}, serr
+			}
+			heldList = append(heldList, r)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return VoidPlayResult{}, err
+		}
+		for _, hr := range heldList {
+			if remaining <= take {
+				break
+			}
+			ures, uerr := tx.ExecContext(ctx, s.q(`UPDATE star_escrows SET status = ?, resolved_at = ?, resolved_by = 'system', resolve_reason = ?
+				WHERE id = ? AND status = ?`), EscrowStatusVoidedCancel, now, "pembelian Star pembeli dibatalkan Google Play", hr.id, EscrowStatusHeld)
+			if uerr != nil {
+				return VoidPlayResult{}, uerr
+			}
+			if n, _ := ures.RowsAffected(); n != 1 {
+				continue
+			}
+			if hr.itemID == "" {
+				hr.itemID = hr.groupID
+			}
+			refID, lerr := s.applyLedger(ctx, tx, ledgerInsert{
+				tenantID: starTenantDefault, userID: p.UserID, kind: StarKindEscrowRefund,
+				idemKey: "escrow_refund:" + hr.id, groupID: hr.groupID, itemType: hr.itemType, itemID: hr.itemID,
+				refID: hr.id, reason: "escrow dibatalkan otomatis akibat refund Google Play", createdBy: "system", delta: hr.stars,
+			}, now)
+			if lerr != nil {
+				return VoidPlayResult{}, lerr
+			}
+			if _, err := tx.ExecContext(ctx, s.q(`UPDATE star_escrows SET refund_ledger_id = ? WHERE id = ?`), refID, hr.id); err != nil {
+				return VoidPlayResult{}, err
+			}
+			if hr.joinReqID != "" {
+				_, _ = tx.ExecContext(ctx, s.q(`UPDATE conversation_join_requests SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'pending'`), now, hr.joinReqID)
+			}
+			bal += hr.stars
+			take = min(remaining, bal)
+			out.CancelledEscrows++
+		}
+	}
+
 	ledgerID, err := s.applyLedger(ctx, tx, ledgerInsert{tenantID: starTenantDefault, userID: p.UserID, kind: StarKindReversal,
 		idemKey: "reversal:" + tokenHash, refID: tokenHash, reason: "pembelian Star dibatalkan/direfund Google Play",
 		createdBy: "system", delta: -take}, now)
 	if err != nil {
-		return false, err
+		return VoidPlayResult{}, err
 	}
 	if _, err := tx.ExecContext(ctx, s.q(`UPDATE play_purchases SET reversal_ledger_id = ? WHERE token_hash = ?`), ledgerID, tokenHash); err != nil {
-		return false, err
+		return VoidPlayResult{}, err
 	}
-	if short := p.Stars - take; short > 0 {
+
+	if short := remaining - take; short > 0 {
+		// Lapis 2: catat sisa kekurangan sebagai utang star_debts.
 		if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO star_debts (tenant_id, user_id, amount, updated_at) VALUES (?, ?, ?, ?)
 			ON CONFLICT (tenant_id, user_id) DO UPDATE SET amount = star_debts.amount + excluded.amount, updated_at = excluded.updated_at`),
 			starTenantDefault, p.UserID, short, now); err != nil {
-			return false, err
+			return VoidPlayResult{}, err
+		}
+
+		// Lapis 3 & 4: tandai creator_earnings 'pending' terbaru milik pembeli sebagai 'disputed' (LIFO hingga menutup short),
+		// dan keluarkan otomatis dari grup berbayar terkait bila auto_kick_on_void=true.
+		type earnRow struct {
+			id, groupID, itemType string
+			stars                 int
+		}
+		erows, qerr := tx.QueryContext(ctx, s.q(`SELECT id, group_id, COALESCE(item_type, 'group_access'), stars
+			FROM creator_earnings WHERE tenant_id = ? AND buyer_id = ? AND status = ?
+			ORDER BY created_at DESC`), starTenantDefault, p.UserID, EarningPending)
+		if qerr != nil {
+			return VoidPlayResult{}, qerr
+		}
+		var earns []earnRow
+		for erows.Next() {
+			var er earnRow
+			if serr := erows.Scan(&er.id, &er.groupID, &er.itemType, &er.stars); serr != nil {
+				erows.Close()
+				return VoidPlayResult{}, serr
+			}
+			earns = append(earns, er)
+		}
+		erows.Close()
+		if err := erows.Err(); err != nil {
+			return VoidPlayResult{}, err
+		}
+		covered := 0
+		kickedGroups := map[string]bool{}
+		for _, er := range earns {
+			if covered >= short {
+				break
+			}
+			ures, uerr := tx.ExecContext(ctx, s.q(`UPDATE creator_earnings SET status = ?, dispute_reason = ? WHERE id = ? AND status = ?`),
+				EarningDisputed, "buyer_play_voided:"+tokenHash[:min(12, len(tokenHash))], er.id, EarningPending)
+			if uerr != nil {
+				return VoidPlayResult{}, uerr
+			}
+			if n, _ := ures.RowsAffected(); n == 1 {
+				out.DisputedEarnings++
+				covered += er.stars
+				if st.AutoKickOnVoid && er.itemType == StarItemGroupAccess && er.groupID != "" && !kickedGroups[er.groupID] {
+					kres, kerr := tx.ExecContext(ctx, s.q(`DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ? AND role = 'member'`),
+						er.groupID, p.UserID)
+					if kerr != nil {
+						return VoidPlayResult{}, kerr
+					}
+					if kn, _ := kres.RowsAffected(); kn > 0 {
+						kickedGroups[er.groupID] = true
+						out.Kicked = append(out.Kicked, VoidKickInfo{GroupID: er.groupID, UserID: p.UserID})
+					}
+				}
+			}
 		}
 	}
-	return true, tx.Commit()
+
+	if err := tx.Commit(); err != nil {
+		return VoidPlayResult{}, err
+	}
+	return out, nil
+}
+
+// ListDisputedEarnings mengembalikan daftar creator_earnings yang berstatus disputed untuk panel /admin/stars.
+func (s *StarStore) ListDisputedEarnings(ctx context.Context, tenantID string, limit int) ([]DisputedEarning, error) {
+	if err := requireDefaultTenant(tenantID); err != nil {
+		return nil, err
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT e.id, e.creator_id, COALESCE(uc.username, ''), e.buyer_id, COALESCE(ub.username, ''),
+		e.group_id, COALESCE(c.title, ''), COALESCE(e.item_type, 'group_access'), COALESCE(e.item_id, ''),
+		e.stars, e.amount_minor, e.currency, e.status, COALESCE(e.dispute_reason, ''), e.created_at
+		FROM creator_earnings e
+		LEFT JOIN users uc ON uc.id = e.creator_id
+		LEFT JOIN users ub ON ub.id = e.buyer_id
+		LEFT JOIN conversations c ON c.id = e.group_id
+		WHERE e.tenant_id = ? AND e.status = ?
+		ORDER BY e.created_at DESC LIMIT ?`), starTenantDefault, EarningDisputed, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []DisputedEarning{}
+	for rows.Next() {
+		var d DisputedEarning
+		if err := rows.Scan(&d.ID, &d.CreatorID, &d.CreatorName, &d.BuyerID, &d.BuyerName, &d.GroupID, &d.GroupTitle,
+			&d.ItemType, &d.ItemID, &d.Stars, &d.AmountMinor, &d.Currency, &d.Status, &d.DisputeReason, &d.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// ResolveDisputedEarning menyelesaikan baris disputed oleh admin:
+// action="reverse" -> ubah ke reversed (batal dibayar ke kreator); action="release" -> kembalikan ke pending.
+func (s *StarStore) ResolveDisputedEarning(ctx context.Context, tenantID, actorID, earningID, action, reason string) error {
+	if err := requireDefaultTenant(tenantID); err != nil {
+		return err
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return ErrStarReasonRequired
+	}
+	now := s.now()
+	var res sql.Result
+	var err error
+	switch action {
+	case "reverse":
+		res, err = s.db.ExecContext(ctx, s.q(`UPDATE creator_earnings SET status = ?, reversed_at = ?, dispute_reason = ?
+			WHERE id = ? AND tenant_id = ? AND status = ?`),
+			EarningReversed, now, "resolved_reverse("+actorID+"): "+reason, earningID, starTenantDefault, EarningDisputed)
+	case "release":
+		res, err = s.db.ExecContext(ctx, s.q(`UPDATE creator_earnings SET status = ?, dispute_reason = ?
+			WHERE id = ? AND tenant_id = ? AND status = ?`),
+			EarningPending, "resolved_release("+actorID+"): "+reason, earningID, starTenantDefault, EarningDisputed)
+	default:
+		return ErrStarSettingsInvalid
+	}
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrStarLedgerNotFound
+	}
+	return nil
 }
 
 // PlayPurchasesForUser mengembalikan pembelian Play terbaru pengguna (alat admin).

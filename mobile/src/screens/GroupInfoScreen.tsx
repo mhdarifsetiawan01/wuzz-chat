@@ -29,6 +29,7 @@ import { Conversation, GroupDetails, GroupMember, User } from '../api/types';
 import { Avatar } from '../components/Avatar';
 import { CollapsibleText } from '../components/CollapsibleText';
 import { EditGroupInfoModal } from '../components/EditGroupInfoModal';
+import { JoinRequestsModal } from '../components/JoinRequestsModal';
 import { SubGroupListModal } from '../components/SubGroupListModal';
 import { MemoryArchiveModal } from '../components/memory/MemoryArchiveModal';
 import { ChatMediaGalleryModal } from '../components/ChatMediaGalleryModal';
@@ -91,6 +92,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
   // Milestone M-Mobile-8.30: Media Gallery Modal state
   const [showMediaGallery, setShowMediaGallery] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [showPublicJoinRequests, setShowPublicJoinRequests] = useState(false);
   // Naik saat status grup berbayar berubah: server mereset tautan undangan, jadi InviteLinkSection memuat ulang.
   const [inviteRefreshKey, setInviteRefreshKey] = useState(0);
 
@@ -644,10 +646,30 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
           </TouchableOpacity>
         </View>
 
-        {/* Tautan undangan grup privat (khusus creator/admin; bukan forum sub_) */}
-        {/* Grup berbayar (V2 Tahap 2a): hanya pembuat grup; tersembunyi bila sakelar mati atau bukan mitra kreator */}
-        {isCreator && group && !group.is_public && !groupId.startsWith('sub_') ? (
-          <PaidGroupSection groupId={groupId} onLinkReset={() => setInviteRefreshKey((k) => k + 1)} />
+        {/* Grup berbayar: tampil untuk pembuat grup (Publik maupun Privat; tersembunyi bila sakelar mati) */}
+        {isCreator && group && !groupId.startsWith('sub_') ? (
+          <PaidGroupSection
+            groupId={groupId}
+            isPublic={group.is_public}
+            requireApproval={Boolean(group.require_approval)}
+            onLinkReset={() => {
+              setInviteRefreshKey((k) => k + 1);
+              loadGroupData(false);
+            }}
+          />
+        ) : null}
+
+        {/* Permohonan bergabung grup publik ber-approval */}
+        {isAdmin && group && group.is_public && group.require_approval && !groupId.startsWith('sub_') ? (
+          <TouchableOpacity
+            style={styles.publicRequestsBtn}
+            onPress={() => setShowPublicJoinRequests(true)}
+            activeOpacity={0.75}
+          >
+            <Icon name="users" size={18} color={colors.accentPrimary} />
+            <Text style={styles.publicRequestsText}>Permohonan Bergabung</Text>
+            <Icon name="forward" size={18} color={colors.textMuted} />
+          </TouchableOpacity>
         ) : null}
 
         {isAdmin && group && !group.is_public && !groupId.startsWith('sub_') ? (
@@ -912,6 +934,17 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
         />
       ) : null}
 
+      {/* Permohonan bergabung grup publik ber-approval */}
+      {group && group.is_public ? (
+        <JoinRequestsModal
+          visible={showPublicJoinRequests}
+          subGroupId={groupId}
+          subGroupTitle={group.title}
+          onClose={() => setShowPublicJoinRequests(false)}
+          onRequestActioned={reloadMembers}
+        />
+      ) : null}
+
       {/* Milestone M-Mobile-8.30: Group Media & Document Gallery */}
       <ChatMediaGalleryModal
         visible={showMediaGallery}
@@ -1042,6 +1075,24 @@ const makeStyles = (colors: ColorTokens) => {
     ...typography.caption,
     color: colors.textMuted,
     fontSize: 11,
+  },
+  publicRequestsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.bgCard,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderDefault,
+  },
+  publicRequestsText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.textPrimary,
   },
   quickActionsRow: {
     flexDirection: 'row',

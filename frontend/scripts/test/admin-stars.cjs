@@ -10,7 +10,22 @@ function load(file) {
 }
 const { creatorShare, parseSettingsForm, settingsToForm, settingsDiff, formatStarDelta, formatMinor, starErrorMessage, newIdempotencyKey, playPurchaseLabel, CREATOR_APP_STATUS_LABEL } = load('adminStars.ts');
 
-const base = { star_value_minor: 100, currency: 'IDR', packages: [50, 100, 500], group_price_min: 10, group_price_max: 5000, store_fee_pct: 15, platform_pct: 20, hold_days: 14 };
+const base = {
+  star_value_minor: 100,
+  currency: 'IDR',
+  packages: [50, 100, 500],
+  group_price_min: 10,
+  group_price_max: 5000,
+  store_fee_pct: 15,
+  platform_pct: 20,
+  hold_days: 14,
+  open_creators_enabled: false,
+  public_paid_groups_enabled: false,
+  creator_min_account_days: 7,
+  unverified_price_max: 100,
+  escrow_expire_days: 7,
+  auto_kick_on_void: true,
+};
 
 // Rumus bagian kreator sama dengan backend (TestStars_SettingsDefaultsAndValidation: 100 Star -> 10000/6800).
 assert.deepEqual(creatorShare(base, 100), { gross: 10000, share: 6800 });
@@ -26,6 +41,10 @@ assert.match(parseSettingsForm({ ...f, packages: '' }).error, /Paket/);
 assert.match(parseSettingsForm({ ...f, packages: '10, x' }).error, /Paket/);
 assert.match(parseSettingsForm({ ...f, currency: 'rupiah' }).error, /Mata uang/);
 assert.match(parseSettingsForm({ ...f, hold_days: '-1' }).error, /Masa tahan/);
+assert.match(parseSettingsForm({ ...f, escrow_expire_days: '0' }).error, /escrow/i);
+assert.match(parseSettingsForm({ ...f, escrow_expire_days: '31' }).error, /escrow/i);
+assert.match(parseSettingsForm({ ...f, creator_min_account_days: '400' }).error, /Umur akun/);
+assert.equal(parseSettingsForm({ ...f, open_creators_enabled: true, public_paid_groups_enabled: true }).settings.open_creators_enabled, true);
 assert.equal(parseSettingsForm({ ...f, currency: 'idr', packages: ' 20 ,200 ' }).settings.currency, 'IDR');
 assert.deepEqual(parseSettingsForm({ ...f, packages: ' 20 ,200 ' }).settings.packages, [20, 200]);
 

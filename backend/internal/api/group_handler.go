@@ -25,11 +25,16 @@ type GroupHandler struct {
 	hub           *ws.Hub
 	pushService   *push.Service
 	memoryHandler *MemoryHandler
-	// inviteSvc (opsional): tautan undangan dan pengajuan gabung grup utama privat (SetInviteService).
+	// inviteSvc (opsional): tautan undangan dan pengajuan gabung grup utama.
 	inviteSvc *group.InviteService
-	// stars (opsional): grup berbayar (/paid) dan pembayaran akses (/api/invites/{token}/purchase).
+	// stars (opsional): grup berbayar (/paid) dan pembayaran akses (/purchase).
 	stars *StarsHandler
+	// permStore (opsional): kebijakan izin grup induk (group_permissions).
+	permStore *store.GroupPermissionStore
 }
+
+// SetPermissionStore memasang penyimpanan kebijakan izin grup induk.
+func (h *GroupHandler) SetPermissionStore(ps *store.GroupPermissionStore) { h.permStore = ps }
 
 // NewGroupHandler membuat instance baru GroupHandler dengan adapter service internal (backward-compatible).
 func NewGroupHandler(gs store.GroupStore, us store.UserStore) *GroupHandler {
@@ -188,6 +193,9 @@ func (h *GroupHandler) SearchPublicGroups(w http.ResponseWriter, r *http.Request
 	if groups == nil {
 		groups = []group.GroupDetails{}
 	}
+	if h.stars != nil {
+		h.stars.EnrichPublicSearch(r.Context(), groups)
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(groups)
@@ -309,7 +317,7 @@ func (h *GroupHandler) RouteGroupRequest(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// 6c. /api/groups/{grp_id}/paid (grup berbayar, V2 Tahap 2a; PAID_GROUPS_ENABLED)
+	// 6c. /api/groups/{grp_id}/paid (grup berbayar, V2 Tahap 2a+; PAID_GROUPS_ENABLED)
 	if len(parts) == 2 && parts[1] == "paid" {
 		if !h.stars.PaidGroupsEnabled() || !strings.HasPrefix(groupID, "grp_") {
 			http.NotFound(w, r)
@@ -319,8 +327,38 @@ func (h *GroupHandler) RouteGroupRequest(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// 6d. /api/groups/{grp_id}/purchase (pembayaran akses grup publik berbayar)
+	if len(parts) == 2 && parts[1] == "purchase" {
+		if r.Method != http.MethodPost {
+			http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+			return
+		}
+		if !h.stars.PaidGroupsEnabled() || !strings.HasPrefix(groupID, "grp_") {
+			http.NotFound(w, r)
+			return
+		}
+		h.stars.HandlePublicPurchase(w, r, claims, groupID)
+		return
+	}
+
+	// 6e. /api/groups/{grp_id}/permissions (kebijakan izin grup induk: require_approval, member & admin permissions)
+	if len(parts) == 2 && parts[1] == "permissions" {
+		h.handleGroupPermissions(w, r, claims.UserID, groupID)
+		return
+	}
+
+	// 6f. /api/groups/{grp_id}/members/{userId}/permissions (override izin khusus seorang admin; creator only)
+	if len(parts) == 4 && parts[1] == "members" && parts[3] == "permissions" {
+		h.handleAdminPermissionsOverride(w, r, claims.UserID, groupID, parts[2])
+		return
+	}
+
 	// 7. /api/groups/{id}/join-request
 	if len(parts) == 2 && parts[1] == "join-request" {
+		if strings.HasPrefix(groupID, "grp_") && h.inviteSvc != nil {
+			h.handlePublicGroupJoinRequest(w, r, claims.UserID, groupID)
+			return
+		}
 		if r.Method == http.MethodPost {
 			h.handleRequestToJoinSubGroup(w, claims.UserID, groupID)
 		} else {
@@ -386,6 +424,19 @@ func (h *GroupHandler) handleGetGroup(w http.ResponseWriter, currentUserID, grou
 		return
 	}
 
+	if h.stars != nil {
+		h.stars.EnrichGroupDetails(context.Background(), grp, currentUserID)
+	}
+	if grp.ParentID == "" && grp.IsPublic && grp.MyRole == "" && h.inviteSvc != nil {
+		if st, retry, esc, perr := h.inviteSvc.PublicJoinStatus(context.Background(), groupID, currentUserID); perr == nil {
+			grp.MyJoinStatus = st
+			grp.RetryAfterSeconds = retry
+			grp.MyEscrowStars = esc
+		}
+	} else if grp.MyRole != "" {
+		grp.MyJoinStatus = store.InviteStatusMember
+	}
+
 	// memory_enabled: apakah AI Memory aktif untuk grup ini (mobile menyembunyikan tombol Memori bila false).
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(struct {
@@ -431,6 +482,20 @@ func (h *GroupHandler) handleJoinGroup(w http.ResponseWriter, currentUserID, gro
 		}
 		if errors.Is(err, store.ErrNotPublicGroup) {
 			http.Error(w, `{"error":"Grup ini adalah grup privat dan tidak dapat dimasuki langsung"}`, http.StatusForbidden)
+			return
+		}
+		if errors.Is(err, store.ErrPaymentRequired) {
+			writeInviteJSON(w, http.StatusPaymentRequired, map[string]string{
+				"error": "Grup ini berbayar. Bayar dengan Star (atau perbarui aplikasi) untuk bergabung.",
+				"code":  "payment_required",
+			})
+			return
+		}
+		if errors.Is(err, store.ErrApprovalRequired) {
+			writeInviteJSON(w, http.StatusForbidden, map[string]string{
+				"error": "Grup ini memerlukan persetujuan admin. Ajukan permohonan bergabung terlebih dahulu.",
+				"code":  "approval_required",
+			})
 			return
 		}
 		if errors.Is(err, store.ErrAlreadyGroupMember) {
@@ -556,11 +621,12 @@ func (h *GroupHandler) handleUpdateRole(w http.ResponseWriter, r *http.Request, 
 
 func (h *GroupHandler) handleUpdateGroup(w http.ResponseWriter, r *http.Request, currentUserID, groupID string) {
 	var req struct {
-		Title         string  `json:"title"`
-		Description   string  `json:"description"`
-		AvatarURL     string  `json:"avatar_url"`
-		IsPublic      *bool   `json:"is_public"`
-		GroupUsername *string `json:"group_username"`
+		Title           string  `json:"title"`
+		Description     string  `json:"description"`
+		AvatarURL       string  `json:"avatar_url"`
+		IsPublic        *bool   `json:"is_public"`
+		GroupUsername   *string `json:"group_username"`
+		RequireApproval *bool   `json:"require_approval"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"Payload tidak valid"}`, http.StatusBadRequest)
@@ -591,6 +657,16 @@ func (h *GroupHandler) handleUpdateGroup(w http.ResponseWriter, r *http.Request,
 		}
 		writeGroupJSONError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if req.RequireApproval != nil && h.permStore != nil && strings.HasPrefix(groupID, "grp_") {
+		if _, perr := h.permStore.Update(r.Context(), groupID, currentUserID, store.GroupPermissionsPatch{RequireApproval: req.RequireApproval}); perr != nil {
+			if errors.Is(perr, store.ErrGroupPermForbidden) || errors.Is(perr, store.ErrGroupPermCreator) {
+				writeGroupJSONError(w, http.StatusForbidden, perr.Error())
+				return
+			}
+			writeGroupJSONError(w, http.StatusInternalServerError, "Gagal memperbarui izin persetujuan grup")
+			return
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")

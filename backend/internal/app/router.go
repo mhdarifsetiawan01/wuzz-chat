@@ -339,8 +339,19 @@ func (a *Application) setupRouter() http.Handler {
 		mux.HandleFunc("/api/groups/search", withCORS(func(w http.ResponseWriter, r *http.Request) {
 			auth.RequireJWT()(http.HandlerFunc(a.GroupHandler.SearchPublicGroups)).ServeHTTP(w, r)
 		}))
+		groupPurchaseLimiter := ratelimit.NewIPRateLimiter(10, time.Hour)
+		groupPaidEditLimiter := ratelimit.NewIPRateLimiter(20, time.Hour)
+		groupPurchaseRoute := api.UserRateLimitMsg(groupPurchaseLimiter, "Terlalu banyak permohonan atau pembayaran, coba lagi nanti.", 600)(http.HandlerFunc(a.GroupHandler.RouteGroupRequest))
+		groupPaidEditRoute := api.UserRateLimitMsg(groupPaidEditLimiter, "Terlalu banyak perubahan pengaturan grup berbayar, coba lagi nanti.", 300)(http.HandlerFunc(a.GroupHandler.RouteGroupRequest))
+		groupDefaultRoute := http.HandlerFunc(a.GroupHandler.RouteGroupRequest)
 		mux.HandleFunc("/api/groups/", withCORS(func(w http.ResponseWriter, r *http.Request) {
-			auth.RequireJWT()(http.HandlerFunc(a.GroupHandler.RouteGroupRequest)).ServeHTTP(w, r)
+			next := http.Handler(groupDefaultRoute)
+			if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/purchase") || strings.HasSuffix(r.URL.Path, "/join-request")) {
+				next = groupPurchaseRoute
+			} else if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/paid") {
+				next = groupPaidEditRoute
+			}
+			auth.RequireJWT()(next).ServeHTTP(w, r)
 		}))
 	}
 

@@ -325,6 +325,15 @@ export interface GroupDetails {
   my_role?: GroupRole;
   /** AI Memory aktif untuk grup ini (tahap uji terbatas, ditentukan server). */
   memory_enabled?: boolean;
+  /** Apakah bergabung ke grup memerlukan persetujuan admin. */
+  require_approval?: boolean;
+  /** Grup publik/privat berbayar (Star). */
+  is_paid?: boolean;
+  price_stars?: number;
+  my_join_status?: 'member' | 'pending' | 'rejected' | 'none';
+  retry_after_seconds?: number;
+  my_escrow_stars?: number;
+  my_balance?: number;
   members?: GroupMember[];
 }
 
@@ -342,6 +351,7 @@ export interface UpdateGroupInfoRequest {
   description: string;
   is_public: boolean;
   group_username: string;
+  require_approval?: boolean;
 }
 
 export interface CreateGroupResponse {
@@ -460,6 +470,8 @@ export interface JoinRequest {
   avatar_url?: string;
   status: 'pending' | 'approved' | 'rejected';
   created_at: string;
+  escrow_stars?: number;
+  escrow_expires_at?: string;
 }
 
 /** Milestone 8.3: Edit Message Request/Response */

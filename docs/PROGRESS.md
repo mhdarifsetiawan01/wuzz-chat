@@ -1,5 +1,15 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Grup Berbayar Terbuka (Publik & Privat), Permission Grup, Star Escrow, dan Anti-Fraud 4-Lapis (12–13 Desember 2026)
+
+- Evolusi menyeluruh lintas **Backend Go**, **Web Admin (`/admin/stars`)**, dan **Mobile React Native** untuk menjadikan Star sebagai fondasi mata uang virtual universal:
+  - **3 Kontrol Independen Grup Utama (`grp_`)**: Visibilitas (`is_public`: dicari vs tersembunyi), **Permission Grup** (`group_permissions.require_approval` + JSON extensible untuk izin anggota/admin + override per admin di `conversation_members.admin_permissions`), dan **Berbayar** (`paid_groups.enabled`, berlaku untuk Publik & Privat bagi seluruh pembuat grup yang lolos gerbang otomatis).
+  - **Star Escrow (Opsi C)** (`star_escrows` + `EscrowExpiryWorker` 7 hari): menahan Star pembeli (`escrow_hold`) saat `require_approval=true`, capture ke `creator_earnings` saat disetujui admin, dan auto-refund (`escrow_refund` + `debt_repay`) saat ditolak, dibatalkan pembeli, kedaluwarsa, akun dihapus, atau blokir darurat kreator.
+  - **Anti-Fraud 4-Lapis** pada voided Google Play (`VoidPlayPurchaseDetailed`): auto-cancel escrow `held`, refund melunasi `star_debts` dulu, auto-dispute `creator_earnings` `pending`, serta `auto_kick_on_void`.
+  - **Fondasi Commerce Multi-Item**: penambahan kolom `item_type` & `item_id` (bawaan `'group_access'`) pada `star_ledger`, `star_escrows`, dan `creator_earnings` untuk kesiapan fitur Paid Media/item digital ke depan.
+- **Rollout Aman (Cara 1)**: kedua sakelar baru (`open_creators_enabled=false`, `public_paid_groups_enabled=false`) bawaan mati di DB sehingga 100% kompatibel dengan APK produksi `1.46.0 (78)` & `1.46.1 (79)`.
+- **Verifikasi (*tes saja*)**: PostgreSQL 16 nyata (`PG_TEST_ADMIN_DSN`) **22/22 tes lulus** (migrasi, konkurensi double-hold & cancel-vs-approve, account eraser, anti-fraud 4 lapis); backend Go SQLite/HTTP PASS; Web Admin `npm run build` (19/19 route) & `admin-stars.cjs` PASS; Mobile `tsc --noEmit` & 48/48 berkas uji PASS. Rincian: `progress/BACKEND.md`, `progress/FRONTEND.md`, `progress/MOBILE.md`, `domains/STARS_WALLET.md`, `domains/GROUP_FORUM.md`.
+
 ### Perbaikan gagal unduh gambar sesaat setelah dikirim di chat mobile (12 Desember 2026)
 
 - Memperbaiki bug di klien mobile (`ChatScreen.tsx`, `api/media.ts`) yang menyebabkan gambar baru terkirim menampilkan *"Gagal Mengunduh Gambar — Ketuk untuk mencoba lagi"* hingga pengguna keluar lalu masuk ulang chat (penyebab: ketidaksesuaian ukuran byte `base64` vs file disk `asset.uri` di Android `CompressionImageExporter`, serta `optimisticMsg.media_url` yang tetap memakai URI lokal).

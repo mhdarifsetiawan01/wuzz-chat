@@ -22,7 +22,7 @@ export interface InviteLink {
   created_at: string;
 }
 
-export type InviteMode = 'approval' | 'paid';
+export type InviteMode = 'direct' | 'approval' | 'paid' | 'paid_approval';
 
 export type InviteStatus = 'member' | 'pending' | 'rejected' | 'none';
 
@@ -33,10 +33,13 @@ export interface InvitePreview {
   member_count: number;
   mode: InviteMode;
   my_status: InviteStatus;
-  /** Hanya mode paid: harga akses dalam Star. */
+  /** Hanya mode paid / paid_approval: harga akses dalam Star. */
   price_stars?: number;
-  /** Hanya mode paid: saldo Star pemanggil. */
+  /** Hanya mode paid / paid_approval: saldo Star pemanggil. */
   my_balance?: number;
+  /** Hanya mode paid_approval saat pending: Star yang sedang ditahan di escrow. */
+  my_escrow_stars?: number;
+  escrow_expires_at?: string;
   /** Hanya saat my_status = rejected dan jeda 24 jam belum lewat. */
   retry_after_seconds?: number;
 }

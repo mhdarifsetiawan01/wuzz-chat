@@ -46,7 +46,9 @@ import {
   recoverStarPurchases,
   subscribeStarBilling,
 } from '../services/starBilling';
+import { groupsApi } from '../api/groups';
 import { Icon } from '../components/Icon';
+import { showAlert } from '../services/dialog';
 import { useTheme, useThemedStyles, ColorTokens } from '../theme';
 
 export interface StarsScreenProps {
@@ -94,6 +96,7 @@ export const StarsScreen: React.FC<StarsScreenProps> = ({ onBack }) => {
   const [applyBusy, setApplyBusy] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
   const [applySent, setApplySent] = useState(false);
+  const [cancellingEscrowGroupId, setCancellingEscrowGroupId] = useState<string | null>(null);
 
   // true = paket berhasil dimuat (fitur pembelian menyala di server).
   const loadPackages = useCallback(async (): Promise<boolean> => {
@@ -275,6 +278,7 @@ export const StarsScreen: React.FC<StarsScreenProps> = ({ onBack }) => {
                   </Text>
                   <Text style={styles.rowMeta}>
                     {g.purchases} akses · {formatThousands(g.available_stars)} tersedia · {formatThousands(g.pending_stars)} diproses
+                    {(g.disputed_stars ?? 0) > 0 ? ` · ${formatThousands(g.disputed_stars!)} ditinjau` : ''}
                   </Text>
                 </View>
                 <Text style={styles.receivedStars}>{formatStars(g.stars)}</Text>
@@ -312,7 +316,70 @@ export const StarsScreen: React.FC<StarsScreenProps> = ({ onBack }) => {
     }
   };
 
+  const handleCancelEscrow = (groupId: string, groupTitle: string, stars: number) => {
+    if (cancellingEscrowGroupId) return;
+    showAlert(
+      'Batalkan Permohonan?',
+      `${formatStars(stars)} yang ditahan untuk "${groupTitle || 'grup ini'}" akan langsung dikembalikan ke Saldo Star Anda.`,
+      [
+        { text: 'Tidak', style: 'cancel' },
+        {
+          text: 'Batalkan & Kembalikan',
+          style: 'destructive',
+          onPress: async () => {
+            setCancellingEscrowGroupId(groupId);
+            try {
+              await groupsApi.cancelPublicJoinRequest(groupId);
+              await load('refresh');
+            } catch (err: any) {
+              showAlert('Gagal membatalkan', err?.detail || 'Periksa koneksi lalu coba lagi.');
+            } finally {
+              setCancellingEscrowGroupId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const renderEscrows = () => {
+    const escrows = wallet?.escrows ?? [];
+    if (escrows.length === 0) return null;
+    return (
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Star ditahan (escrow)</Text>
+        <Text style={styles.cardCaption}>
+          Menunggu persetujuan admin grup. Otomatis dikembalikan bila ditolak, dibatalkan, atau tidak ditanggapi.
+        </Text>
+        {escrows.map((e) => {
+          const busy = cancellingEscrowGroupId === e.group_id;
+          return (
+            <View key={e.id} style={styles.receivedRow}>
+              <View style={styles.receivedText}>
+                <Text style={styles.rowTitle} numberOfLines={1}>
+                  {e.group_title || 'Grup'}
+                </Text>
+                <Text style={styles.rowMeta}>
+                  {formatStars(e.stars)} · batas {formatStarDate(e.expires_at)}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, busy && styles.packBtnDisabled]}
+                onPress={() => handleCancelEscrow(e.group_id, e.group_title, e.stars)}
+                disabled={busy}
+                accessibilityRole="button"
+              >
+                <Text style={styles.secondaryBtnText}>{busy ? '...' : 'Batalkan'}</Text>
+              </TouchableOpacity>
+            </View>
+          );
+        })}
+      </View>
+    );
+  };
+
   const renderCreator = () => {
+    if (received?.open_creators_enabled) return null;
     if (!creator || creator.is_creator) return null;
     const app = creator.application;
     const rejected = app?.status === 'rejected';
@@ -440,8 +507,13 @@ export const StarsScreen: React.FC<StarsScreenProps> = ({ onBack }) => {
           <Text style={styles.balanceValue} accessibilityLabel={`Saldo ${formatStars(wallet.balance)}`}>
             {formatThousands(wallet.balance)}
           </Text>
-          <Text style={styles.balanceCaption}>Star dipakai untuk masuk grup privat berbayar di WuzzChat.</Text>
+          <Text style={styles.balanceCaption}>Star dipakai untuk masuk grup berbayar di WuzzChat.</Text>
+          {(wallet.held_stars ?? 0) > 0 ? (
+            <Text style={styles.rowMeta}>Ditahan di escrow: {formatStars(wallet.held_stars!)}</Text>
+          ) : null}
         </View>
+
+        {renderEscrows()}
 
         {wallet.debt > 0 ? (
           <View style={styles.debtCard}>

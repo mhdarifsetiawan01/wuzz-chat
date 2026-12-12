@@ -16,6 +16,7 @@ var (
 	ErrCannotDemoteCreator = errors.New("role pembuat grup (creator) tidak dapat diubah")
 	ErrAlreadyGroupMember  = errors.New("user sudah menjadi anggota grup ini")
 	ErrNotPublicGroup      = errors.New("grup ini adalah grup privat")
+	ErrApprovalRequired    = errors.New("grup ini memerlukan persetujuan admin")
 )
 
 // ─── Entity Types ─────────────────────────────────────────────────────────────
@@ -46,10 +47,17 @@ type GroupDetails struct {
 	UpdatedAt     time.Time         `json:"updated_at"`
 	MemberCount   int               `json:"member_count"`
 	MyRole        string            `json:"my_role,omitempty"`
-	Status        string            `json:"status,omitempty"`
-	ExpiresAt     *time.Time        `json:"expires_at,omitempty"`
-	AISummary     string            `json:"ai_summary,omitempty"`
-	Members       []GroupMemberItem `json:"members,omitempty"`
+	Status            string            `json:"status,omitempty"`
+	ExpiresAt         *time.Time        `json:"expires_at,omitempty"`
+	AISummary         string            `json:"ai_summary,omitempty"`
+	RequireApproval   bool              `json:"require_approval"`
+	IsPaid            bool              `json:"is_paid,omitempty"`
+	PriceStars        int               `json:"price_stars,omitempty"`
+	MyJoinStatus      string            `json:"my_join_status,omitempty"`
+	RetryAfterSeconds int               `json:"retry_after_seconds,omitempty"`
+	MyEscrowStars     int               `json:"my_escrow_stars,omitempty"`
+	MyBalance         *int              `json:"my_balance,omitempty"`
+	Members           []GroupMemberItem `json:"members,omitempty"`
 }
 
 // SubGroupItem merepresentasikan ringkasan subgrup aktif di bawah grup induk.
@@ -110,8 +118,10 @@ type JoinRequestItem struct {
 	DisplayName    string    `json:"display_name"`
 	AvatarURL      string    `json:"avatar_url"`
 	IsVerified     bool      `json:"is_verified"`
-	Status         string    `json:"status"`
-	CreatedAt      time.Time `json:"created_at"`
+	Status          string     `json:"status"`
+	CreatedAt       time.Time  `json:"created_at"`
+	EscrowStars     int        `json:"escrow_stars,omitempty"`
+	EscrowExpiresAt *time.Time `json:"escrow_expires_at,omitempty"`
 }
 
 // ExpiredSubGroupItem merepresentasikan forum dan parent group yang kedaluwarsa.

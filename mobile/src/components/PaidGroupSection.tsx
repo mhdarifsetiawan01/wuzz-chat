@@ -16,7 +16,9 @@ import { showAlert } from '../services/dialog';
 
 export interface PaidGroupSectionProps {
   groupId: string;
-  /** Dipanggil setelah status berbayar berubah (server mereset tautan undangan). */
+  isPublic?: boolean;
+  requireApproval?: boolean;
+  /** Dipanggil setelah status berbayar berubah (server mereset tautan undangan privat). */
   onLinkReset?: () => void;
 }
 
@@ -26,17 +28,26 @@ export function paidGroupErrorMessage(err: any, min: number, max: number): strin
     case 'price_out_of_range':
       return `Harga harus antara ${formatStars(min)} dan ${formatStars(max)}.`;
     case 'not_private':
-      return 'Grup berbayar harus privat.';
+      return 'Grup publik berbayar belum diaktifkan.';
     case 'not_group_creator':
       return 'Hanya pembuat grup yang dapat mengatur harga.';
     case 'not_paid_creator':
       return 'Akun Anda belum terdaftar sebagai mitra kreator.';
+    case 'creator_blocked':
+      return 'Fitur grup berbayar diblokir pada akun ini.';
+    case 'creator_not_eligible':
+      return err?.detail || 'Akun belum memenuhi syarat untuk mengaktifkan grup berbayar.';
     default:
       return err?.detail || 'Periksa koneksi lalu coba lagi.';
   }
 }
 
-export const PaidGroupSection: React.FC<PaidGroupSectionProps> = ({ groupId, onLinkReset }) => {
+export const PaidGroupSection: React.FC<PaidGroupSectionProps> = ({
+  groupId,
+  isPublic = false,
+  requireApproval = false,
+  onLinkReset,
+}) => {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
 
@@ -65,9 +76,14 @@ export const PaidGroupSection: React.FC<PaidGroupSectionProps> = ({ groupId, onL
     return () => abortRef.current?.abort();
   }, [load]);
 
-  // Bukan mitra kreator dan grup belum pernah berbayar: tidak ada yang bisa diatur.
-  if (!settings || (!settings.is_creator && !settings.paid)) return null;
+  const el = settings?.eligibility;
+  // Bila grup publik tapi sakelar grup publik berbayar belum aktif di server: sembunyikan kartu.
+  if (!settings) return null;
+  if (isPublic && !el?.public_paid_groups_enabled && !settings.paid?.enabled) return null;
+  // Mode lama (bukan open_creators): sembunyikan jika bukan mitra kreator dan grup belum pernah berbayar.
+  if (!el?.open_creators_enabled && !settings.is_creator && !settings.paid) return null;
 
+  const canEnable = Boolean(el ? el.eligible : settings.is_creator);
   const enabled = Boolean(settings.paid?.enabled);
   const savedPrice = settings.paid?.price_stars;
   const parsed = Number.parseInt(priceText.replace(/\D/g, ''), 10);
@@ -94,9 +110,23 @@ export const PaidGroupSection: React.FC<PaidGroupSectionProps> = ({ groupId, onL
 
   const handleToggle = (next: boolean) => {
     if (isBusy) return;
-    const message = next
-      ? `Tautan undangan akan direset ke mode berbayar: orang yang membukanya membayar ${priceValid ? formatStars(parsed) : 'harga ini'} lalu langsung masuk. Tautan lama berhenti bekerja.`
-      : 'Tautan undangan akan direset ke mode persetujuan admin. Tautan berbayar lama berhenti bekerja. Anggota yang sudah membayar tetap di grup.';
+    let message = '';
+    if (next) {
+      const priceLabel = priceValid ? formatStars(parsed) : 'harga ini';
+      if (isPublic) {
+        message = requireApproval
+          ? `Pengunjung grup publik akan menitipkan ${priceLabel} di escrow saat mengajukan gabung, lalu masuk setelah admin menyetujui.`
+          : `Pengunjung grup publik wajib membayar ${priceLabel} untuk langsung masuk. Jalur gabung gratis akan ditutup.`;
+      } else {
+        message = requireApproval
+          ? `Tautan undangan akan direset ke mode berbayar + izin admin: pengunjung menitipkan ${priceLabel} di escrow hingga disetujui.`
+          : `Tautan undangan akan direset ke mode berbayar: orang yang membukanya membayar ${priceLabel} lalu langsung masuk. Tautan lama berhenti bekerja.`;
+      }
+    } else {
+      message = isPublic
+        ? 'Grup publik akan kembali gratis. Anggota yang sudah membayar tetap di grup.'
+        : 'Tautan undangan akan direset ke mode gratis. Tautan berbayar lama berhenti bekerja. Anggota yang sudah membayar tetap di grup.';
+    }
     showAlert(next ? 'Aktifkan Grup Berbayar?' : 'Nonaktifkan Grup Berbayar?', message, [
       { text: 'Batal', style: 'cancel' },
       { text: next ? 'Aktifkan' : 'Nonaktifkan', style: next ? 'default' : 'destructive', onPress: () => void save(next) },
@@ -104,6 +134,16 @@ export const PaidGroupSection: React.FC<PaidGroupSectionProps> = ({ groupId, onL
   };
 
   const priceDirty = priceValid && parsed !== savedPrice;
+  let captionText = 'Aktifkan agar orang membayar sekali dengan Star untuk masuk lewat tautan undangan.';
+  if (enabled && requireApproval) {
+    captionText = 'Calon anggota menitipkan Star di escrow saat mengajukan gabung; Star diteruskan saat disetujui admin.';
+  } else if (enabled && isPublic) {
+    captionText = 'Pengunjung grup publik membayar sekali dengan Star lalu langsung masuk.';
+  } else if (enabled) {
+    captionText = 'Orang yang membuka tautan undangan membayar sekali dengan Star lalu langsung masuk.';
+  } else if (isPublic) {
+    captionText = 'Aktifkan agar pengunjung grup publik wajib membayar sekali dengan Star untuk bergabung.';
+  }
 
   return (
     <View style={styles.card}>
@@ -114,17 +154,13 @@ export const PaidGroupSection: React.FC<PaidGroupSectionProps> = ({ groupId, onL
         <Switch
           value={enabled}
           onValueChange={handleToggle}
-          disabled={isBusy || (!settings.is_creator && !enabled)}
+          disabled={isBusy || (!canEnable && !enabled)}
           style={isBusy ? undefined : styles.switch}
           trackColor={{ true: colors.accentFill, false: colors.borderDefault }}
           accessibilityLabel="Grup berbayar"
         />
       </View>
-      <Text style={styles.caption}>
-        {enabled
-          ? 'Orang yang membuka tautan undangan membayar sekali dengan Star lalu langsung masuk.'
-          : 'Aktifkan agar orang membayar sekali dengan Star untuk masuk lewat tautan undangan.'}
-      </Text>
+      <Text style={styles.caption}>{captionText}</Text>
 
       <Text style={styles.label}>Harga (Star)</Text>
       <View style={styles.priceRow}>
@@ -133,7 +169,7 @@ export const PaidGroupSection: React.FC<PaidGroupSectionProps> = ({ groupId, onL
           value={priceText}
           onChangeText={(t) => setPriceText(t.replace(/\D/g, '').slice(0, 6))}
           keyboardType="number-pad"
-          editable={!isBusy && settings.is_creator}
+          editable={!isBusy && canEnable}
           placeholder={String(settings.price_min)}
           placeholderTextColor={colors.textMuted}
           accessibilityLabel="Harga grup dalam Star"
@@ -152,8 +188,20 @@ export const PaidGroupSection: React.FC<PaidGroupSectionProps> = ({ groupId, onL
       <Text style={[styles.hint, !priceValid && priceText !== '' && styles.hintError]}>
         Rentang {formatStars(settings.price_min)} sampai {formatStars(settings.price_max)}. Harga baru berlaku untuk pembayaran berikutnya.
       </Text>
-      {!settings.is_creator ? (
-        <Text style={styles.hintError}>Akun Anda tidak lagi terdaftar sebagai mitra kreator; grup ini tidak menerima pembayaran.</Text>
+      {el && !el.kyc_verified && settings.global_price_max && settings.price_max < settings.global_price_max ? (
+        <Text style={styles.hint}>
+          Batas awal sebelum verifikasi KYC: maks {formatStars(settings.price_max)} (penuh {formatStars(settings.global_price_max)} setelah KYC).
+        </Text>
+      ) : null}
+      {(settings.active_escrow_count ?? 0) > 0 ? (
+        <Text style={styles.hint}>
+          Saat ini ada {settings.active_escrow_count} permohonan gabung dengan Star tertahan di escrow.
+        </Text>
+      ) : null}
+      {!canEnable ? (
+        <Text style={styles.hintError}>
+          {el?.ineligible_reason || 'Akun Anda belum memenuhi syarat untuk mengaktifkan grup berbayar.'}
+        </Text>
       ) : null}
     </View>
   );

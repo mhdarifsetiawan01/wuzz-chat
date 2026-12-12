@@ -3166,6 +3166,79 @@ paths:
         '200':
           description: 'Body: {"is_creator": bool, "groups": [...]}; refunded purchases excluded'
 
+  /api/groups/{id}/permissions:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [Groups]
+      summary: Get group permissions (member/admin)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 'Body: {"group_id", "require_approval", "member_permissions", "default_admin_permissions", "my_role", "my_effective_permissions"}'
+    patch:
+      tags: [Groups]
+      summary: Update group permissions (creator only)
+      description: Updates require_approval, member_permissions, or default_admin_permissions on main groups (grp_). Changing require_approval updates active invite link mode if needed.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                require_approval:
+                  type: boolean
+                member_permissions:
+                  type: object
+                default_admin_permissions:
+                  type: object
+      responses:
+        '200':
+          description: Updated group permissions
+        '403':
+          description: not_group_creator
+
+  /api/groups/{id}/members/{uid}/permissions:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      tags: [Groups]
+      summary: Set or reset per-admin permission overrides (creator only)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                admin_permissions:
+                  type: object
+                  nullable: true
+      responses:
+        '200':
+          description: Updated admin overrides
+        '403':
+          description: not_group_creator
+
   /api/groups/{id}/paid:
     parameters:
       - name: id
@@ -3175,16 +3248,16 @@ paths:
           type: string
     get:
       tags: [Stars]
-      summary: Paid group settings (PAID_GROUPS_ENABLED)
+      summary: Paid group settings and creator eligibility (PAID_GROUPS_ENABLED)
       security:
         - BearerAuth: []
       responses:
         '200':
-          description: 'Body: {"paid": PaidGroup|null, "is_creator", "price_min", "price_max"}'
+          description: 'Body: {"paid": PaidGroup|null, "is_creator", "can_enable", "reason"?, "eligible_at"?, "price_min", "price_max", "is_kyc", "public_paid_enabled"}'
     put:
       tags: [Stars]
-      summary: Set price and enable/disable a paid group (group creator who is an active partner creator)
-      description: Changing the paid status resets the active invite link so its mode follows (old link stops working).
+      summary: Set price and enable/disable a paid group (group creator; open to all eligible creators when open_creators_enabled is true)
+      description: Changing the paid status resets the active invite link so its mode follows. Supports public groups when public_paid_groups_enabled is true.
       security:
         - BearerAuth: []
       requestBody:
@@ -3205,9 +3278,56 @@ paths:
         '400':
           description: price_out_of_range
         '403':
-          description: not_group_creator or not_paid_creator
+          description: not_group_creator, not_paid_creator, creator_blocked, google_link_required, or account_too_new
         '409':
-          description: not_private
+          description: not_private (when public_paid_groups_enabled is false)
+
+  /api/groups/{id}/purchase:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 100
+    post:
+      tags: [Stars]
+      summary: Pay Stars to join a public paid group (instant join or escrow when require_approval is true)
+      description: >
+        Idempotent per user and Idempotency-Key. When require_approval is false, joins immediately (status member).
+        When require_approval is true, holds Stars in escrow and creates a pending join request (202 status pending_approval).
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_price]
+              properties:
+                expected_price:
+                  type: integer
+      responses:
+        '200':
+          description: 'Body: {"group_id", "status": "member", "stars_paid", "balance", "held_stars"}'
+        '202':
+          description: 'Body: {"group_id", "status": "pending_approval", "escrow_id", "stars_held", "expires_at", "balance", "held_stars"}'
+        '400':
+          description: idempotency_key_required
+        '402':
+          description: insufficient_stars or stars_debt
+        '404':
+          description: group_not_found or not_paid_group
+        '409':
+          description: price_changed
+        '429':
+          description: rejoin_cooldown, too_many_pending, or rate limit
 
   /api/invites/{token}/purchase:
     parameters:
@@ -3224,10 +3344,11 @@ paths:
           maxLength: 100
     post:
       tags: [Stars]
-      summary: Pay Stars for access to a paid group and join (one transaction)
+      summary: Pay Stars for access to a paid private group via invite link (instant join or escrow when require_approval is true)
       description: >
         Idempotent per user and Idempotency-Key. Already a member, or a repeated key, returns 200 without a new charge.
-        Concurrent payments for the same group charge at most once.
+        Concurrent payments for the same group charge at most once. When require_approval is true, holds Stars in escrow
+        and returns 202 pending_approval.
       security:
         - BearerAuth: []
       requestBody:
@@ -3242,15 +3363,19 @@ paths:
                   type: integer
       responses:
         '200':
-          description: 'Body: {"group_id", "status": "member", "stars_paid", "balance"}'
+          description: 'Body: {"group_id", "status": "member", "stars_paid", "balance", "held_stars"}'
+        '202':
+          description: 'Body: {"group_id", "status": "pending_approval", "escrow_id", "stars_held", "expires_at", "balance", "held_stars"}'
         '400':
           description: idempotency_key_required
         '402':
-          description: insufficient_stars
+          description: insufficient_stars or stars_debt
         '404':
           description: invite_not_found (also when the group is no longer paid)
         '409':
           description: price_changed
+        '429':
+          description: rejoin_cooldown, too_many_pending, or rate limit
 
   /api/admin/stars/{path}:
     parameters:
@@ -3260,7 +3385,8 @@ paths:
         schema:
           type: string
         description: >
-          settings | creators | users/{id or username} | users/{ref}/test-grant | refund | debtors |
+          settings | creators | creators/block | creators/kyc | creators/overrides | disputes | disputes/{id}/resolve |
+          users/{id or username} | users/{ref}/test-grant | refund | debtors |
           purchases?state=credited|voided&include_test=1&limit=1..200 | creator-applications?status=pending|approved|rejected |
           creator-applications/{id}/decide
     get:
@@ -3271,20 +3397,18 @@ paths:
       responses:
         '200':
           description: >
-            settings (with flags), creators list, a user's wallet (+ play_purchases), debtors, purchases
-            ({"purchases": [...], "summary": {"count","stars","voided_count","test_count"}}; no raw tokens), or
-            creator applications ({"applications": [{"id","user_id","username","display_name","status","message",
-            "decision_note","decided_by","decided_at","created_at"}]})
+            settings (with flags), creators list (with kyc_verified and custom overrides), disputes list, a user's wallet
+            (+ held_stars, escrows, play_purchases), debtors, purchases, or creator applications.
         '403':
           description: admin_only
     post:
       tags: [Stars]
       summary: Star admin tools, write (wuzz_admin only)
       description: >
-        creators {user, active, note}; users/{ref}/test-grant {stars 1..10000, reason} with Idempotency-Key
-        (403 test_grants_disabled unless STARS_TEST_GRANTS); refund {spend_id, reason} (409 already_refunded /
-        earning_already_paid); creator-applications/{id}/decide {approve, note} (approve also grants partner creator;
-        note is shown to the applicant; 404 application_not_found, 409 application_decided, 400 note_too_long).
+        creators {user, active, note}; creators/block {user, blocked, note} (disables paid groups and refunds held escrows);
+        creators/kyc {user, verified, note}; creators/overrides {user, custom_price_max, custom_platform_pct};
+        disputes/{id}/resolve {action: release|reverse, note}; users/{ref}/test-grant {stars 1..10000, reason} with Idempotency-Key;
+        refund {spend_id, reason}; creator-applications/{id}/decide {approve, note}.
       security:
         - BearerAuth: []
       responses:
@@ -3692,7 +3816,7 @@ paths:
     post:
       tags:
         - Ephemeral Fora (Subgroups)
-      summary: Request to Join Private Group or Forum
+      summary: Request to Join Private Forum or Public Group with require_approval
       security:
         - BearerAuth: []
       parameters:
@@ -3703,11 +3827,32 @@ paths:
             type: string
       responses:
         '200':
-          description: Request submitted
+          description: Request submitted or already member
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/JoinRequest'
+        '202':
+          description: Pending approval submitted for main group (grp_)
+        '402':
+          description: payment_required (use /api/groups/{id}/purchase for paid groups)
+    delete:
+      tags:
+        - Ephemeral Fora (Subgroups)
+      summary: Cancel Own Pending Join Request on Main Group (releases Star escrow if held)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'Body: {"status": "none", "escrow_refunded"?, "balance"?}'
+        '404':
+          description: request_not_found
 
   /api/groups/{id}/join-requests:
     get:
@@ -4546,9 +4691,38 @@ components:
       properties:
         balance:
           type: integer
+        held_stars:
+          type: integer
+          description: Total Stars currently held in active escrows awaiting admin approval
         debt:
           type: integer
           description: Star debt from voided Play purchases; spending is refused (402 stars_debt) while > 0
+        escrows:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              group_id:
+                type: string
+              group_title:
+                type: string
+              item_type:
+                type: string
+              item_id:
+                type: string
+              amount_stars:
+                type: integer
+              status:
+                type: string
+                enum: [held, captured, released, expired, voided_cancel]
+              expires_at:
+                type: string
+                format: date-time
+              created_at:
+                type: string
+                format: date-time
         history:
           type: array
           items:
@@ -4560,7 +4734,11 @@ components:
                 type: integer
               kind:
                 type: string
-                enum: [purchase, spend, refund, test_grant, adjustment]
+                enum: [purchase, spend, refund, test_grant, adjustment, reversal, debt_repay, escrow_hold, escrow_refund]
+              item_type:
+                type: string
+              item_id:
+                type: string
               group_id:
                 type: string
               group_title:
@@ -4595,6 +4773,18 @@ components:
           type: integer
         hold_days:
           type: integer
+        open_creators_enabled:
+          type: boolean
+        public_paid_groups_enabled:
+          type: boolean
+        non_kyc_price_max:
+          type: integer
+        creator_min_account_age_days:
+          type: integer
+        escrow_expiry_days:
+          type: integer
+        auto_kick_on_void:
+          type: boolean
     InviteLink:
       type: object
       properties:
@@ -4607,7 +4797,7 @@ components:
           example: /join/Ab3xK9qzMn4pQr7s
         mode:
           type: string
-          enum: [approval]
+          enum: [direct, approval, paid, paid_approval]
         created_by:
           type: string
         created_at:
@@ -4626,16 +4816,19 @@ components:
           type: integer
         mode:
           type: string
-          enum: [approval, paid]
+          enum: [direct, approval, paid, paid_approval]
         my_status:
           type: string
           enum: [member, pending, rejected, none]
         price_stars:
           type: integer
-          description: Paid groups only (mode paid)
+          description: Paid groups only (mode paid or paid_approval)
         my_balance:
           type: integer
           description: Paid groups only; caller's Star balance
+        my_escrow_stars:
+          type: integer
+          description: Stars currently held in escrow for this group when pending
         retry_after_seconds:
           type: integer
           description: Only when my_status is rejected and the 24-hour cooldown has not passed
@@ -4646,7 +4839,7 @@ components:
           type: string
         status:
           type: string
-          enum: [member, pending]
+          enum: [member, pending, pending_approval]
     ErrorResponse:
       type: object
       description: |

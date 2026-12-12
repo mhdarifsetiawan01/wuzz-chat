@@ -266,36 +266,47 @@ func (s *SQLGroupStore) GetGroupDetails(conversationID, currentUserID string) (*
 	if s.driverName == "postgres" {
 		convQuery = `
 			SELECT 
-				id, COALESCE(tenant_id, 'default'), title, description, avatar_url, is_public, 
-				COALESCE(group_username, ''), COALESCE(parent_id, ''),
-				created_by, created_at, updated_at,
-				COALESCE(status, 'active'), expires_at, COALESCE(ai_summary, '')
-			FROM conversations
-			WHERE id = $1 AND type = 'group'
+				c.id, COALESCE(c.tenant_id, 'default'), c.title, c.description, c.avatar_url, c.is_public, 
+				COALESCE(c.group_username, ''), COALESCE(c.parent_id, ''),
+				c.created_by, c.created_at, c.updated_at,
+				COALESCE(c.status, 'active'), c.expires_at, COALESCE(c.ai_summary, ''),
+				gp.require_approval
+			FROM conversations c
+			LEFT JOIN group_permissions gp ON gp.group_id = c.id
+			WHERE c.id = $1 AND c.type = 'group'
 		`
 	} else {
 		convQuery = `
 			SELECT 
-				id, COALESCE(tenant_id, 'default'), title, description, avatar_url, is_public, 
-				COALESCE(group_username, ''), COALESCE(parent_id, ''),
-				created_by, created_at, updated_at,
-				COALESCE(status, 'active'), expires_at, COALESCE(ai_summary, '')
-			FROM conversations
-			WHERE id = ? AND type = 'group'
+				c.id, COALESCE(c.tenant_id, 'default'), c.title, c.description, c.avatar_url, c.is_public, 
+				COALESCE(c.group_username, ''), COALESCE(c.parent_id, ''),
+				c.created_by, c.created_at, c.updated_at,
+				COALESCE(c.status, 'active'), c.expires_at, COALESCE(c.ai_summary, ''),
+				gp.require_approval
+			FROM conversations c
+			LEFT JOIN group_permissions gp ON gp.group_id = c.id
+			WHERE c.id = ? AND c.type = 'group'
 		`
 	}
 
 	var g GroupDetails
+	var reqApp sql.NullBool
 	err := s.db.QueryRowContext(ctx, convQuery, conversationID).Scan(
 		&g.ID, &g.TenantID, &g.Title, &g.Description, &g.AvatarURL, &g.IsPublic,
 		&g.GroupUsername, &g.ParentID, &g.CreatedBy, &g.CreatedAt, &g.UpdatedAt,
-		&g.Status, &g.ExpiresAt, &g.AISummary,
+		&g.Status, &g.ExpiresAt, &g.AISummary, &reqApp,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrGroupNotFound
 	}
 	if err != nil {
 		return nil, err
+	}
+	if g.ParentID == "" {
+		g.RequireApproval = !g.IsPublic
+		if reqApp.Valid {
+			g.RequireApproval = reqApp.Bool
+		}
 	}
 
 	// Strict Tenant Isolation Gate: Pemanggil (jika user ada) WAJIB berasal dari tenant yang sama dengan grup
@@ -419,17 +430,22 @@ func (s *SQLGroupStore) JoinPublicGroup(conversationID, userID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	// 1. Pastikan grup ada dan bersifat publik, sekaligus ambil tenant_id grup
+	// 1. Pastikan grup ada dan bersifat publik, sekaligus ambil tenant_id & require_approval grup
 	var isPublic bool
 	var groupTenantID string
+	var reqApp sql.NullBool
 	var checkQuery string
 	if s.driverName == "postgres" {
-		checkQuery = `SELECT is_public, COALESCE(tenant_id, 'default') FROM conversations WHERE id = $1 AND type = 'group'`
+		checkQuery = `SELECT c.is_public, COALESCE(c.tenant_id, 'default'), gp.require_approval
+			FROM conversations c LEFT JOIN group_permissions gp ON gp.group_id = c.id
+			WHERE c.id = $1 AND c.type = 'group'`
 	} else {
-		checkQuery = `SELECT is_public, COALESCE(tenant_id, 'default') FROM conversations WHERE id = ? AND type = 'group'`
+		checkQuery = `SELECT c.is_public, COALESCE(c.tenant_id, 'default'), gp.require_approval
+			FROM conversations c LEFT JOIN group_permissions gp ON gp.group_id = c.id
+			WHERE c.id = ? AND c.type = 'group'`
 	}
 
-	err := s.db.QueryRowContext(ctx, checkQuery, conversationID).Scan(&isPublic, &groupTenantID)
+	err := s.db.QueryRowContext(ctx, checkQuery, conversationID).Scan(&isPublic, &groupTenantID, &reqApp)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrGroupNotFound
 	}
@@ -438,6 +454,9 @@ func (s *SQLGroupStore) JoinPublicGroup(conversationID, userID string) error {
 	}
 	if !isPublic {
 		return ErrNotPublicGroup
+	}
+	if reqApp.Valid && reqApp.Bool {
+		return ErrApprovalRequired
 	}
 
 	// 1b. Strict Tenant Gate: Pastikan user berasal dari tenant yang sama dengan grup publik
@@ -747,8 +766,10 @@ func (s *SQLGroupStore) SearchPublicGroupsWithContext(ctx context.Context, query
 			SELECT 
 				c.id, c.title, c.description, c.avatar_url, c.is_public,
 				COALESCE(c.group_username, ''), c.created_by, c.created_at, c.updated_at,
-				(SELECT COUNT(*) FROM conversation_members cm WHERE cm.conversation_id = c.id) AS member_count
+				(SELECT COUNT(*) FROM conversation_members cm WHERE cm.conversation_id = c.id) AS member_count,
+				COALESCE(gp.require_approval, false)
 			FROM conversations c
+			LEFT JOIN group_permissions gp ON gp.group_id = c.id
 			WHERE c.type = 'group' AND c.is_public = true AND c.tenant_id = $3
 			  AND (LOWER(c.title) LIKE $1 OR LOWER(c.group_username) LIKE $1)
 			ORDER BY c.updated_at DESC
@@ -759,8 +780,10 @@ func (s *SQLGroupStore) SearchPublicGroupsWithContext(ctx context.Context, query
 			SELECT 
 				c.id, c.title, c.description, c.avatar_url, c.is_public,
 				COALESCE(c.group_username, ''), c.created_by, c.created_at, c.updated_at,
-				(SELECT COUNT(*) FROM conversation_members cm WHERE cm.conversation_id = c.id) AS member_count
+				(SELECT COUNT(*) FROM conversation_members cm WHERE cm.conversation_id = c.id) AS member_count,
+				COALESCE(gp.require_approval, 0)
 			FROM conversations c
+			LEFT JOIN group_permissions gp ON gp.group_id = c.id
 			WHERE c.type = 'group' AND c.is_public = true AND c.tenant_id = ?
 			  AND (LOWER(c.title) LIKE ? OR LOWER(c.group_username) LIKE ?)
 			ORDER BY c.updated_at DESC
@@ -786,7 +809,7 @@ func (s *SQLGroupStore) SearchPublicGroupsWithContext(ctx context.Context, query
 		if err := rows.Scan(
 			&g.ID, &g.Title, &g.Description, &g.AvatarURL, &g.IsPublic,
 			&g.GroupUsername, &g.CreatedBy, &g.CreatedAt, &g.UpdatedAt,
-			&g.MemberCount,
+			&g.MemberCount, &g.RequireApproval,
 		); err != nil {
 			continue
 		}

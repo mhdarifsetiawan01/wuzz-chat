@@ -53,8 +53,9 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
   const abortRef = useRef<AbortController | null>(null);
   // Tautan "Tambah Star" hanya bila penjualan Star aktif di server (GET /packages tidak 404).
   const [canTopUp, setCanTopUp] = useState(false);
+  const isPaidMode = preview?.mode === 'paid' || preview?.mode === 'paid_approval';
   const needsTopUp =
-    preview?.mode === 'paid' && preview.my_status !== 'member' && (preview.my_balance ?? 0) < (preview.price_stars ?? 0);
+    isPaidMode && preview?.my_status !== 'member' && preview?.my_status !== 'pending' && (preview.my_balance ?? 0) < (preview.price_stars ?? 0);
   useEffect(() => {
     if (!needsTopUp || !onOpenStars || canTopUp) return;
     const controller = new AbortController();
@@ -167,7 +168,13 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
     try {
       const res = await starsApi.purchase(token, price, intent.key, controller.signal);
       payIntentRef.current = null;
-      setPreview({ ...preview, my_status: 'member', my_balance: res.balance });
+      setPreview({
+        ...preview,
+        my_status: res.status,
+        my_balance: res.balance,
+        my_escrow_stars: res.status === 'pending' ? res.stars_paid : undefined,
+        escrow_expires_at: res.expires_at,
+      });
       // Jumlah anggota dan status lain diambil ulang dari server (tanpa spinner) agar tidak menampilkan angka lama.
       load(true);
     } catch (err: any) {
@@ -199,22 +206,30 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
   const handlePay = () => {
     if (isActing || !preview || preview.price_stars == null) return;
     const price = preview.price_stars;
+    const isEscrow = preview.mode === 'paid_approval';
+    const msg = isEscrow
+      ? `${formatStars(price)} akan ditahan sementara (escrow) hingga admin grup menyetujui permohonan Anda. Star otomatis dikembalikan penuh bila ditolak, Anda batalkan, atau tidak ditanggapi dalam 7 hari.`
+      : `${formatStars(price)} akan dipotong dari Saldo Star Anda dan Anda langsung masuk ke grup ini. Akses berlaku selama Anda tidak dikeluarkan dari grup.`;
     showAlert(
       `Bayar ${formatStars(price)}?`,
-      `${formatStars(price)} akan dipotong dari Saldo Star Anda dan Anda langsung masuk ke grup ini. Akses berlaku selama Anda tidak dikeluarkan dari grup.`,
+      msg,
       [
         { text: 'Batal', style: 'cancel' },
-        { text: 'Bayar & Masuk', onPress: () => void doPay(price) },
+        { text: isEscrow ? 'Bayar & Ajukan' : 'Bayar & Masuk', onPress: () => void doPay(price) },
       ]
     );
   };
 
   const handleCancel = () => {
     if (isActing || !preview) return;
-    showAlert('Batalkan Permohonan?', 'Admin tidak akan melihat permohonan Anda lagi. Anda bisa mengajukan ulang kapan saja.', [
+    const hasEscrow = (preview.my_escrow_stars ?? 0) > 0;
+    const msg = hasEscrow
+      ? `Permohonan dibatalkan dan ${formatStars(preview.my_escrow_stars!)} yang ditahan akan langsung dikembalikan ke Saldo Star Anda.`
+      : 'Admin tidak akan melihat permohonan Anda lagi. Anda bisa mengajukan ulang kapan saja.';
+    showAlert('Batalkan Permohonan?', msg, [
       { text: 'Tidak', style: 'cancel' },
       {
-        text: 'Batalkan',
+        text: hasEscrow ? 'Batalkan & Kembalikan Star' : 'Batalkan',
         style: 'destructive',
         onPress: async () => {
           setIsActing(true);
@@ -222,11 +237,11 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
           const controller = newController();
           try {
             await invitesApi.cancelRequest(token, controller.signal);
-            setPreview({ ...preview, my_status: 'none' });
+            setPreview({ ...preview, my_status: 'none', my_escrow_stars: undefined, escrow_expires_at: undefined });
+            load(true);
           } catch (err: any) {
             if (controller.signal.aborted) return;
             if (err?.code === 'request_not_found') {
-              // Sudah diputuskan admin atau sudah dibatalkan: ambil status terbaru.
               load(true);
             } else {
               setNotice(err?.detail || 'Gagal membatalkan permohonan. Coba lagi.');
@@ -244,6 +259,9 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
     const price = preview.price_stars;
     const balance = preview.my_balance ?? 0;
     const enough = balance >= price;
+    const isEscrow = preview.mode === 'paid_approval';
+    const isPendingEscrow = isEscrow && preview.my_status === 'pending';
+
     return (
       <>
         <View style={styles.priceBox}>
@@ -253,36 +271,63 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
           </View>
           <Text style={styles.balanceText}>Saldo Star Anda: {formatStars(balance)}</Text>
         </View>
-        <Text style={styles.statusText}>
-          Grup ini berbayar. Bayar sekali dengan Star untuk langsung masuk; akses berlaku selama Anda tidak dikeluarkan dari grup.
-        </Text>
-        {preview.my_status === 'pending' ? (
-          <Text style={styles.statusText}>Permohonan bergabung Anda sebelumnya masih menunggu keputusan admin.</Text>
-        ) : null}
-        <TouchableOpacity
-          style={[styles.primaryBtn, (isActing || !enough) && styles.btnDisabled]}
-          onPress={handlePay}
-          disabled={isActing || !enough}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: isActing || !enough }}
-        >
-          {isActing ? (
-            <ActivityIndicator color={colors.textOnAccent} />
-          ) : (
-            <Text style={styles.primaryBtnText}>Bayar {formatStars(price)} & Masuk</Text>
-          )}
-        </TouchableOpacity>
-        {!enough ? <Text style={styles.statusText}>Saldo Star Anda belum cukup untuk masuk grup ini.</Text> : null}
-        {!enough && canTopUp && onOpenStars ? (
-          <TouchableOpacity style={styles.secondaryBtn} onPress={onOpenStars} accessibilityRole="button">
-            <Text style={styles.secondaryBtnText}>Tambah Star</Text>
-          </TouchableOpacity>
-        ) : null}
-        {preview.my_status === 'pending' ? (
-          <TouchableOpacity onPress={handleCancel} disabled={isActing} accessibilityRole="button" style={styles.linkBtn}>
-            <Text style={styles.dangerLinkText}>Batalkan Permohonan</Text>
-          </TouchableOpacity>
-        ) : null}
+
+        {isPendingEscrow ? (
+          <>
+            <View style={styles.pendingBadge}>
+              <Icon name="hourglass" size={16} color={colors.colorWarningText} />
+              <Text style={styles.pendingText}>
+                Menunggu persetujuan · {formatStars(preview.my_escrow_stars ?? price)} ditahan
+              </Text>
+            </View>
+            <Text style={styles.statusText}>
+              Star Anda aman ditahan di escrow sampai admin menyetujui. Otomatis dikembalikan bila ditolak, dibatalkan, atau tidak ditanggapi.
+            </Text>
+            <TouchableOpacity style={[styles.secondaryBtn, isActing && styles.btnDisabled]} onPress={() => load()} disabled={isActing} accessibilityRole="button">
+              <Text style={styles.secondaryBtnText}>Periksa Status</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={handleCancel} disabled={isActing} accessibilityRole="button" style={styles.linkBtn}>
+              <Text style={styles.dangerLinkText}>Batalkan & Kembalikan Star</Text>
+            </TouchableOpacity>
+          </>
+        ) : (
+          <>
+            <Text style={styles.statusText}>
+              {isEscrow
+                ? 'Grup ini berbayar dan memerlukan persetujuan admin. Star ditahan sementara di escrow hingga disetujui.'
+                : 'Grup ini berbayar. Bayar sekali dengan Star untuk langsung masuk; akses berlaku selama Anda tidak dikeluarkan dari grup.'}
+            </Text>
+            {preview.my_status === 'rejected' ? (
+              <Text style={styles.statusText}>
+                Permohonan sebelumnya ditolak admin. Anda bisa mengajukan lagi {formatRetryAfter(preview.retry_after_seconds)}.
+              </Text>
+            ) : (
+              <>
+                <TouchableOpacity
+                  style={[styles.primaryBtn, (isActing || !enough) && styles.btnDisabled]}
+                  onPress={handlePay}
+                  disabled={isActing || !enough}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: isActing || !enough }}
+                >
+                  {isActing ? (
+                    <ActivityIndicator color={colors.textOnAccent} />
+                  ) : (
+                    <Text style={styles.primaryBtnText}>
+                      {isEscrow ? `Bayar ${formatStars(price)} & Ajukan` : `Bayar ${formatStars(price)} & Masuk`}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+                {!enough ? <Text style={styles.statusText}>Saldo Star Anda belum cukup untuk masuk grup ini.</Text> : null}
+                {!enough && canTopUp && onOpenStars ? (
+                  <TouchableOpacity style={styles.secondaryBtn} onPress={onOpenStars} accessibilityRole="button">
+                    <Text style={styles.secondaryBtnText}>Tambah Star</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </>
+            )}
+          </>
+        )}
       </>
     );
   };
@@ -320,7 +365,8 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
     }
 
     const title = preview.title || 'Grup Privat';
-    const isPaid = preview.mode === 'paid' && preview.price_stars != null;
+    const isPaid = (preview.mode === 'paid' || preview.mode === 'paid_approval') && preview.price_stars != null;
+    const isDirect = preview.mode === 'direct';
     return (
       <ScrollView contentContainerStyle={styles.content}>
         <Avatar name={title} avatarUrl={preview.avatar_url} size={88} />
@@ -350,7 +396,9 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
         {!isPaid && preview.my_status === 'none' && (
           <>
             <Text style={styles.statusText}>
-              Anda diundang ke grup privat ini. Admin grup akan meninjau permohonan Anda sebelum Anda bisa masuk.
+              {isDirect
+                ? 'Anda diundang ke grup privat ini. Ketuk tombol di bawah untuk langsung masuk.'
+                : 'Anda diundang ke grup privat ini. Admin grup akan meninjau permohonan Anda sebelum Anda bisa masuk.'}
             </Text>
             <TouchableOpacity
               style={[styles.primaryBtn, isActing && styles.btnDisabled]}
@@ -361,7 +409,7 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
               {isActing ? (
                 <ActivityIndicator color={colors.textOnAccent} />
               ) : (
-                <Text style={styles.primaryBtnText}>Ajukan Bergabung</Text>
+                <Text style={styles.primaryBtnText}>{isDirect ? 'Masuk Grup' : 'Ajukan Bergabung'}</Text>
               )}
             </TouchableOpacity>
           </>

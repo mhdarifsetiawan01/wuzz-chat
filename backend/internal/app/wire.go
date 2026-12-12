@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/bms-del112/wuzz-chat/internal/ai"
 	"github.com/bms-del112/wuzz-chat/internal/api"
 	"github.com/bms-del112/wuzz-chat/internal/auth"
@@ -98,6 +100,8 @@ type Application struct {
 	EvidenceWorker *worker.EvidenceRetentionWorker
 	// PlayBillingWorker: konsumsi tertunda + pembalikan voided pembelian Star (Tahap 2b); nil bila STARS_PLAY_BILLING mati.
 	PlayBillingWorker *worker.PlayBillingWorker
+	// EscrowExpiryWorker: mengembalikan Star otomatis bila pengajuan gabung grup berbayar lewat masa tunggu.
+	EscrowExpiryWorker *worker.EscrowExpiryWorker
 	// Notifier mengirim pemberitahuan laporan baru ke Telegram dll; nil bila tidak ada saluran aktif.
 	Notifier *notify.Dispatcher
 	// Suspension menolak akun yang ditangguhkan moderator; nil bila alat moderasi tidak aktif.
@@ -369,8 +373,11 @@ func New(cfg *config.Config) (*Application, error) {
 		forumSvc := group.NewForumService(groupRepo, groupRepo, jobStore, nil, nil)
 		app.GroupHandler = api.NewGroupHandlerWithServices(groupSvc, forumSvc, groupStore, userStore)
 		if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
+			permStore := store.NewGroupPermissionStore(sqlStore.DB(), sqlStore.DriverName())
+			app.GroupHandler.SetPermissionStore(permStore)
 			inviteStore := store.NewInviteLinkStore(sqlStore.DB(), sqlStore.DriverName())
-			app.GroupHandler.SetInviteService(group.NewInviteService(inviteStore, groupRepo))
+			inviteSvc := group.NewInviteService(inviteStore, groupRepo)
+			app.GroupHandler.SetInviteService(inviteSvc)
 			// Star & grup berbayar: semua sakelar bawaan mati (STARS_ENABLED, PAID_GROUPS_ENABLED, STARS_TEST_GRANTS).
 			if cfg != nil && cfg.StarsEnabled {
 				starStore := store.NewStarStore(sqlStore.DB(), sqlStore.DriverName(), inviteStore)
@@ -379,12 +386,34 @@ func New(cfg *config.Config) (*Application, error) {
 					groupSvc.SetPaidGroupChecker(starStore)
 				}
 				app.StarsHandler = api.NewStarsHandler(starStore, cfg.StarsEnabled, cfg.PaidGroupsEnabled, cfg.StarsTestGrants)
+				app.StarsHandler.SetOnEscrowRequested(func(ctx context.Context, groupID, userID string, stars int) {
+					inviteSvc.NotifyEscrowJoinRequest(ctx, groupID, userID, stars)
+				})
 				app.GroupHandler.SetStarsHandler(app.StarsHandler)
+				app.EscrowExpiryWorker = worker.NewEscrowExpiryWorker(starStore, 15*time.Minute, func(n store.ExpiredEscrowNotice) {
+					msg := fmt.Sprintf("Permohonan gabung ke grup '%s' kedaluwarsa. ⭐ %d Star telah dikembalikan ke dompet Anda.", n.GroupTitle, n.Stars)
+					if app.Hub != nil {
+						app.Hub.NotifyUsers([]string{n.BuyerID}, ws.Message{
+							ID: uuid.New().String(), Type: ws.TypeJoinRequest, Room: n.GroupID, From: "server",
+							Nickname: "Sistem", Content: msg, Timestamp: time.Now().UTC(),
+						})
+					}
+					if pushService != nil {
+						pushService.NotifyUsers([]string{n.BuyerID}, "Star Dikembalikan", msg, "escrow-expired-"+n.GroupID, "/chat")
+					}
+				})
 				playOn := false
 				if cfg.StarsPlayBilling {
 					if svc, err := newPlayBillingService(cfg, starStore); err != nil {
 						log.Printf("⚠️ Pembelian Star (STARS_PLAY_BILLING) tidak aktif: %v", err)
 					} else {
+						svc.SetOnVoidKick(func(groupID, userID string) {
+							if app.Hub != nil {
+								app.Hub.InvalidateRoomMembersCache(groupID)
+								app.Hub.BroadcastRoomUsers(groupID)
+								app.Hub.BroadcastGroupSystemEvent(groupID, "group_member_removed", "Anggota dikeluarkan otomatis karena pembayaran Star dibatalkan.")
+							}
+						})
 						app.StarsHandler.SetPlayBilling(svc)
 						app.PlayBillingWorker = worker.NewPlayBillingWorker(svc, time.Hour)
 						playOn = true
@@ -714,6 +743,7 @@ func (a *Application) Run() error {
 	a.Notifier.Start()
 	a.EvidenceWorker.Start()
 	a.PlayBillingWorker.Start()
+	a.EscrowExpiryWorker.Start()
 
 	// 2. Banner info server
 	log.Printf("🚀 Wuzz Chat backend berjalan di ws://localhost%s/ws", a.Server.Addr)
@@ -732,6 +762,7 @@ func (a *Application) Shutdown(ctx context.Context) error {
 	a.Notifier.Stop()
 	a.EvidenceWorker.Stop()
 	a.PlayBillingWorker.Stop()
+	a.EscrowExpiryWorker.Stop()
 	if a.AuthCleanupWorker != nil {
 		a.AuthCleanupWorker.Stop()
 	}

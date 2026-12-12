@@ -23,6 +23,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { subgroupsApi } from '../api/subgroups';
 import { JoinRequest } from '../api/types';
+import { formatStars } from '../api/stars';
 import { Avatar } from './Avatar';
 import { useTheme, useThemedStyles, ColorTokens } from '../theme';
 import { IconText } from './IconText';
@@ -144,6 +145,11 @@ export const JoinRequestsModal: React.FC<JoinRequestsModalProps> = ({
             <Text style={styles.requestUsername} numberOfLines={1}>
               @{item.username}
             </Text>
+            {item.escrow_stars && item.escrow_stars > 0 ? (
+              <Text style={styles.escrowTag} numberOfLines={1}>
+                ⭐ {formatStars(item.escrow_stars)} ditahan (escrow)
+              </Text>
+            ) : null}
           </View>
           <View style={styles.requestActions}>
             {isActioning ? (
@@ -306,6 +312,12 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     fontSize: 12,
     color: colors.textMuted,
     marginTop: 2,
+  },
+  escrowTag: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.accentPrimary,
+    marginTop: 3,
   },
   requestActions: {
     flexDirection: 'row',
