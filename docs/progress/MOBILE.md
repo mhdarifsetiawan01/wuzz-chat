@@ -9,7 +9,7 @@
   - `src/api/media.ts`: jalankan fallback `fetch(uri).blob()` sebelum meminta `/api/media/signed-upload-url` agar `file_size` selalu akurat di semua jalur baca dan tidak membuat tiket unggah yatim bila berkas gagal dibaca.
   - `scripts/test/media-cache-resilience.test.js`: tambah 2 kasus uji (pengirim memakai salinan lokal untuk URL remote dengan 0 unduhan ulang; pemulihan unduh dari server saat salinan lokal tidak cocok).
 - **Bukti:** `npx tsc --noEmit` 0 error; `npm run test:unit` 48/48 berkas uji lulus (`media-cache-resilience.test.js` 19/19 kasus lulus).
-- **Uji di HP (12 Des 2026, *terbukti*):** APK lokal 1.46.0 (build 78, `-PskipSmartBump`) dipasang via ADB pada Realme RMX3506 (`2706294010BA1U6W`, User 0 & User 10); pengguna mengonfirmasi pengiriman/tampilan gambar di chat berhasil tanpa galat "Gagal Mengunduh Gambar". **Catatan rilis:** perlu rilis build baru dengan kenaikan versi untuk distribusi ke Google Drive & Play Store.
+- **Uji di HP (12 Des 2026, *terbukti*):** APK lokal 1.46.0 (build 78, `-PskipSmartBump`) dipasang via ADB pada Realme RMX3506 (User 0 & User 10); pengguna mengonfirmasi pengiriman/tampilan gambar di chat berhasil tanpa galat "Gagal Mengunduh Gambar". **Rilis 1.46.1 (build 79):** dibangun lewat `build-release.sh full` dan AAB diunggah ke Play Console 12 Des 2026 (menunggu review); `LATEST_MOBILE_BUILD=79`/`LATEST_MOBILE_VERSION=1.46.1`, `MIN_MOBILE_BUILD` tetap `78`.
 
 ## Daftar menjadi Creator dan Saldo Star dimuat ulang saat aplikasi aktif (15 Nov 2026, di `dev`, butuh build 78+)
 
