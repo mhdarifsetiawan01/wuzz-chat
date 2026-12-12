@@ -270,9 +270,10 @@ func (s *SQLGroupStore) GetGroupDetails(conversationID, currentUserID string) (*
 				COALESCE(c.group_username, ''), COALESCE(c.parent_id, ''),
 				c.created_by, c.created_at, c.updated_at,
 				COALESCE(c.status, 'active'), c.expires_at, COALESCE(c.ai_summary, ''),
-				gp.require_approval
+				gp.require_approval, pg.enabled
 			FROM conversations c
 			LEFT JOIN group_permissions gp ON gp.group_id = c.id
+			LEFT JOIN paid_groups pg ON pg.group_id = c.id
 			WHERE c.id = $1 AND c.type = 'group'
 		`
 	} else {
@@ -282,19 +283,20 @@ func (s *SQLGroupStore) GetGroupDetails(conversationID, currentUserID string) (*
 				COALESCE(c.group_username, ''), COALESCE(c.parent_id, ''),
 				c.created_by, c.created_at, c.updated_at,
 				COALESCE(c.status, 'active'), c.expires_at, COALESCE(c.ai_summary, ''),
-				gp.require_approval
+				gp.require_approval, pg.enabled
 			FROM conversations c
 			LEFT JOIN group_permissions gp ON gp.group_id = c.id
+			LEFT JOIN paid_groups pg ON pg.group_id = c.id
 			WHERE c.id = ? AND c.type = 'group'
 		`
 	}
 
 	var g GroupDetails
-	var reqApp sql.NullBool
+	var reqApp, paidEnabled sql.NullBool
 	err := s.db.QueryRowContext(ctx, convQuery, conversationID).Scan(
 		&g.ID, &g.TenantID, &g.Title, &g.Description, &g.AvatarURL, &g.IsPublic,
 		&g.GroupUsername, &g.ParentID, &g.CreatedBy, &g.CreatedAt, &g.UpdatedAt,
-		&g.Status, &g.ExpiresAt, &g.AISummary, &reqApp,
+		&g.Status, &g.ExpiresAt, &g.AISummary, &reqApp, &paidEnabled,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrGroupNotFound
@@ -306,6 +308,8 @@ func (s *SQLGroupStore) GetGroupDetails(conversationID, currentUserID string) (*
 		g.RequireApproval = !g.IsPublic
 		if reqApp.Valid {
 			g.RequireApproval = reqApp.Bool
+		} else if paidEnabled.Valid && paidEnabled.Bool {
+			g.RequireApproval = false
 		}
 	}
 

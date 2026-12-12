@@ -92,3 +92,42 @@ func TestGroupPermissions_DefaultsUpdateAndAdminOverride(t *testing.T) {
 		t.Fatalf("creator harus selalu hak penuh, got role=%s eff=%+v err=%v", role, effCreator, err)
 	}
 }
+
+func TestGroupPermissions_LegacyPaidPrivateGroupConsistency(t *testing.T) {
+	f, _ := setupStars(t, "legacy_paid_consistency")
+	ctx := t.Context()
+	perms := store.NewGroupPermissionStore(f.ms.DB(), f.ms.DriverName())
+
+	// f.groupID adalah grup privat berbayar aktif TANPA baris di group_permissions (seperti grup lama di produksi).
+	if _, err := f.stars.SetGroupPaid(ctx, "default", f.creator, f.groupID, 50, true); err != nil {
+		t.Fatalf("set group paid: %v", err)
+	}
+	link, err := f.inv.CreateOrReset(ctx, f.groupID, f.creator, true)
+	if err != nil || link.Mode != store.InviteModePaid {
+		t.Fatalf("tautan awal grup berbayar lama harus mode=paid, got=%+v err=%v", link, err)
+	}
+
+	// 1. GroupPermissionStore.Get dan SQLGroupStore.GetGroupDetails wajib konsisten: require_approval=false!
+	p, err := perms.Get(ctx, f.groupID)
+	if err != nil || p.RequireApproval {
+		t.Fatalf("GroupPermissionStore.Get grup berbayar lama harus require_approval=false, got=%+v err=%v", p, err)
+	}
+	det, err := f.gs.GetGroupDetails(f.groupID, f.creator)
+	if err != nil || det.RequireApproval {
+		t.Fatalf("GetGroupDetails grup berbayar lama harus require_approval=false, got=%+v err=%v", det, err)
+	}
+
+	// 2. Saat creator menyalakan require_approval=true secara eksplisit, ketiga sumber + GetActive langsung berubah ke escrow/paid_approval!
+	tr := true
+	if _, err := perms.Update(ctx, f.groupID, f.creator, store.GroupPermissionsPatch{RequireApproval: &tr}); err != nil {
+		t.Fatalf("update require_approval=true: %v", err)
+	}
+	det2, err := f.gs.GetGroupDetails(f.groupID, f.creator)
+	if err != nil || !det2.RequireApproval {
+		t.Fatalf("GetGroupDetails setelah require_approval=true harus true, got=%+v err=%v", det2, err)
+	}
+	activeLink, err := f.inv.GetActive(ctx, f.groupID, f.creator)
+	if err != nil || activeLink == nil || activeLink.Mode != store.InviteModePaidApproval {
+		t.Fatalf("InviteLinkStore.GetActive setelah require_approval=true harus mode=paid_approval tanpa reset link, got=%+v err=%v", activeLink, err)
+	}
+}

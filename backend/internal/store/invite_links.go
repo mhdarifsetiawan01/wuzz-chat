@@ -226,6 +226,27 @@ func (s *InviteLinkStore) requireAdmin(ctx context.Context, groupID, actorID str
 	return g, nil
 }
 
+func (s *InviteLinkStore) computeMode(ctx context.Context, groupID string) (string, error) {
+	paid, err := s.effectivePaid(ctx, groupID)
+	if err != nil {
+		return "", err
+	}
+	reqApp, err := s.effectiveRequireApproval(ctx, groupID, false, paid != nil)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case paid != nil && reqApp:
+		return InviteModePaidApproval, nil
+	case paid != nil:
+		return InviteModePaid, nil
+	case reqApp:
+		return InviteModeApproval, nil
+	default:
+		return InviteModeDirect, nil
+	}
+}
+
 func (s *InviteLinkStore) activeLink(ctx context.Context, groupID string) (*InviteLink, error) {
 	var l InviteLink
 	err := s.db.QueryRowContext(ctx, s.q(`SELECT token, mode, created_by, created_at FROM group_invite_links
@@ -235,6 +256,9 @@ func (s *InviteLinkStore) activeLink(ctx context.Context, groupID string) (*Invi
 	}
 	if err != nil {
 		return nil, err
+	}
+	if mode, merr := s.computeMode(ctx, groupID); merr == nil && mode != "" {
+		l.Mode = mode
 	}
 	l.Path = InvitePath(l.Token)
 	return &l, nil
@@ -300,24 +324,9 @@ func (s *InviteLinkStore) insertLink(ctx context.Context, groupID, actorID, toke
 	}
 	defer func() { _ = tx.Rollback() }()
 	now := s.now()
-	mode := InviteModeApproval
-	paid, err := s.effectivePaid(ctx, groupID)
+	mode, err := s.computeMode(ctx, groupID)
 	if err != nil {
 		return nil, err
-	}
-	reqApp, err := s.effectiveRequireApproval(ctx, groupID, false, paid != nil)
-	if err != nil {
-		return nil, err
-	}
-	switch {
-	case paid != nil && reqApp:
-		mode = InviteModePaidApproval
-	case paid != nil:
-		mode = InviteModePaid
-	case reqApp:
-		mode = InviteModeApproval
-	default:
-		mode = InviteModeDirect
 	}
 	if revokeExisting {
 		if _, err := tx.ExecContext(ctx, s.q(`UPDATE group_invite_links SET revoked_at = ?, revoked_by = ?

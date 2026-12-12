@@ -124,21 +124,24 @@ func NewGroupPermissionStore(db *sql.DB, driverName string) *GroupPermissionStor
 func (s *GroupPermissionStore) q(query string) string { return rebindQuery(s.driverName, query) }
 
 // Get mengembalikan kebijakan izin efektif untuk grup induk. Bila belum pernah disimpan,
-// default require_approval mengikuti visibilitas lama: grup privat=true, grup publik=false.
+// default require_approval: grup berbayar aktif = false (langsung masuk, selaras dengan
+// paidGroupRequiresApproval), selain itu mengikuti visibilitas lama (privat = true, publik = false).
 func (s *GroupPermissionStore) Get(ctx context.Context, groupID string) (*GroupPermissions, error) {
 	if !strings.HasPrefix(groupID, "grp_") {
 		return nil, ErrGroupNotFound
 	}
 	var isPublic bool
-	var reqApp sql.NullBool
+	var reqApp, paidEnabled sql.NullBool
 	var memRaw, admRaw, updBy sql.NullString
 	var updAt sql.NullTime
 	err := s.db.QueryRowContext(ctx, s.q(`
-		SELECT c.is_public, gp.require_approval, gp.member_permissions, gp.default_admin_permissions, gp.updated_by, gp.updated_at
+		SELECT c.is_public, gp.require_approval, gp.member_permissions, gp.default_admin_permissions, gp.updated_by, gp.updated_at,
+		       pg.enabled
 		FROM conversations c
 		LEFT JOIN group_permissions gp ON gp.group_id = c.id
+		LEFT JOIN paid_groups pg ON pg.group_id = c.id
 		WHERE c.id = ? AND c.type = 'group' AND c.parent_id IS NULL`), groupID).
-		Scan(&isPublic, &reqApp, &memRaw, &admRaw, &updBy, &updAt)
+		Scan(&isPublic, &reqApp, &memRaw, &admRaw, &updBy, &updAt, &paidEnabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrGroupNotFound
 	}
@@ -148,6 +151,8 @@ func (s *GroupPermissionStore) Get(ctx context.Context, groupID string) (*GroupP
 	effectiveReqApproval := !isPublic
 	if reqApp.Valid {
 		effectiveReqApproval = reqApp.Bool
+	} else if paidEnabled.Valid && paidEnabled.Bool {
+		effectiveReqApproval = false
 	}
 	out := &GroupPermissions{
 		GroupID:         groupID,
