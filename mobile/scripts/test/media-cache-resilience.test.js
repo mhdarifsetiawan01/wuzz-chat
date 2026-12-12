@@ -115,5 +115,18 @@ async function test(name, fn) {
     cache.registerLocalSource('sender',source);
     const uri=await cache.downloadToCache(source,'sender','x.m4a',{allowLocalSource:true});assert.ok(uri.startsWith('file:///docs/wuzzchat_media/'));assert.equal(fs.files.get(uri).size,100);assert.ok(fs.files.has(source));assert.ok(![...fs.files.keys()].some(k=>k.endsWith('.part')));
   });
+  await test('sender saved local copy is reused for remote URL without re-downloading',async()=>{
+    const source='file:///cache/ImagePicker/photo.jpg'; fs.files.set(source,{size:256});
+    const cached=await cache.saveLocalFileToCache(source,'sent-img',URL,'photo.jpg');
+    const resolved=await cache.downloadToCache(URL,'sent-img','photo.jpg',{expectedSize:256,allowLocalSource:true});
+    assert.equal(resolved,cached); assert.equal(fs.downloads,0);
+  });
+  await test('sender remote URL recovers by downloading when local copy size mismatches or fails',async()=>{
+    const source='file:///cache/ImagePicker/stale.jpg'; fs.files.set(source,{size:256});
+    await cache.saveLocalFileToCache(source,'sent-mismatch',URL,'stale.jpg');
+    fs.download=async()=>({status:200,size:180});
+    const repaired=await cache.downloadToCache(URL,'sent-mismatch','stale.jpg',{expectedSize:180,allowLocalSource:true});
+    assert.equal(fs.downloads,1); assert.equal(fs.files.get(repaired).size,180);
+  });
   console.log(`${count} resilience/security cases passed`);
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>Object.assign(limits,defaults));

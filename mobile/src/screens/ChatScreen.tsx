@@ -1039,7 +1039,6 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ['images'],
         quality: 0.8,
-        base64: true,
         allowsEditing: false,
       });
 
@@ -1052,7 +1051,6 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           mimeType: asset.mimeType || 'image/jpeg',
           width: asset.width,
           height: asset.height,
-          base64: asset.base64 ?? undefined,
         });
       }
     } catch (err) {
@@ -1135,7 +1133,6 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images', 'videos'],
         quality: 0.8,
-        base64: true, // hanya berlaku untuk gambar; video diabaikan oleh picker
         allowsEditing: false,
       });
 
@@ -1152,7 +1149,6 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           mimeType: asset.mimeType || 'image/jpeg',
           width: asset.width,
           height: asset.height,
-          base64: asset.base64 ?? undefined,
         });
       }
     } catch (err) {
@@ -1203,13 +1199,14 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                   thumbSize: media.thumbSize,
                   onProgress: setMediaProgress,
                 })
-              : await mediaApi.uploadMedia(media.uri, media.fileName, media.mimeType, media.base64);
+              : await mediaApi.uploadMedia(media.uri, media.fileName, media.mimeType);
           uploadedMediaUrl = uploadRes.url;
           uploadedFileName = uploadRes.file_name;
           uploadedFileSize = uploadRes.file_size;
 
-          // DEC-034: Persist local copy of uploaded media to cache so sender never loses it
-          mediaCache.saveLocalFileToCache(media.uri, msgId, uploadedMediaUrl, uploadedFileName).catch((cacheErr) => {
+          // DEC-034: Persist local copy of uploaded media to cache before rendering optimistic bubble
+          // so CachedChatImage/MessageBubble hits local cache immediately without re-downloading from R2.
+          await mediaCache.saveLocalFileToCache(media.uri, msgId, uploadedMediaUrl, uploadedFileName).catch((cacheErr) => {
             console.warn('[ChatScreen] Failed to cache sent media:', cacheErr);
           });
         } catch (err: any) {
@@ -1262,7 +1259,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         status: 'sending',
         reply_to: replyPayload,
         mentions,
-        media_url: media ? media.uri : undefined,
+        media_url: uploadedMediaUrl || (media ? media.uri : undefined),
         media_type: media ? (media.mediaType ?? 'image') : undefined,
         local_thumb_uri: media?.mediaType === 'video' ? media.thumbUri : undefined,
         file_name: uploadedFileName || media?.fileName,
@@ -1352,8 +1349,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       try {
         const uploadRes = await mediaApi.uploadMedia(uri, fileName, 'audio/m4a');
 
-        // DEC-034: Persist local copy of sent voice note to cache
-        mediaCache.saveLocalFileToCache(uri, msgId, uploadRes.url, uploadRes.file_name).catch((cacheErr) => {
+        // DEC-034: Persist local copy of sent voice note to cache before switching message to remote URL
+        await mediaCache.saveLocalFileToCache(uri, msgId, uploadRes.url, uploadRes.file_name).catch((cacheErr) => {
           console.warn('[ChatScreen] Failed to cache sent voice note:', cacheErr);
         });
 

@@ -1,5 +1,10 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Perbaikan gagal unduh gambar sesaat setelah dikirim di chat mobile (12 Desember 2026)
+
+- Memperbaiki bug di klien mobile (`ChatScreen.tsx`, `api/media.ts`) yang menyebabkan gambar baru terkirim menampilkan *"Gagal Mengunduh Gambar — Ketuk untuk mencoba lagi"* hingga pengguna keluar lalu masuk ulang chat (penyebab: ketidaksesuaian ukuran byte `base64` vs file disk `asset.uri` di Android `CompressionImageExporter`, serta `optimisticMsg.media_url` yang tetap memakai URI lokal).
+- Kompresi foto (`quality: 0.8`) dan video (`videoPrep.ts`) tetap utuh. Verifikasi: `npx tsc --noEmit` 0 error, `npm run test:unit` 48/48 lulus, dan *terbukti* berhasil di HP Android (APK lokal 1.46.0 build 78). Rincian: `progress/MOBILE.md`, `context/MOBILE.md`.
+
 ### Persiapan membuka Star untuk umum (15 November 2026)
 
 - Build 1.45.0 (77) disetujui dan di-Publish di Produksi 15 Nov 2026 (sakelar Star mati). Pengguna memutuskan membuka pembelian Star untuk semua pengguna tanpa menunggu gerbang Tahap 0 B/C (risiko diterima; `plans/backlog/STARS_STAGE0.md` bagian 4). Grup berbayar tetap khusus mitra kreator.

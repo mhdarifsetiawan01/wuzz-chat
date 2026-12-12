@@ -82,8 +82,24 @@ export const mediaApi = {
       }
     }
 
+    let putBody: any = bytes;
+    if (!putBody && uri) {
+      const fileRes = await fetch(uri);
+      if (fileRes.ok) {
+        putBody = await fileRes.blob();
+      }
+    }
+    if (!putBody) {
+      throw new Error('Berkas tidak dapat dibaca dari perangkat.');
+    }
+
     // Direct Signed Upload ke storage (R2/Supabase). Tidak ada fallback ke VPS.
-    const fileSize = bytes ? bytes.length : 0;
+    let fileSize = 0;
+    if (bytes) {
+      fileSize = bytes.length;
+    } else if (typeof putBody?.size === 'number') {
+      fileSize = putBody.size;
+    }
     const ticket = await apiClient<SignedUploadTicketResponse>(`/api/media/signed-upload-url${purposeQuery}`, {
       method: 'POST',
       body: JSON.stringify({
@@ -96,17 +112,6 @@ export const mediaApi = {
 
     if (!ticket?.signed_url || !ticket?.public_url) {
       throw new Error('Server tidak menerbitkan tiket unggah. Coba lagi sebentar lagi.');
-    }
-
-    let putBody: any = bytes;
-    if (!putBody && uri) {
-      const fileRes = await fetch(uri);
-      if (fileRes.ok) {
-        putBody = await fileRes.blob();
-      }
-    }
-    if (!putBody) {
-      throw new Error('Berkas tidak dapat dibaca dari perangkat.');
     }
 
     const controller = new AbortController();

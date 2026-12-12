@@ -1,5 +1,16 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Perbaikan gambar chat "Gagal Mengunduh Gambar" sesaat setelah diunggah (12 Des 2026, di `dev`, butuh build baru)
+
+- **Gejala:** pengirim di chat (Grup, Forum, DM) melihat kartu `"Gagal Mengunduh Gambar — Ketuk untuk mencoba lagi"` segera setelah mengunggah gambar, padahal unggahan ke R2 sukses dan gambar tampil normal setelah keluar lalu masuk ulang ke chat.
+- **Akar masalah:** (1) `ChatScreen.tsx` mengirim `base64: true` + `quality: 0.8` ke `ImagePicker` dan mengunggah `media.base64`; di Android (`CompressionImageExporter`), `asset.uri` di disk mempertahankan format asli + EXIF sedangkan `asset.base64` dikompresi ulang ke JPEG tanpa EXIF sehingga `file_size` hasil unggah ≠ ukuran salinan lokal `saveLocalFileToCache`, memicu `MediaDownloadError('incomplete')` di `mediaCache.downloadToCache`. (2) `optimisticMsg.media_url` masih memakai URI lokal `media.uri` meski `uploadedMediaUrl` sudah tersedia, sehingga `isLocalMediaUri` memblokir fallback/retry dari R2 sampai `reconcileHistory` berjalan saat masuk ulang chat. (3) `saveLocalFileToCache` sebelumnya tidak di-`await` sebelum render bubble optimistik.
+- **Perbaikan:**
+  - `src/screens/ChatScreen.tsx`: hapus `base64: true` pada kamera/galeri (kompresi `quality: 0.8` dan kompresi video `videoPrep.ts` tetap dipertahankan), unggah langsung dari `media.uri`, `await mediaCache.saveLocalFileToCache(...)` sebelum memasukkan pesan optimistik (dan di `handleSendAudio` sebelum beralih ke URL server), serta isi `optimisticMsg.media_url` dengan `uploadedMediaUrl || media.uri`.
+  - `src/api/media.ts`: jalankan fallback `fetch(uri).blob()` sebelum meminta `/api/media/signed-upload-url` agar `file_size` selalu akurat di semua jalur baca dan tidak membuat tiket unggah yatim bila berkas gagal dibaca.
+  - `scripts/test/media-cache-resilience.test.js`: tambah 2 kasus uji (pengirim memakai salinan lokal untuk URL remote dengan 0 unduhan ulang; pemulihan unduh dari server saat salinan lokal tidak cocok).
+- **Bukti:** `npx tsc --noEmit` 0 error; `npm run test:unit` 48/48 berkas uji lulus (`media-cache-resilience.test.js` 19/19 kasus lulus).
+- **Uji di HP (12 Des 2026, *terbukti*):** APK lokal 1.46.0 (build 78, `-PskipSmartBump`) dipasang via ADB pada Realme RMX3506 (`2706294010BA1U6W`, User 0 & User 10); pengguna mengonfirmasi pengiriman/tampilan gambar di chat berhasil tanpa galat "Gagal Mengunduh Gambar". **Catatan rilis:** perlu rilis build baru dengan kenaikan versi untuk distribusi ke Google Drive & Play Store.
+
 ## Daftar menjadi Creator dan Saldo Star dimuat ulang saat aplikasi aktif (15 Nov 2026, di `dev`, butuh build 78+)
 
 - `StarsScreen`: kartu "Jadi Creator" (tampil bila `GET /api/me/stars/creator-application` tidak 404 dan pengguna belum Creator): tombol "Daftar menjadi Creator" membuka isian cerita grup (10-500 karakter, penghitung), lalu status "sedang ditinjau"; bila ditolak tampil catatan admin dan tanggal boleh mengajukan lagi. Galat 409/429 memuat ulang status. Layar memuat ulang saldo, Star diterima, dan status Creator setiap `AppState` kembali `active` (temuan `STARS_PLAY_BILLING.md` 12d).
