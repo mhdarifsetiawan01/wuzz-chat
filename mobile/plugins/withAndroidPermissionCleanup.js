@@ -1,14 +1,14 @@
 const { withAndroidManifest } = require('@expo/config-plugins');
 
-// Izin yang ditarik library tetapi tidak dipakai WuzzChat. Menghapusnya menghindari deklarasi sensitif di Play Console:
+// Izin yang ditarik library tetapi tidak dipakai WuzzChat. Menghapusnya memperkecil permukaan izin di Play Console:
 // - SYSTEM_ALERT_WINDOW: bawaan plugin react-native-webrtc, panggilan masuk memakai notifikasi/layar penuh biasa.
-// - FOREGROUND_SERVICE(_MEDIA_PLAYBACK) + AudioControlsService: kontrol layar kunci expo-audio (tidak dipakai; pemutar
+// - FOREGROUND_SERVICE_MEDIA_PLAYBACK + AudioControlsService: kontrol layar kunci expo-audio (tidak dipakai; pemutar
 //   pesan suara hanya berjalan saat aplikasi terbuka).
 // - MediaProjectionService (foregroundServiceType=mediaProjection): berbagi layar react-native-webrtc, tidak dipakai.
-// Tanpa ketiganya aplikasi tidak memiliki Foreground Service sehingga tidak perlu formulir deklarasinya di Play Console.
+// Catatan: android.permission.FOREGROUND_SERVICE (bersama FOREGROUND_SERVICE_MICROPHONE) dipertahankan khusus untuk
+// OngoingCallService (panggilan suara aktif saat layar mati; lihat plugins/withAndroidCallForegroundService.js).
 const REMOVE_PERMISSIONS = [
   'android.permission.SYSTEM_ALERT_WINDOW',
-  'android.permission.FOREGROUND_SERVICE',
   'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
 ];
 const REMOVE_SERVICES = [

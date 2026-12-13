@@ -15,6 +15,12 @@ test('message and call push retain navigation metadata', () => {
   assert.equal(chat.type, 'room'); assert.equal(chat.isGroup, true); assert.equal(chat.senderPublicKey, 'key');
   const call = parse({ room_id: 'dm_one', type: 'call_incoming', caller_id: 'caller', call_id: 'call', sdp: 'offer' });
   assert.equal(call.isCall, true); assert.equal(call.senderId, 'caller'); assert.equal(call.sdp, 'offer');
+  const sdpWithCrlf = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\n';
+  assert.equal(
+    parse({ room_id: 'dm_one', type: 'call_incoming', sdp: sdpWithCrlf }).sdp,
+    sdpWithCrlf,
+    'SDP panggilan masuk wajib mempertahankan akhiran CRLF (RFC 4566)'
+  );
   assert.equal(parse({ room_id: 'dm_one', is_call: 'false' }).isCall, false);
 });
 test('warm/background taps navigate; cold start waits for ready; session cleanup drops pending navigation', () => {

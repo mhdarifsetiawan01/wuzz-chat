@@ -18,6 +18,8 @@ export type MemoryNotificationTarget = {
 export type GameNotificationTarget = { type: 'game' };
 export type NotificationTarget = RoomNotificationTarget | MemoryNotificationTarget | GameNotificationTarget;
 const value = (v: unknown): string | null => typeof v === 'string' && v.trim() ? v.trim() : null;
+// SDP RFC 4566 wajib mempertahankan akhiran CRLF (\r\n); jangan pernah memangkasnya dengan .trim().
+const rawNonEmpty = (v: unknown): string | null => typeof v === 'string' && v.trim() ? v : null;
 
 export function parseNotificationTarget(data?: Record<string, unknown>): NotificationTarget | null {
   if (!data) return null;
@@ -36,7 +38,7 @@ export function parseNotificationTarget(data?: Record<string, unknown>): Notific
     senderId: value(data.sender_id) || value(data.caller_id),
     senderPublicKey: value(data.sender_public_key),
     isCall: data.type === 'call_incoming' || data.is_call === true || data.is_call === 'true',
-    callId: value(data.call_id), callerNickname: value(data.caller_nickname) || title, sdp: value(data.sdp),
+    callId: value(data.call_id), callerNickname: value(data.caller_nickname) || title, sdp: rawNonEmpty(data.sdp),
   };
 }
 

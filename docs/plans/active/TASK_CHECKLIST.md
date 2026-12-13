@@ -1,3 +1,3 @@
-# Task Checklist — Standby
+# Task Checklist
 
-Standby — Redesign Mobile Profil, Pengaturan & Edit Profil bergaya Telegram Modern selesai dan diarsipkan di `docs/plans/archived/13-12-2026-mobile-profile-telegram-redesign/`. Menunggu instruksi berikutnya.
+Status: **Standby** — Tidak ada daftar tugas aktif. Rencana terakhir diarsipkan di `docs/plans/archived/13-12-2026-mobile-call-foreground-service/`.

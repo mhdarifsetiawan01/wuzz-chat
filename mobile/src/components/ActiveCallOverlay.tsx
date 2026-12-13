@@ -84,7 +84,8 @@ export const ActiveCallOverlay: React.FC = () => {
       transparent={false}
       animationType="slide"
       statusBarTranslucent
-      onRequestClose={endCall}
+      // Jangan memutus panggilan secara tidak sengaja saat pengguna menekan tombol Back Android.
+      onRequestClose={() => {}}
     >
       <SafeAreaView style={styles.container}>
         {/* Top Header info */}

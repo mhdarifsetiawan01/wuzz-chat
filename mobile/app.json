@@ -33,7 +33,9 @@
         "android.permission.CAMERA",
         "android.permission.ACCESS_NETWORK_STATE",
         "android.permission.POST_NOTIFICATIONS",
-        "android.permission.VIBRATE"
+        "android.permission.VIBRATE",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE"
       ],
       "intentFilters": [
         {
@@ -105,6 +107,7 @@
       "./plugins/withAndroidReleaseOptimization",
       "./plugins/withAndroidReleaseSigning",
       "./plugins/withAndroidPermissionCleanup",
+      "./plugins/withAndroidCallForegroundService",
       [
         "expo-splash-screen",
         {

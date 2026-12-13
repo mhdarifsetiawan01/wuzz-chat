@@ -15,6 +15,7 @@ import {
 import * as FileSystem from 'expo-file-system/legacy';
 import { Vibration } from 'react-native';
 import { fromByteArray } from 'base64-js';
+import { callForegroundService } from './callForegroundService';
 
 function createToneWavBase64(durationSec: number, freq1: number, freq2: number, onDuration: number): string {
   const sampleRate = 8000;
@@ -61,6 +62,7 @@ class CallAudioManager {
   private isSpeakerphoneOn: boolean = false;
   private isMuted: boolean = false;
   private activePlayer: AudioPlayer | null = null;
+  private toneGeneration: number = 0;
 
   /**
    * Menyiapkan WAV nada dering / nada sambung di cache. Keberadaan berkas SELALU diperiksa ulang:
@@ -143,6 +145,9 @@ class CallAudioManager {
         shouldPlayInBackground: true,
         shouldRouteThroughEarpiece: !speakerphone,
       });
+      // Sinkronkan routing MODE_IN_COMMUNICATION di native Android (mengatasi expo-audio yang
+      // mengembalikan MODE_NORMAL saat speaker aktif) + kelola proximity wake lock.
+      callForegroundService.setNativeSpeakerphone(speakerphone);
       console.log(`[CallAudioManager] Call audio session initialized (speaker=${speakerphone})`);
     } catch (err) {
       console.warn('[CallAudioManager] Error starting call audio session:', err);
@@ -161,6 +166,7 @@ class CallAudioManager {
         shouldPlayInBackground: true,
         shouldRouteThroughEarpiece: !enabled,
       });
+      callForegroundService.setNativeSpeakerphone(enabled);
       console.log(`[CallAudioManager] Audio routing updated: speakerphone=${enabled}`);
     } catch (err) {
       console.warn('[CallAudioManager] Failed to set speakerphone mode:', err);
@@ -191,6 +197,10 @@ class CallAudioManager {
       console.log('[CallAudioManager] Call audio session ended & reset to default');
     } catch (err) {
       console.warn('[CallAudioManager] Error resetting audio mode after call:', err);
+    } finally {
+      // Hentikan OngoingCallService SETELAH expo-audio selesai agar restoreAudioState() native menjadi penutup
+      // terakhir yang membersihkan FOR_COMMUNICATION (mencegah setSpeakerphoneOn(true) tertinggal global).
+      callForegroundService.stopOngoingCall();
     }
   }
 
@@ -229,6 +239,7 @@ class CallAudioManager {
    */
   public async playIncomingRingtone(): Promise<void> {
     this.stopAllCallTones();
+    const gen = this.toneGeneration;
     console.log('[CallAudioManager] Playing audible incoming ringtone & vibration...');
 
     // Trigger rhythmic call vibration pattern: [delay, vibrate, pause, vibrate...]
@@ -245,6 +256,8 @@ class CallAudioManager {
       });
 
       const { ringtoneUri } = await this.ensureTonesGenerated();
+      // Cegah ghost ringing / AudioTrack leak jika stopAllCallTones() dipanggil saat await masih berjalan
+      if (gen !== this.toneGeneration) return;
       const player = createAudioPlayer(ringtoneUri);
       player.loop = true;
       player.volume = 1.0;
@@ -260,6 +273,7 @@ class CallAudioManager {
    */
   public async playOutgoingRingback(): Promise<void> {
     this.stopAllCallTones();
+    const gen = this.toneGeneration;
     console.log('[CallAudioManager] Playing audible outgoing ringback tone...');
 
     try {
@@ -271,6 +285,8 @@ class CallAudioManager {
       });
 
       const { ringbackUri } = await this.ensureTonesGenerated();
+      // Cegah ghost ringing / AudioTrack leak jika stopAllCallTones() dipanggil saat await masih berjalan
+      if (gen !== this.toneGeneration) return;
       const player = createAudioPlayer(ringbackUri);
       player.loop = true;
       player.volume = 1.0;
@@ -282,20 +298,27 @@ class CallAudioManager {
   }
 
   /**
-   * Stop all active ringtone / ringback tones and vibrations.
+   * Stop all active ringtone / ringback tones and vibrations, releasing native AudioTrack resources.
    */
   public stopAllCallTones(): void {
+    this.toneGeneration += 1;
     try {
       Vibration.cancel();
     } catch {}
 
     if (this.activePlayer) {
+      const player = this.activePlayer;
+      this.activePlayer = null;
       try {
-        if (this.activePlayer.playing) {
-          this.activePlayer.pause();
+        if (player.playing) {
+          player.pause();
         }
       } catch {}
-      this.activePlayer = null;
+      try {
+        if (typeof player.remove === 'function') {
+          player.remove();
+        }
+      } catch {}
     }
   }
 }

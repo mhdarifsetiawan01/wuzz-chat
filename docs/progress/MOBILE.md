@@ -1,5 +1,20 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Android Ongoing Call Foreground Service, Cold-Start Calling & Audit Live Device (13 Des 2026, di `dev`, terbukti di HP)
+
+- **Native Android Ongoing Call Service (`com.wuzzchat.mobile.call`, 0 dependensi eksternal)**:
+  - `plugins/android-call-service/{OngoingCallService,CallForegroundModule,CallForegroundPackage}.kt` + `plugins/withAndroidCallForegroundService.js` + `plugins/withAndroidPermissionCleanup.js` + `app.json` + sinkronisasi penuh ke `android/` lokal (`AndroidManifest.xml`, `MainApplication.kt`, `proguard-rules.pro`, `call/*.kt`).
+  - Mengaktifkan `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_MICROPHONE` (`android:foregroundServiceType="microphone"`, `exported="false"`, `stopWithTask="true"`, `START_NOT_STICKY`), notifikasi ongoing call (`VISIBILITY_PRIVATE` + `publicVersion` generik di lock screen, chronometer native, tombol *Tutup Panggilan* ber-`FLAG_IMMUTABLE` + validasi `sessionToken`), `PARTIAL_WAKE_LOCK` (`setReferenceCounted(false)`, timeout 2 jam), `PROXIMITY_SCREEN_OFF_WAKE_LOCK` saat Earpiece (`RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY`), serta `AudioManager.MODE_IN_COMMUNICATION` dengan prioritas Bluetooth/headset kabel. Tanpa `setShowWhenLocked` (lindungi chat E2EE di lock screen) dan tanpa `FLAG_KEEP_SCREEN_ON`.
+  - **Catatan Play Console**: rilis berikutnya ke Play Store wajib melengkapi formulir deklarasi Foreground Service (`microphone`) (`docs/PLAY_STORE_MIGRATION.md` bagian 2.1b).
+- **Perbaikan Cold-Start Incoming Call & Forensik Audio/Lifecycle**:
+  - `src/services/notificationTarget.ts` & `src/services/webrtcService.ts`: perbaiki regresi commit `3fa080a` (`value(data.sdp)` memangkas `\r\n` akhir SDP RFC 4566 yang membuat panggilan masuk dari notifikasi saat aplikasi tertutup jatuh ke SDP dummy) dengan `rawNonEmpty(data.sdp)` + normalisasi CRLF di `extractRawSDP()`.
+  - `src/context/CallContext.tsx` & `src/utils/callLifecycle.ts` & `src/services/callForegroundService.ts`: paralelkan `ensureConnected(6000)` + `createAnswer()` dengan `answerIceRef` (`OutgoingIceBuffer`) → `joinRoom` → `sendCallAnswer` → `answerIceRef.release()`, generation guard `fgsSessionGenRef`, otomatis *re-join* room saat WS reconnect, durasi anti-reset dari `mediaConnectedAt`, dan re-assert `MODE_IN_COMMUNICATION` 1x saat `mediaState === 'connected'`.
+  - `src/services/callAudioManager.ts`: panggil `player.remove()` + `toneGeneration` guard untuk mencegah leak `AudioTrack`/ghost ringing, dan jalankan `stopOngoingCall()` di blok `finally` setelah `await setAudioModeAsync(...)` agar `FOR_COMMUNICATION` kembali `FORCE_NONE`.
+  - `src/components/ActiveCallOverlay.tsx`: tombol Back Android tidak lagi memutus panggilan secara tidak sengaja.
+- **Bukti (*terbukti* di Realme `RMX3506` profil `User 0` + log VPS read-only)**:
+  - Otomatis: `npx tsc --noEmit` (0 error), `npm run test:unit` (**50/50 berkas uji lulus**, termasuk `call-lifecycle.test.js` & `notification-target.test.js`).
+  - Live Device (`dumpsys` + `logcat`): IPC eksternal ditolak OS (`Requires permission not exported`), 0 PII di log native, 0 `FLAG_SHOW_WHEN_LOCKED`, 0 WakeLock leak, 0 zombie FGS, 0 AudioFocus leak, `FOR_COMMUNICATION = FORCE_NONE` pasca-panggilan, 2 panggilan cold-start dari notifikasi tersambung dalam ~1,6 detik (`verifyAudioConfig: PASS`, `underrun count: 0`, 0 `mode IN COMMUNICATION timeout`), serta tombol Back aman. Log VPS read-only mengonfirmasi 0 peringatan SDP > 3500 bytes.
+
 ## Redesign Profil, Pengaturan & Edit Profil Bergaya Telegram Modern (13 Des 2026, di `dev`, terbukti di HP)
 
 - **Pola Desain Kanonik Baru (`mobile/DESIGN.md` bagian 9, `.agents/AGENTS.md`, `docs/context/MOBILE.md`, `PROMPT.md`)**:

@@ -8,6 +8,7 @@ export * from './notificationService';
 export * from './qrCodeService';
 export * from './keyTransfer';
 export * from './callAudioManager';
+export * from './callForegroundService';
 export * from './webrtcService';
 export {
   getOrFetchPeerPublicKey,

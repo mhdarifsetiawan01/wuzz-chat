@@ -98,16 +98,20 @@ export function formatCandidateCounts(counts: Record<string, number>): string {
 
 export function extractRawSDP(sdpInput: string): string {
   if (!sdpInput) return '';
+  let raw = sdpInput;
   const trimmed = sdpInput.trim();
   if (trimmed.startsWith('{')) {
     try {
       const parsed = JSON.parse(trimmed);
       if (parsed.sdp && typeof parsed.sdp === 'string') {
-        return parsed.sdp;
+        raw = parsed.sdp;
       }
     } catch {}
   }
-  return sdpInput;
+  if (!raw.trim()) return '';
+  // RFC 4566: setiap baris SDP (termasuk baris terakhir) wajib berakhiran CRLF (\r\n).
+  const normalized = raw.replace(/\r\n|\r|\n/g, '\r\n');
+  return normalized.endsWith('\r\n') ? normalized : `${normalized}\r\n`;
 }
 
 export function generateFallbackSDP(type: 'offer' | 'answer'): string {

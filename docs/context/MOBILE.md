@@ -44,10 +44,11 @@ Dokumen ini adalah acuan konteks utama untuk pengembangan aplikasi mobile (**Rea
   - Saat push tiba saat aplikasi di-minimize/background, task otomatis mengambil private key dari Keystore, menghitung secret ECDH secara lokal, mendekripsi teks pesan, dan memposting notifikasi lokal ke status bar Android.
   - Server tidak pernah mengetahui isi teks yang ditampilkan di status bar.
 
-### C. WebRTC 1-on-1 Voice Calling (`mobile/src/services/webrtcService.ts`)
-- **Signaling over WebSocket**: Menangani event `call_offer`, `call_answer`, `ice_candidate`, `call_reject`, `call_end`, `call_busy`.
-- **SDP Sanitization**: Normalisasi SDP DTLS RFC compliant (`setup:actpass` / `setup:active`) untuk mencegah kegagalan negosiasi media antar Android dan Browser.
-- **Audio Routing**: Manajemen switch rute audio antara Loudspeaker dan Earpiece telepon.
+### C. WebRTC 1-on-1 Voice Calling (`mobile/src/services/webrtcService.ts`, `CallContext.tsx`, `callForegroundService.ts`)
+- **Signaling over WebSocket**: Menangani event `call_offer`, `call_answer`, `ice_candidate`, `call_reject`, `call_end`, `call_busy`. Cold-start `acceptCall()` menjalankan `ensureConnected(6000)` paralel dengan `createAnswer()` (kandidat ICE ditahan di `answerIceRef`) lalu mengeksekusi urut `joinRoom` → `sendCallAnswer` → `answerIceRef.release()`, dan otomatis *re-join* room panggilan bila WS reconnect di tengah panggilan.
+- **SDP Sanitization (RFC 4566)**: `parseNotificationTarget()` mempertahankan trailing `\r\n` pada `data.sdp` (`rawNonEmpty`, tanpa `.trim()`), dan `extractRawSDP()` menormalisasi line-ending ke `\r\n` + memastikan trailing `\r\n` agar `libwebrtc` tidak menolak SDP dari push notification.
+- **Android Ongoing Call Foreground Service (`mobile/plugins/withAndroidCallForegroundService.js`)**: Service native `com.wuzzchat.mobile.call.OngoingCallService` (`foregroundServiceType="microphone"`, `exported="false"`, `stopWithTask="true"`, `START_NOT_STICKY`, `VISIBILITY_PRIVATE` + `publicVersion` generik, `PARTIAL_WAKE_LOCK`, `PROXIMITY_SCREEN_OFF_WAKE_LOCK`, `AudioManager.MODE_IN_COMMUNICATION`, tanpa `setShowWhenLocked` dan tanpa `FLAG_KEEP_SCREEN_ON`). Perubahan native di `mobile/plugins/android-call-service/` wajib dijaga identik dengan `mobile/android/app/src/main/java/com/wuzzchat/mobile/call/` (dijaga tes `call-lifecycle.test.js`).
+- **Audio Routing & Lifecycle**: `callAudioManager` melepas player nada dengan `player.remove()` + `toneGeneration` guard, menjalankan `stopOngoingCall()` di blok `finally` setelah `setAudioModeAsync(...)` agar `FOR_COMMUNICATION` kembali `FORCE_NONE`, serta re-assert `MODE_IN_COMMUNICATION` saat `mediaState === 'connected'`. Durasi panggilan dihitung dari `mediaConnectedAt` (`utils/callLifecycle.ts`).
 
 ### D. Single-Screen Navigation, Modal Architecture & Design Compliance
 - **Hardware BackHandler**: Intersepsi tombol Back fisik Android untuk menutup modal, bottom sheet, atau kembali dari ruang obrolan ke daftar chat (`activeRoomId = ''`).

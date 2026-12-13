@@ -1,5 +1,13 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Android Ongoing Call Foreground Service, Cold-Start WebRTC Calling & Audit Live Device (13 Desember 2026)
+
+- Menyelesaikan masalah panggilan suara WebRTC Android yang ikut terputus saat layar HP mati dan masalah panggilan masuk dari notifikasi (aplikasi tertutup / cold-start) yang terjebak di *"Menyambungkan audio..."* tanpa perubahan backend VPS:
+  - **Native Android `OngoingCallService`** (`mobile/plugins/withAndroidCallForegroundService.js`, `mobile/plugins/android-call-service/*.kt`, sinkron ke `mobile/android/` lokal): Foreground Service bertipe `microphone` (`exported="false"`, `stopWithTask="true"`, `START_NOT_STICKY`), notifikasi `VISIBILITY_PRIVATE` + `publicVersion` generik & tombol *Tutup Panggilan*, `PARTIAL_WAKE_LOCK`, `PROXIMITY_SCREEN_OFF_WAKE_LOCK`, dan routing `MODE_IN_COMMUNICATION` (prioritas Bluetooth/headset). Tanpa `setShowWhenLocked` dan tanpa `FLAG_KEEP_SCREEN_ON`.
+  - **Fix Cold-Start Calling & Forensik Audio**: perbaikan regresi `.trim()` SDP RFC 4566 di `notificationTarget.ts` + normalisasi CRLF di `webrtcService.ts`, paralel `ensureConnected(6000)` + `createAnswer()` dengan `answerIceRef` sebelum `joinRoom → sendCallAnswer` di `CallContext.tsx`, pelepasan `AudioPlayer.remove()` + `toneGeneration` guard + urutan `stopOngoingCall()` di `finally` pada `callAudioManager.ts`, re-assert `MODE_IN_COMMUNICATION` saat media connected, WS room rejoin, durasi anti-reset dari `mediaConnectedAt`, dan Back button guard di `ActiveCallOverlay.tsx`.
+  - **Catatan Play Console**: rilis berikutnya wajib mengisi deklarasi Foreground Service (`microphone`) di Google Play Console (`docs/PLAY_STORE_MIGRATION.md` bagian 2.1b).
+- **Verifikasi (*terbukti*)**: `mobile` `npx tsc --noEmit` (0 error), `npm run test:unit` (**50/50 lulus** termasuk `call-lifecycle.test.js` & `notification-target.test.js`), audit live device di Realme `RMX3506` (`User 0`: panggilan layar mati & 2x cold-start dari notifikasi tersambung ~1,6 dtk, `underrun count: 0`, 0 WakeLock/FGS/Focus leak, IPC `exported=false` ditolak OS, 0 PII log, `FOR_COMMUNICATION = FORCE_NONE`), serta cek log VPS read-only (0 peringatan SDP > 3500 bytes). Rincian: `domains/WEBRTC_CALLING.md`, `progress/MOBILE.md`, `context/MOBILE.md`, `PLAY_STORE_MIGRATION.md`.
+
 ### Redesign Mobile Profil, Pengaturan & Edit Profil Bergaya Telegram Modern (13 Desember 2026)
 
 - Menetapkan pola desain kanonik **Telegram Modern** sebagai aturan baku layar mobile baru/redesign (`.agents/AGENTS.md`, `mobile/DESIGN.md` bagian 9, `docs/context/MOBILE.md`, `PROMPT.md`) dan mengimplementasikannya pada 3 layar profil mobile (`SettingsScreen.tsx`, `UserProfileScreen.tsx`, `EditProfileModal.tsx`) tanpa perubahan backend/API:
