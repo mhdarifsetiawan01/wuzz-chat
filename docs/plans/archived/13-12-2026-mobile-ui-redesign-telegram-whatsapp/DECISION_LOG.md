@@ -1,0 +1,5 @@
+# Decision Log — Redesain UI/UX WuzzChat Mobile
+
+- **DEC-001 (13 Des 2026 — Gaya Visual)**: Mengadopsi pola *Inset Grouped Sections* tanpa border keras + *Hero Header* + *4 Quick-Action Tiles* ala Telegram/WhatsApp 2026 dengan tetap mempertahankan identitas warna WuzzChat (`#30AFFF`, Dark Slate `#0b1220`/`#131d31`, Light `#f4f7fb`/`#ffffff`). Mockup disetujui pengguna.
+- **DEC-002 (13 Des 2026 — Pemisahan Pengaturan Grup)**: Form inline *Grup Berbayar* dan *Tautan Undangan* dikeluarkan dari aliran utama `GroupInfoScreen` menjadi baris navigasi di seksi **PENGELOLAAN GRUP** (membuka `GroupSettingsScreen` dan bottom sheet khusus), sehingga halaman Info Grup ringkas untuk semua anggota.
+- **DEC-003 (13 Des 2026 — Anti Fake-UI untuk Izin Anggota)**: Toggle izin granular anggota (`Kirim Pesan`, `Kirim Media`, `Undang Anggota`, `Sematkan Pesan`) hanya akan ditampilkan bila backend sudah menegakkannya; bawaan rencana ini menunda toggle tersebut sampai penegakan backend disetujui agar tidak ada saklar palsu di produksi.

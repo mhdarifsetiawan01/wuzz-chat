@@ -8,6 +8,7 @@ export * from './ChatScreen';
 export * from './NewChatScreen';
 export * from './NewGroupScreen';
 export * from './GroupInfoScreen';
+export * from './GroupSettingsScreen';
 export * from './CallsHistoryScreen';
 export * from './SettingsScreen';
 export * from './FeedScreen';

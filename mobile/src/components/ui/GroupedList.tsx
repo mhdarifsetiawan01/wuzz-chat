@@ -1,0 +1,409 @@
+/**
+ * WuzzChat Design System — Inset Grouped List & Quick Action Bar
+ * Bahasa visual modern ala Telegram / WhatsApp: kanvas bersih, seksi terkelompok tanpa border keras,
+ * hairline divider ber-indent sejajar teks, dan quick-action tiles yang mudah dijangkau jempol.
+ * Mendukung Mode Gelap & Mode Terang secara otomatis lewat useTheme().
+ */
+
+import React from 'react';
+import {
+  ActivityIndicator,
+  StyleProp,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+  ViewStyle,
+} from 'react-native';
+import { Icon } from '../Icon';
+import type { IconName } from '../icons/registry';
+import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../../theme';
+
+export interface GroupedSectionProps {
+  title?: string;
+  footer?: string;
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+}
+
+export const GroupedSection: React.FC<GroupedSectionProps> = ({
+  title,
+  footer,
+  children,
+  style,
+}) => {
+  const styles = useThemedStyles(makeStyles);
+  return (
+    <View style={[styles.sectionWrap, style]}>
+      {title ? <Text style={styles.sectionHeader}>{title}</Text> : null}
+      <View style={styles.sectionCard}>{children}</View>
+      {footer ? <Text style={styles.sectionFooter}>{footer}</Text> : null}
+    </View>
+  );
+};
+
+export interface GroupedRowProps {
+  icon?: IconName;
+  iconColor?: string;
+  iconBg?: string;
+  title: string;
+  subtitle?: string;
+  value?: string;
+  valueColor?: string;
+  badge?: number | string;
+  rightElement?: React.ReactNode;
+  onPress?: () => void;
+  disabled?: boolean;
+  isLoading?: boolean;
+  destructive?: boolean;
+  showChevron?: boolean;
+  isLast?: boolean;
+  accessibilityLabel?: string;
+}
+
+export const GroupedRow: React.FC<GroupedRowProps> = ({
+  icon,
+  iconColor,
+  iconBg,
+  title,
+  subtitle,
+  value,
+  valueColor,
+  badge,
+  rightElement,
+  onPress,
+  disabled = false,
+  isLoading = false,
+  destructive = false,
+  showChevron,
+  isLast = false,
+  accessibilityLabel,
+}) => {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
+
+  const resolvedIconColor =
+    iconColor ?? (destructive ? colors.colorErrorText : colors.accentPrimary);
+  const resolvedIconBg =
+    iconBg ?? (destructive ? colors.tintError10 : colors.tintAccent10);
+  const shouldShowChevron =
+    showChevron !== undefined ? showChevron : Boolean(onPress && !rightElement && !isLoading);
+
+  const content = (
+    <>
+      <View style={[styles.rowInner, disabled && styles.rowDisabled]}>
+        {icon ? (
+          <View style={[styles.rowIconWrap, { backgroundColor: resolvedIconBg }]}>
+            <Icon name={icon} size={18} color={resolvedIconColor} />
+          </View>
+        ) : null}
+
+        <View style={styles.rowBody}>
+          <Text
+            style={[styles.rowTitle, destructive && styles.rowTitleDestructive]}
+            numberOfLines={2}
+          >
+            {title}
+          </Text>
+          {subtitle ? (
+            <Text style={styles.rowSubtitle} numberOfLines={3}>
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
+
+        <View style={styles.rowTrailing}>
+          {isLoading ? (
+            <ActivityIndicator size="small" color={colors.accentPrimary} />
+          ) : (
+            <>
+              {value ? (
+                <Text
+                  style={[styles.rowValue, valueColor ? { color: valueColor } : null]}
+                  numberOfLines={1}
+                >
+                  {value}
+                </Text>
+              ) : null}
+              {badge !== undefined && badge !== 0 && badge !== '' ? (
+                <View style={styles.rowBadge}>
+                  <Text style={styles.rowBadgeText}>{String(badge)}</Text>
+                </View>
+              ) : null}
+              {rightElement}
+              {shouldShowChevron ? (
+                <Icon name="forward" size={16} color={colors.textMuted} />
+              ) : null}
+            </>
+          )}
+        </View>
+      </View>
+
+      {!isLast ? (
+        <View style={[styles.hairline, icon ? styles.hairlineIndented : styles.hairlineFlush]} />
+      ) : null}
+    </>
+  );
+
+  if (onPress) {
+    return (
+      <TouchableOpacity
+        onPress={onPress}
+        disabled={disabled || isLoading}
+        activeOpacity={0.68}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel || title}
+      >
+        {content}
+      </TouchableOpacity>
+    );
+  }
+
+  return <View accessibilityLabel={accessibilityLabel || title}>{content}</View>;
+};
+
+export interface QuickActionTileProps {
+  icon: IconName;
+  label: string;
+  onPress?: () => void;
+  variant?: 'default' | 'primary' | 'danger';
+  disabled?: boolean;
+  isLoading?: boolean;
+  badge?: number;
+  accessibilityLabel?: string;
+}
+
+export const QuickActionTile: React.FC<QuickActionTileProps> = ({
+  icon,
+  label,
+  onPress,
+  variant = 'default',
+  disabled = false,
+  isLoading = false,
+  badge,
+  accessibilityLabel,
+}) => {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
+
+  const isPrimary = variant === 'primary';
+  const isDanger = variant === 'danger';
+  const iconColor = isPrimary
+    ? colors.textOnAccent
+    : isDanger
+      ? colors.colorErrorText
+      : colors.accentPrimary;
+
+  return (
+    <TouchableOpacity
+      style={[
+        styles.tile,
+        isPrimary && styles.tilePrimary,
+        isDanger && styles.tileDanger,
+        disabled && styles.tileDisabled,
+      ]}
+      onPress={onPress}
+      disabled={disabled || isLoading || !onPress}
+      activeOpacity={0.72}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel || label}
+    >
+      <View style={styles.tileIconBox}>
+        {isLoading ? (
+          <ActivityIndicator
+            size="small"
+            color={isPrimary ? colors.textOnAccent : colors.accentPrimary}
+          />
+        ) : (
+          <Icon name={icon} size={21} color={iconColor} />
+        )}
+        {badge !== undefined && badge > 0 ? (
+          <View style={styles.tileBadge}>
+            <Text style={styles.tileBadgeText}>{badge > 99 ? '99+' : String(badge)}</Text>
+          </View>
+        ) : null}
+      </View>
+      <Text
+        style={[
+          styles.tileLabel,
+          isPrimary && styles.tileLabelPrimary,
+          isDanger && styles.tileLabelDanger,
+        ]}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
+};
+
+export interface QuickActionBarProps {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+}
+
+export const QuickActionBar: React.FC<QuickActionBarProps> = ({ children, style }) => {
+  const styles = useThemedStyles(makeStyles);
+  return <View style={[styles.tileRow, style]}>{children}</View>;
+};
+
+const makeStyles = (colors: ColorTokens) =>
+  StyleSheet.create({
+    sectionWrap: {
+      paddingHorizontal: spacing.lg,
+      marginTop: spacing.lg,
+    },
+    sectionHeader: {
+      fontSize: 11.5,
+      fontWeight: '700',
+      letterSpacing: 0.7,
+      textTransform: 'uppercase',
+      color: colors.textMuted,
+      marginLeft: spacing.sm,
+      marginBottom: 8,
+    },
+    sectionCard: {
+      backgroundColor: colors.bgSurface,
+      borderRadius: radius.lg,
+      overflow: 'hidden',
+    },
+    sectionFooter: {
+      fontSize: 12,
+      lineHeight: 17,
+      color: colors.textMuted,
+      marginLeft: spacing.sm,
+      marginRight: spacing.sm,
+      marginTop: 7,
+    },
+    rowInner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: spacing.md,
+      paddingVertical: 13,
+      minHeight: 54,
+      gap: 12,
+    },
+    rowDisabled: {
+      opacity: 0.55,
+    },
+    rowIconWrap: {
+      width: 34,
+      height: 34,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    rowBody: {
+      flex: 1,
+      minWidth: 0,
+    },
+    rowTitle: {
+      fontSize: 15,
+      fontWeight: '500',
+      color: colors.textPrimary,
+      lineHeight: 20,
+    },
+    rowTitleDestructive: {
+      color: colors.colorErrorText,
+      fontWeight: '600',
+    },
+    rowSubtitle: {
+      fontSize: 12.5,
+      color: colors.textSecondary,
+      lineHeight: 17,
+      marginTop: 2,
+    },
+    rowTrailing: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      flexShrink: 0,
+      maxWidth: '46%',
+    },
+    rowValue: {
+      fontSize: 13.5,
+      fontWeight: '500',
+      color: colors.textSecondary,
+    },
+    rowBadge: {
+      minWidth: 22,
+      height: 22,
+      borderRadius: 11,
+      paddingHorizontal: 7,
+      backgroundColor: colors.accentFill,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    rowBadgeText: {
+      fontSize: 11.5,
+      fontWeight: '700',
+      color: colors.textOnAccent,
+    },
+    hairline: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.borderSubtle,
+    },
+    hairlineIndented: {
+      marginLeft: 62,
+    },
+    hairlineFlush: {
+      marginLeft: spacing.md,
+    },
+    tileRow: {
+      flexDirection: 'row',
+      paddingHorizontal: spacing.lg,
+      gap: 10,
+    },
+    tile: {
+      flex: 1,
+      height: 68,
+      borderRadius: 14,
+      backgroundColor: colors.bgSurface,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 6,
+      gap: 6,
+    },
+    tilePrimary: {
+      backgroundColor: colors.accentFill,
+    },
+    tileDanger: {
+      backgroundColor: colors.tintError10,
+    },
+    tileDisabled: {
+      opacity: 0.45,
+    },
+    tileIconBox: {
+      position: 'relative',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    tileBadge: {
+      position: 'absolute',
+      top: -6,
+      right: -12,
+      minWidth: 18,
+      height: 18,
+      borderRadius: 9,
+      paddingHorizontal: 4,
+      backgroundColor: colors.dangerFill,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    tileBadgeText: {
+      fontSize: 10,
+      fontWeight: '700',
+      color: colors.textOnAccent,
+    },
+    tileLabel: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.textPrimary,
+    },
+    tileLabelPrimary: {
+      color: colors.textOnAccent,
+    },
+    tileLabelDanger: {
+      color: colors.colorErrorText,
+    },
+  });

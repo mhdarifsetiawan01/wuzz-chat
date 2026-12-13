@@ -34,8 +34,9 @@ import { useAuth } from '../context/AuthContext';
 import { useCall } from '../context/CallContext';
 import { useConnection } from '../context/ConnectionContext';
 import { radius, shadows, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
-import { IconText } from '../components/IconText';
 import { Icon } from '../components/Icon';
+import { GroupedRow, GroupedSection, QuickActionBar, QuickActionTile } from '../components/ui/GroupedList';
+import * as Clipboard from 'expo-clipboard';
 
 export interface UserProfileScreenProps {
   userId?: string;
@@ -79,6 +80,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   const [safetyNumber, setSafetyNumber] = useState<string>('');
   const [isSafetyVerified, setIsSafetyVerified] = useState<boolean>(false);
   const [showSafetyModal, setShowSafetyModal] = useState<boolean>(false);
+  const [copiedUsername, setCopiedUsername] = useState<boolean>(false);
   const [noticeModal, setNoticeModal] = useState<{
     visible: boolean;
     mode: 'chat' | 'call' | 'general';
@@ -544,40 +546,66 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     socialLinks.tiktok
   );
 
+  const handleCopyUsername = useCallback(async () => {
+    if (!user?.username) return;
+    try {
+      await Clipboard.setStringAsync(`@${user.username}`);
+      setCopiedUsername(true);
+      setTimeout(() => setCopiedUsername(false), 1800);
+    } catch {
+      // Abaikan bila clipboard gagal
+    }
+  }, [user?.username]);
+
+  const canVerifySafety = Boolean(!isSelf && user && peerPublicKey && safetyNumber);
+  const showFullActions = !isPrivate || connStatus?.status === 'accepted';
+  const friendTileMeta = (() => {
+    if (connStatus?.status === 'accepted') {
+      return { icon: 'checkCircle' as const, label: 'Teman', onPress: handleUnfriendUser };
+    }
+    if (connStatus?.status === 'pending' && connStatus?.direction === 'outgoing') {
+      return { icon: 'clock' as const, label: 'Menunggu', onPress: undefined };
+    }
+    if (connStatus?.status === 'pending' && connStatus?.direction === 'incoming') {
+      return { icon: 'check' as const, label: 'Terima', onPress: handleAcceptRequest };
+    }
+    return { icon: 'userPlus' as const, label: 'Teman', onPress: handleSendFriendRequest };
+  })();
+
+  const hasExtraInfo = Boolean(location || website);
+  const infoItemsCount =
+    (user?.username ? 1 : 0) + (bio ? 1 : 0) + (location ? 1 : 0) + (website ? 1 : 0);
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-      {/* Navigation Header */}
-      <View style={styles.navBar}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      {/* Top Bar transparan ala Telegram/WhatsApp */}
+      <View style={styles.topBar}>
         <TouchableOpacity
           onPress={onBack}
-          style={styles.backButton}
+          style={styles.topIconBtn}
           activeOpacity={0.7}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          accessibilityRole="button"
+          accessibilityLabel="Kembali"
         >
           <Icon name="back" size={24} color={colors.textPrimary} />
         </TouchableOpacity>
-        <Text style={styles.navTitle} numberOfLines={1}>
-          Profil Pengguna
+        <Text style={styles.topBarTitle} numberOfLines={1}>
+          Profil
         </Text>
-        <View style={styles.navRightSlot}>
-          {user?.username ? (
-            <TouchableOpacity
-              onPress={handleShareProfile}
-              style={styles.shareHeaderBtn}
-              activeOpacity={0.7}
-              accessibilityLabel="Bagikan Profil"
-            >
-              <IconText style={styles.shareHeaderBtnText}>↗️</IconText>
-            </TouchableOpacity>
-          ) : null}
-          {isSelf && (
+        <View style={styles.topRightSlot}>
+          {isSelf ? (
             <TouchableOpacity
               onPress={() => setShowEditModal(true)}
-              style={styles.editHeaderBtn}
+              style={styles.topIconBtn}
               activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Edit Profil"
             >
-              <Text style={styles.editHeaderBtnText}>Edit</Text>
+              <Icon name="edit" size={21} color={colors.textPrimary} />
             </TouchableOpacity>
+          ) : (
+            <View style={styles.topIconBtn} />
           )}
         </View>
       </View>
@@ -590,7 +618,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
         </View>
       ) : errorMessage && !user ? (
         <View style={styles.errorContainer}>
-          <IconText style={styles.errorEmoji}>⚠️</IconText>
+          <Icon name="alert" size={38} color={colors.colorWarning} />
           <Text style={styles.errorText}>{errorMessage}</Text>
           <TouchableOpacity
             style={styles.retryButton}
@@ -604,8 +632,8 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
         <ScrollView
           style={styles.scrollView}
           contentContainerStyle={[
-            styles.scrollContent,
-            { paddingBottom: Math.max(insets.bottom, spacing.xl) },
+            styles.modernScrollContent,
+            { paddingBottom: Math.max(insets.bottom + 28, 36) },
           ]}
           refreshControl={
             <RefreshControl
@@ -616,9 +644,9 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           }
           showsVerticalScrollIndicator={false}
         >
-          {/* Hero Identity Card */}
-          <View style={styles.heroCard}>
-            <View style={styles.avatarWrapper}>
+          {/* Hero Identity Header (tanpa kotak border berat) */}
+          <View style={styles.modernHero}>
+            <View style={styles.modernAvatarHalo}>
               <Avatar
                 name={user.display_name || user.username}
                 avatarUrl={user.avatar_url}
@@ -628,360 +656,260 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
             </View>
 
             <View style={styles.nameRow}>
-              <Text style={styles.displayName} numberOfLines={1}>
+              <Text style={styles.modernDisplayName} numberOfLines={1}>
                 {user.display_name || user.username}
               </Text>
-              {user.is_verified && (
+              {user.is_verified ? (
                 <View style={styles.badgeWrapper}>
                   <VerifiedBadge size={20} />
                 </View>
-              )}
+              ) : null}
             </View>
 
-            <Text style={styles.usernameText}>@{user.username}</Text>
-
             {role ? (
-              <View style={styles.roleBadge}>
-                <Text style={styles.roleText}>{role}</Text>
-              </View>
-            ) : null}
-
-            {/* Quick Actions & Privacy Awareness */}
-            {isSelf ? (
-              <View style={styles.actionsRow}>
-                <TouchableOpacity
-                  style={[styles.primaryActionBtn, { flex: 1 }]}
-                  onPress={handleShareProfile}
-                  activeOpacity={0.8}
-                >
-                  <IconText style={styles.actionIcon}>↗️</IconText>
-                  <Text style={styles.primaryActionText}>Bagikan Profil</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.secondaryActionBtn, { flex: 1 }]}
-                  onPress={() => setShowEditModal(true)}
-                  activeOpacity={0.8}
-                >
-                  <IconText style={styles.actionIcon}>✏️</IconText>
-                  <Text style={styles.secondaryActionText}>Edit Profil</Text>
-                </TouchableOpacity>
-              </View>
-            ) : isPrivate && connStatus?.status !== 'accepted' ? (
-              <View style={styles.privateProfileActionsContainer}>
-                {/* Private Account Notice Banner */}
-                <View style={styles.privateNoticeCard}>
-                  <IconText style={styles.privateNoticeIcon}>🔒</IconText>
-                  <Text style={styles.privateNoticeText}>
-                    Akun ini privat. DM dan panggilan hanya dapat diinisiasi oleh teman terhubung.
-                  </Text>
-                </View>
-
-                {/* Dynamic Friend Connection Buttons */}
-                <View style={styles.actionsRow}>
-                  {connStatus?.status === 'pending' && connStatus?.direction === 'outgoing' ? (
-                    <View style={[styles.pendingActionBtn, { flex: 1 }]}>
-                      <IconText style={styles.pendingActionText}>⏳ Permintaan Terkirim (Menunggu)</IconText>
-                    </View>
-                  ) : connStatus?.status === 'pending' && connStatus?.direction === 'incoming' ? (
-                    <>
-                      <TouchableOpacity
-                        style={[styles.primaryActionBtn, { flex: 1 }]}
-                        onPress={handleAcceptRequest}
-                        disabled={isConnActionLoading}
-                        activeOpacity={0.8}
-                      >
-                        {isConnActionLoading ? (
-                          <ActivityIndicator size="small" color="#FFFFFF" />
-                        ) : (
-                          <IconText style={styles.primaryActionText}>✓ Terima Pertemanan</IconText>
-                        )}
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        style={styles.secondaryActionBtn}
-                        onPress={handleDeclineRequest}
-                        disabled={isConnActionLoading}
-                        activeOpacity={0.8}
-                      >
-                        <IconText style={styles.secondaryActionText}>✕ Tolak</IconText>
-                      </TouchableOpacity>
-                    </>
-                  ) : (
-                    <TouchableOpacity
-                      style={[styles.primaryActionBtn, { flex: 1 }]}
-                      onPress={handleSendFriendRequest}
-                      disabled={isConnActionLoading}
-                      activeOpacity={0.8}
-                    >
-                      {isConnActionLoading ? (
-                        <ActivityIndicator size="small" color="#FFFFFF" />
-                      ) : (
-                        <>
-                          <IconText style={styles.actionIcon}>➕</IconText>
-                          <Text style={styles.primaryActionText}>Tambah Teman</Text>
-                        </>
-                      )}
-                    </TouchableOpacity>
-                  )}
-                </View>
-              </View>
+              <Text style={styles.modernSubtitle} numberOfLines={1}>
+                {role}
+              </Text>
+            ) : isPrivate && !isSelf ? (
+              <Text style={styles.modernSubtitleMuted}>Akun Privat</Text>
             ) : (
-              <View style={{ width: '100%' }}>
-                <View style={styles.actionsRow}>
-                  <TouchableOpacity
-                    style={[styles.primaryActionBtn, { flex: 1 }]}
-                    onPress={handleSendMessage}
-                    disabled={isStartingChat}
-                    activeOpacity={0.8}
-                  >
-                    {isStartingChat ? (
-                      <ActivityIndicator size="small" color="#FFFFFF" />
-                    ) : (
-                      <>
-                        <IconText style={styles.actionIcon}>💬</IconText>
-                        <Text style={styles.primaryActionText}>Kirim Pesan</Text>
-                      </>
-                    )}
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.secondaryActionBtn}
-                    onPress={handleStartCall}
-                    activeOpacity={0.8}
-                  >
-                    <IconText style={styles.actionIcon}>📞</IconText>
-                    <Text style={styles.secondaryActionText}>Panggilan</Text>
-                  </TouchableOpacity>
-                </View>
-
-                {/* Connection Status Indicator for public account or accepted friends */}
-                <View style={styles.connectionStatusPillRow}>
-                  {connStatus?.status === 'accepted' ? (
-                    <TouchableOpacity
-                      style={styles.friendStatusPill}
-                      onPress={handleUnfriendUser}
-                      activeOpacity={0.7}
-                    >
-                      <IconText style={styles.friendStatusPillText}>👥 Berteman ✓ (Ketuk untuk opsi)</IconText>
-                    </TouchableOpacity>
-                  ) : connStatus?.status === 'pending' && connStatus?.direction === 'outgoing' ? (
-                    <View style={styles.pendingStatusPill}>
-                      <IconText style={styles.pendingStatusPillText}>⏳ Permintaan Pertemanan Terkirim</IconText>
-                    </View>
-                  ) : connStatus?.status === 'pending' && connStatus?.direction === 'incoming' ? (
-                    <View style={styles.incomingRequestPromptRow}>
-                      <IconText style={styles.incomingRequestPromptText}>📬 Menerima permintaan:</IconText>
-                      <TouchableOpacity
-                        style={styles.miniAcceptBtn}
-                        onPress={handleAcceptRequest}
-                        disabled={isConnActionLoading}
-                      >
-                        <Text style={styles.miniBtnText}>Terima</Text>
-                      </TouchableOpacity>
-                    </View>
-                  ) : (
-                    <TouchableOpacity
-                      style={styles.addFriendMiniBtn}
-                      onPress={handleSendFriendRequest}
-                      disabled={isConnActionLoading}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={styles.addFriendMiniBtnText}>+ Tambah Teman</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              </View>
+              <Text style={styles.modernSubtitleMuted}>@{user.username}</Text>
             )}
           </View>
 
-          {/* Section: Bio / Tentang */}
-          {bio ? (
-            <View style={styles.sectionCard}>
-              <Text style={styles.sectionTitle}>Tentang</Text>
-              <Text style={styles.bioText}>{bio}</Text>
+          {/* Baris 4 Quick-Action Tiles langsung di bawah nama */}
+          {isSelf ? (
+            <QuickActionBar style={styles.modernActionBar}>
+              <QuickActionTile
+                icon="share"
+                label="Bagikan"
+                variant="primary"
+                onPress={handleShareProfile}
+              />
+              <QuickActionTile
+                icon="edit"
+                label="Edit Profil"
+                onPress={() => setShowEditModal(true)}
+              />
+            </QuickActionBar>
+          ) : showFullActions ? (
+            <QuickActionBar style={styles.modernActionBar}>
+              <QuickActionTile
+                icon="chat"
+                label="Pesan"
+                variant="primary"
+                onPress={handleSendMessage}
+                isLoading={isStartingChat}
+              />
+              <QuickActionTile icon="call" label="Telepon" onPress={handleStartCall} />
+              <QuickActionTile
+                icon={friendTileMeta.icon}
+                label={friendTileMeta.label}
+                onPress={friendTileMeta.onPress}
+                disabled={!friendTileMeta.onPress}
+                isLoading={isConnActionLoading}
+              />
+              <QuickActionTile icon="share" label="Bagikan" onPress={handleShareProfile} />
+            </QuickActionBar>
+          ) : (
+            <View style={styles.privateHeroWrap}>
+              <View style={styles.modernPrivateBanner}>
+                <Icon name="lock" size={16} color={colors.accentPrimary} />
+                <Text style={styles.modernPrivateBannerText}>
+                  Akun ini privat. Pesan dan panggilan hanya terbuka untuk teman terhubung.
+                </Text>
+              </View>
+              <QuickActionBar style={styles.modernActionBar}>
+                {connStatus?.status === 'pending' && connStatus?.direction === 'incoming' ? (
+                  <>
+                    <QuickActionTile
+                      icon="check"
+                      label="Terima"
+                      variant="primary"
+                      onPress={handleAcceptRequest}
+                      isLoading={isConnActionLoading}
+                    />
+                    <QuickActionTile
+                      icon="close"
+                      label="Tolak"
+                      variant="danger"
+                      onPress={handleDeclineRequest}
+                      isLoading={isConnActionLoading}
+                    />
+                  </>
+                ) : (
+                  <QuickActionTile
+                    icon={friendTileMeta.icon}
+                    label={connStatus?.status === 'pending' ? 'Menunggu' : 'Tambah Teman'}
+                    variant={connStatus?.status === 'pending' ? 'default' : 'primary'}
+                    onPress={friendTileMeta.onPress}
+                    disabled={!friendTileMeta.onPress}
+                    isLoading={isConnActionLoading}
+                  />
+                )}
+                <QuickActionTile icon="share" label="Bagikan" onPress={handleShareProfile} />
+              </QuickActionBar>
             </View>
-          ) : null}
+          )}
 
-          {/* Section: Info Modular (Lokasi & Website) */}
-          {(location || website) ? (
-            <View style={styles.sectionCard}>
-              <Text style={styles.sectionTitle}>Informasi Tambahan</Text>
+          {/* Kartu Info Akun (Inset Grouped, hairline dividers) */}
+          {infoItemsCount > 0 ? (
+            <GroupedSection>
+              {user.username ? (
+                <GroupedRow
+                  title={`@${user.username}`}
+                  subtitle="Username"
+                  value={copiedUsername ? 'Disalin' : undefined}
+                  valueColor={colors.accentPrimary}
+                  rightElement={
+                    !copiedUsername ? (
+                      <Icon name="copy" size={18} color={colors.textMuted} />
+                    ) : undefined
+                  }
+                  showChevron={false}
+                  onPress={handleCopyUsername}
+                  isLast={!bio && !hasExtraInfo}
+                />
+              ) : null}
+
+              {bio ? (
+                <GroupedRow title={bio} subtitle="Bio" showChevron={false} isLast={!hasExtraInfo} />
+              ) : null}
 
               {location ? (
-                <View style={styles.infoRow}>
-                  <IconText style={styles.infoRowIcon}>📍</IconText>
-                  <View style={styles.infoRowContent}>
-                    <Text style={styles.infoLabel}>Lokasi</Text>
-                    <Text style={styles.infoValue}>{location}</Text>
-                  </View>
-                </View>
+                <GroupedRow
+                  icon="mapPin"
+                  title={location}
+                  subtitle="Lokasi"
+                  showChevron={false}
+                  isLast={!website}
+                />
               ) : null}
 
               {website ? (
-                <TouchableOpacity
-                  style={[styles.infoRow, styles.clickableRow]}
+                <GroupedRow
+                  icon="globe"
+                  title={website}
+                  subtitle="Website"
                   onPress={() => handleOpenLink(website)}
-                  activeOpacity={0.7}
-                >
-                  <IconText style={styles.infoRowIcon}>🌐</IconText>
-                  <View style={styles.infoRowContent}>
-                    <Text style={styles.infoLabel}>Website</Text>
-                    <Text style={[styles.infoValue, styles.linkText]}>{website}</Text>
-                  </View>
-                  <IconText style={styles.chevron}>↗</IconText>
-                </TouchableOpacity>
+                  isLast
+                />
               ) : null}
-            </View>
+            </GroupedSection>
           ) : null}
 
-          {/* Section: Media Sosial (Extensible Social Links) */}
+          {/* Kartu Tautan Sosial (hanya bila ada) */}
           {hasSocialLinks ? (
-            <View style={styles.sectionCard}>
-              <Text style={styles.sectionTitle}>Tautan Sosial</Text>
-
-              {socialLinks.instagram ? (
-                <TouchableOpacity
-                  style={styles.socialRow}
-                  onPress={() => handleOpenLink(
-                    socialLinks.instagram?.startsWith('http')
-                      ? socialLinks.instagram
-                      : `https://instagram.com/${socialLinks.instagram?.replace(/^@/, '')}`
-                  )}
-                  activeOpacity={0.7}
-                >
-                  <View style={[styles.socialIconBox, { backgroundColor: '#FDE2E4' }]}>
-                    <IconText style={styles.socialIconEmoji}>📸</IconText>
-                  </View>
-                  <View style={styles.socialInfo}>
-                    <Text style={styles.socialPlatform}>Instagram</Text>
-                    <Text style={styles.socialHandle} numberOfLines={1}>
-                      {socialLinks.instagram}
-                    </Text>
-                  </View>
-                  <IconText style={styles.chevron}>↗</IconText>
-                </TouchableOpacity>
-              ) : null}
-
-              {socialLinks.youtube ? (
-                <TouchableOpacity
-                  style={styles.socialRow}
-                  onPress={() => handleOpenLink(
-                    socialLinks.youtube?.startsWith('http')
-                      ? socialLinks.youtube
-                      : `https://youtube.com/@${socialLinks.youtube?.replace(/^@/, '')}`
-                  )}
-                  activeOpacity={0.7}
-                >
-                  <View style={[styles.socialIconBox, { backgroundColor: '#FEE2E2' }]}>
-                    <IconText style={styles.socialIconEmoji}>▶️</IconText>
-                  </View>
-                  <View style={styles.socialInfo}>
-                    <Text style={styles.socialPlatform}>YouTube</Text>
-                    <Text style={styles.socialHandle} numberOfLines={1}>
-                      {socialLinks.youtube}
-                    </Text>
-                  </View>
-                  <IconText style={styles.chevron}>↗</IconText>
-                </TouchableOpacity>
-              ) : null}
-
-              {socialLinks.linkedin ? (
-                <TouchableOpacity
-                  style={styles.socialRow}
-                  onPress={() => handleOpenLink(
-                    socialLinks.linkedin?.startsWith('http')
-                      ? socialLinks.linkedin
-                      : `https://linkedin.com/in/${socialLinks.linkedin}`
-                  )}
-                  activeOpacity={0.7}
-                >
-                  <View style={[styles.socialIconBox, { backgroundColor: '#E0E7FF' }]}>
-                    <IconText style={styles.socialIconEmoji}>💼</IconText>
-                  </View>
-                  <View style={styles.socialInfo}>
-                    <Text style={styles.socialPlatform}>LinkedIn</Text>
-                    <Text style={styles.socialHandle} numberOfLines={1}>
-                      {socialLinks.linkedin}
-                    </Text>
-                  </View>
-                  <IconText style={styles.chevron}>↗</IconText>
-                </TouchableOpacity>
-              ) : null}
-
-              {socialLinks.tiktok ? (
-                <TouchableOpacity
-                  style={styles.socialRow}
-                  onPress={() => handleOpenLink(
-                    socialLinks.tiktok?.startsWith('http')
-                      ? socialLinks.tiktok
-                      : `https://tiktok.com/@${socialLinks.tiktok?.replace(/^@/, '')}`
-                  )}
-                  activeOpacity={0.7}
-                >
-                  <View style={[styles.socialIconBox, { backgroundColor: colors.bgInput }]}>
-                    <IconText style={styles.socialIconEmoji}>🎵</IconText>
-                  </View>
-                  <View style={styles.socialInfo}>
-                    <Text style={styles.socialPlatform}>TikTok</Text>
-                    <Text style={styles.socialHandle} numberOfLines={1}>
-                      {socialLinks.tiktok}
-                    </Text>
-                  </View>
-                  <IconText style={styles.chevron}>↗</IconText>
-                </TouchableOpacity>
-              ) : null}
-            </View>
+            <GroupedSection title="TAUTAN SOSIAL">
+              {[
+                socialLinks.instagram
+                  ? {
+                      key: 'ig',
+                      icon: 'camera' as const,
+                      title: 'Instagram',
+                      subtitle: socialLinks.instagram,
+                      url: socialLinks.instagram.startsWith('http')
+                        ? socialLinks.instagram
+                        : `https://instagram.com/${socialLinks.instagram.replace(/^@/, '')}`,
+                    }
+                  : null,
+                socialLinks.youtube
+                  ? {
+                      key: 'yt',
+                      icon: 'play' as const,
+                      title: 'YouTube',
+                      subtitle: socialLinks.youtube,
+                      url: socialLinks.youtube.startsWith('http')
+                        ? socialLinks.youtube
+                        : `https://youtube.com/@${socialLinks.youtube.replace(/^@/, '')}`,
+                    }
+                  : null,
+                socialLinks.linkedin
+                  ? {
+                      key: 'li',
+                      icon: 'briefcase' as const,
+                      title: 'LinkedIn',
+                      subtitle: socialLinks.linkedin,
+                      url: socialLinks.linkedin.startsWith('http')
+                        ? socialLinks.linkedin
+                        : `https://linkedin.com/in/${socialLinks.linkedin}`,
+                    }
+                  : null,
+                socialLinks.tiktok
+                  ? {
+                      key: 'tt',
+                      icon: 'music' as const,
+                      title: 'TikTok',
+                      subtitle: socialLinks.tiktok,
+                      url: socialLinks.tiktok.startsWith('http')
+                        ? socialLinks.tiktok
+                        : `https://tiktok.com/@${socialLinks.tiktok.replace(/^@/, '')}`,
+                    }
+                  : null,
+              ]
+                .filter((x): x is NonNullable<typeof x> => Boolean(x))
+                .map((s, idx, arr) => (
+                  <GroupedRow
+                    key={s.key}
+                    icon={s.icon}
+                    title={s.title}
+                    subtitle={s.subtitle}
+                    onPress={() => handleOpenLink(s.url)}
+                    isLast={idx === arr.length - 1}
+                  />
+                ))}
+            </GroupedSection>
           ) : null}
 
-          {/* Keamanan komunitas: blokir & laporkan (hanya profil orang lain) */}
+          {/* Kartu Keamanan & Enkripsi End-to-End */}
+          <GroupedSection>
+            <GroupedRow
+              icon="shield"
+              iconColor={colors.colorOnline}
+              iconBg={colors.tintSuccess10}
+              title="Enkripsi End-to-End"
+              subtitle={
+                canVerifySafety
+                  ? 'Ketuk untuk memverifikasi Nomor Keamanan perangkat.'
+                  : 'Pesan dan panggilan diamankan dengan enkripsi E2EE.'
+              }
+              value={
+                canVerifySafety
+                  ? isSafetyVerified
+                    ? 'Terverifikasi'
+                    : 'Verifikasi'
+                  : undefined
+              }
+              valueColor={isSafetyVerified ? colors.colorOnline : colors.accentPrimary}
+              onPress={canVerifySafety ? () => setShowSafetyModal(true) : undefined}
+              showChevron={canVerifySafety}
+              isLast
+            />
+          </GroupedSection>
+
+          {/* Aksi Destruktif Lembut di Bawah (hanya profil orang lain) */}
           {!isSelf && user ? (
-            <View style={styles.safetyActionsRow}>
-              <TouchableOpacity onPress={() => setShowBlockConfirm(true)} activeOpacity={0.7} hitSlop={8}>
-                <Text style={styles.safetyActionText}>{isBlockedByMe ? 'Buka Blokir' : 'Blokir Pengguna'}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => setShowReport(true)} activeOpacity={0.7} hitSlop={8}>
-                <Text style={styles.safetyActionText}>Laporkan</Text>
-              </TouchableOpacity>
-            </View>
-          ) : null}
-
-          {/* E2EE Trust Badge Card */}
-          <View style={styles.e2eeCard}>
-            <IconText style={styles.e2eeIcon}>🔒</IconText>
-            <View style={styles.e2eeTextWrapper}>
-              <Text style={styles.e2eeTitle}>Obrolan Terenkripsi E2EE</Text>
-              <Text style={styles.e2eeSubtitle}>
-                Pesan dan panggilan antar akun diamankan menggunakan kunci kriptografi perangkat.
-              </Text>
-            </View>
-          </View>
-
-          {/* Verifikasi Nomor Keamanan E2EE (hanya profil orang lain, saat kunci kedua pihak tersedia) */}
-          {!isSelf && user && peerPublicKey && safetyNumber ? (
-            <View style={styles.safetyCard}>
-              <View style={styles.safetyHeaderRow}>
-                <Text style={styles.e2eeTitle}>Nomor Keamanan</Text>
-                <View style={[styles.safetyPill, isSafetyVerified ? styles.safetyPillVerified : styles.safetyPillActive]}>
-                  <IconText style={styles.safetyPillText}>
-                    {isSafetyVerified ? '✅ Terverifikasi' : '🔒 E2EE Aktif'}
-                  </IconText>
-                </View>
-              </View>
-              <Text style={styles.e2eeSubtitle}>
-                Cocokkan nomor ini dengan {user.display_name || 'kontak'} (langsung atau lewat pindai QR) untuk memastikan obrolan Anda tidak disadap.
-              </Text>
-              <View style={styles.safetyPreviewBox}>
-                <Text style={styles.safetyPreviewText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{safetyNumber}</Text>
-              </View>
-              <TouchableOpacity
-                style={styles.safetyVerifyBtn}
-                onPress={() => setShowSafetyModal(true)}
-                activeOpacity={0.8}
-              >
-                <IconText style={styles.safetyVerifyBtnText}>🔍 Verifikasi Nomor Keamanan</IconText>
-              </TouchableOpacity>
-            </View>
+            <GroupedSection>
+              <GroupedRow
+                icon="ban"
+                title={
+                  isBlockedByMe
+                    ? `Buka Blokir ${user.display_name || user.username}`
+                    : `Blokir ${user.display_name || user.username}`
+                }
+                destructive={!isBlockedByMe}
+                showChevron={false}
+                onPress={() => setShowBlockConfirm(true)}
+              />
+              <GroupedRow
+                icon="alert"
+                title="Laporkan Pengguna"
+                destructive
+                showChevron={false}
+                onPress={() => setShowReport(true)}
+                isLast
+              />
+            </GroupedSection>
           ) : null}
         </ScrollView>
       ) : null}
@@ -1549,6 +1477,86 @@ const makeStyles = (colors: ColorTokens) => {
     fontSize: 14,
     fontWeight: '700',
     color: colors.textOnAccent,
+  },
+  topBar: {
+    height: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.sm,
+    backgroundColor: colors.bgBase,
+  },
+  topIconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topBarTitle: {
+    flex: 1,
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    marginLeft: spacing.xs,
+  },
+  topRightSlot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  modernScrollContent: {
+    paddingTop: spacing.xs,
+  },
+  modernHero: {
+    alignItems: 'center',
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.lg,
+  },
+  modernAvatarHalo: {
+    padding: 6,
+    borderRadius: 60,
+    backgroundColor: colors.tintAccent10,
+    marginBottom: 14,
+  },
+  modernDisplayName: {
+    fontSize: 23,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    letterSpacing: -0.3,
+    maxWidth: '88%',
+  },
+  modernSubtitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.accentPrimary,
+    marginTop: 4,
+  },
+  modernSubtitleMuted: {
+    fontSize: 13.5,
+    color: colors.textSecondary,
+    marginTop: 4,
+  },
+  modernActionBar: {
+    marginBottom: spacing.xs,
+  },
+  privateHeroWrap: {
+    gap: 10,
+  },
+  modernPrivateBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: spacing.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: radius.md,
+    backgroundColor: colors.tintAccent10,
+  },
+  modernPrivateBannerText: {
+    flex: 1,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: colors.textSecondary,
   },
 });
 };

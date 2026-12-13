@@ -208,12 +208,11 @@ const makeStyles = (colors: ColorTokens) =>
   StyleSheet.create({
     card: {
       marginHorizontal: 16,
-      marginTop: 16,
+      marginTop: 6,
+      marginBottom: 8,
       padding: 16,
       borderRadius: 16,
-      backgroundColor: colors.bgCard,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.borderDefault,
+      backgroundColor: colors.bgSurface,
     },
     titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     title: { fontSize: 15, fontWeight: '700', color: colors.textPrimary },

@@ -55,6 +55,10 @@ export type RootStackParamList = {
     /** Percakapan grup induk, diteruskan sebagai parentGroupConversation saat masuk topik forum. */
     conversation?: ConversationItem;
   };
+  /** Pengaturan & Izin Grup (layar khusus bergaya Telegram) */
+  GroupSettings: {
+    groupId: string;
+  };
   /** Public user profile screen */
   UserProfile: {
     userId?: string;

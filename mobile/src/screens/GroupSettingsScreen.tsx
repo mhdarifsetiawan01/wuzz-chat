@@ -1,0 +1,631 @@
+/**
+ * WuzzChat Mobile UI - GroupSettingsScreen
+ * Layar khusus "Pengaturan & Izin Grup" bergaya Telegram modern:
+ * - Seksi AKSES & MONETISASI: Jenis Grup (Publik/Privat + @username), Perlu Persetujuan Admin (+ info escrow),
+ *   Grup Berbayar (bottom sheet), Tautan Undangan (bottom sheet untuk grup privat).
+ * - Seksi ADMIN GRUP: daftar Pembuat & Admin grup.
+ */
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { groupsApi } from '../api/groups';
+import { invitesApi, InviteLink } from '../api/invites';
+import { starsApi, PaidGroupSettings, formatStars } from '../api/stars';
+import { GroupDetails, GroupMember } from '../api/types';
+import { Avatar } from '../components/Avatar';
+import { Icon } from '../components/Icon';
+import { InviteLinkSection } from '../components/InviteLinkSection';
+import { PaidGroupSection } from '../components/PaidGroupSection';
+import { GroupedRow, GroupedSection } from '../components/ui/GroupedList';
+import { useAuth } from '../context/AuthContext';
+import { showAlert } from '../services/dialog';
+import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../theme';
+
+const GROUP_USERNAME_REGEX = /^[a-zA-Z0-9_]{3,32}$/;
+
+export interface GroupSettingsScreenProps {
+  groupId: string;
+  onBack: () => void;
+  onOpenUserProfile?: (userId: string) => void;
+}
+
+export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
+  groupId,
+  onBack,
+  onOpenUserProfile,
+}) => {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
+  const insets = useSafeAreaInsets();
+  const { user: currentUser } = useAuth();
+
+  const [group, setGroup] = useState<GroupDetails | null>(null);
+  const [members, setMembers] = useState<GroupMember[]>([]);
+  const [paidInfo, setPaidInfo] = useState<PaidGroupSettings | null>(null);
+  const [inviteLink, setInviteLink] = useState<InviteLink | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Editable fields
+  const [isPublic, setIsPublic] = useState(false);
+  const [requireApproval, setRequireApproval] = useState(false);
+  const [groupUsername, setGroupUsername] = useState('');
+
+  // Sheets
+  const [showPaidSheet, setShowPaidSheet] = useState(false);
+  const [showInviteSheet, setShowInviteSheet] = useState(false);
+  const [inviteRefreshKey, setInviteRefreshKey] = useState(0);
+
+  const abortRef = useRef<AbortController | null>(null);
+
+  const loadData = useCallback(async (showSpinner = false) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    if (showSpinner) setIsLoading(true);
+    try {
+      const [detRes, memRes, paidRes, invRes] = await Promise.allSettled([
+        groupsApi.getGroupDetails(groupId, controller.signal),
+        groupsApi.getGroupMembers(groupId, controller.signal),
+        starsApi.getGroupPaid(groupId, controller.signal),
+        invitesApi.getLink(groupId, controller.signal),
+      ]);
+      if (controller.signal.aborted) return;
+      if (detRes.status === 'fulfilled' && detRes.value) {
+        const d = detRes.value;
+        setGroup(d);
+        setIsPublic(Boolean(d.is_public));
+        setRequireApproval(
+          d.require_approval !== undefined ? Boolean(d.require_approval) : !d.is_public,
+        );
+        setGroupUsername(d.group_username || '');
+      }
+      if (memRes.status === 'fulfilled') {
+        const raw = memRes.value as any;
+        setMembers(Array.isArray(raw) ? raw : Array.isArray(raw?.members) ? raw.members : []);
+      }
+      if (paidRes.status === 'fulfilled') {
+        setPaidInfo(paidRes.value);
+      } else {
+        setPaidInfo(null);
+      }
+      if (invRes.status === 'fulfilled') {
+        setInviteLink(invRes.value);
+      } else {
+        setInviteLink(null);
+      }
+    } finally {
+      if (!controller.signal.aborted) setIsLoading(false);
+    }
+  }, [groupId]);
+
+  useEffect(() => {
+    loadData(true);
+    return () => abortRef.current?.abort();
+  }, [loadData]);
+
+  const myRole = group?.my_role || members.find((m) => m.user_id === currentUser?.id)?.role;
+  const isCreator = myRole === 'creator';
+  const isAdmin = myRole === 'admin' || isCreator;
+  const isPaidEnabled = Boolean(paidInfo?.paid?.enabled);
+  const paidPrice = paidInfo?.paid?.price_stars ?? 0;
+
+  const isDirty = Boolean(
+    group &&
+      (isPublic !== Boolean(group.is_public) ||
+        requireApproval !==
+          (group.require_approval !== undefined
+            ? Boolean(group.require_approval)
+            : !group.is_public) ||
+        (isPublic && groupUsername.trim().replace(/^@/, '') !== (group.group_username || ''))),
+  );
+
+  const handleSave = useCallback(async () => {
+    if (!group || isSaving || !isDirty) return;
+    const cleanUsername = isPublic ? groupUsername.trim().replace(/^@/, '') : '';
+    if (cleanUsername && !GROUP_USERNAME_REGEX.test(cleanUsername)) {
+      showAlert(
+        'Username tidak valid',
+        'Username grup harus 3–32 karakter (huruf, angka, atau garis bawah).',
+      );
+      return;
+    }
+    setIsSaving(true);
+    try {
+      await groupsApi.updateGroupInfo(group.id, {
+        title: group.title,
+        description: group.description || '',
+        is_public: isPublic,
+        group_username: cleanUsername,
+        require_approval: requireApproval,
+      });
+      await loadData(false);
+      setInviteRefreshKey((k) => k + 1);
+    } catch (err: any) {
+      showAlert('Gagal menyimpan', err?.detail || err?.message || 'Periksa koneksi lalu coba lagi.');
+    } finally {
+      setIsSaving(false);
+    }
+  }, [group, isSaving, isDirty, isPublic, groupUsername, requireApproval, loadData]);
+
+  const admins = members.filter((m) => m.role === 'creator' || m.role === 'admin');
+  const showPaidRow = Boolean(isCreator && paidInfo && !groupId.startsWith('sub_'));
+  const showInviteRow = Boolean(isAdmin && group && !isPublic && !groupId.startsWith('sub_'));
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      {/* Header selalu di luar KeyboardAvoidingView */}
+      <View style={styles.header}>
+        <TouchableOpacity
+          style={styles.headerBtn}
+          onPress={onBack}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          accessibilityRole="button"
+          accessibilityLabel="Kembali"
+        >
+          <Icon name="back" size={24} color={colors.textPrimary} />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle} numberOfLines={1}>
+          Pengaturan & Izin Grup
+        </Text>
+        <TouchableOpacity
+          style={[styles.headerBtn, !isDirty && styles.headerBtnHidden]}
+          onPress={handleSave}
+          disabled={!isDirty || isSaving}
+          accessibilityRole="button"
+          accessibilityLabel="Simpan Pengaturan"
+        >
+          {isSaving ? (
+            <ActivityIndicator size="small" color={colors.accentPrimary} />
+          ) : (
+            <Icon
+              name="check"
+              size={24}
+              color={isDirty ? colors.accentPrimary : colors.textMuted}
+            />
+          )}
+        </TouchableOpacity>
+      </View>
+
+      {isLoading ? (
+        <View style={styles.centerBox}>
+          <ActivityIndicator size="large" color={colors.accentPrimary} />
+        </View>
+      ) : (
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <ScrollView
+            style={styles.flex}
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingBottom: Math.max(insets.bottom + 24, 32) },
+            ]}
+            showsVerticalScrollIndicator={false}
+          >
+            {/* Seksi 1: AKSES & MONETISASI */}
+            <GroupedSection
+              title="AKSES & MONETISASI"
+              footer={
+                isPublic
+                  ? 'Grup publik dapat ditemukan di pencarian. Aktifkan "Perlu Persetujuan Admin" jika ingin menyaring anggota baru.'
+                  : 'Grup privat tersembunyi dari pencarian dan hanya bisa diakses lewat tautan undangan atau ditambahkan admin.'
+              }
+            >
+              <GroupedRow
+                icon={isPublic ? 'globe' : 'lock'}
+                title="Grup Publik"
+                subtitle={isPublic ? 'Bisa dicari di pencarian publik' : 'Tersembunyi dari pencarian'}
+                rightElement={
+                  <Switch
+                    value={isPublic}
+                    onValueChange={setIsPublic}
+                    disabled={!isAdmin || isSaving}
+                    trackColor={{ false: colors.borderStrong, true: colors.accentPrimary }}
+                    thumbColor={colors.textOnAccent}
+                  />
+                }
+              />
+
+              {isPublic ? (
+                <View style={styles.usernameWrap}>
+                  <View style={styles.usernameBox}>
+                    <Text style={styles.usernamePrefix}>@</Text>
+                    <TextInput
+                      style={styles.usernameInput}
+                      value={groupUsername}
+                      onChangeText={(t) => setGroupUsername(t.replace(/[^a-zA-Z0-9_]/g, ''))}
+                      placeholder="username_grup (opsional)"
+                      placeholderTextColor={colors.textMuted}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      maxLength={32}
+                      editable={isAdmin && !isSaving}
+                    />
+                  </View>
+                  <View style={styles.usernameDivider} />
+                </View>
+              ) : null}
+
+              <GroupedRow
+                icon="shield"
+                title="Perlu Persetujuan Admin"
+                subtitle={
+                  isPaidEnabled
+                    ? 'Calon anggota menunggu persetujuan. Star ditahan di escrow.'
+                    : 'Calon anggota menunggu persetujuan admin sebelum masuk.'
+                }
+                isLast={!showPaidRow && !showInviteRow}
+                rightElement={
+                  <Switch
+                    value={requireApproval}
+                    onValueChange={setRequireApproval}
+                    disabled={!isAdmin || isSaving}
+                    trackColor={{ false: colors.borderStrong, true: colors.accentPrimary }}
+                    thumbColor={colors.textOnAccent}
+                  />
+                }
+              />
+
+              {showPaidRow ? (
+                <GroupedRow
+                  icon="star"
+                  iconColor={colors.colorWarning}
+                  iconBg={colors.tintWarning10}
+                  title="Grup Berbayar"
+                  value={isPaidEnabled ? formatStars(paidPrice) : 'Nonaktif'}
+                  valueColor={isPaidEnabled ? colors.colorWarningText : colors.textSecondary}
+                  onPress={() => setShowPaidSheet(true)}
+                  isLast={!showInviteRow}
+                />
+              ) : null}
+
+              {showInviteRow ? (
+                <GroupedRow
+                  icon="link"
+                  title="Tautan Undangan"
+                  value={inviteLink ? 'Aktif' : 'Belum dibuat'}
+                  valueColor={inviteLink ? colors.accentPrimary : colors.textSecondary}
+                  onPress={() => setShowInviteSheet(true)}
+                  isLast
+                />
+              ) : null}
+            </GroupedSection>
+
+            {isDirty ? (
+              <View style={styles.saveBar}>
+                <TouchableOpacity
+                  style={styles.saveBtn}
+                  onPress={handleSave}
+                  disabled={isSaving}
+                  activeOpacity={0.8}
+                >
+                  {isSaving ? (
+                    <ActivityIndicator size="small" color={colors.textOnAccent} />
+                  ) : (
+                    <Text style={styles.saveBtnText}>Simpan Perubahan</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            ) : null}
+
+            {/* Seksi 2: ADMIN GRUP */}
+            <GroupedSection title={`ADMIN GRUP (${admins.length})`}>
+              {admins.map((m, idx) => {
+                const isLast = idx === admins.length - 1;
+                const isOwner = m.role === 'creator';
+                return (
+                  <View key={m.user_id}>
+                    <TouchableOpacity
+                      style={styles.adminRow}
+                      onPress={() => onOpenUserProfile?.(m.user_id)}
+                      disabled={!onOpenUserProfile}
+                      activeOpacity={0.7}
+                    >
+                      <Avatar
+                        name={m.display_name || m.username}
+                        avatarUrl={m.avatar_url}
+                        size={42}
+                      />
+                      <View style={styles.adminBody}>
+                        <Text style={styles.adminName} numberOfLines={1}>
+                          {m.display_name || m.username}
+                          {m.user_id === currentUser?.id ? ' (Anda)' : ''}
+                        </Text>
+                        <Text style={styles.adminSub} numberOfLines={1}>
+                          {isOwner ? 'Pembuat · Akses Penuh' : 'Admin · Kelola anggota & topik'}
+                        </Text>
+                      </View>
+                      {onOpenUserProfile ? (
+                        <Icon name="forward" size={16} color={colors.textMuted} />
+                      ) : null}
+                    </TouchableOpacity>
+                    {!isLast ? <View style={styles.adminDivider} /> : null}
+                  </View>
+                );
+              })}
+            </GroupedSection>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      )}
+
+      {/* Bottom Sheet: Grup Berbayar (Flush Bottom) */}
+      <Modal
+        visible={showPaidSheet}
+        transparent
+        statusBarTranslucent
+        animationType="slide"
+        onRequestClose={() => setShowPaidSheet(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.sheetOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setShowPaidSheet(false)}
+          />
+          <View
+            style={[
+              styles.sheetCard,
+              { paddingBottom: Math.max(insets.bottom, spacing.lg) },
+            ]}
+          >
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>Pengaturan Grup Berbayar</Text>
+              <TouchableOpacity
+                onPress={() => setShowPaidSheet(false)}
+                style={styles.sheetCloseBtn}
+                accessibilityLabel="Tutup"
+              >
+                <Icon name="close" size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView
+              style={styles.sheetScroll}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {group ? (
+                <PaidGroupSection
+                  groupId={groupId}
+                  isPublic={isPublic}
+                  requireApproval={requireApproval}
+                  onLinkReset={() => {
+                    setInviteRefreshKey((k) => k + 1);
+                    loadData(false);
+                  }}
+                />
+              ) : null}
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Bottom Sheet: Tautan Undangan (Flush Bottom) */}
+      <Modal
+        visible={showInviteSheet}
+        transparent
+        statusBarTranslucent
+        animationType="slide"
+        onRequestClose={() => setShowInviteSheet(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.sheetOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setShowInviteSheet(false)}
+          />
+          <View
+            style={[
+              styles.sheetCard,
+              { paddingBottom: Math.max(insets.bottom, spacing.lg) },
+            ]}
+          >
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>Tautan Undangan</Text>
+              <TouchableOpacity
+                onPress={() => setShowInviteSheet(false)}
+                style={styles.sheetCloseBtn}
+                accessibilityLabel="Tutup"
+              >
+                <Icon name="close" size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView
+              style={styles.sheetScroll}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {group ? (
+                <InviteLinkSection
+                  groupId={groupId}
+                  groupTitle={group.title}
+                  onMembersChanged={() => loadData(false)}
+                  refreshKey={inviteRefreshKey}
+                />
+              ) : null}
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </SafeAreaView>
+  );
+};
+
+const makeStyles = (colors: ColorTokens) =>
+  StyleSheet.create({
+    safeArea: {
+      flex: 1,
+      backgroundColor: colors.bgBase,
+    },
+    flex: {
+      flex: 1,
+    },
+    header: {
+      height: 56,
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: spacing.sm,
+      backgroundColor: colors.bgBase,
+    },
+    headerBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    headerBtnHidden: {
+      opacity: 0.35,
+    },
+    headerTitle: {
+      flex: 1,
+      fontSize: 18,
+      fontWeight: '700',
+      color: colors.textPrimary,
+      marginHorizontal: spacing.xs,
+    },
+    centerBox: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    scrollContent: {
+      paddingTop: spacing.xs,
+    },
+    usernameWrap: {
+      paddingHorizontal: spacing.md,
+      paddingTop: 4,
+      paddingBottom: 10,
+    },
+    usernameBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.bgInput,
+      borderRadius: radius.md,
+      paddingHorizontal: 12,
+      height: 44,
+    },
+    usernamePrefix: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.accentPrimary,
+      marginRight: 4,
+    },
+    usernameInput: {
+      flex: 1,
+      fontSize: 14.5,
+      color: colors.textPrimary,
+      paddingVertical: 0,
+    },
+    usernameDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.borderSubtle,
+      marginTop: 10,
+    },
+    saveBar: {
+      paddingHorizontal: spacing.lg,
+      marginTop: spacing.md,
+    },
+    saveBtn: {
+      height: 48,
+      borderRadius: radius.md,
+      backgroundColor: colors.accentFill,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    saveBtnText: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.textOnAccent,
+    },
+    adminRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: spacing.md,
+      paddingVertical: 12,
+      gap: 12,
+    },
+    adminBody: {
+      flex: 1,
+      minWidth: 0,
+    },
+    adminName: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: colors.textPrimary,
+    },
+    adminSub: {
+      fontSize: 12.5,
+      color: colors.textSecondary,
+      marginTop: 2,
+    },
+    adminDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.borderSubtle,
+      marginLeft: 68,
+    },
+    sheetOverlay: {
+      flex: 1,
+      backgroundColor: colors.bgOverlay,
+      justifyContent: 'flex-end',
+    },
+    sheetCard: {
+      backgroundColor: colors.bgElevated,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      paddingTop: 10,
+      maxHeight: '85%',
+    },
+    sheetHandle: {
+      width: 40,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: colors.borderStrong,
+      alignSelf: 'center',
+      marginBottom: 12,
+    },
+    sheetHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: spacing.lg,
+      paddingBottom: 12,
+    },
+    sheetTitle: {
+      fontSize: 17,
+      fontWeight: '700',
+      color: colors.textPrimary,
+    },
+    sheetCloseBtn: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: colors.bgInput,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    sheetScroll: {
+      flexShrink: 1,
+    },
+  });

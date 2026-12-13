@@ -1,5 +1,15 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Redesain UI/UX Mobile Bergaya Telegram & WhatsApp (13 Desember 2026)
+
+- Redesain antarmuka klien mobile (`mobile/`) untuk menghilangkan kesan kotak-dalam-kotak (*box-in-box*) dengan sistem *Inset Grouped Sections* tanpa border keras, *hairline divider* ber-indent, *Hero Header*, dan *4 Quick-Action Tiles* yang mendukung penuh **Mode Gelap & Mode Terang**:
+  - Komponen bersama baru `src/components/ui/GroupedList.tsx` (`GroupedSection`, `GroupedRow`, `QuickActionBar`, `QuickActionTile`).
+  - Layar khusus baru `GroupSettingsScreen.tsx` (*Pengaturan & Izin Grup*: visibilitas Publik/Privat + `@username`, `Perlu Persetujuan Admin` + keterangan escrow, akses sheet *Grup Berbayar* & *Tautan Undangan*, daftar *Admin Grup*).
+  - Redesain `GroupInfoScreen.tsx` (top bar transparan, hero header + badge Star, 4 quick-action tiles, kartu `PENGELOLAAN GRUP`, tab `Anggota | Media | Forum`, bottom sheet *flush bottom* untuk Grup Berbayar, Tautan Undangan, & Manajemen Anggota, auto-refresh `useFocusEffect`).
+  - Redesain `UserProfileScreen.tsx` (hero avatar + verified, 4 quick-action tiles `Pesan`/`Telepon`/`Teman`/`Bagikan`, `@username` tap salin, Bio & tautan sosial, kartu E2EE, aksi merah lembut `Blokir`/`Laporkan`).
+  - Penyeragaman `GroupPreviewModal.tsx` (*flush bottom sheet* dengan ringkasan biaya vs saldo Star + banner escrow), `PaidGroupSection.tsx`, `InviteLinkSection.tsx`, `SettingsScreen.tsx`, dan `StarsScreen.tsx`.
+- **Verifikasi**: `npx tsc --noEmit` (0 error), `npm run test:unit` (48/48 lulus), `frontend` build (19/19), `backend` smoke test PASS, dan **terbukti** dipasang & diverifikasi pengguna di HP Android (`Realme RMX3506`, profil utama User 0). Rincian: `progress/MOBILE.md`.
+
 ### Grup Berbayar Terbuka (Publik & Privat), Permission Grup, Star Escrow, dan Anti-Fraud 4-Lapis (12–13 Desember 2026)
 
 - Evolusi menyeluruh lintas **Backend Go**, **Web Admin (`/admin/stars`)**, dan **Mobile React Native** untuk menjadikan Star sebagai fondasi mata uang virtual universal:

@@ -16,6 +16,7 @@ import { ConversationItem } from '../api/types';
 import {
   ChatScreen,
   GroupInfoScreen,
+  GroupSettingsScreen,
   NewChatScreen,
   NewGroupScreen,
   UserProfileScreen,
@@ -182,12 +183,34 @@ export const AppNavigator: React.FC = () => {
             onOpenUserProfile={(memberUserId) => {
               navigation.navigate('UserProfile', { userId: memberUserId });
             }}
+            onOpenGroupSettings={(gid) => {
+              navigation.navigate('GroupSettings', { groupId: gid });
+            }}
             // Sama dengan alur dari header chat: topik membuka Chat baru dan Back kembali ke grup induk
             onEnterSubGroup={(subConv) => {
               navigation.replace('Chat', {
                 conversation: subConv as ConversationItem,
                 parentGroupConversation: route.params.conversation,
               });
+            }}
+          />
+        )}
+      </Stack.Screen>
+
+      {/* 5b. Pengaturan & Izin Grup */}
+      <Stack.Screen
+        name="GroupSettings"
+        options={{
+          animation: 'slide_from_right',
+          gestureEnabled: true,
+        }}
+      >
+        {({ route, navigation }) => (
+          <GroupSettingsScreen
+            groupId={route.params.groupId}
+            onBack={() => navigation.goBack()}
+            onOpenUserProfile={(memberUserId) => {
+              navigation.navigate('UserProfile', { userId: memberUserId });
             }}
           />
         )}

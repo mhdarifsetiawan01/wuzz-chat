@@ -255,25 +255,28 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
     noticeText = 'Grup publik ini memerlukan persetujuan admin sebelum Anda bisa masuk.';
   }
 
-  let primaryLabel = '➕ Gabung ke Grup';
+  let primaryLabel = 'Gabung ke Grup';
   if (isMember) {
-    primaryLabel = '💬 Buka Obrolan';
+    primaryLabel = 'Buka Obrolan';
   } else if (isPending) {
-    primaryLabel = (activeGroup.my_escrow_stars ?? 0) > 0 ? 'Batalkan & Kembalikan Star' : 'Batalkan Permohonan';
+    primaryLabel =
+      (activeGroup.my_escrow_stars ?? 0) > 0
+        ? 'Batalkan & Kembalikan Star'
+        : 'Batalkan Permohonan';
   } else if (isPaid && requireApproval) {
-    primaryLabel = `⭐ Bayar ${formatStars(priceStars)} & Ajukan`;
+    primaryLabel = `Bayar ${formatStars(priceStars)} & Ajukan Gabung`;
   } else if (isPaid) {
-    primaryLabel = `⭐ Bayar ${formatStars(priceStars)} & Gabung`;
+    primaryLabel = `Bayar ${formatStars(priceStars)} & Gabung`;
   } else if (requireApproval) {
     primaryLabel = 'Ajukan Bergabung';
   }
 
   return (
-      <Modal
-        visible={visible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
+    <Modal
+      visible={visible}
+      transparent
+      statusBarTranslucent
+      animationType="slide"
       onRequestClose={() => {
         if (!isLoading) onClose();
       }}
@@ -290,123 +293,114 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
         <View
           style={[
             styles.container,
-            { paddingBottom: Math.max(insets.bottom, spacing.xl) },
+            { paddingBottom: Math.max(insets.bottom, spacing.lg) },
           ]}
         >
-          {/* Header */}
-          <View style={styles.header}>
-            <View style={styles.headerTitleRow}>
-              <IconText style={styles.headerIcon}>🌐</IconText>
-              <Text style={styles.headerTitle}>Pratinjau Grup Publik</Text>
-            </View>
-            <TouchableOpacity
-              style={styles.closeBtn}
-              onPress={onClose}
-              disabled={isLoading}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Icon name="close" size={16} color={colors.textSecondary} />
-            </TouchableOpacity>
-          </View>
+          <View style={styles.sheetHandle} />
 
           <ScrollView
             contentContainerStyle={styles.body}
             showsVerticalScrollIndicator={false}
           >
-            {/* Avatar & Badges */}
+            {/* Avatar & Identitas */}
             <View style={styles.avatarSection}>
               <View style={styles.avatarGlowContainer}>
-                <Avatar
-                  name={title}
-                  avatarUrl={group.avatar_url}
-                  size={76}
-                />
-              </View>
-
-              <View style={styles.badgeRow}>
-                <View style={styles.publicBadge}>
-                  <IconText style={styles.publicBadgeIcon}>🌐</IconText>
-                  <Text style={styles.publicBadgeText}>Publik</Text>
-                </View>
-                <View style={styles.membersBadge}>
-                  <IconText style={styles.membersBadgeText}>👥 {memberCount} Anggota</IconText>
-                </View>
-                {isPaid ? (
-                  <View style={styles.publicBadge}>
-                    <IconText style={styles.publicBadgeText}>⭐ {formatStars(priceStars)}</IconText>
-                  </View>
-                ) : null}
-                {requireApproval ? (
-                  <View style={styles.membersBadge}>
-                    <IconText style={styles.membersBadgeText}>🔒 Perlu Izin</IconText>
-                  </View>
-                ) : null}
+                <Avatar name={title} avatarUrl={group.avatar_url} size={74} isGroup />
               </View>
 
               <Text style={styles.groupTitle} numberOfLines={2}>
                 {title}
               </Text>
 
-              {group.group_username ? (
-                <Text style={styles.groupHandle} numberOfLines={1}>
-                  @{group.group_username}
-                </Text>
-              ) : null}
+              <Text style={styles.groupMetaLine} numberOfLines={1}>
+                {group.group_username ? `@${group.group_username} · ` : ''}
+                {memberCount} anggota
+              </Text>
+
+              <View style={styles.badgeRow}>
+                <View style={styles.publicBadge}>
+                  <Text style={styles.publicBadgeText}>Grup Publik</Text>
+                </View>
+                {requireApproval ? (
+                  <View style={styles.membersBadge}>
+                    <Text style={styles.membersBadgeText}>Perlu Persetujuan Admin</Text>
+                  </View>
+                ) : null}
+              </View>
             </View>
 
-            {/* Description Card */}
-            <View style={styles.descCard}>
-              <Text style={styles.descLabel}>TENTANG GRUP</Text>
-              <CollapsibleText
-                text={
-                  group.description && group.description.trim().length > 0
-                    ? group.description.trim()
-                    : 'Tidak ada deskripsi untuk grup ini.'
-                }
-                style={styles.descText}
-              />
-            </View>
+            {/* Deskripsi */}
+            {group.description && group.description.trim().length > 0 ? (
+              <CollapsibleText text={group.description.trim()} style={styles.descTextCentered} />
+            ) : null}
 
-            {/* Info notice */}
+            {/* Ringkasan Biaya & Saldo (Grup Berbayar) */}
+            {isPaid ? (
+              <View style={styles.priceSummaryCard}>
+                <View style={styles.priceSummaryRow}>
+                  <Text style={styles.priceSummaryLabel}>Biaya Bergabung</Text>
+                  <View style={styles.priceStarBadge}>
+                    <Icon name="star" size={13} color={colors.colorWarning} active />
+                    <Text style={styles.priceStarBadgeText}>{formatStars(priceStars)}</Text>
+                  </View>
+                </View>
+                {myBalance !== undefined ? (
+                  <>
+                    <View style={styles.priceSummaryDivider} />
+                    <View style={styles.priceSummaryRow}>
+                      <Text style={styles.priceSummaryLabel}>Saldo Star Anda</Text>
+                      <Text style={styles.priceBalanceValue}>{formatStars(myBalance)}</Text>
+                    </View>
+                  </>
+                ) : null}
+              </View>
+            ) : null}
+
+            {/* Banner info / escrow */}
             <View style={styles.noticeBox}>
-              <IconText style={styles.noticeIcon}>ℹ️</IconText>
+              <Icon
+                name={isPaid && requireApproval ? 'shield' : 'info'}
+                size={18}
+                color={colors.accentPrimary}
+              />
               <Text style={styles.noticeText}>{noticeText}</Text>
             </View>
 
             {/* Error Message */}
             {errorMessage ? (
               <View style={styles.errorBox}>
-                <IconText style={styles.errorText}>⚠️ {errorMessage}</IconText>
+                <Icon name="alert" size={16} color={colors.colorErrorText} />
+                <Text style={styles.errorText}>{errorMessage}</Text>
               </View>
             ) : null}
           </ScrollView>
 
-          {/* Action Buttons */}
-          <View style={styles.footer}>
-            <TouchableOpacity
-              style={styles.cancelBtn}
-              onPress={onClose}
-              disabled={isLoading}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.cancelBtnText}>Batal</Text>
-            </TouchableOpacity>
-
+          {/* CTA Penuh & Tombol Tutup */}
+          <View style={styles.footerStack}>
             <TouchableOpacity
               style={[
-                styles.primaryBtn,
+                styles.primaryBtnFull,
                 isMember ? styles.memberBtn : styles.joinBtn,
                 isLoading && styles.btnDisabled,
               ]}
               onPress={handleAction}
               disabled={isLoading}
-              activeOpacity={0.8}
+              activeOpacity={0.82}
             >
               {isLoading ? (
-                <ActivityIndicator size="small" color={colors.textPrimary} />
+                <ActivityIndicator size="small" color={colors.textOnAccent} />
               ) : (
-                <IconText style={styles.primaryBtnText}>{primaryLabel}</IconText>
+                <Text style={styles.primaryBtnText}>{primaryLabel}</Text>
               )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.closeTextBtn}
+              onPress={onClose}
+              disabled={isLoading}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.closeTextBtnLabel}>Tutup</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -418,60 +412,111 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
 const makeStyles = (colors: ColorTokens) => StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(9, 13, 22, 0.80)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing.lg,
+    backgroundColor: colors.bgOverlay,
+    justifyContent: 'flex-end',
   },
   backdrop: {
     ...StyleSheet.absoluteFill,
   },
   container: {
     width: '100%',
-    maxWidth: 420,
-    maxHeight: '85%',
-    backgroundColor: colors.bgCardSolid,
-    borderWidth: 1,
-    borderColor: colors.borderDefault,
-    borderRadius: radius.xl,
+    maxHeight: '88%',
+    backgroundColor: colors.bgElevated,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingTop: 10,
     overflow: 'hidden',
-    ...shadows.modal,
   },
-  header: {
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.borderStrong,
+    alignSelf: 'center',
+    marginBottom: 8,
+  },
+  body: {
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
+    alignItems: 'center',
+  },
+  groupMetaLine: {
+    fontSize: 13.5,
+    color: colors.textSecondary,
+    marginTop: 4,
+    marginBottom: 10,
+  },
+  descTextCentered: {
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  priceSummaryCard: {
+    width: '100%',
+    backgroundColor: colors.bgInput,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+    marginBottom: 12,
+  },
+  priceSummaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderSubtle,
+    paddingVertical: 11,
   },
-  headerTitleRow: {
+  priceSummaryDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.borderDefault,
+  },
+  priceSummaryLabel: {
+    fontSize: 14,
+    color: colors.textSecondary,
+  },
+  priceStarBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+    backgroundColor: colors.tintWarning10,
   },
-  headerIcon: {
-    fontSize: 18,
+  priceStarBadgeText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: colors.colorWarningText,
   },
-  headerTitle: {
-    ...typography.h3,
-    fontSize: 16,
+  priceBalanceValue: {
+    fontSize: 14.5,
+    fontWeight: '700',
     color: colors.textPrimary,
   },
-  closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.full,
-    backgroundColor: colors.bgElevated,
-    borderWidth: 1,
-    borderColor: colors.borderDefault,
+  footerStack: {
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.xs,
+    gap: 6,
+  },
+  primaryBtnFull: {
+    width: '100%',
+    height: 52,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  body: {
-    padding: spacing.lg,
+  closeTextBtn: {
+    width: '100%',
+    height: 42,
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeTextBtnLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.textSecondary,
   },
   avatarSection: {
     alignItems: 'center',

@@ -1,5 +1,14 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Redesain UI/UX Mobile Bergaya Telegram & WhatsApp (13 Des 2026, di `dev`, siap build rilis `1.47.0`)
+
+- **Design System Bersama (`src/components/ui/GroupedList.tsx`)**: `GroupedSection`, `GroupedRow`, `QuickActionBar`, `QuickActionTile` bertema dinamis Dark & Light tanpa border berat dan dengan *hairline divider* ber-indent sejajar teks.
+- **Layar Baru (`src/screens/GroupSettingsScreen.tsx`, didaftarkan di `AppNavigator.tsx` & `navigation/types.ts`)**: layar khusus *Pengaturan & Izin Grup* memuat seksi **AKSES & MONETISASI** (`Grup Publik` + `@username`, `Perlu Persetujuan Admin` + keterangan escrow otomatis, `Grup Berbayar`, `Tautan Undangan`) dan seksi **ADMIN GRUP**.
+- **Redesain `GroupInfoScreen.tsx`**: top bar transparan (Back & ikon Edit), hero header + ambient halo avatar 88px + metadata 1 baris + badge Star, 4 quick-action tiles, kartu **PENGELOLAAN GRUP** (baris navigasi ringkas + badge angka `Permohonan Bergabung`), tab **`Anggota | Media | Forum`** (+ pencarian anggota bila > 5), bottom sheet *flush bottom* untuk Grup Berbayar, Tautan Undangan, & Manajemen Anggota, serta auto-refresh `useFocusEffect`.
+- **Redesain `UserProfileScreen.tsx`**: top bar bersih, hero avatar 96px + verified badge, 4 quick-action tiles (`Pesan` `#30AFFF`, `Telepon`, `Teman`, `Bagikan`), kartu info `@username` (ketuk untuk salin) + Bio/lokasi/website/tautan sosial, kartu `Enkripsi End-to-End` (perisai hijau + Safety Number), dan aksi destruktif lembut (`Blokir` / `Laporkan`).
+- **Penyeragaman Komponen**: `GroupPreviewModal.tsx` (*flush bottom sheet* dengan drag handle, ringkasan 2 baris *Biaya Bergabung vs Saldo Star*, banner escrow, tombol CTA 52dp), `PaidGroupSection.tsx`, `InviteLinkSection.tsx`, `SettingsScreen.tsx`, dan `StarsScreen.tsx`.
+- **Bukti**: `npx tsc --noEmit` (0 error), `npm run test:unit` (**48/48 berkas uji lulus** termasuk `theme-palettes.test.js` & `stars-api.test.js`), serta **terbukti** dipasang & disetujui pengguna di HP `Realme RMX3506` (`User 0`).
+
 ## Grup Berbayar Terbuka (Publik & Privat), Permission Grup, dan Star Escrow (12–13 Des 2026, di `dev`, butuh build baru)
 
 - **API & Tipe (`src/api/{types,groups,invites,stars}.ts`)**: dukungan penuh `GET|PATCH /api/groups/{id}/permissions`, `POST /api/groups/{id}/purchase`, `POST|DELETE /api/groups/{id}/join-request`, 4 mode tautan undangan (`direct`, `approval`, `paid`, `paid_approval`), `held_stars` + daftar `escrows` di `StarWallet`, `disputed_stars` di `StarsReceived`, serta field kelayakan kreator (`can_enable`, `is_kyc`, `public_paid_enabled`).
