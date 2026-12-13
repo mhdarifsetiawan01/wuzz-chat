@@ -1,5 +1,13 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Redesign Mobile Profil, Pengaturan & Edit Profil Bergaya Telegram Modern (13 Desember 2026)
+
+- Menetapkan pola desain kanonik **Telegram Modern** sebagai aturan baku layar mobile baru/redesign (`.agents/AGENTS.md`, `mobile/DESIGN.md` bagian 9, `docs/context/MOBILE.md`, `PROMPT.md`) dan mengimplementasikannya pada 3 layar profil mobile (`SettingsScreen.tsx`, `UserProfileScreen.tsx`, `EditProfileModal.tsx`) tanpa perubahan backend/API:
+  - Komponen baru `ProfileHeroBackdrop.tsx` (`react-native-svg` radial glow Light/Dark), ikon vektor `qr`/`key`/`contrast` + ikon brand media sosial (`instagram`, `youtube`, `linkedin`, `tiktok`), dan helper murni `utils/profileDraft.ts`.
+  - `EditProfileModal.tsx` dirombak menjadi editor layar penuh bertingkat (*Utama* → *Info & Tautan Sosial* / *Privasi Interaksi*) dengan header di luar `KeyboardAvoidingView` dan input *inline borderless*.
+  - `SettingsScreen.tsx` & `UserProfileScreen.tsx` menghilangkan kartu profil berkotak, menu dobel, dan 100% emoji mentah, diganti hero lega, ikon squircle vektor `GroupedSection`/`GroupedRow`, serta chip tautan sosial ringkas.
+- **Verifikasi (*terbukti*)**: `mobile` `npx tsc --noEmit` (0 error), `npm run test:unit` (**49/49 lulus**, termasuk `profile-draft.test.js`), serta dipasang & diverifikasi pengguna di HP Android (`Realme RMX3506`, profil utama `User 0`). Rincian: `progress/MOBILE.md`, `mobile/DESIGN.md` bagian 9, `domains/PROFILE_IDENTITY.md`.
+
 ### Redesain UI/UX Mobile Bergaya Telegram & WhatsApp (13 Desember 2026)
 
 - Redesain antarmuka klien mobile (`mobile/`) untuk menghilangkan kesan kotak-dalam-kotak (*box-in-box*) dengan sistem *Inset Grouped Sections* tanpa border keras, *hairline divider* ber-indent, *Hero Header*, dan *4 Quick-Action Tiles* yang mendukung penuh **Mode Gelap & Mode Terang**:

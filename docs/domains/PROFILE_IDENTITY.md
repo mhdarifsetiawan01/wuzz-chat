@@ -64,9 +64,13 @@ CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
 ---
 
 ## 💻📱 5. Komponen Antarmuka (Web & Mobile)
-- **Komponen Avatar Terpadu**: `UserAvatar.tsx` (merender foto asli, inisial deterministik, dan indikator status online/offline).
+- **Komponen Avatar Terpadu**: `UserAvatar.tsx` (Web) / `Avatar.tsx` (Mobile) — merender foto asli, inisial deterministik, dan indikator status online/offline.
 - **Lencana Verifikasi**: `VerifiedBadge.tsx` (icon SVG centang biru standar Twitter/Telegram).
-- **Modal Profil Interaktif**: `ProfileModal.tsx` di Web dan `ProfileScreen.tsx` di Mobile (Avatar Studio tab, setting media cache, tombol logout terkelola).
+- **Web**: `ProfileModal.tsx` dan `ContactProfileModal.tsx` (Avatar Studio tab, setting media cache, tombol logout terkelola).
+- **Mobile (Pola Telegram Modern — 13 Des 2026)**:
+  - `SettingsScreen.tsx`: Hero profil atmosfer (`ProfileHeroBackdrop`) yang dapat diketuk ke Profil Saya, tombol QR/Bagikan & Edit di top bar, serta seluruh baris menu memakai `GroupedSection`/`GroupedRow` berikon squircle vektor (0 emoji mentah, tanpa menu dobel).
+  - `UserProfileScreen.tsx`: Hero atmosfer dengan avatar 96dp, `QuickActionBar` (Diri Sendiri: `Edit Profil`, `Bagikan`, `Privasi`; Kontak: `Pesan`, `Telepon`, `Teman`, `Bagikan`), kartu info bersih (`@username` ketuk salin, Bio, Lokasi, Website), chip tautan sosial ringkas, serta kartu verifikasi E2EE.
+  - `EditProfileModal.tsx`: Editor layar penuh bertingkat (`initialSection?: 'main' | 'extra' | 'privacy'`) — layar utama fokus pada Foto, Nama Tampilan, Bio (*inline borderless*), dan Username; field opsional dikelompokkan ke sub-halaman **Info & Tautan Sosial** dan **Privasi Interaksi** (didukung helper murni `utils/profileDraft.ts` tanpa mengubah kontrak `PUT /api/users/profile`).
 
 ---
 

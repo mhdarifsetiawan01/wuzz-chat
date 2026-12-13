@@ -1,0 +1,6 @@
+# Decision Log — Redesign Mobile Profil & Edit Profil
+
+- **DEC-PROFILE-01 (13-12-2026)**: Menggunakan `react-native-svg` (`RadialGradient`) untuk komponen `ProfileHeroBackdrop` alih-alih menambah paket native `expo-linear-gradient`. Alasan: `react-native-svg` sudah terpasang (`15.15.4`), kompatibel Android & iOS, dan tidak memicu kebutuhan perubahan native module.
+- **DEC-PROFILE-02 (13-12-2026)**: Mengubah `EditProfileModal` dari bottom-sheet form panjang menjadi modal layar penuh (`presentationStyle="fullScreen"` / full-bleed `SafeAreaView` + `KeyboardAvoidingView`) dengan 3 sub-tampilan (`main`, `extra`, `privacy`) dan header di luar `KeyboardAvoidingView` (sesuai aturan ketahanan keyboard Android 11–16+).
+- **DEC-PROFILE-03 (13-12-2026)**: Menyeragamkan seluruh baris menu di `SettingsScreen` ke primitif `GroupedSection` dan `GroupedRow` dengan ikon vektor (`Icon`) dalam lencana squircle, menghapus 100% emoji mentah dan menghilangkan duplikasi tombol Edit/Bagikan.
+- **DEC-PROFILE-04 (13-12-2026)**: Menambahkan prop `initialSection?: 'main' | 'extra' | 'privacy'` pada `EditProfileModal` sehingga menu *Privasi Interaksi* di `SettingsScreen` maupun tile *Privasi* di `UserProfileScreen` (self) langsung membuka sub-halaman privasi tanpa menggandakan logika API.

@@ -1,10 +1,9 @@
 /**
  * WuzzChat Mobile UI — SettingsScreen
- * Tab Pengaturan & Profil (M-Mobile-8.19)
- *
- * Displays:
- *  - User profile header (avatar, name, username, E2EE badge)
- *  - Settings menu: Linked Devices, Notifications, E2EE Keys, Logout
+ * Tab Pengaturan & Profil bergaya Telegram modern:
+ *  - Hero profil atmosfer lega (tanpa kartu kotak kaku & tanpa menu dobel)
+ *  - Daftar menu GroupedSection/GroupedRow dengan ikon squircle vektor (0 emoji mentah)
+ *  - Akses langsung ke Profil Saya, Edit Profil, Privasi Interaksi, Star, Perangkat & Keamanan
  */
 
 import React, { useCallback, useState } from 'react';
@@ -24,24 +23,38 @@ import { RootStackParamList } from '../navigation/types';
 import { useAuth } from '../context/AuthContext';
 import { useConnection } from '../context/ConnectionContext';
 import { APP_LINK_CONFIG, LEGAL_URLS } from '../api/config';
-import { radius, shadows, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography, SELECTABLE_THEME_MODES, ThemeMode } from '../theme';
-import { IconText } from '../components/IconText';
+import {
+  ColorTokens,
+  radius,
+  SELECTABLE_THEME_MODES,
+  spacing,
+  ThemeMode,
+  useTheme,
+  useThemedStyles,
+} from '../theme';
 import { Icon } from '../components/Icon';
+import { GroupedRow, GroupedSection } from '../components/ui/GroupedList';
+import { ProfileHeroBackdrop } from '../components/ui/ProfileHeroBackdrop';
 import { LinkedDevicesModal } from '../components/LinkedDevicesModal';
 import { useDevice } from '../context/DeviceContext';
 import {
-  DeviceTransferModal,
-  NotificationSettingsModal,
-  E2EEKeyModal,
-  StorageSettingsModal,
-  EditProfileModal,
-  Avatar,
-  VerifiedBadge,
   AboutWuzzChatModal,
+  Avatar,
   DeleteAccountModal,
+  DeviceTransferModal,
+  E2EEKeyModal,
+  EditProfileModal,
+  NotificationSettingsModal,
+  StorageSettingsModal,
+  VerifiedBadge,
 } from '../components';
+import type { EditProfileSection } from '../components/EditProfileModal';
 import { getAppVersionInfo } from '../utils/appVersion';
-import { fetchAppUpdateInfo, getLatestVersionLabel, isUpdateAvailable } from '../services/appUpdate';
+import {
+  fetchAppUpdateInfo,
+  getLatestVersionLabel,
+  isUpdateAvailable,
+} from '../services/appUpdate';
 import { showAlert } from '../services/dialog';
 import { isGoogleSignInAvailable } from '../services/googleAuth';
 import { useLinkGoogle } from '../hooks/useLinkGoogle';
@@ -49,102 +62,6 @@ import { useReplaceGoogle } from '../hooks/useReplaceGoogle';
 import { formatDeadlineDate, getLinkDeadlineState } from '../utils/googleLinkDeadline';
 import { formatStars, starsApi } from '../api/stars';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Settings Menu Item
-// ─────────────────────────────────────────────────────────────────────────────
-interface SettingsItemProps {
-  icon: string | React.ReactNode;
-  title: string;
-  subtitle?: string;
-  onPress: () => void;
-  tintColor?: string;
-  showChevron?: boolean;
-  destructive?: boolean;
-}
-
-const SettingsItem: React.FC<SettingsItemProps> = ({
-  icon,
-  title,
-  subtitle,
-  onPress,
-  tintColor,
-  showChevron = true,
-  destructive = false,
-}) => {
-  const { colors } = useTheme();
-  const styles = useThemedStyles(makeStyles);
-  return (
-    <TouchableOpacity
-      style={styles.settingsItem}
-      onPress={onPress}
-      activeOpacity={0.7}
-    >
-      {/* Icon */}
-      <View
-        style={[
-          styles.settingsIcon,
-          { backgroundColor: tintColor ? `${tintColor}20` : colors.tintAccent10 },
-        ]}
-      >
-        {typeof icon === 'string' ? <IconText style={styles.settingsIconText}>{icon}</IconText> : icon}
-      </View>
-
-      {/* Text */}
-      <View style={styles.settingsText}>
-        <Text
-          style={[
-            styles.settingsTitle,
-            destructive && { color: colors.colorError },
-          ]}
-          numberOfLines={1}
-        >
-          {title}
-        </Text>
-        {subtitle ? (
-          <Text style={styles.settingsSubtitle} numberOfLines={1}>
-            {subtitle}
-          </Text>
-        ) : null}
-      </View>
-
-      {/* Chevron */}
-      {showChevron && (
-        <Text style={styles.chevron}>›</Text>
-      )}
-    </TouchableOpacity>
-  );
-};
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Section Wrapper
-// ─────────────────────────────────────────────────────────────────────────────
-const SettingsSection: React.FC<{
-  title?: string;
-  children: React.ReactNode;
-}> = ({ title, children }) => {
-  const styles = useThemedStyles(makeStyles);
-  return (
-    <View style={styles.section}>
-      {title ? <Text style={styles.sectionTitle}>{title}</Text> : null}
-      <View style={styles.sectionCard}>{children}</View>
-    </View>
-  );
-};
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Avatar Initials
-// ─────────────────────────────────────────────────────────────────────────────
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) {
-    return (parts[0][0] + parts[1][0]).toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase();
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Main Screen
-// ─────────────────────────────────────────────────────────────────────────────
 const THEME_MODE_LABEL: Record<ThemeMode, string> = {
   light: 'Terang',
   dark: 'Gelap',
@@ -161,7 +78,11 @@ export const SettingsScreen: React.FC = () => {
   const googleAvailable = isGoogleSignInAvailable();
   const { link: linkGoogle, isLinking: isLinkingGoogle } = useLinkGoogle();
   const { replace: replaceGoogle, isReplacing: isReplacingGoogle } = useReplaceGoogle();
-  const linkDeadline = getLinkDeadlineState(user?.google_link_required_by, user?.google_linked, new Date());
+  const linkDeadline = getLinkDeadlineState(
+    user?.google_link_required_by,
+    user?.google_linked,
+    new Date()
+  );
   const { friends, pendingCount } = useConnection();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
@@ -180,7 +101,7 @@ export const SettingsScreen: React.FC = () => {
           if (!controller.signal.aborted && err?.status === 404) setStarBalance(null);
         });
       return () => controller.abort();
-    }, []),
+    }, [])
   );
 
   // Modals state
@@ -190,8 +111,26 @@ export const SettingsScreen: React.FC = () => {
   const [isE2EEKeysVisible, setIsE2EEKeysVisible] = useState(false);
   const [isStorageVisible, setIsStorageVisible] = useState(false);
   const [isEditProfileVisible, setIsEditProfileVisible] = useState(false);
+  const [editInitialSection, setEditInitialSection] = useState<EditProfileSection>('main');
   const [isAboutVisible, setIsAboutVisible] = useState(false);
   const [isDeleteAccountVisible, setIsDeleteAccountVisible] = useState(false);
+
+  const openEditProfile = useCallback((section: EditProfileSection = 'main') => {
+    setEditInitialSection(section);
+    setIsEditProfileVisible(true);
+  }, []);
+
+  const handleOpenMyProfile = useCallback(() => {
+    if (!user?.id) {
+      openEditProfile('main');
+      return;
+    }
+    navigation.navigate('UserProfile', {
+      userId: user.id,
+      username: user.username,
+      initialUser: user,
+    });
+  }, [navigation, openEditProfile, user]);
 
   const handleLinkGoogle = async () => {
     if (user?.google_linked) {
@@ -211,10 +150,10 @@ export const SettingsScreen: React.FC = () => {
                 [
                   { text: 'Batal', style: 'cancel' },
                   { text: 'Lanjut', onPress: () => void replaceGoogle() },
-                ],
+                ]
               ),
           },
-        ],
+        ]
       );
       return;
     }
@@ -248,7 +187,6 @@ export const SettingsScreen: React.FC = () => {
 
   const displayName = user?.display_name ?? 'Pengguna';
   const username = user?.username ?? '';
-  const initials = getInitials(displayName);
   const appVersion = getAppVersionInfo();
 
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
@@ -270,8 +208,11 @@ export const SettingsScreen: React.FC = () => {
       'Pembaruan Tersedia',
       versionLabel ? `${versionLabel} sudah tersedia.` : 'Versi terbaru sudah tersedia.',
       url
-        ? [{ text: 'Nanti', style: 'cancel' }, { text: 'Perbarui', onPress: () => Linking.openURL(url).catch(() => {}) }]
-        : [{ text: 'OK' }],
+        ? [
+            { text: 'Nanti', style: 'cancel' },
+            { text: 'Perbarui', onPress: () => Linking.openURL(url).catch(() => {}) },
+          ]
+        : [{ text: 'OK' }]
     );
   }, []);
 
@@ -288,11 +229,62 @@ export const SettingsScreen: React.FC = () => {
     }
   }, [displayName, username]);
 
+  const getGoogleSubtitle = (): string => {
+    if (isLinkingGoogle) return 'Menghubungkan…';
+    if (isReplacingGoogle) return 'Mengganti…';
+    if (user?.google_linked) {
+      return user.google_email ?? 'Terhubung · bisa masuk dengan Google';
+    }
+    if (linkDeadline.urgency !== 'none' && user?.google_link_required_by) {
+      return `Hubungkan paling lambat ${formatDeadlineDate(new Date(user.google_link_required_by))}`;
+    }
+    return 'Hubungkan untuk masuk dengan Google';
+  };
+  const googleSubtitle = getGoogleSubtitle();
+
+  const themeValue =
+    themeMode === 'system'
+      ? `Sistem (${scheme === 'dark' ? 'Gelap' : 'Terang'})`
+      : THEME_MODE_LABEL[themeMode];
+
+  const handlePickTheme = () => {
+    showAlert('Tema Tampilan', 'Pilih tema aplikasi.', [
+      ...SELECTABLE_THEME_MODES.map((m) => ({
+        text: m === themeMode ? `${THEME_MODE_LABEL[m]} ✓` : THEME_MODE_LABEL[m],
+        emphasized: m === themeMode,
+        onPress: () => setThemeMode(m),
+      })),
+      { text: 'Batal', style: 'cancel' as const },
+    ]);
+  };
+
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Pengaturan</Text>
+      {/* Latar atmosfer halus ala Telegram modern */}
+      <ProfileHeroBackdrop height={280} />
+
+      {/* Top bar mengambang: QR/Bagikan di kiri, Edit di kanan */}
+      <View style={styles.topBar}>
+        <TouchableOpacity
+          style={styles.topIconBtn}
+          onPress={handleShareMyProfile}
+          activeOpacity={0.7}
+          disabled={!username}
+          accessibilityRole="button"
+          accessibilityLabel="Bagikan Profil Saya"
+        >
+          <Icon name="qr" size={20} color={colors.textPrimary} />
+        </TouchableOpacity>
+        <View style={styles.topBarSpacer} />
+        <TouchableOpacity
+          style={styles.topTextBtn}
+          onPress={() => openEditProfile('main')}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Edit Profil"
+        >
+          <Text style={styles.topEditText}>Edit</Text>
+        </TouchableOpacity>
       </View>
 
       <ScrollView
@@ -302,247 +294,208 @@ export const SettingsScreen: React.FC = () => {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* ── Profile Card ─────────────────────────────────────────────── */}
+        {/* ── Hero Profil Lega (ketuk untuk membuka Profil Saya) ─────────── */}
         <TouchableOpacity
-          style={styles.profileCard}
-          activeOpacity={0.85}
-          onPress={() => setIsEditProfileVisible(true)}
+          style={styles.heroIdentity}
+          activeOpacity={0.82}
+          onPress={handleOpenMyProfile}
+          accessibilityRole="button"
+          accessibilityLabel="Buka halaman profil saya"
         >
-          {/* Avatar */}
-          <View style={styles.avatarWrapper}>
+          <View style={styles.avatarRing}>
             <Avatar
               name={displayName}
               avatarUrl={user?.avatar_url}
-              size={56}
+              size={88}
               shape="circle"
               isOnline
             />
           </View>
 
-          {/* Name & Username */}
-          <View style={styles.profileInfo}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Text style={styles.profileName} numberOfLines={1}>
-                {displayName}
-              </Text>
-              {user?.is_verified && <VerifiedBadge size={16} />}
-            </View>
-            {username ? (
-              <Text style={styles.profileUsername} numberOfLines={1}>
-                @{username}{user?.role ? ` · ${user.role}` : ''}
-              </Text>
-            ) : null}
-
-            {/* E2EE badge */}
-            <View style={styles.e2eeBadge}>
-              <IconText style={styles.e2eeBadgeIcon}>🛡️</IconText>
-              <Text style={styles.e2eeBadgeText}>E2EE Terenkripsi</Text>
-            </View>
+          <View style={styles.heroNameRow}>
+            <Text style={styles.heroName} numberOfLines={1}>
+              {displayName}
+            </Text>
+            {user?.is_verified ? <VerifiedBadge size={19} /> : null}
           </View>
 
-          {/* Action buttons (Share & Edit) */}
-          <View style={styles.profileCardActions}>
-            <TouchableOpacity
-              style={styles.shareButton}
-              onPress={handleShareMyProfile}
-              activeOpacity={0.7}
-              accessibilityLabel="Bagikan Profil Saya"
-            >
-              <IconText style={styles.shareButtonIcon}>↗️</IconText>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.editButton}
-              onPress={() => setIsEditProfileVisible(true)}
-              activeOpacity={0.7}
-              accessibilityLabel="Edit Profil"
-            >
-              <IconText style={styles.editButtonIcon}>✏️</IconText>
-            </TouchableOpacity>
+          {username ? (
+            <Text style={styles.heroSubtitle} numberOfLines={1}>
+              @{username}
+              {user?.role ? ` · ${user.role}` : ''}
+            </Text>
+          ) : null}
+
+          <View style={styles.e2eePill}>
+            <Icon name="shield" size={13} color={colors.colorOnline} />
+            <Text style={styles.e2eePillText}>
+              {e2eeStatus === 'ready' ? 'E2EE Aktif' : `E2EE: ${e2eeStatus}`}
+            </Text>
           </View>
         </TouchableOpacity>
 
-        {/* ── Settings Sections ─────────────────────────────────────────── */}
-
-        <SettingsSection title="Akun & Kontak">
-          <SettingsItem
-            icon="↗️"
-            title="Bagikan Tautan Kontak"
-            subtitle={username ? `@${username} · ${APP_LINK_CONFIG.WEB_DOMAIN}/u/${username}` : 'Bagikan profil ke WhatsApp atau aplikasi lain'}
-            onPress={handleShareMyProfile}
-            tintColor={colors.accentPrimary}
+        {/* ── Seksi 1: Profil, Star & Koneksi ────────────────────────────── */}
+        <GroupedSection style={styles.firstSection}>
+          <GroupedRow
+            icon="user"
+            iconColor={colors.accentPrimary}
+            iconBg={colors.tintAccent10}
+            title="Profil Saya"
+            subtitle="Lihat tampilan profil & tautan kontak"
+            onPress={handleOpenMyProfile}
           />
-          <View style={styles.itemDivider} />
-          <SettingsItem
-            icon="✏️"
-            title="Edit Profil"
-            subtitle="Ubah nama tampilan, avatar, dan bio"
-            onPress={() => setIsEditProfileVisible(true)}
-            tintColor={colors.accentPrimary}
-          />
-          {googleAvailable && (
-            <>
-              <View style={styles.itemDivider} />
-              <SettingsItem
-                icon="🔗"
-                title="Akun Google"
-                subtitle={
-                  isLinkingGoogle
-                    ? 'Menghubungkan…'
-                    : isReplacingGoogle
-                      ? 'Mengganti…'
-                      : user?.google_linked
-                        ? user.google_email ?? 'Terhubung · bisa masuk dengan Google'
-                        : linkDeadline.urgency !== 'none' && user?.google_link_required_by
-                          ? `Hubungkan paling lambat ${formatDeadlineDate(new Date(user.google_link_required_by))}`
-                          : 'Hubungkan untuk masuk dengan Google'
-                }
-                onPress={handleLinkGoogle}
-                tintColor={colors.accentPrimary}
-              />
-            </>
-          )}
-        </SettingsSection>
-
-        {starBalance !== null && (
-          <SettingsSection title="Star">
-            <SettingsItem
-              icon={<Icon name="star" size={22} color={colors.accentPrimary} />}
+          {starBalance !== null ? (
+            <GroupedRow
+              icon="star"
+              iconColor={colors.colorWarning}
+              iconBg={colors.tintWarning10}
               title="Saldo Star"
-              subtitle={`${formatStars(starBalance)} · Riwayat Star`}
+              value={formatStars(starBalance)}
+              valueColor={colors.accentPrimary}
               onPress={() => navigation.navigate('Stars')}
             />
-          </SettingsSection>
-        )}
+          ) : null}
+          <GroupedRow
+            icon="users"
+            iconColor={colors.colorPurple}
+            iconBg={colors.tintPurple10}
+            title="Teman & Permintaan"
+            badge={pendingCount > 0 ? pendingCount : undefined}
+            value={pendingCount === 0 ? `${friends.length} teman` : undefined}
+            onPress={() => navigation.navigate('FriendsList')}
+            isLast
+          />
+        </GroupedSection>
 
-        <SettingsSection title="Perangkat & Keamanan">
-          <SettingsItem
-            icon={<Icon name="laptop" size={22} color={colors.accentPrimary} />}
+        {/* ── Seksi 2: Privasi & Keamanan ────────────────────────────────── */}
+        <GroupedSection title="Privasi & Keamanan">
+          <GroupedRow
+            icon="lock"
+            iconColor={colors.colorPurple}
+            iconBg={colors.tintPurple10}
+            title="Privasi Interaksi"
+            value={user?.is_private_account ? 'Privat' : 'Publik'}
+            onPress={() => openEditProfile('privacy')}
+          />
+          <GroupedRow
+            icon="laptop"
+            iconColor={colors.accentPrimary}
+            iconBg={colors.tintAccent10}
             title="Perangkat Tertaut"
-            subtitle="Lihat dan keluarkan perangkat yang mengakses akun"
+            subtitle="Kelola perangkat yang mengakses akun"
             onPress={() => setIsLinkedDevicesVisible(true)}
           />
-          <View style={styles.itemDivider} />
-          <SettingsItem
-            icon="💻"
-            title="Transfer Kunci ke Perangkat Lain"
-            subtitle="Bagikan kunci enkripsi melalui QR atau kode"
+          <GroupedRow
+            icon="key"
+            iconColor={colors.accentPrimary}
+            iconBg={colors.tintAccent10}
+            title="Transfer Kunci"
+            subtitle="Bagikan kunci enkripsi lewat QR atau kode"
             onPress={() => setIsDeviceTransferVisible(true)}
-            tintColor={colors.accentPrimary}
           />
-          <View style={styles.itemDivider} />
-          <SettingsItem
-            icon="🔐"
+          <GroupedRow
+            icon="shield"
+            iconColor={colors.colorOnline}
+            iconBg={colors.tintSuccess10}
             title="Kunci & Keamanan E2EE"
-            subtitle={`Status: ${e2eeStatus === 'ready' ? 'Aktif & Aman ✅' : e2eeStatus}`}
+            value={e2eeStatus === 'ready' ? 'Aman' : e2eeStatus}
+            valueColor={e2eeStatus === 'ready' ? colors.colorOnline : colors.colorWarning}
             onPress={() => setIsE2EEKeysVisible(true)}
-            tintColor={colors.colorOnline}
+            isLast={!googleAvailable}
           />
-        </SettingsSection>
+          {googleAvailable ? (
+            <GroupedRow
+              icon="globe"
+              iconColor={colors.textSecondary}
+              iconBg={colors.bgInput}
+              title="Akun Google"
+              subtitle={googleSubtitle}
+              onPress={handleLinkGoogle}
+              isLast
+            />
+          ) : null}
+        </GroupedSection>
 
-        <SettingsSection title="Sosial & Jaringan">
-          <SettingsItem
-            icon="👥"
-            title="Teman & Permintaan"
-            subtitle={
-              pendingCount > 0
-                ? `${pendingCount} Permintaan Baru Masuk`
-                : `${friends.length} Teman Terhubung`
-            }
-            onPress={() => navigation.navigate('FriendsList')}
-            tintColor={colors.accentPrimary}
-          />
-        </SettingsSection>
-
-        <SettingsSection title="Preferensi & Info">
-          <SettingsItem
-            icon="🌗"
+        {/* ── Seksi 3: Preferensi ────────────────────────────────────────── */}
+        <GroupedSection title="Preferensi">
+          <GroupedRow
+            icon="contrast"
+            iconColor={colors.accentPrimary}
+            iconBg={colors.tintAccent10}
             title="Tampilan"
-            subtitle={
-              themeMode === 'system'
-                ? `Tema: Ikuti sistem (${scheme === 'dark' ? 'Gelap' : 'Terang'})`
-                : `Tema: ${THEME_MODE_LABEL[themeMode]}`
-            }
-            onPress={() =>
-              showAlert('Tema Tampilan', 'Pilih tema aplikasi.', [
-                ...SELECTABLE_THEME_MODES.map((m) => ({
-                  text: m === themeMode ? `${THEME_MODE_LABEL[m]} ✓` : THEME_MODE_LABEL[m],
-                  emphasized: m === themeMode,
-                  onPress: () => setThemeMode(m),
-                })),
-                { text: 'Batal', style: 'cancel' as const },
-              ])
-            }
-            tintColor={colors.accentPrimary}
+            value={themeValue}
+            onPress={handlePickTheme}
           />
-          <View style={styles.itemDivider} />
-          <SettingsItem
-            icon="🔔"
+          <GroupedRow
+            icon="bell"
+            iconColor={colors.colorWarning}
+            iconBg={colors.tintWarning10}
             title="Notifikasi & Suara"
             subtitle="FCM v1, nada dering & hening"
             onPress={() => setIsNotificationsVisible(true)}
-            tintColor={colors.colorWarning}
           />
-          <View style={styles.itemDivider} />
-          <SettingsItem
-            icon="💡"
-            title="Tentang WuzzChat"
-            subtitle="Tentang aplikasi, privasi & keamanan"
-            onPress={() => setIsAboutVisible(true)}
-            tintColor={colors.accentPrimary}
-          />
-        </SettingsSection>
-
-        <SettingsSection title="Penyimpanan & Data">
-          <SettingsItem
-            icon="💾"
-            title="Kelola Penyimpanan"
-            subtitle="Ukuran database SQLite & cache media"
+          <GroupedRow
+            icon="storage"
+            iconColor={colors.colorOnline}
+            iconBg={colors.tintSuccess10}
+            title="Penyimpanan & Data"
+            subtitle="Database lokal & cache media"
             onPress={() => setIsStorageVisible(true)}
-            tintColor={colors.accentPrimary}
+            isLast
           />
-        </SettingsSection>
+        </GroupedSection>
 
-        <SettingsSection title="Legal">
-          <SettingsItem
-            icon="📄"
+        {/* ── Seksi 4: Info & Legal ──────────────────────────────────────── */}
+        <GroupedSection title="Info & Legal">
+          <GroupedRow
+            icon="info"
+            iconColor={colors.textSecondary}
+            iconBg={colors.bgInput}
+            title="Tentang WuzzChat"
+            onPress={() => setIsAboutVisible(true)}
+          />
+          <GroupedRow
+            icon="file"
+            iconColor={colors.textSecondary}
+            iconBg={colors.bgInput}
             title="Kebijakan Privasi"
             onPress={() => Linking.openURL(LEGAL_URLS.privacy).catch(() => {})}
-            tintColor={colors.accentPrimary}
           />
-          <View style={styles.itemDivider} />
-          <SettingsItem
-            icon="📜"
+          <GroupedRow
+            icon="file"
+            iconColor={colors.textSecondary}
+            iconBg={colors.bgInput}
             title="Syarat Layanan"
             onPress={() => Linking.openURL(LEGAL_URLS.terms).catch(() => {})}
-            tintColor={colors.accentPrimary}
+            isLast
           />
-        </SettingsSection>
+        </GroupedSection>
 
-        <SettingsSection title="Akun">
-          <SettingsItem
-            icon="🚪"
+        {/* ── Seksi 5: Akun ──────────────────────────────────────────────── */}
+        <GroupedSection title="Akun">
+          <GroupedRow
+            icon="exit"
             title={isLoggingOut ? 'Sedang keluar…' : 'Keluar Akun'}
             onPress={handleLogout}
+            isLoading={isLoggingOut}
             showChevron={false}
             destructive
           />
-          <View style={styles.itemDivider} />
-          <SettingsItem
-            icon="🗑️"
+          <GroupedRow
+            icon="trash"
             title="Hapus Akun"
-            subtitle="Hapus akun dan semua data Anda secara permanen"
+            subtitle="Hapus akun dan semua data secara permanen"
             onPress={() => setIsDeleteAccountVisible(true)}
             showChevron={false}
             destructive
+            isLast
           />
-        </SettingsSection>
+        </GroupedSection>
 
         {/* Footer */}
         <View style={styles.footer}>
           <Text style={styles.footerBrand}>WuzzChat</Text>
-          <Text style={styles.footerTagline}>
-            Chat, grup, dan panggilan suara
-          </Text>
+          <Text style={styles.footerTagline}>Chat, grup, dan panggilan suara</Text>
           <Text style={styles.footerVersion}>
             v{appVersion.version} (Build {appVersion.buildNumber}) · Aurora Build
           </Text>
@@ -554,7 +507,7 @@ export const SettingsScreen: React.FC = () => {
         </View>
       </ScrollView>
 
-      {/* ── Modals ────────────────────────────────────────────────────── */}
+      {/* ── Modals ──────────────────────────────────────────────────────── */}
       <DeleteAccountModal
         visible={isDeleteAccountVisible}
         onClose={() => setIsDeleteAccountVisible(false)}
@@ -571,9 +524,13 @@ export const SettingsScreen: React.FC = () => {
           deviceId={deviceId}
           onClose={() => setIsLinkedDevicesVisible(false)}
           canTransfer={e2eeStatus === 'ready'}
-          onTransfer={() => { setIsLinkedDevicesVisible(false); setIsDeviceTransferVisible(true); }}
+          onTransfer={() => {
+            setIsLinkedDevicesVisible(false);
+            setIsDeviceTransferVisible(true);
+          }}
         />
       )}
+
       <DeviceTransferModal
         role="sender"
         visible={isDeviceTransferVisible}
@@ -603,6 +560,7 @@ export const SettingsScreen: React.FC = () => {
       <EditProfileModal
         visible={isEditProfileVisible}
         onClose={() => setIsEditProfileVisible(false)}
+        initialSection={editInitialSection}
         currentDisplayName={displayName}
         currentUsername={username}
         currentAvatarUrl={user?.avatar_url}
@@ -621,225 +579,118 @@ export const SettingsScreen: React.FC = () => {
   );
 };
 
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Styles
-// ─────────────────────────────────────────────────────────────────────────────
-const makeStyles = (colors: ColorTokens) => {
-  const typography = makeTypography(colors);
-  return StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bgBase,
-  },
-  header: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    backgroundColor: colors.bgBase,
-  },
-  headerTitle: {
-    ...typography.h2,
-    color: colors.textPrimary,
-  },
-  scrollContent: {
-    paddingBottom: spacing.lg,
-  },
-
-  // ── Profile Card ──────────────────────────────────────────────────────────
-  profileCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.bgSurface,
-    borderRadius: radius.lg,
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.xs,
-    marginBottom: spacing.lg,
-    padding: spacing.lg,
-  },
-  avatarWrapper: {
-    position: 'relative',
-    marginRight: spacing.md,
-  },
-  avatar: {
-    width: 56,
-    height: 56,
-    borderRadius: radius.full,
-    backgroundColor: colors.tintAccent20,
-    borderWidth: 2,
-    borderColor: colors.borderStrong,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: {
-    ...typography.h3,
-    color: colors.accentPrimary,
-    fontWeight: '700',
-  },
-  onlineDot: {
-    position: 'absolute',
-    bottom: 2,
-    right: 2,
-    width: 12,
-    height: 12,
-    borderRadius: radius.full,
-    backgroundColor: colors.colorOnline,
-    borderWidth: 2,
-    borderColor: colors.bgBase,
-  },
-  profileInfo: {
-    flex: 1,
-    gap: 2,
-  },
-  profileName: {
-    ...typography.h3,
-    color: colors.textPrimary,
-  },
-  profileUsername: {
-    ...typography.bodySecondary,
-    color: colors.textSecondary,
-  },
-  e2eeBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 4,
-    alignSelf: 'flex-start',
-    backgroundColor: `${colors.colorOnline}20`,
-    borderRadius: radius.xs,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  e2eeBadgeIcon: {
-    fontSize: 10,
-  },
-  e2eeBadgeText: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: colors.colorOnline,
-  },
-  profileCardActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    marginLeft: spacing.sm,
-  },
-  shareButton: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.full,
-    backgroundColor: colors.tintAccent10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  shareButtonIcon: {
-    fontSize: 16,
-  },
-  editButton: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.full,
-    backgroundColor: colors.tintAccent10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  editButtonIcon: {
-    fontSize: 16,
-  },
-
-  // ── Section ───────────────────────────────────────────────────────────────
-  section: {
-    marginHorizontal: spacing.lg,
-    marginBottom: spacing.lg,
-  },
-  sectionTitle: {
-    ...typography.captionBold,
-    color: colors.textMuted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-    marginBottom: spacing.sm,
-    marginLeft: spacing.xs,
-  },
-  sectionCard: {
-    backgroundColor: colors.bgSurface,
-    borderRadius: radius.lg,
-    overflow: 'hidden',
-  },
-
-  // ── Settings Item ─────────────────────────────────────────────────────────
-  settingsItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    minHeight: 56,
-  },
-  settingsIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: spacing.md,
-  },
-  settingsIconText: {
-    fontSize: 18,
-  },
-  settingsText: {
-    flex: 1,
-  },
-  settingsTitle: {
-    ...typography.body,
-    color: colors.textPrimary,
-  },
-  settingsSubtitle: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    marginTop: 1,
-  },
-  chevron: {
-    fontSize: 20,
-    color: colors.textMuted,
-    fontWeight: '300',
-  },
-  itemDivider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.borderSubtle,
-    marginLeft: 56 + spacing.md,
-  },
-
-  // ── Footer ────────────────────────────────────────────────────────────────
-  footer: {
-    alignItems: 'center',
-    paddingTop: spacing.xl,
-    paddingBottom: spacing.md,
-    gap: 2,
-  },
-  footerBrand: {
-    ...typography.captionBold,
-    fontSize: 13,
-    color: colors.textPrimary,
-    letterSpacing: 0.3,
-  },
-  footerTagline: {
-    ...typography.caption,
-    fontSize: 11,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    alignSelf: 'stretch',
-  },
-  footerUpdateLink: {
-    ...typography.caption,
-    fontSize: 11,
-    color: colors.accentHover,
-    marginTop: spacing.xs,
-  },
-  footerVersion: {
-    ...typography.caption,
-    fontSize: 10,
-    color: colors.textMuted,
-    marginTop: 2,
-    textAlign: 'center',
-    alignSelf: 'stretch',
-  },
-});
-};
+const makeStyles = (colors: ColorTokens) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.bgBase,
+    },
+    topBar: {
+      height: 48,
+      paddingHorizontal: spacing.sm,
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: 'transparent',
+    },
+    topIconBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    topBarSpacer: {
+      flex: 1,
+    },
+    topTextBtn: {
+      minWidth: 52,
+      height: 44,
+      paddingHorizontal: spacing.sm,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    topEditText: {
+      fontSize: 15.5,
+      fontWeight: '700',
+      color: colors.accentPrimary,
+    },
+    scrollContent: {
+      paddingTop: 2,
+    },
+    heroIdentity: {
+      alignItems: 'center',
+      paddingHorizontal: spacing.xl,
+      paddingTop: spacing.xs,
+      paddingBottom: spacing.md,
+    },
+    avatarRing: {
+      padding: 3,
+      borderRadius: radius.full,
+      backgroundColor: colors.bgSurface,
+      marginBottom: 12,
+    },
+    heroNameRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      maxWidth: '90%',
+    },
+    heroName: {
+      fontSize: 22,
+      fontWeight: '700',
+      color: colors.textPrimary,
+      letterSpacing: -0.3,
+    },
+    heroSubtitle: {
+      fontSize: 13.5,
+      color: colors.textSecondary,
+      marginTop: 3,
+      maxWidth: '90%',
+    },
+    e2eePill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      marginTop: 9,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: radius.full,
+      backgroundColor: colors.tintSuccess10,
+    },
+    e2eePillText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.colorOnline,
+    },
+    firstSection: {
+      marginTop: spacing.sm,
+    },
+    footer: {
+      alignItems: 'center',
+      paddingTop: spacing.xxl,
+      paddingBottom: spacing.md,
+      gap: 4,
+    },
+    footerBrand: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.textSecondary,
+      letterSpacing: 0.3,
+    },
+    footerTagline: {
+      fontSize: 12,
+      color: colors.textMuted,
+    },
+    footerVersion: {
+      fontSize: 11.5,
+      color: colors.textMuted,
+      marginTop: 2,
+    },
+    footerUpdateLink: {
+      fontSize: 12.5,
+      fontWeight: '600',
+      color: colors.accentPrimary,
+      marginTop: 6,
+    },
+  });

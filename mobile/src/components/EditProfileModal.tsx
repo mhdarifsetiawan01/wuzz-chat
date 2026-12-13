@@ -1,10 +1,12 @@
 /**
  * WuzzChat Mobile UI - EditProfileModal Component
- * Interactive modal for updating user's display name, avatar (via camera/gallery),
- * bio, role, extensible metadata (location, website, social links), and privacy settings.
+ * Layar penuh bergaya Telegram modern untuk memperbarui profil:
+ *  - Layar Utama: Avatar, Nama Tampilan, Bio (input inline ringan), Username, dan pintu sub-halaman.
+ *  - Sub-halaman Info & Tautan Sosial: Pekerjaan, Lokasi, Website, IG, YouTube, LinkedIn, TikTok.
+ *  - Sub-halaman Privasi Interaksi: Akun Privat, kebijakan DM, dan kebijakan Panggilan.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -18,17 +20,35 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { authApi } from '../api/auth';
 import { mediaApi } from '../api/media';
 import { User, UserMetadata } from '../api/types';
 import { Avatar } from './Avatar';
-import { radius, shadows, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
-import { IconText } from './IconText';
 import { Icon } from './Icon';
-import { Button } from './Button';
+import type { IconName } from './icons/registry';
+import { GroupedRow, GroupedSection } from './ui/GroupedList';
+import {
+  ColorTokens,
+  radius,
+  spacing,
+  useTheme,
+  useThemedStyles,
+} from '../theme';
 import { showAlert } from '../services/dialog';
+import {
+  buildProfileUpdatePayload,
+  createProfileDraft,
+  formatExtraInfoSummary,
+  formatPrivacySummary,
+  isProfileDraftDirty,
+  PrivacyScope,
+  ProfileDraft,
+} from '../utils/profileDraft';
+
+export type EditProfileSection = 'main' | 'extra' | 'privacy';
 
 export interface EditProfileModalProps {
   visible: boolean;
@@ -40,8 +60,106 @@ export interface EditProfileModalProps {
   currentRole?: string;
   currentIsPrivateAccount?: boolean;
   currentMetadata?: UserMetadata;
+  /** Bagian awal saat modal dibuka (default 'main'). */
+  initialSection?: EditProfileSection;
   onProfileUpdated: (updatedUser: User) => void;
 }
+
+interface InlineIconInputRowProps {
+  icon: IconName;
+  iconColor: string;
+  iconBg: string;
+  placeholder: string;
+  value: string;
+  onChangeText: (text: string) => void;
+  maxLength?: number;
+  autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
+  keyboardType?: 'default' | 'url';
+  isLast?: boolean;
+}
+
+const InlineIconInputRow: React.FC<InlineIconInputRowProps> = ({
+  icon,
+  iconColor,
+  iconBg,
+  placeholder,
+  value,
+  onChangeText,
+  maxLength,
+  autoCapitalize = 'sentences',
+  keyboardType = 'default',
+  isLast = false,
+}) => {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
+
+  return (
+    <View>
+      <View style={styles.inlineIconRow}>
+        <View style={[styles.squircleIcon, { backgroundColor: iconBg }]}>
+          <Icon name={icon} size={17} color={iconColor} />
+        </View>
+        <TextInput
+          style={styles.inlineRowInput}
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor={colors.textMuted}
+          maxLength={maxLength}
+          autoCapitalize={autoCapitalize}
+          keyboardType={keyboardType}
+          autoCorrect={autoCapitalize !== 'none'}
+        />
+      </View>
+      {!isLast ? <View style={styles.hairlineIndented} /> : null}
+    </View>
+  );
+};
+
+interface PrivacySegmentedProps {
+  value: PrivacyScope;
+  onChange: (next: PrivacyScope) => void;
+}
+
+const PrivacySegmented: React.FC<PrivacySegmentedProps> = ({ value, onChange }) => {
+  const styles = useThemedStyles(makeStyles);
+  return (
+    <View style={styles.segmentedTrack}>
+      <TouchableOpacity
+        style={[styles.segmentedOption, value === 'everyone' && styles.segmentedOptionActive]}
+        onPress={() => onChange('everyone')}
+        activeOpacity={0.75}
+        accessibilityRole="button"
+        accessibilityState={{ selected: value === 'everyone' }}
+      >
+        <Text
+          style={[
+            styles.segmentedOptionText,
+            value === 'everyone' && styles.segmentedOptionTextActive,
+          ]}
+        >
+          Semua Orang
+        </Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={[styles.segmentedOption, value === 'friends' && styles.segmentedOptionActive]}
+        onPress={() => onChange('friends')}
+        activeOpacity={0.75}
+        accessibilityRole="button"
+        accessibilityState={{ selected: value === 'friends' }}
+      >
+        <Text
+          style={[
+            styles.segmentedOptionText,
+            value === 'friends' && styles.segmentedOptionTextActive,
+          ]}
+        >
+          Hanya Teman
+        </Text>
+      </TouchableOpacity>
+    </View>
+  );
+};
 
 export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   visible,
@@ -53,78 +171,82 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   currentRole = '',
   currentIsPrivateAccount = false,
   currentMetadata = {},
+  initialSection = 'main',
   onProfileUpdated,
 }) => {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
 
-  const [displayName, setDisplayName] = useState(currentDisplayName);
-  const [avatarUrl, setAvatarUrl] = useState(currentAvatarUrl);
-  const [bio, setBio] = useState(currentBio);
-  const [role, setRole] = useState(currentRole);
-  const [location, setLocation] = useState(currentMetadata?.location || '');
-  const [website, setWebsite] = useState(currentMetadata?.website || '');
-
-  // Social links
-  const [instagram, setInstagram] = useState(currentMetadata?.social_links?.instagram || '');
-  const [youtube, setYoutube] = useState(currentMetadata?.social_links?.youtube || '');
-  const [linkedin, setLinkedin] = useState(currentMetadata?.social_links?.linkedin || '');
-  const [tiktok, setTiktok] = useState(currentMetadata?.social_links?.tiktok || '');
-
-  // Privacy settings
-  const [allowDM, setAllowDM] = useState<'everyone' | 'friends'>(
-    currentMetadata?.privacy?.allow_direct_messages || 'everyone'
-  );
-  const [allowCalls, setAllowCalls] = useState<'everyone' | 'friends'>(
-    currentMetadata?.privacy?.allow_calls || 'everyone'
-  );
-  const [isPrivateAccount, setIsPrivateAccount] = useState<boolean>(
-    Boolean(currentIsPrivateAccount)
+  const initialDraft = useMemo<ProfileDraft>(
+    () =>
+      createProfileDraft({
+        currentDisplayName,
+        currentAvatarUrl,
+        currentBio,
+        currentRole,
+        currentIsPrivateAccount,
+        currentMetadata,
+      }),
+    [
+      currentDisplayName,
+      currentAvatarUrl,
+      currentBio,
+      currentRole,
+      currentIsPrivateAccount,
+      currentMetadata,
+    ]
   );
 
+  const [draft, setDraft] = useState<ProfileDraft>(initialDraft);
+  const [section, setSection] = useState<EditProfileSection>(initialSection);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [copiedUsername, setCopiedUsername] = useState(false);
 
   useEffect(() => {
     if (visible) {
-      setDisplayName(currentDisplayName);
-      setAvatarUrl(currentAvatarUrl);
-      setBio(currentBio);
-      setRole(currentRole);
-      setLocation(currentMetadata?.location || '');
-      setWebsite(currentMetadata?.website || '');
-      setInstagram(currentMetadata?.social_links?.instagram || '');
-      setYoutube(currentMetadata?.social_links?.youtube || '');
-      setLinkedin(currentMetadata?.social_links?.linkedin || '');
-      setTiktok(currentMetadata?.social_links?.tiktok || '');
-      setAllowDM(currentMetadata?.privacy?.allow_direct_messages || 'everyone');
-      setAllowCalls(currentMetadata?.privacy?.allow_calls || 'everyone');
-      setIsPrivateAccount(Boolean(currentIsPrivateAccount));
+      setDraft(initialDraft);
+      setSection(initialSection);
       setErrorMessage('');
+      setCopiedUsername(false);
     }
-  }, [visible, currentDisplayName, currentAvatarUrl, currentBio, currentRole, currentIsPrivateAccount, currentMetadata]);
+  }, [visible, initialDraft, initialSection]);
+
+  const isDirty = useMemo(() => isProfileDraftDirty(initialDraft, draft), [initialDraft, draft]);
+
+  const patchDraft = <K extends keyof ProfileDraft>(key: K, value: ProfileDraft[K]) => {
+    setDraft((prev) => ({ ...prev, [key]: value }));
+    if (errorMessage) setErrorMessage('');
+  };
+
+  const handleRequestBackOrClose = () => {
+    if (isSaving) return;
+    if (section !== 'main' && initialSection === 'main') {
+      setSection('main');
+      return;
+    }
+    onClose();
+  };
+
+  const handleCopyUsername = async () => {
+    if (!currentUsername) return;
+    try {
+      await Clipboard.setStringAsync(`@${currentUsername}`);
+      setCopiedUsername(true);
+      setTimeout(() => setCopiedUsername(false), 1800);
+    } catch {
+      // Abaikan bila clipboard gagal
+    }
+  };
 
   const handlePickAvatar = () => {
-    showAlert(
-      'Ganti Foto Profil',
-      'Pilih sumber foto avatar Anda:',
-      [
-        {
-          text: 'Buka Kamera',
-          onPress: handleCameraCapture,
-        },
-        {
-          text: 'Pilih dari Galeri',
-          onPress: handleGalleryPicker,
-        },
-        {
-          text: 'Batal',
-          style: 'cancel',
-        },
-      ]
-    );
+    showAlert('Ganti Foto Profil', 'Pilih sumber foto avatar Anda:', [
+      { text: 'Buka Kamera', onPress: handleCameraCapture },
+      { text: 'Pilih dari Galeri', onPress: handleGalleryPicker },
+      { text: 'Batal', style: 'cancel' },
+    ]);
   };
 
   const handleCameraCapture = async () => {
@@ -185,7 +307,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
         'image/jpeg'
       );
       if (uploadRes && uploadRes.url) {
-        setAvatarUrl(uploadRes.url);
+        patchDraft('avatarUrl', uploadRes.url);
       } else {
         throw new Error('Gagal mendapatkan URL media avatar.');
       }
@@ -198,12 +320,14 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   };
 
   const handleSave = async () => {
-    const trimmedName = displayName.trim();
+    const trimmedName = draft.displayName.trim();
     if (!trimmedName) {
+      setSection('main');
       setErrorMessage('Nama tampilan tidak boleh kosong');
       return;
     }
     if (trimmedName.length > 50) {
+      setSection('main');
       setErrorMessage('Nama tampilan maksimal 50 karakter');
       return;
     }
@@ -212,35 +336,8 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     setErrorMessage('');
 
     try {
-      const updatedMetadata: UserMetadata = {
-        ...(currentMetadata || {}),
-        bio: bio.trim(),
-        role: role.trim(),
-        location: location.trim(),
-        website: website.trim(),
-        social_links: {
-          ...(currentMetadata?.social_links || {}),
-          instagram: instagram.trim(),
-          youtube: youtube.trim(),
-          linkedin: linkedin.trim(),
-          tiktok: tiktok.trim(),
-        },
-        privacy: {
-          ...(currentMetadata?.privacy || {}),
-          allow_direct_messages: allowDM,
-          allow_calls: allowCalls,
-        },
-      };
-
-      const updated = await authApi.updateProfile({
-        display_name: trimmedName,
-        avatar_url: avatarUrl,
-        bio: bio.trim(),
-        role: role.trim(),
-        is_private_account: isPrivateAccount,
-        metadata: updatedMetadata,
-      });
-
+      const payload = buildProfileUpdatePayload(draft, currentMetadata);
+      const updated = await authApi.updateProfile(payload);
       onProfileUpdated(updated);
       onClose();
     } catch (err: any) {
@@ -251,589 +348,611 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     }
   };
 
+  const isStandaloneSubView = section !== 'main' && initialSection === section;
+  const isNestedSubView = section !== 'main' && initialSection === 'main';
+
+  const sectionTitles: Record<EditProfileSection, string> = {
+    main: 'Edit Profil',
+    extra: 'Info & Tautan',
+    privacy: 'Privasi Interaksi',
+  };
+  const headerTitle = sectionTitles[section];
+
+  const canSubmitSave = !isSaving && !isUploadingAvatar && isDirty;
+
   return (
     <Modal
       visible={visible}
       animationType="slide"
-      transparent
+      presentationStyle="fullScreen"
       statusBarTranslucent
-      onRequestClose={onClose}
+      onRequestClose={handleRequestBackOrClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.overlay}
-      >
-        <TouchableOpacity
-          style={styles.backdrop}
-          activeOpacity={1}
-          onPress={onClose}
-        />
-        <View
-          style={[
-            styles.card,
-            {
-              paddingBottom: Math.max(insets.bottom, spacing.lg),
-            },
-          ]}
-        >
-            {/* Header */}
-            <View style={styles.header}>
-              <View style={styles.headerLeft}>
-                <View style={styles.iconCircle}>
-                  <IconText style={styles.iconEmoji}>✏️</IconText>
-                </View>
-                <View>
-                  <Text style={styles.title}>Edit Profil</Text>
-                  <Text style={styles.subtitle}>Perbarui informasi & identitas akun Anda</Text>
-                </View>
-              </View>
-              <TouchableOpacity
-                style={styles.closeButton}
-                onPress={onClose}
-                activeOpacity={0.7}
-              >
-                <Icon name="close" size={17} color={colors.textMuted} />
-              </TouchableOpacity>
-            </View>
-
-            {/* Scrollable Form Content */}
-            <ScrollView
-              style={styles.formScroll}
-              contentContainerStyle={styles.formContent}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
+      <View style={[styles.screen, { paddingTop: insets.top }]}>
+        {/* Header di LUAR KeyboardAvoidingView agar tidak terdorong saat keyboard muncul */}
+        <View style={styles.topBar}>
+          {isNestedSubView ? (
+            <TouchableOpacity
+              style={styles.topIconBtn}
+              onPress={() => setSection('main')}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Kembali ke Edit Profil"
             >
-              {/* Avatar Picker Section */}
-              <View style={styles.avatarSection}>
-                <TouchableOpacity
-                  style={styles.avatarPickerButton}
-                  onPress={handlePickAvatar}
-                  disabled={isUploadingAvatar}
-                  activeOpacity={0.8}
+              <Icon name="back" size={23} color={colors.textPrimary} />
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={styles.topTextBtn}
+              onPress={onClose}
+              disabled={isSaving}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Batal"
+            >
+              <Text style={styles.cancelText}>Batal</Text>
+            </TouchableOpacity>
+          )}
+
+          <Text style={styles.topTitle} numberOfLines={1}>
+            {headerTitle}
+          </Text>
+
+          {isNestedSubView ? (
+            <TouchableOpacity
+              style={styles.topTextBtn}
+              onPress={() => setSection('main')}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Selesai"
+            >
+              <Text style={styles.saveText}>Selesai</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={styles.topTextBtn}
+              onPress={handleSave}
+              disabled={!canSubmitSave}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Simpan Perubahan"
+            >
+              {isSaving ? (
+                <ActivityIndicator size="small" color={colors.accentPrimary} />
+              ) : (
+                <Text
+                  style={[
+                    styles.saveText,
+                    !canSubmitSave && styles.saveTextDisabled,
+                  ]}
                 >
-                  <Avatar
-                    name={displayName || currentUsername}
-                    avatarUrl={avatarUrl}
-                    size={84}
-                    shape="circle"
+                  Simpan
+                </Text>
+              )}
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {/* Konten Scrollable di dalam KeyboardAvoidingView */}
+        <KeyboardAvoidingView
+          style={styles.kav}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <ScrollView
+            style={styles.scrollView}
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingBottom: Math.max(insets.bottom + 28, 36) },
+            ]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {errorMessage ? (
+              <View style={styles.errorBanner}>
+                <Icon name="alert" size={16} color={colors.colorErrorText} />
+                <Text style={styles.errorBannerText}>{errorMessage}</Text>
+              </View>
+            ) : null}
+
+            {/* ── LAYAR UTAMA: Foto, Nama, Bio + Pintu Sub-halaman ───────── */}
+            {section === 'main' ? (
+              <>
+                <View style={styles.avatarHero}>
+                  <TouchableOpacity
+                    style={styles.avatarTouchable}
+                    onPress={handlePickAvatar}
+                    disabled={isUploadingAvatar}
+                    activeOpacity={0.82}
+                    accessibilityRole="button"
+                    accessibilityLabel="Ganti foto profil"
+                  >
+                    <View style={styles.avatarRing}>
+                      <Avatar
+                        name={draft.displayName || currentUsername}
+                        avatarUrl={draft.avatarUrl}
+                        size={92}
+                        shape="circle"
+                      />
+                    </View>
+                    {isUploadingAvatar ? (
+                      <View style={styles.avatarLoadingOverlay}>
+                        <ActivityIndicator size="small" color={colors.textOnAccent} />
+                      </View>
+                    ) : (
+                      <View style={styles.cameraBadge}>
+                        <Icon name="camera" size={15} color={colors.textOnAccent} />
+                      </View>
+                    )}
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={handlePickAvatar}
+                    disabled={isUploadingAvatar}
+                    activeOpacity={0.7}
+                    style={styles.changePhotoBtn}
+                  >
+                    <Text style={styles.changePhotoText}>
+                      {isUploadingAvatar ? 'Mengunggah foto...' : 'Ganti Foto Profil'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Identitas Utama (Inline borderless ala Telegram) */}
+                <GroupedSection
+                  style={styles.firstSection}
+                  footer="Kamu bisa menambahkan detail singkat seperti minat atau kesibukan."
+                >
+                  <View style={styles.inlineField}>
+                    <Text style={styles.inlineLabel}>Nama Tampilan</Text>
+                    <TextInput
+                      style={styles.inlineInput}
+                      value={draft.displayName}
+                      onChangeText={(text) => patchDraft('displayName', text)}
+                      placeholder="Masukkan nama tampilan"
+                      placeholderTextColor={colors.textMuted}
+                      maxLength={50}
+                      returnKeyType="next"
+                    />
+                  </View>
+                  <View style={styles.hairlineFlush} />
+                  <View style={styles.inlineField}>
+                    <View style={styles.inlineLabelRow}>
+                      <Text style={styles.inlineLabel}>Bio</Text>
+                      <Text style={styles.charCounter}>{draft.bio.length}/255</Text>
+                    </View>
+                    <TextInput
+                      style={[styles.inlineInput, styles.bioInput]}
+                      value={draft.bio}
+                      onChangeText={(text) => patchDraft('bio', text)}
+                      placeholder="Tulis sedikit tentang dirimu..."
+                      placeholderTextColor={colors.textMuted}
+                      multiline
+                      maxLength={255}
+                      textAlignVertical="top"
+                    />
+                  </View>
+                </GroupedSection>
+
+                {/* Identitas & Sub-halaman Ringkas */}
+                <GroupedSection>
+                  {currentUsername ? (
+                    <GroupedRow
+                      icon="link"
+                      iconColor={colors.accentPrimary}
+                      iconBg={colors.tintAccent10}
+                      title="Username"
+                      value={copiedUsername ? 'Disalin' : `@${currentUsername}`}
+                      valueColor={copiedUsername ? colors.accentPrimary : colors.textSecondary}
+                      rightElement={
+                        !copiedUsername ? (
+                          <Icon name="copy" size={16} color={colors.textMuted} />
+                        ) : undefined
+                      }
+                      showChevron={false}
+                      onPress={handleCopyUsername}
+                    />
+                  ) : null}
+
+                  <GroupedRow
+                    icon="globe"
+                    iconColor={colors.colorOnline}
+                    iconBg={colors.tintSuccess10}
+                    title="Info & Tautan Sosial"
+                    subtitle={formatExtraInfoSummary(draft)}
+                    onPress={() => setSection('extra')}
                   />
-                  {isUploadingAvatar ? (
-                    <View style={styles.avatarLoadingOverlay}>
-                      <ActivityIndicator size="small" color="#FFFFFF" />
+
+                  <GroupedRow
+                    icon="lock"
+                    iconColor={colors.colorPurple}
+                    iconBg={colors.tintPurple10}
+                    title="Privasi Interaksi"
+                    subtitle={formatPrivacySummary(draft)}
+                    onPress={() => setSection('privacy')}
+                    isLast
+                  />
+                </GroupedSection>
+              </>
+            ) : null}
+
+            {/* ── SUB-HALAMAN: INFO TAMBAHAN & TAUTAN SOSIAL ─────────────── */}
+            {section === 'extra' ? (
+              <>
+                <GroupedSection
+                  title="Info Tambahan"
+                  footer="Opsional — hanya tampil di halaman profil jika diisi."
+                >
+                  <InlineIconInputRow
+                    icon="briefcase"
+                    iconColor={colors.accentPrimary}
+                    iconBg={colors.tintAccent10}
+                    placeholder="Pekerjaan / Headline"
+                    value={draft.role}
+                    onChangeText={(v) => patchDraft('role', v)}
+                    maxLength={64}
+                  />
+                  <InlineIconInputRow
+                    icon="mapPin"
+                    iconColor={colors.colorOnline}
+                    iconBg={colors.tintSuccess10}
+                    placeholder="Lokasi (misal: Jakarta, Indonesia)"
+                    value={draft.location}
+                    onChangeText={(v) => patchDraft('location', v)}
+                    maxLength={64}
+                  />
+                  <InlineIconInputRow
+                    icon="globe"
+                    iconColor={colors.colorPurple}
+                    iconBg={colors.tintPurple10}
+                    placeholder="Website / Portofolio (https://...)"
+                    value={draft.website}
+                    onChangeText={(v) => patchDraft('website', v)}
+                    maxLength={128}
+                    autoCapitalize="none"
+                    keyboardType="url"
+                    isLast
+                  />
+                </GroupedSection>
+
+                <GroupedSection
+                  title="Tautan Media Sosial"
+                  footer="Tautan yang terisi tampil sebagai chip ringkas yang bisa langsung diketuk di profilmu."
+                >
+                  <InlineIconInputRow
+                    icon="instagram"
+                    iconColor={colors.colorPurple}
+                    iconBg={colors.tintPurple10}
+                    placeholder="Instagram (@username)"
+                    value={draft.instagram}
+                    onChangeText={(v) => patchDraft('instagram', v)}
+                    autoCapitalize="none"
+                  />
+                  <InlineIconInputRow
+                    icon="youtube"
+                    iconColor={colors.colorErrorText}
+                    iconBg={colors.tintError10}
+                    placeholder="YouTube (@channel)"
+                    value={draft.youtube}
+                    onChangeText={(v) => patchDraft('youtube', v)}
+                    autoCapitalize="none"
+                  />
+                  <InlineIconInputRow
+                    icon="linkedin"
+                    iconColor={colors.accentPrimary}
+                    iconBg={colors.tintAccent10}
+                    placeholder="LinkedIn (in/username atau URL)"
+                    value={draft.linkedin}
+                    onChangeText={(v) => patchDraft('linkedin', v)}
+                    autoCapitalize="none"
+                  />
+                  <InlineIconInputRow
+                    icon="tiktok"
+                    iconColor={colors.textPrimary}
+                    iconBg={colors.bgInput}
+                    placeholder="TikTok (@username)"
+                    value={draft.tiktok}
+                    onChangeText={(v) => patchDraft('tiktok', v)}
+                    autoCapitalize="none"
+                    isLast
+                  />
+                </GroupedSection>
+              </>
+            ) : null}
+
+            {/* ── SUB-HALAMAN: PRIVASI INTERAKSI ─────────────────────────── */}
+            {section === 'privacy' ? (
+              <>
+                <GroupedSection
+                  footer={
+                    isStandaloneSubView
+                      ? 'Perubahan akan berlaku setelah mengetuk Simpan di kanan atas.'
+                      : 'Profil tetap dapat ditemukan lewat username, namun DM dan panggilan hanya terbuka untuk teman terhubung saat aktif.'
+                  }
+                >
+                  <View style={styles.switchRow}>
+                    <View style={[styles.squircleIcon, { backgroundColor: colors.tintPurple10 }]}>
+                      <Icon name="lock" size={17} color={colors.colorPurple} />
                     </View>
-                  ) : (
-                    <View style={styles.cameraIconBadge}>
-                      <IconText style={styles.cameraIconEmoji}>📷</IconText>
+                    <View style={styles.switchBody}>
+                      <Text style={styles.switchTitle}>Akun Privat</Text>
+                      <Text style={styles.switchSubtitle}>
+                        Hanya teman terhubung yang bisa mengirim pesan dan menelepon.
+                      </Text>
                     </View>
-                  )}
-                </TouchableOpacity>
-                <Text style={styles.avatarHint}>Ketuk untuk ganti foto profil</Text>
-              </View>
+                    <Switch
+                      value={draft.isPrivateAccount}
+                      onValueChange={(v) => patchDraft('isPrivateAccount', v)}
+                      trackColor={{ false: colors.borderStrong, true: colors.accentFill }}
+                      thumbColor={colors.textOnAccent}
+                    />
+                  </View>
+                </GroupedSection>
 
-              {/* Display Name */}
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Nama Tampilan *</Text>
-                <TextInput
-                  style={[styles.input, errorMessage ? styles.inputError : null]}
-                  value={displayName}
-                  onChangeText={(text) => {
-                    setDisplayName(text);
-                    if (errorMessage) setErrorMessage('');
-                  }}
-                  placeholder="Masukkan nama tampilan..."
-                  placeholderTextColor={colors.textMuted}
-                  maxLength={50}
-                />
-                {errorMessage ? (
-                  <Text style={styles.errorText}>{errorMessage}</Text>
-                ) : null}
-              </View>
+                <GroupedSection title="Siapa yang Boleh Mengirim Pesan (DM)?">
+                  <View style={styles.segmentedWrap}>
+                    <PrivacySegmented
+                      value={draft.allowDM}
+                      onChange={(next) => patchDraft('allowDM', next)}
+                    />
+                  </View>
+                </GroupedSection>
 
-              {/* Role / Headline */}
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Pekerjaan / Headline</Text>
-                <TextInput
-                  style={styles.input}
-                  value={role}
-                  onChangeText={setRole}
-                  placeholder="Misal: Software Engineer, Designer, dsb."
-                  placeholderTextColor={colors.textMuted}
-                  maxLength={64}
-                />
-              </View>
-
-              {/* Bio */}
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Tentang / Bio</Text>
-                <TextInput
-                  style={[styles.input, styles.textArea]}
-                  value={bio}
-                  onChangeText={setBio}
-                  placeholder="Ceritakan sedikit tentang Anda..."
-                  placeholderTextColor={colors.textMuted}
-                  multiline
-                  numberOfLines={3}
-                  maxLength={255}
-                />
-                <Text style={styles.charCounter}>{bio.length}/255</Text>
-              </View>
-
-              {/* Location & Website */}
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Lokasi</Text>
-                <TextInput
-                  style={styles.input}
-                  value={location}
-                  onChangeText={setLocation}
-                  placeholder="Misal: Jakarta, Indonesia"
-                  placeholderTextColor={colors.textMuted}
-                  maxLength={64}
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Website / Portofolio</Text>
-                <TextInput
-                  style={styles.input}
-                  value={website}
-                  onChangeText={setWebsite}
-                  placeholder="https://..."
-                  placeholderTextColor={colors.textMuted}
-                  autoCapitalize="none"
-                  keyboardType="url"
-                  maxLength={128}
-                />
-              </View>
-
-              {/* Social Media Links */}
-              <View style={styles.sectionDivider}>
-                <Text style={styles.sectionHeaderTitle}>Tautan Media Sosial</Text>
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Instagram</Text>
-                <TextInput
-                  style={styles.input}
-                  value={instagram}
-                  onChangeText={setInstagram}
-                  placeholder="@username"
-                  placeholderTextColor={colors.textMuted}
-                  autoCapitalize="none"
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>YouTube</Text>
-                <TextInput
-                  style={styles.input}
-                  value={youtube}
-                  onChangeText={setYoutube}
-                  placeholder="@channel"
-                  placeholderTextColor={colors.textMuted}
-                  autoCapitalize="none"
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>LinkedIn</Text>
-                <TextInput
-                  style={styles.input}
-                  value={linkedin}
-                  onChangeText={setLinkedin}
-                  placeholder="in/username atau URL"
-                  placeholderTextColor={colors.textMuted}
-                  autoCapitalize="none"
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>TikTok</Text>
-                <TextInput
-                  style={styles.input}
-                  value={tiktok}
-                  onChangeText={setTiktok}
-                  placeholder="@username"
-                  placeholderTextColor={colors.textMuted}
-                  autoCapitalize="none"
-                />
-              </View>
-
-              {/* Privacy Settings Section */}
-              <View style={styles.sectionDivider}>
-                <Text style={styles.sectionHeaderTitle}>Kebijakan Privasi Interaksi</Text>
-              </View>
-
-              {/* Private Account Switch Card */}
-              <View style={styles.switchCard}>
-                <View style={styles.switchInfo}>
-                  <IconText style={styles.switchTitle}>🔒 Akun Privat</IconText>
-                  <Text style={styles.switchDescription}>
-                    Bila aktif, profil tetap dapat ditemukan namun DM dan Panggilan HANYA dapat diinisiasi oleh teman terhubung.
-                  </Text>
-                </View>
-                <Switch
-                  value={isPrivateAccount}
-                  onValueChange={setIsPrivateAccount}
-                  trackColor={{ false: colors.borderDefault, true: colors.accentPrimary }}
-                  thumbColor="#FFFFFF"
-                />
-              </View>
-
-              <View style={styles.privacyOptionGroup}>
-                <Text style={styles.privacyLabel}>Siapa yang boleh kirim pesan (DM)?</Text>
-                <View style={styles.privacyPillRow}>
-                  <TouchableOpacity
-                    style={[
-                      styles.privacyPill,
-                      allowDM === 'everyone' && styles.privacyPillActive,
-                    ]}
-                    onPress={() => setAllowDM('everyone')}
-                    activeOpacity={0.7}
-                  >
-                    <Text
-                      style={[
-                        styles.privacyPillText,
-                        allowDM === 'everyone' && styles.privacyPillTextActive,
-                      ]}
-                    >
-                      Semua Orang
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[
-                      styles.privacyPill,
-                      allowDM === 'friends' && styles.privacyPillActive,
-                    ]}
-                    onPress={() => setAllowDM('friends')}
-                    activeOpacity={0.7}
-                  >
-                    <Text
-                      style={[
-                        styles.privacyPillText,
-                        allowDM === 'friends' && styles.privacyPillTextActive,
-                      ]}
-                    >
-                      Hanya Teman
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              <View style={styles.privacyOptionGroup}>
-                <Text style={styles.privacyLabel}>Siapa yang boleh menelepon saya?</Text>
-                <View style={styles.privacyPillRow}>
-                  <TouchableOpacity
-                    style={[
-                      styles.privacyPill,
-                      allowCalls === 'everyone' && styles.privacyPillActive,
-                    ]}
-                    onPress={() => setAllowCalls('everyone')}
-                    activeOpacity={0.7}
-                  >
-                    <Text
-                      style={[
-                        styles.privacyPillText,
-                        allowCalls === 'everyone' && styles.privacyPillTextActive,
-                      ]}
-                    >
-                      Semua Orang
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[
-                      styles.privacyPill,
-                      allowCalls === 'friends' && styles.privacyPillActive,
-                    ]}
-                    onPress={() => setAllowCalls('friends')}
-                    activeOpacity={0.7}
-                  >
-                    <Text
-                      style={[
-                        styles.privacyPillText,
-                        allowCalls === 'friends' && styles.privacyPillTextActive,
-                      ]}
-                    >
-                      Hanya Teman
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              <View style={styles.usernameRow}>
-                <Text style={styles.usernameLabel}>Username Akun:</Text>
-                <Text style={styles.usernameValue}>@{currentUsername}</Text>
-              </View>
-            </ScrollView>
-
-            {/* Actions */}
-            <View style={styles.actionRow}>
-              <View style={styles.actionBtn}>
-                <Button
-                  title="Batal"
-                  variant="secondary"
-                  onPress={onClose}
-                  disabled={isSaving}
-                />
-              </View>
-              <View style={styles.actionBtn}>
-                <Button
-                  title={isSaving ? 'Menyimpan...' : 'Simpan'}
-                  variant="primary"
-                  onPress={handleSave}
-                  isLoading={isSaving}
-                />
-              </View>
-            </View>
-          </View>
+                <GroupedSection title="Siapa yang Boleh Menelepon Saya?">
+                  <View style={styles.segmentedWrap}>
+                    <PrivacySegmented
+                      value={draft.allowCalls}
+                      onChange={(next) => patchDraft('allowCalls', next)}
+                    />
+                  </View>
+                </GroupedSection>
+              </>
+            ) : null}
+          </ScrollView>
         </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 };
 
-const makeStyles = (colors: ColorTokens) => {
-  const typography = makeTypography(colors);
-  return StyleSheet.create({
-  overlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
-  },
-  card: {
-    backgroundColor: colors.bgSurface,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    borderTopWidth: 1,
-    borderColor: colors.borderSubtle,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    maxHeight: '90%',
-    ...shadows.modal,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBottom: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderSubtle,
-  },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  iconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.tintAccent10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconEmoji: {
-    fontSize: 18,
-  },
-  title: {
-    ...typography.h3,
-    color: colors.textPrimary,
-  },
-  subtitle: {
-    ...typography.caption,
-    color: colors.textMuted,
-  },
-  closeButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: colors.bgBase,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  formScroll: {
-    flexShrink: 1,
-  },
-  formContent: {
-    paddingVertical: spacing.md,
-    gap: spacing.md,
-  },
-  avatarSection: {
-    alignItems: 'center',
-    marginBottom: spacing.xs,
-  },
-  avatarPickerButton: {
-    position: 'relative',
-  },
-  cameraIconBadge: {
-    position: 'absolute',
-    bottom: 0,
-    right: 0,
-    backgroundColor: colors.accentFill,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: colors.bgSurface,
-  },
-  cameraIconEmoji: {
-    fontSize: 14,
-  },
-  avatarLoadingOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    borderRadius: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarHint: {
-    fontSize: 12,
-    color: colors.textMuted,
-    marginTop: spacing.xs,
-  },
-  inputGroup: {
-    gap: 4,
-  },
-  inputLabel: {
-    ...typography.captionBold,
-    color: colors.textSecondary,
-  },
-  input: {
-    backgroundColor: colors.bgBase,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    color: colors.textPrimary,
-    fontSize: 15,
-    paddingHorizontal: spacing.md,
-    paddingVertical: Platform.OS === 'ios' ? spacing.sm : 8,
-  },
-  textArea: {
-    minHeight: 64,
-    textAlignVertical: 'top',
-  },
-  charCounter: {
-    fontSize: 12,
-    color: colors.textMuted,
-    textAlign: 'right',
-    marginTop: 2,
-  },
-  inputError: {
-    borderColor: colors.colorError,
-  },
-  errorText: {
-    color: colors.colorError,
-    fontSize: 12,
-    marginTop: 2,
-  },
-  sectionDivider: {
-    marginTop: spacing.sm,
-    paddingTop: spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderSubtle,
-  },
-  sectionHeaderTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.accentPrimary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  privacyOptionGroup: {
-    gap: spacing.xs,
-  },
-  privacyLabel: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    fontWeight: '500',
-  },
-  privacyPillRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  privacyPill: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: radius.full,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    backgroundColor: colors.bgBase,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  privacyPillActive: {
-    borderColor: colors.accentPrimary,
-    backgroundColor: colors.tintAccent10,
-  },
-  privacyPillText: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    fontWeight: '500',
-  },
-  privacyPillTextActive: {
-    color: colors.accentPrimary,
-    fontWeight: '700',
-  },
-  usernameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.bgBase,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    marginTop: spacing.xs,
-  },
-  usernameLabel: {
-    ...typography.caption,
-    color: colors.textMuted,
-  },
-  usernameValue: {
-    ...typography.captionBold,
-    color: colors.accentPrimary,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    paddingTop: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderSubtle,
-  },
-  actionBtn: {
-    flex: 1,
-  },
-  switchCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.bgBase,
-    padding: spacing.md,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    marginBottom: spacing.md,
-    gap: spacing.md,
-  },
-  switchInfo: {
-    flex: 1,
-  },
-  switchTitle: {
-    ...typography.bodySecondary,
-    fontWeight: '700',
-    color: colors.textPrimary,
-    marginBottom: 2,
-  },
-  switchDescription: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    lineHeight: 16,
-  },
-});
-};
+const makeStyles = (colors: ColorTokens) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: colors.bgBase,
+    },
+    topBar: {
+      height: 52,
+      paddingHorizontal: spacing.md,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: colors.bgBase,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.borderSubtle,
+    },
+    topIconBtn: {
+      minWidth: 44,
+      height: 44,
+      alignItems: 'flex-start',
+      justifyContent: 'center',
+      paddingLeft: 4,
+    },
+    topTextBtn: {
+      minWidth: 64,
+      height: 44,
+      justifyContent: 'center',
+      paddingHorizontal: 6,
+    },
+    topTitle: {
+      flex: 1,
+      textAlign: 'center',
+      fontSize: 16.5,
+      fontWeight: '700',
+      color: colors.textPrimary,
+      letterSpacing: -0.2,
+    },
+    cancelText: {
+      fontSize: 15.5,
+      fontWeight: '500',
+      color: colors.textSecondary,
+    },
+    saveText: {
+      fontSize: 15.5,
+      fontWeight: '700',
+      color: colors.accentPrimary,
+      textAlign: 'right',
+    },
+    saveTextDisabled: {
+      opacity: 0.4,
+    },
+    kav: {
+      flex: 1,
+    },
+    scrollView: {
+      flex: 1,
+    },
+    scrollContent: {
+      flexGrow: 1,
+    },
+    errorBanner: {
+      marginHorizontal: spacing.lg,
+      marginTop: spacing.md,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 10,
+      borderRadius: radius.md,
+      backgroundColor: colors.tintError10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    errorBannerText: {
+      flex: 1,
+      fontSize: 13,
+      fontWeight: '500',
+      color: colors.colorErrorText,
+      lineHeight: 18,
+    },
+    avatarHero: {
+      alignItems: 'center',
+      paddingTop: spacing.xl,
+      paddingBottom: spacing.sm,
+    },
+    avatarTouchable: {
+      position: 'relative',
+    },
+    avatarRing: {
+      padding: 3,
+      borderRadius: radius.full,
+      backgroundColor: colors.bgSurface,
+    },
+    avatarLoadingOverlay: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: radius.full,
+      backgroundColor: colors.bgOverlay,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    cameraBadge: {
+      position: 'absolute',
+      right: 2,
+      bottom: 2,
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      backgroundColor: colors.accentFill,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 2.5,
+      borderColor: colors.bgBase,
+    },
+    changePhotoBtn: {
+      marginTop: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
+      borderRadius: radius.sm,
+    },
+    changePhotoText: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: colors.accentPrimary,
+    },
+    firstSection: {
+      marginTop: spacing.md,
+    },
+    inlineField: {
+      paddingHorizontal: spacing.lg,
+      paddingVertical: 12,
+    },
+    inlineLabelRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 2,
+    },
+    inlineLabel: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.textMuted,
+      marginBottom: 2,
+    },
+    charCounter: {
+      fontSize: 11.5,
+      color: colors.textMuted,
+    },
+    inlineInput: {
+      fontSize: 15.5,
+      color: colors.textPrimary,
+      paddingVertical: 2,
+      lineHeight: 21,
+    },
+    bioInput: {
+      minHeight: 54,
+    },
+    hairlineFlush: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.borderSubtle,
+      marginLeft: spacing.lg,
+    },
+    hairlineIndented: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.borderSubtle,
+      marginLeft: 62,
+    },
+    inlineIconRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 11,
+      minHeight: 52,
+    },
+    squircleIcon: {
+      width: 34,
+      height: 34,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    inlineRowInput: {
+      flex: 1,
+      fontSize: 15,
+      color: colors.textPrimary,
+      paddingVertical: 4,
+    },
+    switchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 14,
+    },
+    switchBody: {
+      flex: 1,
+    },
+    switchTitle: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: colors.textPrimary,
+      marginBottom: 2,
+    },
+    switchSubtitle: {
+      fontSize: 12.5,
+      color: colors.textSecondary,
+      lineHeight: 17,
+    },
+    segmentedWrap: {
+      padding: spacing.md,
+    },
+    segmentedTrack: {
+      flexDirection: 'row',
+      backgroundColor: colors.bgInput,
+      padding: 4,
+      borderRadius: radius.md,
+      gap: 4,
+    },
+    segmentedOption: {
+      flex: 1,
+      paddingVertical: 9,
+      paddingHorizontal: spacing.sm,
+      borderRadius: 9,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    segmentedOptionActive: {
+      backgroundColor: colors.bgSurface,
+    },
+    segmentedOptionText: {
+      fontSize: 13.5,
+      fontWeight: '600',
+      color: colors.textSecondary,
+    },
+    segmentedOptionTextActive: {
+      color: colors.accentPrimary,
+      fontWeight: '700',
+    },
+  });

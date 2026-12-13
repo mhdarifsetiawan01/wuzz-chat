@@ -55,7 +55,7 @@ Dokumen ini adalah acuan konteks utama untuk pengembangan aplikasi mobile (**Rea
   - Android 15 (API 35) & Android 16 (API 36+): KAV pada seluruh modal dialog wajib `behavior={Platform.OS === 'ios' ? 'padding' : 'height'}`.
   - Sticky header di layar obrolan wajib berada di luar KAV agar tidak terdorong naik saat keyboard muncul di Android lama.
 - **Standar Sistem Desain & Kontras Mobile**:
-  - Seluruh perancangan UI/UX wajib mematuhi token dan kaidah di [`mobile/DESIGN.md`](../../mobile/DESIGN.md).
+  - Seluruh perancangan UI/UX wajib mematuhi token dan kaidah di [`mobile/DESIGN.md`](../../mobile/DESIGN.md), termasuk **Pola Desain Kanonik Telegram Modern (Bagian 9)** untuk setiap layar baru maupun redesign: `ProfileHeroBackdrop` (hero atmosfer + top bar transparan), `GroupedSection`/`GroupedRow` berikon squircle vektor (`<Icon />`, **0 emoji mentah** di UI chrome), `QuickActionBar`/`QuickActionTile`, chip ringkas untuk tautan sosial (`instagram`, `youtube`, `linkedin`, `tiktok`), serta editor layar penuh bertingkat dengan input *borderless inline* dan header di luar `KeyboardAvoidingView`.
   - **Tema Terang/Gelap**: warna dari `useTheme()` / `useThemedStyles(makeStyles)`, bukan `colors` statis; aturan lengkap di `mobile/DESIGN.md` bagian 8.
   - **Kontras Teks Tombol (Anti White-on-White)**: Tombol berlatar terang (`variant="secondary"`) wajib menggunakan teks gelap `colors.textPrimary` (`#0f172a`), dilarang menggunakan teks putih.
   - **Sheet baru WAJIB memakai `BottomSheetModal`** (`avoidKeyboard` bila ada input), bukan `<Modal>` + KAV sendiri; KAV/`paddingBottom` manual di `<Modal animationType="slide">` terbukti meninggalkan celah ±48 dp di atas keyboard (12 Okt 2026). Detail dan jebakan: `mobile/DESIGN.md` bagian B.1.

@@ -350,3 +350,32 @@ Warna dan tipografi **mengikuti tema aktif**; jangan mengimpor palet statis ke k
 - Palet khusus: bubble `getBubblePalette(scheme)`, bubble terhapus `getDeletedBubblePalette(colors)`, FAB `makeFabStyle(colors)`. Kontras teks >= 4.5:1 di kedua tema dijaga tes `bubble-palette-contrast` dan `deleted-bubble-contrast`.
 - `AppErrorBoundary` berada di luar `ThemeProvider` sehingga memakai palet terang statis.
 
+---
+
+## 💬 9. Pola Desain Kanonik Telegram Modern (Profil, Pengaturan & Editor Layar Penuh)
+
+Mulai 13 Desember 2026, bahasa visual **Telegram Modern** menjadi pola acuan lintas layar mobile Wuzz Chat:
+
+1. **Hero Atmosfer Tanpa Kartu Kotak (`ProfileHeroBackdrop.tsx`)**:
+   - Latar atas layar profil/pengaturan menggunakan pendar radial lembut berbasis `react-native-svg` (`RadialGradient` dengan `useId()` agar tidak bentrok di stack navigasi) dan top bar transparan (`backgroundColor: 'transparent'`) tanpa garis batas berat.
+   - Avatar bulat (88–96dp) dikelilingi cincin `colors.bgSurface`, diikuti nama tampilan, `VerifiedBadge`, subjudul ringkas, dan pil status lembut bila relevan.
+2. **Ikon Squircle Vektor Konsisten (0 Emoji Mentah)**:
+   - Seluruh baris menu dan pengaturan **WAJIB** menggunakan `GroupedSection` + `GroupedRow` (`src/components/ui/GroupedList.tsx`) dengan ikon vektor `<Icon />` (`src/components/icons/registry.ts`) di dalam lencana squircle berwarna semantik (`tintAccent10`, `tintSuccess10`, `tintWarning10`, `tintPurple10`, `tintError10`, atau `bgInput`) dan *hairline divider* menjorok.
+   - Dilarang mencampur emoji mentah sebagai ikon menu pengaturan/profil.
+3. **Quick-Action Tiles & Social Chips**:
+   - Aksi utama profil ditempatkan sebagai `QuickActionBar` + `QuickActionTile` tepat di bawah hero (misal `Edit Profil`, `Bagikan`, `Privasi` untuk diri sendiri; `Pesan`, `Telepon`, `Teman`, `Bagikan` untuk kontak).
+   - Tautan sosial ditampilkan sebagai chip pil ringkas (`socialChip`) dalam satu kartu terkelompok, bukan deretan baris tinggi.
+4. **Editor Layar Penuh Bertingkat (`EditProfileModal.tsx`)**:
+   - Form profil/pengaturan panjang **tidak lagi** ditumpuk dalam satu bottom sheet berkotak.
+   - Gunakan modal layar penuh (`presentationStyle="fullScreen"`) dengan header `Batal | Judul | Simpan` berada **di luar** `KeyboardAvoidingView` (menjaga stabilitas Android 11–16+).
+   - Layar utama menampilkan field inti secara *borderless inline* di dalam `GroupedSection`, sementara detail opsional (*Info & Tautan Sosial*) dan kontrol kebijakan (*Privasi Interaksi*) dipisahkan sebagai sub-halaman yang mudah dijangkau dengan ringkasan dinamis (`src/utils/profileDraft.ts`).
+
+### Checklist Wajib Setiap Penambahan Halaman Baru / Redesign Mobile
+Setiap layar baru atau pembaruan tampilan di `mobile/` wajib memenuhi seluruh butir berikut sebelum dianggap selesai:
+- [ ] **Primitif seragam**: Memakai `GroupedSection`, `GroupedRow`, `QuickActionBar`, `QuickActionTile` (`src/components/ui/GroupedList.tsx`), `ProfileHeroBackdrop` (untuk layar hero/detail), dan `BottomSheetModal` (untuk sheet aksi ringkas).
+- [ ] **Zero emoji mentah di UI chrome**: Semua ikon menu, tombol header, dan platform sosial memakai `<Icon />` (`src/components/icons/registry.ts`), termasuk ikon brand khusus (`instagram`, `youtube`, `linkedin`, `tiktok`).
+- [ ] **Form bertingkat & ramah keyboard**: Form banyak field memakai modal layar penuh dengan header di luar `KeyboardAvoidingView` dan input *borderless inline*; hindari menjejali >5 kotak input sekaligus dalam satu bottom sheet.
+- [ ] **Dual-theme & kontras**: 100% warna dari `useTheme()`/`useThemedStyles(makeStyles)`, 0 raw hex, serta tombol primer/bahaya berteks putih memakai `accentFill`/`dangerFill`.
+- [ ] **Tidak ada menu dobel**: Setiap aksi utama memiliki satu titik masuk yang jelas (misal Edit & QR/Bagikan di top bar, bukan diulang di kartu dan baris pertama sekaligus).
+
+

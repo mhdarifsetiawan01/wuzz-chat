@@ -1,5 +1,18 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Redesign Profil, Pengaturan & Edit Profil Bergaya Telegram Modern (13 Des 2026, di `dev`, terbukti di HP)
+
+- **Pola Desain Kanonik Baru (`mobile/DESIGN.md` bagian 9, `.agents/AGENTS.md`, `docs/context/MOBILE.md`, `PROMPT.md`)**:
+  - `src/components/ui/ProfileHeroBackdrop.tsx` (baru): latar pendar radial halus berbasis `react-native-svg` (`RadialGradient` + `useId()`, 0 dependensi native baru, adaptif Light & Dark mode).
+  - `src/components/icons/registry.ts`: tambah ikon vektor `qr`, `key`, `contrast`, serta ikon khusus media sosial `instagram`, `youtube`, `linkedin`, dan `tiktok`.
+  - `src/utils/profileDraft.ts` (baru) + `scripts/test/profile-draft.test.js` (baru): helper murni untuk deteksi perubahan (*dirty check*), hitungan tautan sosial, ringkasan info tambahan & privasi, serta penyusun payload `PUT /api/users/profile` yang mempertahankan metadata tak dikenal.
+- **Redesign `EditProfileModal.tsx`**: dari bottom-sheet form panjang menjadi editor layar penuh bertingkat bergaya Telegram (`Batal | Edit Profil | Simpan` di luar `KeyboardAvoidingView`):
+  - Layar utama ringan: Foto Profil + badge kamera vektor, input inline *borderless* Nama Tampilan & Bio, `@username` (ketuk salin), serta pintu sub-halaman **Info & Tautan Sosial** dan **Privasi Interaksi**.
+  - Mendukung `initialSection?: 'main' | 'extra' | 'privacy'` agar pintasan Privasi di Pengaturan & Profil Diri Sendiri langsung membuka sub-halaman privasi tanpa duplikasi logika API.
+- **Redesign `UserProfileScreen.tsx`**: tambah `ProfileHeroBackdrop`, top bar transparan (`Edit` untuk diri sendiri / `QR` untuk kontak), 3 quick-action tiles pada profil diri sendiri (`Edit Profil`, `Bagikan`, `Privasi`), pil status `Akun Privat`, dan tautan sosial diubah menjadi chip pil ringkas (`socialChip`) berikon brand (`15dp` di squircle `24×24`).
+- **Redesign `SettingsScreen.tsx`**: ganti kartu profil berkotak & seluruh emoji mentah menjadi hero profil lega (ketuk untuk buka *Profil Saya*), tombol `QR` & `Edit` di top bar, seluruh baris menu diseragamkan ke `GroupedSection`/`GroupedRow` berikon squircle vektor, hapus menu dobel, tambah pintasan langsung **Privasi Interaksi**, dan tetap mempertahankan baris **Saldo Star**.
+- **Bukti (*terbukti*)**: `npx tsc --noEmit` (0 error), `npm run test:unit` (**49/49 berkas uji lulus**, termasuk `profile-draft.test.js` & `theme-palettes.test.js`), serta **terbukti** dipasang via ADB ke profil utama (`User 0`) Realme `RMX3506` (`app-arm64-v8a-release.apk`, tanpa bump versi) dan disetujui pengguna termasuk penyempurnaan ikon media sosial.
+
 ## Redesain UI/UX Mobile Bergaya Telegram & WhatsApp (13 Des 2026, di `dev`, siap build rilis `1.47.0`)
 
 - **Design System Bersama (`src/components/ui/GroupedList.tsx`)**: `GroupedSection`, `GroupedRow`, `QuickActionBar`, `QuickActionTile` bertema dinamis Dark & Light tanpa border berat dan dengan *hairline divider* ber-indent sejajar teks.

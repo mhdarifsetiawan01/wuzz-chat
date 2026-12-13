@@ -23,7 +23,7 @@ import { getUserProfile, getUserPublicKey, startDirectChat } from '../api/users'
 import { APP_LINK_CONFIG } from '../api/config';
 import { Avatar } from '../components/Avatar';
 import { VerifiedBadge } from '../components/VerifiedBadge';
-import { EditProfileModal } from '../components/EditProfileModal';
+import { EditProfileModal, EditProfileSection } from '../components/EditProfileModal';
 import { PrivateAccountNoticeModal } from '../components/PrivateAccountNoticeModal';
 import { ActionConfirmModal } from '../components/ActionConfirmModal';
 import { SafetyNumberModal } from '../components/SafetyNumberModal';
@@ -36,6 +36,7 @@ import { useConnection } from '../context/ConnectionContext';
 import { radius, shadows, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
 import { Icon } from '../components/Icon';
 import { GroupedRow, GroupedSection, QuickActionBar, QuickActionTile } from '../components/ui/GroupedList';
+import { ProfileHeroBackdrop } from '../components/ui/ProfileHeroBackdrop';
 import * as Clipboard from 'expo-clipboard';
 
 export interface UserProfileScreenProps {
@@ -73,6 +74,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   const [isStartingChat, setIsStartingChat] = useState<boolean>(false);
   const [isConnActionLoading, setIsConnActionLoading] = useState<boolean>(false);
   const [showEditModal, setShowEditModal] = useState<boolean>(false);
+  const [editModalSection, setEditModalSection] = useState<EditProfileSection>('main');
   const [showUnfriendConfirm, setShowUnfriendConfirm] = useState<boolean>(false);
   const [showBlockConfirm, setShowBlockConfirm] = useState<boolean>(false);
   const [showReport, setShowReport] = useState<boolean>(false);
@@ -578,7 +580,10 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      {/* Top Bar transparan ala Telegram/WhatsApp */}
+      {/* Latar atmosfer halus ala Telegram modern */}
+      <ProfileHeroBackdrop height={300} />
+
+      {/* Top Bar transparan ala Telegram modern */}
       <View style={styles.topBar}>
         <TouchableOpacity
           onPress={onBack}
@@ -590,19 +595,30 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
         >
           <Icon name="back" size={24} color={colors.textPrimary} />
         </TouchableOpacity>
-        <Text style={styles.topBarTitle} numberOfLines={1}>
-          Profil
-        </Text>
+        <View style={styles.topBarSpacer} />
         <View style={styles.topRightSlot}>
           {isSelf ? (
             <TouchableOpacity
-              onPress={() => setShowEditModal(true)}
-              style={styles.topIconBtn}
+              onPress={() => {
+                setEditModalSection('main');
+                setShowEditModal(true);
+              }}
+              style={styles.topTextBtn}
               activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityLabel="Edit Profil"
             >
-              <Icon name="edit" size={21} color={colors.textPrimary} />
+              <Text style={styles.topEditText}>Edit</Text>
+            </TouchableOpacity>
+          ) : user ? (
+            <TouchableOpacity
+              onPress={handleShareProfile}
+              style={styles.topIconBtn}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Bagikan Profil"
+            >
+              <Icon name="qr" size={20} color={colors.textPrimary} />
             </TouchableOpacity>
           ) : (
             <View style={styles.topIconBtn} />
@@ -646,12 +662,13 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
         >
           {/* Hero Identity Header (tanpa kotak border berat) */}
           <View style={styles.modernHero}>
-            <View style={styles.modernAvatarHalo}>
+            <View style={styles.modernAvatarRing}>
               <Avatar
                 name={user.display_name || user.username}
                 avatarUrl={user.avatar_url}
                 size={96}
                 shape="circle"
+                isOnline={isSelf}
               />
             </View>
 
@@ -670,26 +687,42 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
               <Text style={styles.modernSubtitle} numberOfLines={1}>
                 {role}
               </Text>
-            ) : isPrivate && !isSelf ? (
-              <Text style={styles.modernSubtitleMuted}>Akun Privat</Text>
-            ) : (
+            ) : !isPrivate || isSelf ? (
               <Text style={styles.modernSubtitleMuted}>@{user.username}</Text>
-            )}
+            ) : null}
+
+            {isPrivate && !isSelf ? (
+              <View style={styles.privateStatusPill}>
+                <Icon name="lock" size={13} color={colors.accentPrimary} />
+                <Text style={styles.privateStatusPillText}>Akun Privat</Text>
+              </View>
+            ) : null}
           </View>
 
-          {/* Baris 4 Quick-Action Tiles langsung di bawah nama */}
+          {/* Baris Quick-Action Tiles langsung di bawah nama */}
           {isSelf ? (
             <QuickActionBar style={styles.modernActionBar}>
               <QuickActionTile
+                icon="edit"
+                label="Edit Profil"
+                variant="primary"
+                onPress={() => {
+                  setEditModalSection('main');
+                  setShowEditModal(true);
+                }}
+              />
+              <QuickActionTile
                 icon="share"
                 label="Bagikan"
-                variant="primary"
                 onPress={handleShareProfile}
               />
               <QuickActionTile
-                icon="edit"
-                label="Edit Profil"
-                onPress={() => setShowEditModal(true)}
+                icon="lock"
+                label="Privasi"
+                onPress={() => {
+                  setEditModalSection('privacy');
+                  setShowEditModal(true);
+                }}
               />
             </QuickActionBar>
           ) : showFullActions ? (
@@ -752,7 +785,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
             </View>
           )}
 
-          {/* Kartu Info Akun (Inset Grouped, hairline dividers) */}
+          {/* Kartu Info Akun (Inset Grouped ala Telegram, nilai di atas & label halus di bawah) */}
           {infoItemsCount > 0 ? (
             <GroupedSection>
               {user.username ? (
@@ -763,7 +796,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                   valueColor={colors.accentPrimary}
                   rightElement={
                     !copiedUsername ? (
-                      <Icon name="copy" size={18} color={colors.textMuted} />
+                      <Icon name="copy" size={17} color={colors.accentPrimary} />
                     ) : undefined
                   }
                   showChevron={false}
@@ -778,7 +811,6 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
 
               {location ? (
                 <GroupedRow
-                  icon="mapPin"
                   title={location}
                   subtitle="Lokasi"
                   showChevron={false}
@@ -788,7 +820,6 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
 
               {website ? (
                 <GroupedRow
-                  icon="globe"
                   title={website}
                   subtitle="Website"
                   onPress={() => handleOpenLink(website)}
@@ -798,66 +829,79 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
             </GroupedSection>
           ) : null}
 
-          {/* Kartu Tautan Sosial (hanya bila ada) */}
+          {/* Kartu Tautan Sosial — Chip Ringkas Interaktif */}
           {hasSocialLinks ? (
             <GroupedSection title="TAUTAN SOSIAL">
-              {[
-                socialLinks.instagram
-                  ? {
-                      key: 'ig',
-                      icon: 'camera' as const,
-                      title: 'Instagram',
-                      subtitle: socialLinks.instagram,
-                      url: socialLinks.instagram.startsWith('http')
-                        ? socialLinks.instagram
-                        : `https://instagram.com/${socialLinks.instagram.replace(/^@/, '')}`,
-                    }
-                  : null,
-                socialLinks.youtube
-                  ? {
-                      key: 'yt',
-                      icon: 'play' as const,
-                      title: 'YouTube',
-                      subtitle: socialLinks.youtube,
-                      url: socialLinks.youtube.startsWith('http')
-                        ? socialLinks.youtube
-                        : `https://youtube.com/@${socialLinks.youtube.replace(/^@/, '')}`,
-                    }
-                  : null,
-                socialLinks.linkedin
-                  ? {
-                      key: 'li',
-                      icon: 'briefcase' as const,
-                      title: 'LinkedIn',
-                      subtitle: socialLinks.linkedin,
-                      url: socialLinks.linkedin.startsWith('http')
-                        ? socialLinks.linkedin
-                        : `https://linkedin.com/in/${socialLinks.linkedin}`,
-                    }
-                  : null,
-                socialLinks.tiktok
-                  ? {
-                      key: 'tt',
-                      icon: 'music' as const,
-                      title: 'TikTok',
-                      subtitle: socialLinks.tiktok,
-                      url: socialLinks.tiktok.startsWith('http')
-                        ? socialLinks.tiktok
-                        : `https://tiktok.com/@${socialLinks.tiktok.replace(/^@/, '')}`,
-                    }
-                  : null,
-              ]
-                .filter((x): x is NonNullable<typeof x> => Boolean(x))
-                .map((s, idx, arr) => (
-                  <GroupedRow
-                    key={s.key}
-                    icon={s.icon}
-                    title={s.title}
-                    subtitle={s.subtitle}
-                    onPress={() => handleOpenLink(s.url)}
-                    isLast={idx === arr.length - 1}
-                  />
-                ))}
+              <View style={styles.socialChipsWrap}>
+                {[
+                  socialLinks.instagram
+                    ? {
+                        key: 'ig',
+                        icon: 'instagram' as const,
+                        iconColor: colors.colorPurple,
+                        iconBg: colors.tintPurple10,
+                        label: socialLinks.instagram,
+                        url: socialLinks.instagram.startsWith('http')
+                          ? socialLinks.instagram
+                          : `https://instagram.com/${socialLinks.instagram.replace(/^@/, '')}`,
+                      }
+                    : null,
+                  socialLinks.youtube
+                    ? {
+                        key: 'yt',
+                        icon: 'youtube' as const,
+                        iconColor: colors.colorErrorText,
+                        iconBg: colors.tintError10,
+                        label: socialLinks.youtube,
+                        url: socialLinks.youtube.startsWith('http')
+                          ? socialLinks.youtube
+                          : `https://youtube.com/@${socialLinks.youtube.replace(/^@/, '')}`,
+                      }
+                    : null,
+                  socialLinks.linkedin
+                    ? {
+                        key: 'li',
+                        icon: 'linkedin' as const,
+                        iconColor: colors.accentPrimary,
+                        iconBg: colors.tintAccent10,
+                        label: socialLinks.linkedin,
+                        url: socialLinks.linkedin.startsWith('http')
+                          ? socialLinks.linkedin
+                          : `https://linkedin.com/in/${socialLinks.linkedin}`,
+                      }
+                    : null,
+                  socialLinks.tiktok
+                    ? {
+                        key: 'tt',
+                        icon: 'tiktok' as const,
+                        iconColor: colors.textPrimary,
+                        iconBg: colors.bgSurface,
+                        label: socialLinks.tiktok,
+                        url: socialLinks.tiktok.startsWith('http')
+                          ? socialLinks.tiktok
+                          : `https://tiktok.com/@${socialLinks.tiktok.replace(/^@/, '')}`,
+                      }
+                    : null,
+                ]
+                  .filter((x): x is NonNullable<typeof x> => Boolean(x))
+                  .map((s) => (
+                    <TouchableOpacity
+                      key={s.key}
+                      style={styles.socialChip}
+                      onPress={() => handleOpenLink(s.url)}
+                      activeOpacity={0.75}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Buka ${s.label}`}
+                    >
+                      <View style={[styles.socialChipIcon, { backgroundColor: s.iconBg }]}>
+                        <Icon name={s.icon} size={15} color={s.iconColor} />
+                      </View>
+                      <Text style={styles.socialChipText} numberOfLines={1}>
+                        {s.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+              </View>
             </GroupedSection>
           ) : null}
 
@@ -932,6 +976,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
         <EditProfileModal
           visible={showEditModal}
           onClose={() => setShowEditModal(false)}
+          initialSection={editModalSection}
           currentDisplayName={currentUser.display_name}
           currentUsername={currentUser.username}
           currentAvatarUrl={currentUser.avatar_url}
@@ -1103,7 +1148,7 @@ const makeStyles = (colors: ColorTokens) => {
     borderRadius: radius.full,
   },
   retryButtonText: {
-    color: '#FFFFFF',
+    color: colors.textOnAccent,
     fontSize: 15,
     fontWeight: '600',
   },
@@ -1479,11 +1524,14 @@ const makeStyles = (colors: ColorTokens) => {
     color: colors.textOnAccent,
   },
   topBar: {
-    height: 52,
+    height: 48,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.sm,
-    backgroundColor: colors.bgBase,
+    backgroundColor: 'transparent',
+  },
+  topBarSpacer: {
+    flex: 1,
   },
   topIconBtn: {
     width: 44,
@@ -1491,6 +1539,18 @@ const makeStyles = (colors: ColorTokens) => {
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  topTextBtn: {
+    minWidth: 52,
+    height: 44,
+    paddingHorizontal: spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topEditText: {
+    fontSize: 15.5,
+    fontWeight: '700',
+    color: colors.accentPrimary,
   },
   topBarTitle: {
     flex: 1,
@@ -1504,18 +1564,18 @@ const makeStyles = (colors: ColorTokens) => {
     alignItems: 'center',
   },
   modernScrollContent: {
-    paddingTop: spacing.xs,
+    paddingTop: 2,
   },
   modernHero: {
     alignItems: 'center',
     paddingHorizontal: spacing.xl,
-    paddingTop: spacing.sm,
+    paddingTop: spacing.xs,
     paddingBottom: spacing.lg,
   },
-  modernAvatarHalo: {
-    padding: 6,
-    borderRadius: 60,
-    backgroundColor: colors.tintAccent10,
+  modernAvatarRing: {
+    padding: 3,
+    borderRadius: radius.full,
+    backgroundColor: colors.bgSurface,
     marginBottom: 14,
   },
   modernDisplayName: {
@@ -1527,14 +1587,29 @@ const makeStyles = (colors: ColorTokens) => {
   },
   modernSubtitle: {
     fontSize: 14,
-    fontWeight: '600',
-    color: colors.accentPrimary,
+    fontWeight: '500',
+    color: colors.textSecondary,
     marginTop: 4,
   },
   modernSubtitleMuted: {
     fontSize: 13.5,
     color: colors.textSecondary,
     marginTop: 4,
+  },
+  privateStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+    backgroundColor: colors.tintAccent10,
+  },
+  privateStatusPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.accentPrimary,
   },
   modernActionBar: {
     marginBottom: spacing.xs,
@@ -1556,7 +1631,37 @@ const makeStyles = (colors: ColorTokens) => {
     flex: 1,
     fontSize: 12.5,
     lineHeight: 18,
-    color: colors.textSecondary,
+    color: colors.colorInfoText,
+  },
+  socialChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  socialChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: radius.full,
+    backgroundColor: colors.bgInput,
+    maxWidth: '100%',
+  },
+  socialChipIcon: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  socialChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textPrimary,
+    flexShrink: 1,
   },
 });
 };

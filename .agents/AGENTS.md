@@ -336,6 +336,33 @@ Format standar: `<type>(<optional scope>): <description>`
 
 ---
 
+## 📱 Mandatory Mobile Canonical Design Pattern Rule — Telegram Modern (MANDATORY)
+
+**Setiap penambahan halaman baru, modal, form, maupun redesain UI di aplikasi mobile (`mobile/`) WAJIB mengikuti bahasa visual kanonik *Telegram Modern* yang ditetapkan di [`mobile/DESIGN.md`](../mobile/DESIGN.md) Bagian 9 agar seluruh aplikasi terasa seragam seperti aplikasi chat modern (tidak kaku/berkotak seperti form web).**
+
+### Aturan konkret & Checklist Wajib Layar Baru Mobile:
+
+1. **Kanvas & Inset Grouped Lists (Anti Kotak-dalam-Kotak)**:
+   - Seluruh layar menu, profil, pengaturan, detail entitas, dan daftar pilihan **WAJIB** memakai kanvas `colors.bgBase` dengan kelompok kartu `GroupedSection` + `GroupedRow` (`mobile/src/components/ui/GroupedList.tsx`) tanpa border luar keras dan dengan *hairline divider* ber-indent sejajar teks.
+   - **DILARANG** membuat komponen menu/section lokal baru yang menduplikasi `GroupedSection`/`GroupedRow`.
+
+2. **Hero Atmosfer & Top Bar Mengambang (`ProfileHeroBackdrop`)**:
+   - Layar identitas/detail (Profil, Pengaturan, Info Grup, dll.) menggunakan latar pendar halus `ProfileHeroBackdrop` (`mobile/src/components/ui/ProfileHeroBackdrop.tsx`, berbasis `react-native-svg` + `useId()`), top bar transparan (`backgroundColor: 'transparent'`), avatar bulat di tengah, dan `QuickActionBar`/`QuickActionTile` tepat di bawah hero.
+
+3. **Ikon Squircle Vektor Konsisten (0 Emoji Mentah di UI Chrome)**:
+   - Seluruh ikon baris menu, tombol header, badge aksi, dan tautan media sosial **WAJIB** menggunakan komponen vektor `<Icon />` (`mobile/src/components/icons/registry.ts`) di dalam lencana squircle berwarna semantik (`tintAccent10`, `tintSuccess10`, `tintWarning10`, `tintPurple10`, `tintError10`, atau `bgInput`).
+   - **DILARANG** menggunakan emoji mentah (`✏️`, `↗️`, `🔐`, `💾`, `⚙️`, dll.) sebagai ikon menu atau tombol UI. Jika ikon belum tersedia (termasuk ikon brand seperti `instagram`, `youtube`, `linkedin`, `tiktok`), tambahkan definisi SVG 24×24 ke `registry.ts`.
+
+4. **Form / Editor Bertingkat (Anti Form Panjang dalam Satu Modal Sempit)**:
+   - Editor dengan beberapa field (seperti `EditProfileModal`) **WAJIB** memakai pola layar penuh (`presentationStyle="fullScreen"`) dengan header `Batal | Judul | Simpan` berada **di luar** `KeyboardAvoidingView` (aman untuk Android 11–16+).
+   - Input inti menggunakan gaya *borderless inline* di dalam `GroupedSection` (bukan kotak input bertumpuk dengan border tebal). Field opsional atau kebijakan terpisah dikelompokkan ke sub-halaman yang mudah dijangkau dengan ringkasan dinamis.
+   - Sheet konfirmasi / pilihan singkat tetap wajib memakai `BottomSheetModal` (flush bottom, tanpa floating gap).
+
+5. **100% Token Tema Dinamis (Light & Dark Mode)**:
+   - Seluruh warna wajib berasal dari `useTheme()` / `useThemedStyles(makeStyles)` (`colors.ts` & `darkColors.ts`). **DILARANG** raw hex code dan wajib lulus kontras WCAG (`scripts/test/theme-palettes.test.js`).
+
+---
+
 ## ⚡ Token Efficiency & Context Window Optimization Rule (MANDATORY)
 
 **AI WAJIB menerapkan prinsip efisiensi token dan optimalisasi context window pada setiap operasi baca-tulis file dan perintah terminal.**
