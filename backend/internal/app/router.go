@@ -345,6 +345,10 @@ func (a *Application) setupRouter() http.Handler {
 		groupPaidEditRoute := api.UserRateLimitMsg(groupPaidEditLimiter, "Terlalu banyak perubahan pengaturan grup berbayar, coba lagi nanti.", 300)(http.HandlerFunc(a.GroupHandler.RouteGroupRequest))
 		groupDefaultRoute := http.HandlerFunc(a.GroupHandler.RouteGroupRequest)
 		mux.HandleFunc("/api/groups/", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			if a.LiveHandler != nil && (strings.HasSuffix(r.URL.Path, "/lives") || strings.HasSuffix(r.URL.Path, "/lives/active")) {
+				auth.RequireJWT()(http.HandlerFunc(a.LiveHandler.HandleGroupLives)).ServeHTTP(w, r)
+				return
+			}
 			next := http.Handler(groupDefaultRoute)
 			if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/purchase") || strings.HasSuffix(r.URL.Path, "/join-request")) {
 				next = groupPurchaseRoute
@@ -534,6 +538,25 @@ func (a *Application) setupRouter() http.Handler {
 			}
 			auth.RequireJWT()(handler).ServeHTTP(w, r)
 		}))
+	}
+
+	// =========================================================================
+	// 9D. EXCLUSIVE GROUP LIVE STREAMING V1 (fail-closed bawaan via live_settings)
+	// =========================================================================
+	if a.LiveHandler != nil {
+		liveActionLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(60, time.Minute), "Terlalu banyak permintaan live streaming, coba lagi sebentar.", 60)
+		liveAdminLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(60, time.Minute), "Terlalu banyak permintaan admin live, coba lagi sebentar.", 60)
+		mux.HandleFunc("/api/live/config", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(http.HandlerFunc(a.LiveHandler.HandleConfig)).ServeHTTP(w, r)
+		}))
+		mux.HandleFunc("/api/lives/", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(liveActionLimit(http.HandlerFunc(a.LiveHandler.HandleLiveAction))).ServeHTTP(w, r)
+		}))
+		mux.HandleFunc("/api/admin/live/", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(liveAdminLimit(http.HandlerFunc(a.LiveHandler.HandleAdmin))).ServeHTTP(w, r)
+		}))
+		// Webhook LiveKit: tanpa RequireJWT pengguna, diverifikasi kriptografi JWT SHA-256 dengan LIVEKIT_API_SECRET.
+		mux.HandleFunc("/api/webhooks/livekit", a.LiveHandler.HandleLiveKitWebhook)
 	}
 
 	// =========================================================================

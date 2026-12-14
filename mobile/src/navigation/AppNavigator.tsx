@@ -25,6 +25,8 @@ import {
   GameScreen,
   InviteScreen,
   StarsScreen,
+  LiveRoomScreen,
+  LiveManagementScreen,
 } from '../screens';
 import { MainTabNavigator } from './MainTabNavigator';
 import { useTheme } from '../theme';
@@ -112,6 +114,9 @@ export const AppNavigator: React.FC = () => {
                 parentGroupConversation: route.params.conversation,
               });
             }}
+            onOpenLiveRoom={() => navigation.navigate('LiveRoom')}
+            onOpenLiveManagement={() => navigation.navigate('LiveManagement')}
+            onOpenStarsWallet={() => navigation.navigate('Stars')}
           />
         )}
       </Stack.Screen>
@@ -212,6 +217,7 @@ export const AppNavigator: React.FC = () => {
             onOpenUserProfile={(memberUserId) => {
               navigation.navigate('UserProfile', { userId: memberUserId });
             }}
+            onOpenLiveManagement={() => navigation.navigate('LiveManagement')}
           />
         )}
       </Stack.Screen>
@@ -327,6 +333,39 @@ export const AppNavigator: React.FC = () => {
         }}
       >
         {({ navigation }) => <StarsScreen onBack={() => navigation.goBack()} />}
+      </Stack.Screen>
+
+      {/* 12. Ruang Exclusive Group Live Streaming */}
+      <Stack.Screen
+        name="LiveRoom"
+        options={{
+          animation: 'slide_from_bottom',
+          gestureEnabled: false,
+        }}
+      >
+        {({ navigation }) => (
+          <LiveRoomScreen
+            onClose={() => navigation.goBack()}
+            onOpenStarsWallet={() => navigation.navigate('Stars')}
+          />
+        )}
+      </Stack.Screen>
+
+      {/* 13. Dashboard Manajemen Live Streaming (Telegram Modern) */}
+      <Stack.Screen
+        name="LiveManagement"
+        options={{
+          animation: 'slide_from_right',
+          gestureEnabled: true,
+        }}
+      >
+        {({ navigation }) => (
+          <LiveManagementScreen
+            onBack={() => navigation.goBack()}
+            onOpenLiveRoom={() => navigation.navigate('LiveRoom')}
+            onOpenStarsWallet={() => navigation.navigate('Stars')}
+          />
+        )}
       </Stack.Screen>
 
       {/* Future modular screens can simply be appended here */}

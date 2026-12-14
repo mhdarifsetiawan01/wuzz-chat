@@ -61,6 +61,7 @@ import { useLinkGoogle } from '../hooks/useLinkGoogle';
 import { useReplaceGoogle } from '../hooks/useReplaceGoogle';
 import { formatDeadlineDate, getLinkDeadlineState } from '../utils/googleLinkDeadline';
 import { formatStars, starsApi } from '../api/stars';
+import { useLive } from '../context/LiveContext';
 
 const THEME_MODE_LABEL: Record<ThemeMode, string> = {
   light: 'Terang',
@@ -84,6 +85,7 @@ export const SettingsScreen: React.FC = () => {
     new Date()
   );
   const { friends, pendingCount } = useConnection();
+  const { liveEnabled } = useLive();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   // Saldo Star (V2 Tahap 2a): baris hanya tampil bila server menjawab (sakelar STARS_ENABLED menyala).
@@ -353,6 +355,16 @@ export const SettingsScreen: React.FC = () => {
               value={formatStars(starBalance)}
               valueColor={colors.accentPrimary}
               onPress={() => navigation.navigate('Stars')}
+            />
+          ) : null}
+          {liveEnabled ? (
+            <GroupedRow
+              icon="video"
+              iconColor={colors.accentPrimary}
+              iconBg={colors.tintAccent10}
+              title="Manajemen Live Streaming"
+              subtitle="Sesi aktif, jeda, slot & laporan per Host"
+              onPress={() => navigation.navigate('LiveManagement')}
             />
           ) : null}
           <GroupedRow

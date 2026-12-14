@@ -208,6 +208,8 @@ func (c *Client) handleMessage(msg Message) {
 		c.onReaction(msg)
 	case TypeCallOffer, TypeCallAnswer, TypeIceCandidate, TypeCallReject, TypeCallEnd, TypeCallBusy:
 		c.onCallSignaling(msg)
+	case TypeLiveChatMessage:
+		c.onLiveChatMessage(msg)
 	case TypeLeave:
 		c.conn.Close()
 	default:

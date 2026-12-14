@@ -21,6 +21,7 @@ import {
   DeviceProvider,
   FeedProvider,
   ConnectionProvider,
+  LiveProvider,
   MessageProvider,
   useAuth,
   useCall,
@@ -589,11 +590,13 @@ export default function App() {
             <ConversationProvider>
               <MessageProvider>
                 <CallProvider>
-                  <FeedProvider>
-                    <ConnectionProvider>
-                      <AppContent />
-                    </ConnectionProvider>
-                  </FeedProvider>
+                  <LiveProvider>
+                    <FeedProvider>
+                      <ConnectionProvider>
+                        <AppContent />
+                      </ConnectionProvider>
+                    </FeedProvider>
+                  </LiveProvider>
                 </CallProvider>
               </MessageProvider>
             </ConversationProvider>

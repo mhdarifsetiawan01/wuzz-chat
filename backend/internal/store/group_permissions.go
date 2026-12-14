@@ -28,6 +28,7 @@ type AdminPermissions struct {
 	CreateForum         bool `json:"create_forum"`
 	PinMessages         bool `json:"pin_messages"`
 	SellPaidMedia       bool `json:"sell_paid_media"`
+	StartLive           bool `json:"start_live"`
 }
 
 // GroupPermissions adalah kebijakan izin lengkap untuk satu grup induk (grp_).
@@ -72,6 +73,7 @@ func DefaultAdminPermissions() AdminPermissions {
 		CreateForum:         true,
 		PinMessages:         true,
 		SellPaidMedia:       false,
+		StartLive:           false,
 	}
 }
 
@@ -85,6 +87,7 @@ func AllAdminPermissions() AdminPermissions {
 		CreateForum:         true,
 		PinMessages:         true,
 		SellPaidMedia:       true,
+		StartLive:           true,
 	}
 }
 

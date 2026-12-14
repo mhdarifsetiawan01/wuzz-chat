@@ -100,6 +100,22 @@ type Hub struct {
 
 	// suspensionGate sama seperti accessGate tetapi untuk akun yang ditangguhkan moderator (nil = tidak ada penangguhan).
 	suspensionGate func(userID string) bool
+
+	// liveChatValidator memvalidasi pesan live_chat_message ephemeral (membership, mute/kick, tiket, rate-limit).
+	liveChatValidator LiveChatValidator
+}
+
+// SetLiveChatValidator memasang validator untuk pesan live chat ephemeral (TypeLiveChatMessage).
+func (h *Hub) SetLiveChatValidator(fn LiveChatValidator) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.liveChatValidator = fn
+}
+
+func (h *Hub) getLiveChatValidator() LiveChatValidator {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.liveChatValidator
 }
 
 // SetSuspensionGate memasang pemeriksa penangguhan: true berarti akun ditangguhkan moderator dan koneksinya diputus.

@@ -52,6 +52,8 @@ tags:
     description: Daily logic-grid puzzle with streaks, friends/group/public leaderboards, reminders and staff moderation of the public board
   - name: Connections
     description: Friends, friend requests and blocking
+  - name: Live Streaming
+    description: Exclusive Group Live Streaming (V1) — private group broadcasts, stage guests, Star tickets/gifts, paused slots, Creator dashboard & admin controls
 
 paths:
   # =========================================================================
@@ -4600,6 +4602,493 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GameError'
+
+  # =========================================================================
+  # 11B. EXCLUSIVE GROUP LIVE STREAMING (V1 — fail-closed via live_settings)
+  # =========================================================================
+  /api/live/config:
+    get:
+      tags:
+        - Live Streaming
+      summary: Public Live Streaming config & active dynamic Gift catalog
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Dynamic limits, feature flags, video profile, and active Gift catalog
+
+  /api/groups/{groupId}/lives:
+    post:
+      tags:
+        - Live Streaming
+      summary: Start a new Exclusive Group Live session (Creator or Admin with start_live permission)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: groupId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title:
+                  type: string
+                  maxLength: 120
+                is_paid:
+                  type: boolean
+                ticket_price_stars:
+                  type: integer
+      responses:
+        '201':
+          description: Live session created with media provider token and video profile
+        '403':
+          description: Feature disabled or caller lacks permission
+        '409':
+          description: Group already busy or Creator paused slot quota reached
+
+  /api/groups/{groupId}/lives/active:
+    get:
+      tags:
+        - Live Streaming
+      summary: Get active or paused Live session for a parent group (members only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: groupId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Active/paused session info (or null)
+
+  /api/lives/{liveId}/join:
+    post:
+      tags:
+        - Live Streaming
+      summary: Issue short-lived LiveKit viewer/stage token (fail-closed membership, ban, ticket & viewer cap)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: liveId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Token and video profile issued
+        '402':
+          description: Paid Live ticket required
+        '403':
+          description: Non-member or kicked from session
+        '409':
+          description: Session paused/ended or viewer limit reached
+
+  /api/lives/{liveId}/pause:
+    post:
+      tags:
+        - Live Streaming
+      summary: Pause Live session (ended_at remains NULL, deletes media room for 0% server cost)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: liveId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Session paused
+
+  /api/lives/{liveId}/resume:
+    post:
+      tags:
+        - Live Streaming
+      summary: Resume paused Live session without re-charging existing ticket holders
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: liveId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Session resumed with fresh Host media token
+
+  /api/lives/{liveId}/end:
+    post:
+      tags:
+        - Live Streaming
+      summary: Permanently end Live session (sets ended_at, deletes media room, posts recap card)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: liveId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Session ended permanently
+
+  /api/lives/{liveId}/ticket:
+    post:
+      tags:
+        - Live Streaming
+      summary: Purchase one-time Star ticket for an active Paid Live session (Idempotency-Key required)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: liveId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Ticket purchased (or idempotent replay)
+        '402':
+          description: Insufficient Star balance or unpaid Star debt
+        '409':
+          description: Session is not live (paused or ended)
+
+  /api/lives/{liveId}/gifts:
+    post:
+      tags:
+        - Live Streaming
+      summary: Send a dynamic Star Gift during an active Live session (Idempotency-Key required)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: liveId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [gift_code]
+              properties:
+                gift_code:
+                  type: string
+                quantity:
+                  type: integer
+                  default: 1
+      responses:
+        '200':
+          description: Gift sent and live_gift_sent broadcast emitted
+        '402':
+          description: Insufficient Star balance, Star debt, or ticket required
+        '429':
+          description: Rate limit exceeded
+
+  /api/lives/{liveId}/stage:
+    get:
+      tags:
+        - Live Streaming
+      summary: List active stage requests, invitations, and on-stage guests
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: liveId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Stage participants list
+
+  /api/lives/{liveId}/stage/request:
+    post:
+      tags:
+        - Live Streaming
+      summary: Request to join stage as guest (15s cooldown)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: liveId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Stage request recorded
+        '429':
+          description: Cooldown active
+
+  /api/lives/{liveId}/stage/{userId}:
+    post:
+      tags:
+        - Live Streaming
+      summary: Manage stage participant (Host/Creator invite|approve|reject|remove|mute|unmute; invited viewer accept)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: liveId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [invite, approve, reject, remove, mute, unmute, accept]
+      responses:
+        '200':
+          description: Stage participant updated
+        '409':
+          description: Stage guest limit (max_stage_guests) reached
+
+  /api/lives/{liveId}/moderate/{userId}:
+    post:
+      tags:
+        - Live Streaming
+      summary: Moderate viewer in Live session (Host/Creator mute_chat|unmute_chat|kick)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: liveId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [mute_chat, unmute_chat, kick]
+      responses:
+        '200':
+          description: Moderation action applied
+
+  /api/lives/dashboard:
+    get:
+      tags:
+        - Live Streaming
+      summary: Creator/Host Live Management Dashboard with paused slot quota & per-Host/Admin breakdown
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [live, paused, ended]
+        - name: group_id
+          in: query
+          schema:
+            type: string
+        - name: host_user_id
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Dashboard summary, paused slot quota, sessions, and per-host breakdown
+
+  /api/lives/slots/purchase:
+    post:
+      tags:
+        - Live Streaming
+      summary: Purchase additional Creator paused-session slots with Stars (100% platform revenue, Idempotency-Key required)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                quantity:
+                  type: integer
+                  default: 1
+      responses:
+        '200':
+          description: Extra paused slots granted
+
+  /api/admin/live/settings:
+    get:
+      tags:
+        - Live Streaming
+      summary: Read dynamic Live Streaming settings & media provider status (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Current live_settings and provider readiness
+    put:
+      tags:
+        - Live Streaming
+      summary: Update dynamic Live Streaming settings without VPS restart (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Settings updated
+
+  /api/admin/live/gifts:
+    get:
+      tags:
+        - Live Streaming
+      summary: List all Live Gifts including soft-disabled items (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Full gift catalog
+    post:
+      tags:
+        - Live Streaming
+      summary: Create a new dynamic Live Gift item (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      responses:
+        '201':
+          description: Gift created
+
+  /api/admin/live/gifts/{giftId}:
+    put:
+      tags:
+        - Live Streaming
+      summary: Update a dynamic Live Gift item (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: giftId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Gift updated
+    delete:
+      tags:
+        - Live Streaming
+      summary: Soft-disable a Live Gift item while preserving historical records (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: giftId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Gift soft-disabled
+
+  /api/admin/live/sessions:
+    get:
+      tags:
+        - Live Streaming
+      summary: Monitor global Live Streaming sessions & summary statistics (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [live, paused, ended]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Global sessions list and summary
+
+  /api/admin/live/sessions/{liveId}/force-end:
+    post:
+      tags:
+        - Live Streaming
+      summary: Emergency force-end a Live session and terminate its media room (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: liveId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Session force-ended
+
+  /api/webhooks/livekit:
+    post:
+      tags:
+        - Live Streaming
+      summary: LiveKit media webhook (verified via HS256 JWT + SHA-256 body hash with LIVEKIT_API_SECRET)
+      responses:
+        '200':
+          description: Webhook processed
+        '401':
+          description: Invalid webhook signature
 
   # =========================================================================
   # 12. DOCUMENTATION ENDPOINTS

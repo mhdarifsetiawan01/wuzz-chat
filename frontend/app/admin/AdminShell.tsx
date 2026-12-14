@@ -117,6 +117,9 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           {role === 'wuzz_admin' && (
             <Link href="/admin/stars" className={pathname.startsWith('/admin/stars') ? 'is-active' : ''}>Star</Link>
           )}
+          {role === 'wuzz_admin' && (
+            <Link href="/admin/live" className={pathname.startsWith('/admin/live') ? 'is-active' : ''}>Live</Link>
+          )}
         </nav>
         <main className="adm-main">{children}</main>
       </div>

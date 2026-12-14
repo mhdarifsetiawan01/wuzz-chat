@@ -26,6 +26,7 @@ import (
 	"github.com/bms-del112/wuzz-chat/internal/group"
 	groupinfra "github.com/bms-del112/wuzz-chat/internal/group/infra"
 	groupworker "github.com/bms-del112/wuzz-chat/internal/group/worker"
+	"github.com/bms-del112/wuzz-chat/internal/live"
 	"github.com/bms-del112/wuzz-chat/internal/memory"
 	"github.com/bms-del112/wuzz-chat/internal/messaging"
 	messaginginfra "github.com/bms-del112/wuzz-chat/internal/messaging/infra"
@@ -102,6 +103,9 @@ type Application struct {
 	PlayBillingWorker *worker.PlayBillingWorker
 	// EscrowExpiryWorker: mengembalikan Star otomatis bila pengajuan gabung grup berbayar lewat masa tunggu.
 	EscrowExpiryWorker *worker.EscrowExpiryWorker
+	// LiveHandler & LiveWorker: Exclusive Group Live Streaming V1 (fail-closed bawaan lewat live_settings).
+	LiveHandler *api.LiveHandler
+	LiveWorker  *worker.LiveLifecycleWorker
 	// Notifier mengirim pemberitahuan laporan baru ke Telegram dll; nil bila tidak ada saluran aktif.
 	Notifier *notify.Dispatcher
 	// Suspension menolak akun yang ditangguhkan moderator; nil bila alat moderasi tidak aktif.
@@ -375,12 +379,49 @@ func New(cfg *config.Config) (*Application, error) {
 		if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
 			permStore := store.NewGroupPermissionStore(sqlStore.DB(), sqlStore.DriverName())
 			app.GroupHandler.SetPermissionStore(permStore)
+			// Exclusive Group Live Streaming V1 (fail-closed via live_settings.live_enabled=false).
+			liveStore := store.NewLiveStore(sqlStore.DB(), sqlStore.DriverName())
+			var lkURL, lkKey, lkSecret string
+			var liveInterval time.Duration
+			if cfg != nil {
+				lkURL, lkKey, lkSecret, liveInterval = cfg.LiveKitURL, cfg.LiveKitAPIKey, cfg.LiveKitAPISecret, cfg.LiveWorkerInterval
+			}
+			liveProvider := live.NewLiveKitProvider(lkURL, lkKey, lkSecret)
+			liveSvc := live.NewService(liveStore, groupStore, permStore, userStore, liveProvider)
+			liveSvc.SetEventHook(func(ev live.ServiceEvent) {
+				if app.Hub == nil || ev.Session == nil {
+					return
+				}
+				if ev.Payload != nil {
+					ws.BroadcastLivePayloadEvent(app.Hub, ev.Session.GroupID, ev.Session.TenantID, ws.MessageType(ev.Type), ev.Payload)
+					return
+				}
+				ws.BroadcastLiveSessionEvent(app.Hub, ws.MessageType(ev.Type), ev.Session, ev.Reason)
+				if ev.Type == live.EventLiveEnded {
+					recap := ws.BuildLiveRecapContent(ev.Session)
+					if recap != "" {
+						app.Hub.BroadcastGroupSystemEvent(ev.Session.GroupID, "live_recap", recap)
+					}
+				}
+			})
+			if app.Hub != nil {
+				app.Hub.SetLiveChatValidator(func(ctx context.Context, liveID, userID, tenantID, content string) (string, string, string, error) {
+					res, err := liveSvc.ValidateLiveChatMessage(ctx, liveID, userID, tenantID, content)
+					if err != nil {
+						return "", "", "", err
+					}
+					return res.GroupID, res.SenderName, res.Content, nil
+				})
+			}
+			app.LiveHandler = api.NewLiveHandler(liveSvc)
+			app.LiveWorker = worker.NewLiveLifecycleWorker(liveSvc, liveInterval)
 			inviteStore := store.NewInviteLinkStore(sqlStore.DB(), sqlStore.DriverName())
 			inviteSvc := group.NewInviteService(inviteStore, groupRepo)
 			app.GroupHandler.SetInviteService(inviteSvc)
 			// Star & grup berbayar: semua sakelar bawaan mati (STARS_ENABLED, PAID_GROUPS_ENABLED, STARS_TEST_GRANTS).
 			if cfg != nil && cfg.StarsEnabled {
 				starStore := store.NewStarStore(sqlStore.DB(), sqlStore.DriverName(), inviteStore)
+				liveSvc.SetStarStore(starStore)
 				if cfg.PaidGroupsEnabled {
 					inviteStore.SetStarStore(starStore)
 					groupSvc.SetPaidGroupChecker(starStore)
@@ -744,6 +785,7 @@ func (a *Application) Run() error {
 	a.EvidenceWorker.Start()
 	a.PlayBillingWorker.Start()
 	a.EscrowExpiryWorker.Start()
+	a.LiveWorker.Start()
 
 	// 2. Banner info server
 	log.Printf("🚀 Wuzz Chat backend berjalan di ws://localhost%s/ws", a.Server.Addr)
@@ -763,6 +805,7 @@ func (a *Application) Shutdown(ctx context.Context) error {
 	a.EvidenceWorker.Stop()
 	a.PlayBillingWorker.Stop()
 	a.EscrowExpiryWorker.Stop()
+	a.LiveWorker.Stop()
 	if a.AuthCleanupWorker != nil {
 		a.AuthCleanupWorker.Stop()
 	}

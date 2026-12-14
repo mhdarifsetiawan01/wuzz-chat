@@ -789,6 +789,111 @@ func (s *SQLMessageStore) autoMigrate() error {
 		`CREATE INDEX IF NOT EXISTS idx_game_board_audit_user ON game_board_audit(tenant_id, user_id, created_at);`,
 		// Hitungan forum aktif per pembuat (batas paket).
 		`CREATE INDEX IF NOT EXISTS idx_conv_created_by_status ON conversations(created_by, status);`,
+
+		// Exclusive Group Live Streaming V1 (aditif, fail-closed bawaan; lihat docs/plans/backlog/GROUP_LIVE_STREAMING.md).
+		`CREATE TABLE IF NOT EXISTS live_settings (
+			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
+			setting_key VARCHAR(64) NOT NULL,
+			setting_value TEXT NOT NULL,
+			updated_by VARCHAR(64) NOT NULL DEFAULT '',
+			updated_at TIMESTAMP NOT NULL,
+			PRIMARY KEY (tenant_id, setting_key)
+		);`,
+		`CREATE TABLE IF NOT EXISTS live_gifts (
+			id VARCHAR(64) PRIMARY KEY,
+			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
+			code VARCHAR(32) NOT NULL,
+			name VARCHAR(64) NOT NULL,
+			icon_key VARCHAR(64) NOT NULL,
+			asset_url TEXT NOT NULL DEFAULT '',
+			animation_tier VARCHAR(24) NOT NULL DEFAULT 'mini',
+			price_stars INTEGER NOT NULL CHECK (price_stars > 0),
+			sort_order INTEGER NOT NULL DEFAULT 0,
+			is_active BOOLEAN NOT NULL DEFAULT TRUE,
+			rules_json TEXT NOT NULL DEFAULT '{}',
+			created_at TIMESTAMP NOT NULL,
+			updated_at TIMESTAMP NOT NULL,
+			UNIQUE(tenant_id, code)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_live_gifts_active_sort ON live_gifts(tenant_id, is_active, sort_order);`,
+		`CREATE TABLE IF NOT EXISTS live_sessions (
+			id VARCHAR(64) PRIMARY KEY,
+			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
+			group_id VARCHAR(128) NOT NULL,
+			creator_id VARCHAR(64) NOT NULL,
+			host_user_id VARCHAR(64) NOT NULL,
+			title VARCHAR(120) NOT NULL,
+			status VARCHAR(16) NOT NULL DEFAULT 'live',
+			is_paid BOOLEAN NOT NULL DEFAULT FALSE,
+			ticket_price_stars INTEGER NOT NULL DEFAULT 0 CHECK (ticket_price_stars >= 0),
+			max_stage_guests INTEGER NOT NULL DEFAULT 3,
+			max_duration_seconds INTEGER NOT NULL DEFAULT 1800,
+			max_viewers INTEGER NOT NULL DEFAULT 20,
+			media_provider VARCHAR(32) NOT NULL DEFAULT 'livekit',
+			media_room_name VARCHAR(128) NOT NULL,
+			started_at TIMESTAMP NOT NULL,
+			resumed_at TIMESTAMP DEFAULT NULL,
+			paused_at TIMESTAMP DEFAULT NULL,
+			ended_at TIMESTAMP DEFAULT NULL,
+			end_reason VARCHAR(32) NOT NULL DEFAULT '',
+			active_duration_seconds INTEGER NOT NULL DEFAULT 0,
+			peak_viewers INTEGER NOT NULL DEFAULT 0,
+			current_viewers INTEGER NOT NULL DEFAULT 0,
+			total_tickets_sold INTEGER NOT NULL DEFAULT 0,
+			total_ticket_stars INTEGER NOT NULL DEFAULT 0,
+			total_gift_stars INTEGER NOT NULL DEFAULT 0,
+			metadata_json TEXT NOT NULL DEFAULT '{}'
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_live_sessions_group_status ON live_sessions(group_id, status);`,
+		`CREATE INDEX IF NOT EXISTS idx_live_sessions_creator_status ON live_sessions(creator_id, status);`,
+		`CREATE INDEX IF NOT EXISTS idx_live_sessions_host_started ON live_sessions(host_user_id, started_at DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_live_sessions_status_paused ON live_sessions(status, paused_at);`,
+		`CREATE TABLE IF NOT EXISTS live_session_tickets (
+			id VARCHAR(64) PRIMARY KEY,
+			live_id VARCHAR(64) NOT NULL,
+			user_id VARCHAR(64) NOT NULL,
+			price_stars INTEGER NOT NULL CHECK (price_stars >= 0),
+			star_ledger_id VARCHAR(64) NOT NULL,
+			created_at TIMESTAMP NOT NULL,
+			UNIQUE(live_id, user_id)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_live_tickets_user ON live_session_tickets(user_id, created_at DESC);`,
+		`CREATE TABLE IF NOT EXISTS live_session_gifts (
+			id VARCHAR(64) PRIMARY KEY,
+			live_id VARCHAR(64) NOT NULL,
+			sender_user_id VARCHAR(64) NOT NULL,
+			gift_id VARCHAR(64) NOT NULL,
+			gift_code VARCHAR(32) NOT NULL,
+			quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity > 0),
+			total_stars INTEGER NOT NULL CHECK (total_stars > 0),
+			star_ledger_id VARCHAR(64) NOT NULL,
+			created_at TIMESTAMP NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_live_session_gifts_live ON live_session_gifts(live_id, created_at DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_live_session_gifts_sender ON live_session_gifts(live_id, sender_user_id);`,
+		`CREATE TABLE IF NOT EXISTS live_stage_participants (
+			live_id VARCHAR(64) NOT NULL,
+			user_id VARCHAR(64) NOT NULL,
+			state VARCHAR(16) NOT NULL DEFAULT 'requested',
+			is_muted_by_host BOOLEAN NOT NULL DEFAULT FALSE,
+			updated_at TIMESTAMP NOT NULL,
+			PRIMARY KEY (live_id, user_id)
+		);`,
+		`CREATE TABLE IF NOT EXISTS live_creator_slots (
+			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
+			creator_id VARCHAR(64) NOT NULL,
+			extra_paused_slots INTEGER NOT NULL DEFAULT 0 CHECK (extra_paused_slots >= 0),
+			updated_at TIMESTAMP NOT NULL,
+			PRIMARY KEY (tenant_id, creator_id)
+		);`,
+		`CREATE TABLE IF NOT EXISTS live_session_bans (
+			live_id VARCHAR(64) NOT NULL,
+			user_id VARCHAR(64) NOT NULL,
+			ban_type VARCHAR(16) NOT NULL,
+			banned_by VARCHAR(64) NOT NULL DEFAULT '',
+			created_at TIMESTAMP NOT NULL,
+			PRIMARY KEY (live_id, user_id)
+		);`,
 	}
 
 	for _, query := range migrations {
@@ -1003,6 +1108,10 @@ func (s *SQLMessageStore) autoMigrate() error {
 	}
 	// Backfill sekali jalan: mitra aktif lama ditandai kyc_verified=true (tidak menimpa perubahan admin sesudahnya).
 	s.backfillStarCommerceOnce()
+	// Seed sekali jalan katalog Gift bawaan Live Streaming (tidak menimpa perubahan/penonaktifan admin sesudahnya).
+	if err := s.seedDefaultLiveGiftsOnce(); err != nil {
+		return fmt.Errorf("seeder live gifts gagal: %w", err)
+	}
 
 	log.Printf("🛠️ [Auto-Migration] Tabel 'users' (dengan tenant_id & is_verified), 'tenants', 'tenant_api_keys', 'conversations', 'conversation_members', dan 'messages' berhasil dipastikan ada!")
 	return nil

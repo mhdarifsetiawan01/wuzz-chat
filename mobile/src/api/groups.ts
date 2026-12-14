@@ -174,4 +174,42 @@ export const groupsApi = {
       { method: 'DELETE', signal }
     );
   },
+
+  /**
+   * GET /api/groups/{id}/permissions
+   * Loads group policy including default_admin_permissions (e.g. start_live).
+   */
+  async getGroupPermissions(groupId: string, signal?: AbortSignal): Promise<{
+    group_id: string;
+    default_admin_permissions?: {
+      change_info?: boolean;
+      delete_messages?: boolean;
+      ban_users?: boolean;
+      invite_users?: boolean;
+      pin_messages?: boolean;
+      manage_topics?: boolean;
+      manage_ai?: boolean;
+      promote_admins?: boolean;
+      start_live?: boolean;
+    };
+  }> {
+    return apiClient(`/api/groups/${encodeURIComponent(groupId)}/permissions`, {
+      method: 'GET',
+      signal,
+    });
+  },
+
+  /**
+   * PUT /api/groups/{id}/permissions
+   * Updates group policy (Creator only for default_admin_permissions).
+   */
+  async updateGroupPermissions(
+    groupId: string,
+    body: { default_admin_permissions?: Record<string, boolean> }
+  ): Promise<any> {
+    return apiClient(`/api/groups/${encodeURIComponent(groupId)}/permissions`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  },
 };

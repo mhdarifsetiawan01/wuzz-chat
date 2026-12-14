@@ -63,7 +63,7 @@ func requestChannel(r *http.Request) string {
 func (m *VersionMiddleware) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Lewatkan rute health check dan dokumentasi API
-		if r.URL.Path == "/health" || strings.HasPrefix(r.URL.Path, "/uploads/") || strings.HasPrefix(r.URL.Path, "/api/docs") || r.URL.Path == VersionInfoPath || r.URL.Path == "/api/openapi.yaml" {
+		if r.URL.Path == "/health" || strings.HasPrefix(r.URL.Path, "/uploads/") || strings.HasPrefix(r.URL.Path, "/api/docs") || strings.HasPrefix(r.URL.Path, "/api/webhooks/") || r.URL.Path == VersionInfoPath || r.URL.Path == "/api/openapi.yaml" {
 			next.ServeHTTP(w, r)
 			return
 		}

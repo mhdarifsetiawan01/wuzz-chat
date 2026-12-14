@@ -22,6 +22,12 @@ type Config struct {
 	STUNURLs          string
 	TURNCredentialTTL time.Duration
 
+	// Exclusive Group Live Streaming (Pluggable LiveKit Cloud / Self-Hosted VPS)
+	LiveKitURL         string
+	LiveKitAPIKey      string
+	LiveKitAPISecret   string
+	LiveWorkerInterval time.Duration
+
 	// Server & Network
 	Port               string
 	CORSAllowedOrigins string
@@ -144,6 +150,10 @@ func Load() (*Config, error) {
 		AuthRateLimitUser: getEnvInt("AUTH_RATE_LIMIT_USER", 15),
 
 		MemoryWorkerInterval:    getEnvDurationSeconds("MEMORY_WORKER_INTERVAL_SECONDS", 15*time.Second),
+		LiveKitURL:              strings.TrimSpace(os.Getenv("LIVEKIT_URL")),
+		LiveKitAPIKey:           strings.TrimSpace(os.Getenv("LIVEKIT_API_KEY")),
+		LiveKitAPISecret:        strings.TrimSpace(os.Getenv("LIVEKIT_API_SECRET")),
+		LiveWorkerInterval:      getEnvDurationSeconds("LIVE_WORKER_INTERVAL_SECONDS", 15*time.Second),
 		MemoryJobBatchSize:      getEnvInt("MEMORY_JOB_BATCH_SIZE", 5),
 		MemoryWorkerDisabled:    isFalseEnv(os.Getenv("MEMORY_WORKER_ENABLED")),
 		MemoryEnabledGroups:     strings.TrimSpace(os.Getenv("MEMORY_ENABLED_GROUPS")),

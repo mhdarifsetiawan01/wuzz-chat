@@ -480,6 +480,17 @@ class WebSocketClient {
   }
 
   /**
+   * Exclusive Group Live Streaming: Send ephemeral live chat message
+   */
+  public sendLiveChatMessage(liveId: string, content: string): boolean {
+    return this.send({
+      type: 'live_chat_message',
+      room: `live_room:${liveId}`,
+      content,
+    });
+  }
+
+  /**
    * Subscribe to specific event types (e.g. 'message', 'receipt', 'typing', 'system')
    */
   public on(eventType: string, listener: WebSocketEventListener): () => void {

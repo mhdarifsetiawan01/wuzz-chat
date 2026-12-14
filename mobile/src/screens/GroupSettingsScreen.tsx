@@ -32,6 +32,7 @@ import { InviteLinkSection } from '../components/InviteLinkSection';
 import { PaidGroupSection } from '../components/PaidGroupSection';
 import { GroupedRow, GroupedSection } from '../components/ui/GroupedList';
 import { useAuth } from '../context/AuthContext';
+import { useLive } from '../context/LiveContext';
 import { showAlert } from '../services/dialog';
 import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../theme';
 
@@ -41,17 +42,20 @@ export interface GroupSettingsScreenProps {
   groupId: string;
   onBack: () => void;
   onOpenUserProfile?: (userId: string) => void;
+  onOpenLiveManagement?: () => void;
 }
 
 export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
   groupId,
   onBack,
   onOpenUserProfile,
+  onOpenLiveManagement,
 }) => {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { user: currentUser } = useAuth();
+  const { liveEnabled } = useLive();
 
   const [group, setGroup] = useState<GroupDetails | null>(null);
   const [members, setMembers] = useState<GroupMember[]>([]);
@@ -69,6 +73,9 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
   const [showPaidSheet, setShowPaidSheet] = useState(false);
   const [showInviteSheet, setShowInviteSheet] = useState(false);
   const [inviteRefreshKey, setInviteRefreshKey] = useState(0);
+  const [adminStartLive, setAdminStartLive] = useState(false);
+  const [adminPermsMap, setAdminPermsMap] = useState<Record<string, boolean>>({});
+  const [savingLivePerm, setSavingLivePerm] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -78,13 +85,19 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
     abortRef.current = controller;
     if (showSpinner) setIsLoading(true);
     try {
-      const [detRes, memRes, paidRes, invRes] = await Promise.allSettled([
+      const [detRes, memRes, paidRes, invRes, permRes] = await Promise.allSettled([
         groupsApi.getGroupDetails(groupId, controller.signal),
         groupsApi.getGroupMembers(groupId, controller.signal),
         starsApi.getGroupPaid(groupId, controller.signal),
         invitesApi.getLink(groupId, controller.signal),
+        groupsApi.getGroupPermissions(groupId, controller.signal),
       ]);
       if (controller.signal.aborted) return;
+      if (permRes.status === 'fulfilled' && permRes.value?.default_admin_permissions) {
+        const dp = permRes.value.default_admin_permissions as Record<string, boolean>;
+        setAdminPermsMap(dp);
+        setAdminStartLive(Boolean(dp.start_live));
+      }
       if (detRes.status === 'fulfilled' && detRes.value) {
         const d = detRes.value;
         setGroup(d);
@@ -322,6 +335,60 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                   )}
                 </TouchableOpacity>
               </View>
+            ) : null}
+
+            {/* Seksi 1B: LIVE STREAMING (hanya saat live_enabled aktif) */}
+            {liveEnabled && isAdmin ? (
+              <GroupedSection
+                title="LIVE STREAMING GRUP"
+                footer="Seluruh pendapatan Star tiket & Gift dari Live grup masuk ke akun Creator pemilik grup."
+              >
+                {isCreator ? (
+                  <GroupedRow
+                    icon="video"
+                    iconColor={colors.accentPrimary}
+                    iconBg={colors.tintAccent10}
+                    title="Izinkan Admin Mulai Live"
+                    subtitle="Admin grup dapat menjadi Host Live Streaming"
+                    isLast={!onOpenLiveManagement}
+                    rightElement={
+                      <Switch
+                        value={adminStartLive}
+                        disabled={savingLivePerm}
+                        onValueChange={async (nextVal) => {
+                          setSavingLivePerm(true);
+                          setAdminStartLive(nextVal);
+                          try {
+                            const updated = { ...adminPermsMap, start_live: nextVal };
+                            await groupsApi.updateGroupPermissions(groupId, {
+                              default_admin_permissions: updated,
+                            });
+                            setAdminPermsMap(updated);
+                          } catch (err: any) {
+                            setAdminStartLive(!nextVal);
+                            showAlert('Gagal Menyimpan Izin', err?.message || 'Tidak dapat mengubah izin Live Admin.');
+                          } finally {
+                            setSavingLivePerm(false);
+                          }
+                        }}
+                        trackColor={{ false: colors.borderStrong, true: colors.accentPrimary }}
+                        thumbColor={colors.textOnAccent}
+                      />
+                    }
+                  />
+                ) : null}
+                {onOpenLiveManagement ? (
+                  <GroupedRow
+                    icon="star"
+                    iconColor={colors.colorWarning}
+                    iconBg={colors.tintWarning10}
+                    title="Dashboard Manajemen Live"
+                    subtitle="Kelola sesi aktif, jeda, kuota slot & laporan per Host"
+                    onPress={onOpenLiveManagement}
+                    isLast
+                  />
+                ) : null}
+              </GroupedSection>
             ) : null}
 
             {/* Seksi 2: ADMIN GRUP */}

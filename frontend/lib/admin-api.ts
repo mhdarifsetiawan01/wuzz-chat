@@ -4,6 +4,14 @@
 
 import type { AdminEntitlementRow, AdminEntitlementStatus, GrandfatherPreview } from './adminPlans'
 import type {
+  LiveAdminSession,
+  LiveAdminSessionsData,
+  LiveAdminSettingsPayload,
+  LiveGift,
+  LiveSessionStatus,
+  LiveSettings,
+} from './adminLive'
+import type {
   CreatorApplication,
   CreatorApplicationStatus,
   DisputedEarning,
@@ -514,5 +522,57 @@ export function decideCreatorApplication(id: string, approve: boolean, note: str
   return adminFetch<{ application: CreatorApplication }>(
     `/api/admin/stars/creator-applications/${encodeURIComponent(id)}/decide`,
     { method: 'POST', body: JSON.stringify({ approve, note }) },
+  )
+}
+
+// ── Exclusive Group Live Streaming (/api/admin/live/*, khusus wuzz_admin) ────
+
+export function getLiveAdminSettings() {
+  return adminFetch<LiveAdminSettingsPayload>('/api/admin/live/settings')
+}
+
+export function updateLiveAdminSettings(settings: LiveSettings) {
+  return adminFetch<{ settings: LiveSettings }>('/api/admin/live/settings', {
+    method: 'PUT',
+    body: JSON.stringify(settings),
+  })
+}
+
+export function listLiveAdminGifts() {
+  return adminFetch<{ gifts: LiveGift[] }>('/api/admin/live/gifts')
+}
+
+export function createLiveAdminGift(gift: Omit<LiveGift, 'id' | 'created_at' | 'updated_at'>) {
+  return adminFetch<{ gift: LiveGift }>('/api/admin/live/gifts', {
+    method: 'POST',
+    body: JSON.stringify(gift),
+  })
+}
+
+export function updateLiveAdminGift(giftId: string, gift: Omit<LiveGift, 'id' | 'created_at' | 'updated_at'>) {
+  return adminFetch<{ gift: LiveGift }>(`/api/admin/live/gifts/${encodeURIComponent(giftId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(gift),
+  })
+}
+
+export function disableLiveAdminGift(giftId: string) {
+  return adminFetch<{ gift: LiveGift }>(`/api/admin/live/gifts/${encodeURIComponent(giftId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function listLiveAdminSessions(status: '' | LiveSessionStatus = '', limit = 50) {
+  const qs = new URLSearchParams()
+  if (status) qs.set('status', status)
+  if (limit > 0) qs.set('limit', String(limit))
+  const q = qs.toString()
+  return adminFetch<LiveAdminSessionsData>(`/api/admin/live/sessions${q ? `?${q}` : ''}`)
+}
+
+export function forceEndLiveAdminSession(liveId: string) {
+  return adminFetch<{ session: LiveAdminSession }>(
+    `/api/admin/live/sessions/${encodeURIComponent(liveId)}/force-end`,
+    { method: 'POST' },
   )
 }

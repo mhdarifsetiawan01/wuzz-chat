@@ -1,0 +1,66 @@
+# Domain Specification: Exclusive Group Live Streaming (V1)
+
+> **Status:** `IMPLEMENTED (Fase 1–5 — tes saja; menunggu Fase 0 LiveKit Cloud & SDK spike sebelum rollout produksi)`  
+> **Diperbarui:** 14 Des 2026  
+> **Tenant Scope:** Eksklusif untuk tenant `'default'`.  
+> **Rujukan Desain:** [`docs/plans/backlog/GROUP_LIVE_STREAMING.md`](../plans/backlog/GROUP_LIVE_STREAMING.md), [`docs/domains/STARS_WALLET.md`](STARS_WALLET.md), [`docs/OPERATIONS.md`](../OPERATIONS.md).
+
+---
+
+## 1. Aturan Bisnis & Invarian Inti
+
+1. **Eksklusif Anggota Grup (*Fail-Closed*):**
+   - Hanya anggota aktif grup induk (`grp_*`, bukan DM atau sub-group `sub_*`) pada tenant `'default'` yang dapat melihat status Live, membeli tiket, mengirim Gift/live chat, atau meminta token media.
+   - Non-member selalu ditolak `403 live_forbidden`; pengguna yang di-kick dari sesi ditolak `403 live_banned`.
+2. **RBAC Host & Atribusi Pendapatan Star (`DEC-LIVE-03`):**
+   - `creator` pemilik grup selalu berhak memulai Live. `admin` grup berhak memulai Live hanya bila memiliki `AdminPermissions.StartLive == true` (default `false`; diatur di `group_permissions` / override per admin).
+   - **100% `creator_earnings`** dari tiket (`item_type = 'live_ticket'`) dan Gift (`item_type = 'live_gift'`) selalu dikreditkan ke `creator_id` pemilik grup, meski Host adalah Admin.
+   - Setiap sesi menyimpan `host_user_id` untuk agregasi laporan terpisah per Host/Admin di `GET /api/lives/dashboard`.
+3. **Siklus Hidup `live` ⇄ `paused` → `ended` (`DEC-LIVE-02`):**
+   - `ended_at` bernilai `NULL` selama sesi berstatus `live` atau `paused`.
+   - Saat dijeda manual atau auto-pause (Host terputus melampaui `reconnect_grace_seconds`, default 30 dtk), `LiveMediaProvider.DeleteRoom()` langsung dipanggil agar **0% beban server & 0% biaya menit/bandwidth**.
+   - Resume pada sesi `paused` (`ended_at IS NULL`) membuka ulang media room pada `live_id` yang sama; penonton bertiket di `live_session_tickets` masuk kembali tanpa ditagih ulang.
+   - Pembelian tiket hanya diizinkan saat `status == 'live' && ended_at IS NULL` (menolak `paused`/`ended` → `409`).
+   - Layar konfirmasi tiket wajib menampilkan catatan transparansi kebijakan kelanjutan sesi oleh Host (`LIVE_TICKET_TRANSPARENCY_NOTICE`).
+   - `LiveLifecycleWorker` menegakkan batas durasi aktif (`max_duration_minutes`, default 30 mnt → `duration_limit`) dan kedaluwarsa jeda (`paused_retention_hours`, default 168 jam → `paused_expired`), lalu mengirim kartu rekap ke linimasa grup.
+4. **Kuota Slot `paused` & Monetisasi Tambah Slot (`DEC-LIVE-04`):**
+   - Kuota bawaan Creator = `free_paused_slot_limit` (default 3) + `live_creator_slots.extra_paused_slots`.
+   - Sesi baru ditolak `409 paused_slot_limit_reached` bila jumlah sesi `paused` milik Creator mencapai batas.
+   - Pembelian slot ekstra (`POST /api/lives/slots/purchase`, `item_type = 'live_paused_slot'`) memotong Star secara atomik dan menjadi **100% pendapatan platform** (tanpa baris `creator_earnings`).
+5. **Monetisasi Atomik & Anti-Fraud:**
+   - Seluruh pembelian tiket, Gift, dan slot wajib menyertakan header `Idempotency-Key`, mengecek `star_debts == 0` (`402 stars_debt`), memotong saldo lewat `UPDATE star_wallets ... WHERE balance + delta >= 0`, dan tidak pernah melakukan `UPDATE`/`DELETE` pada `star_ledger`.
+   - Pembelian tiket dikunci oleh `UNIQUE(live_id, user_id)` sebelum pemotongan saldo agar double-tap paralel tidak pernah memotong dua kali.
+6. **Panggung (*Stage*), Moderasi & Live Chat Ephemeral:**
+   - Promosi tamu panggung dikunci secara atomik terhadap `max_stage_guests` (default 3; `FOR UPDATE` di Postgres) dan menyinkronkan `UpdateParticipantPermissions(canPublish)` ke LiveKit.
+   - Live chat (`TypeLiveChatMessage` lewat WS) bersifat **100% ephemeral** (tidak pernah masuk tabel `messages`), dibatasi maks 300 karakter & 5 pesan / 10 detik per user, serta menolak penonton `mute_chat` / `kick` / non-tiket.
+7. **Portabilitas Media Plane & Konfigurasi 100% Dinamis (`DEC-LIVE-05`, `DEC-LIVE-06`):**
+   - Seluruh sakelar (`live_enabled=false`, `paid_live_enabled=false`, `live_gifts_enabled=false`, `paused_slot_purchase_enabled=false` bawaan *fail-closed*), batas operasional, dan katalog `live_gifts` (7 item awal 1–500 Star) dikelola dinamis dari Web Admin `/admin/live` tanpa restart VPS atau update APK.
+   - Migrasi LiveKit Cloud (Opsi 1) ↔ Self-Hosted LiveKit VPS (Opsi 2) cukup mengubah `LIVEKIT_URL`, `LIVEKIT_API_KEY`, dan `LIVEKIT_API_SECRET` di backend.
+
+---
+
+## 2. Peta Implementasi Lintas Platform
+
+- **Backend (`backend/internal/`):**
+  - Store: `store/sql.go` (8 tabel `live_*`), `store/live_store.go`, `store/live_monetization.go`, `store/live_stage_store.go`, `store/live_dashboard.go`, `store/group_permissions.go` (`StartLive`), `store/stars.go` (3 konstanta `StarItemLive*`).
+  - Domain & Media Plane: `live/provider.go`, `live/livekit_provider.go`, `live/mock_provider.go`, `live/service.go`, `live/monetization_service.go`, `live/stage_service.go`, `live/dashboard_admin_service.go`.
+  - Transport, WS & Worker: `api/live_handler.go`, `api/live_admin_handler.go`, `ws/live_events.go`, `worker/live_worker.go`, wired di `app/wire.go` & `app/router.go`.
+  - OpenAPI: `backend/internal/api/openapi.yaml` & `docs/openapi.yaml` (identik).
+- **Web Admin (`frontend/`):** `lib/adminLive.ts`, `lib/admin-api.ts`, `app/admin/live/page.tsx`, `app/admin/AdminShell.tsx`, `scripts/test/admin-live.cjs`.
+- **Mobile (`mobile/`):**
+  - Core & State: `src/api/live.ts`, `src/utils/liveSession.ts`, `src/context/LiveContext.tsx`, `src/services/liveForegroundService.ts`.
+  - UI (Telegram Modern + TikTok-Live): `src/components/live/` (`LiveBanner`, `CreateLiveModal`, `LiveTicketSheet`, `GiftDrawer`, `GiftAnimationOverlay`, `StageControlSheet`, `LiveMediaViewport`, `HostReportCard`), `src/screens/LiveRoomScreen.tsx`, `src/screens/LiveManagementScreen.tsx`, integrasi di `ChatScreen`, `GroupSettingsScreen`, `SettingsScreen`, `SystemMessageRow`.
+  - Android FGS Plugin (siap aktivasi bersama Fase 0 & Play Console): `plugins/withAndroidLiveForegroundService.js`, `plugins/android-live-service/*.kt`, `scripts/test/live-fgs-plugin.test.js`.
+
+---
+
+## 3. Status Verifikasi & Sisa Gerbang Produksi (Fase 0)
+
+- **Terverifikasi (*tes saja*, 14 Des 2026):**
+  - Backend Go (`go vet`, SQLite, & PostgreSQL 16 nyata via `PG_TEST_ADMIN_DSN` termasuk konkurensi tiket/gift/slot/stage + OpenAPI sync) → **100% PASS**.
+  - Web Admin (`node scripts/test/admin-live.cjs` + `npm run build` 20/20 route) → **100% PASS**.
+  - Mobile (`npx tsc --noEmit` + `npm run test:unit` termasuk `live-session.test.js` & `live-fgs-plugin.test.js`) → **100% PASS**.
+- **Belum teruji / Menunggu Fase 0:**
+  1. Kredensial LiveKit Cloud Free Tier (`LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`) di env backend.
+  2. Spike & pemasangan SDK `@livekit/react-native` di `LiveMediaViewport.tsx` (verifikasi bebas bentrok Gradle dengan `react-native-webrtc` panggilan 1-on-1).
+  3. Aktivasi plugin `withAndroidLiveForegroundService` di `mobile/app.json` + deklarasi Foreground Service (`camera` + `microphone`) di Google Play Console + uji nyata 2 HP Android sebelum menyalakan `live_enabled = true` di `/admin/live`.

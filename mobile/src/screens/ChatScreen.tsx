@@ -57,6 +57,10 @@ import { GroupPreviewModal } from '../components/GroupPreviewModal';
 import { AuthorizationShield } from '../components/AuthorizationShield';
 import { ForwardMessageModal } from '../components/ForwardMessageModal';
 import { PinnedMessagesBanner } from '../components/PinnedMessagesBanner';
+import { LiveBanner } from '../components/live/LiveBanner';
+import { CreateLiveModal } from '../components/live/CreateLiveModal';
+import { LiveTicketSheet } from '../components/live/LiveTicketSheet';
+import { useLive } from '../context/LiveContext';
 import { ChatMediaGalleryModal } from '../components/ChatMediaGalleryModal';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { PrivateAccountNoticeModal } from '../components/PrivateAccountNoticeModal';
@@ -96,6 +100,12 @@ export interface ChatScreenProps {
   onOpenUserProfile?: (userId: string, username?: string) => void;
   /** Opens PostReader for a feed post shared into the chat */
   onOpenPost?: (postId: string, post?: FeedPost) => void;
+  /** Opens LiveRoomScreen for Exclusive Group Live Streaming */
+  onOpenLiveRoom?: () => void;
+  /** Opens LiveManagementScreen dashboard */
+  onOpenLiveManagement?: () => void;
+  /** Opens Stars wallet screen for top-up */
+  onOpenStarsWallet?: () => void;
 }
 
 // Cache anggota untuk @mention per room: TTL 5 menit, satu request berjalan per room, jeda 60 dtk setelah gagal
@@ -142,6 +152,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   onEnterSubGroup,
   onOpenUserProfile,
   onOpenPost,
+  onOpenLiveRoom,
+  onOpenLiveManagement,
+  onOpenStarsWallet,
 }) => {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -313,12 +326,66 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const [directPreviewGroup, setDirectPreviewGroup] = useState<GroupDetails | null>(null);
 
   const currentUserId = user?.id || '';
+  const {
+    config: liveConfig,
+    liveEnabled,
+    activeByGroup,
+    refreshGroupLive,
+    startGroupLive,
+    joinLiveSession,
+    resumeLiveSession,
+  } = useLive();
+  const [showCreateLiveModal, setShowCreateLiveModal] = useState(false);
+  const [showLiveTicketSheet, setShowLiveTicketSheet] = useState(false);
 
   // Derived: room type flags (immutable ID-based checks — DEC-008)
   const isSubGroup =
     typeof conversation.id === 'string' && conversation.id.startsWith('sub_');
   const isParentGroup =
     typeof conversation.id === 'string' && conversation.id.startsWith('grp_');
+  const activeLiveInfo = isParentGroup ? activeByGroup[conversation.id] ?? null : null;
+  const canStartGroupLive =
+    isParentGroup &&
+    liveEnabled &&
+    (groupDetails?.my_role === 'creator' ||
+      groupDetails?.my_role === 'admin' ||
+      conversation.my_role === 'creator' ||
+      conversation.my_role === 'admin');
+
+  useEffect(() => {
+    if (!isParentGroup || !liveEnabled || !conversation.id) return;
+    void refreshGroupLive(conversation.id);
+  }, [isParentGroup, liveEnabled, conversation.id, refreshGroupLive]);
+
+  const handleJoinOrBuyLive = useCallback(async () => {
+    if (!activeLiveInfo) return;
+    const sess = activeLiveInfo.session;
+    if (sess.is_paid && !activeLiveInfo.has_ticket && !activeLiveInfo.can_manage) {
+      setShowLiveTicketSheet(true);
+      return;
+    }
+    try {
+      await joinLiveSession(sess.id);
+      onOpenLiveRoom?.();
+    } catch (err: any) {
+      const code = err?.code || err?.data?.code;
+      if (code === 'ticket_required') {
+        setShowLiveTicketSheet(true);
+      } else {
+        showAlert('Tidak Dapat Masuk Live', err?.message || 'Gagal bergabung ke sesi Live.');
+      }
+    }
+  }, [activeLiveInfo, joinLiveSession, onOpenLiveRoom]);
+
+  const handleResumeGroupLive = useCallback(async () => {
+    if (!activeLiveInfo) return;
+    try {
+      await resumeLiveSession(activeLiveInfo.session.id);
+      onOpenLiveRoom?.();
+    } catch (err: any) {
+      showAlert('Gagal Melanjutkan Live', err?.message || 'Tidak dapat melanjutkan sesi Live.');
+    }
+  }, [activeLiveInfo, onOpenLiveRoom, resumeLiveSession]);
   const isGroup =
     conversation.is_group === true ||
     conversation.type === 'group' ||
@@ -2173,6 +2240,19 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
               </TouchableOpacity>
             )}
 
+            {canStartGroupLive && !activeLiveInfo && (
+              <TouchableOpacity
+                style={styles.headerIconButton}
+                onPress={() => setShowCreateLiveModal(true)}
+                hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel="Mulai Live Streaming Grup"
+              >
+                <Icon name="video" size={20} color={colors.accentPrimary} />
+              </TouchableOpacity>
+            )}
+
             {isGroup && !isSubGroup && onOpenGroupInfo && (
               <TouchableOpacity
                 style={styles.groupInfoButton}
@@ -2192,6 +2272,15 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         style={styles.keyboardContainer}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
+
+        {/* Exclusive Group Live Streaming Banner */}
+        {isParentGroup && liveEnabled && activeLiveInfo && (
+          <LiveBanner
+            activeInfo={activeLiveInfo}
+            onPressJoin={handleJoinOrBuyLive}
+            onPressResume={handleResumeGroupLive}
+          />
+        )}
 
         {/* Milestone 8.3: Pinned Messages Banner */}
         <PinnedMessagesBanner
@@ -2464,6 +2553,37 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           connectionStatus={peerConnStatus?.status || 'none'}
           isAddingFriend={isAddingFriend}
           onAddFriend={handleAddFriendFromChat}
+        />
+      )}
+      {isParentGroup && liveConfig && (
+        <CreateLiveModal
+          visible={showCreateLiveModal}
+          onClose={() => setShowCreateLiveModal(false)}
+          config={liveConfig}
+          onSubmit={async (input) => {
+            await startGroupLive(conversation.id, input);
+            onOpenLiveRoom?.();
+          }}
+          onOpenDashboard={onOpenLiveManagement}
+        />
+      )}
+
+      {isParentGroup && (
+        <LiveTicketSheet
+          visible={showLiveTicketSheet}
+          session={activeLiveInfo?.session ?? null}
+          onClose={() => setShowLiveTicketSheet(false)}
+          onTicketPurchased={async () => {
+            if (!activeLiveInfo) return;
+            await refreshGroupLive(conversation.id);
+            try {
+              await joinLiveSession(activeLiveInfo.session.id);
+              onOpenLiveRoom?.();
+            } catch (err: any) {
+              showAlert('Gagal Masuk Live', err?.message || 'Tiket aktif, silakan ketuk Gabung lagi.');
+            }
+          }}
+          onOpenStarsWallet={onOpenStarsWallet}
         />
       )}
     </View>
