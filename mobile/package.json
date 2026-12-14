@@ -4,6 +4,9 @@
   "main": "index.ts",
   "dependencies": {
     "@config-plugins/react-native-webrtc": "^15.0.2",
+    "@livekit/react-native": "^3.2.0",
+    "@livekit/react-native-expo-plugin": "^1.2.0",
+    "@livekit/react-native-webrtc": "^150.2.0",
     "@noble/ciphers": "^2.4.0",
     "@noble/curves": "^2.4.0",
     "@noble/hashes": "^2.4.0",
@@ -33,6 +36,7 @@
     "expo-task-manager": "~57.0.20",
     "expo-video": "~57.0.5",
     "expo-video-thumbnails": "~57.0.2",
+    "livekit-client": "^2.26.3",
     "qrcode-generator": "^2.0.4",
     "react": "19.2.3",
     "react-native": "0.86.3",
@@ -41,8 +45,7 @@
     "react-native-nitro-modules": "0.37.1",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.0",
-    "react-native-svg": "15.15.4",
-    "react-native-webrtc": "^124.0.8"
+    "react-native-svg": "15.15.4"
   },
   "devDependencies": {
     "@expo/ngrok": "^4.1.3",

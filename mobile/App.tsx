@@ -59,6 +59,17 @@ import { showAlert } from './src/services/dialog';
 // Enable native screens for fluid 60fps stack transitions
 enableScreens(true);
 
+// Daftarkan global WebRTC LiveKit sekali saat startup (aman no-op jika modul native tidak tersedia).
+try {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { registerGlobals } = require('@livekit/react-native') as typeof import('@livekit/react-native');
+  if (typeof registerGlobals === 'function') {
+    registerGlobals();
+  }
+} catch {
+  // No-op di lingkungan tanpa native WebRTC (mis. Expo Go / unit test)
+}
+
 // Tahan splash native sampai pemeriksaan sesi awal selesai agar tidak ada layar loading perantara.
 SplashScreen.preventAutoHideAsync().catch(() => {});
 

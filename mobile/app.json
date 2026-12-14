@@ -35,6 +35,7 @@
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.VIBRATE",
         "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_CAMERA",
         "android.permission.FOREGROUND_SERVICE_MICROPHONE"
       ],
       "intentFilters": [
@@ -95,6 +96,15 @@
       "@react-native-firebase/app",
       "@react-native-firebase/crashlytics",
       "expo-audio",
+      [
+        "@livekit/react-native-expo-plugin",
+        {
+          "android": {
+            "audioType": "communication",
+            "enableScreenShareService": false
+          }
+        }
+      ],
       "@config-plugins/react-native-webrtc",
       [
         "expo-notifications",
@@ -108,6 +118,7 @@
       "./plugins/withAndroidReleaseSigning",
       "./plugins/withAndroidPermissionCleanup",
       "./plugins/withAndroidCallForegroundService",
+      "./plugins/withAndroidLiveForegroundService",
       [
         "expo-splash-screen",
         {

@@ -107,6 +107,13 @@ const { liveSession, live } = loadFresh(['utils/liveSession.ts', 'api/live.ts'])
   });
   assert.equal(liveSession.parseLiveRecapCard('Pesan biasa'), null);
 
+  // 5b. Pemetaan dimensi resolusi video potret untuk LiveKit
+  assert.deepEqual(liveSession.resolveLiveVideoDimensions('360p'), { width: 360, height: 640 });
+  assert.deepEqual(liveSession.resolveLiveVideoDimensions('480p'), { width: 480, height: 854 });
+  assert.deepEqual(liveSession.resolveLiveVideoDimensions('720p'), { width: 720, height: 1280 });
+  assert.deepEqual(liveSession.resolveLiveVideoDimensions('1080p'), { width: 1080, height: 1920 });
+  assert.deepEqual(liveSession.resolveLiveVideoDimensions('unknown'), { width: 480, height: 854 });
+
   // 6. Klien API: Idempotency-Key, encoding, abort signal, normalisasi array
   const ctrl = new AbortController();
   nextApiResponse = { live_enabled: true, gifts: null };

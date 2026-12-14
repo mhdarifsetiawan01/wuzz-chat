@@ -190,3 +190,18 @@ export function parseLiveRecapCard(content: string): LiveRecapCardData | null {
     starsText: parts[3],
   };
 }
+
+/** Memetakan string resolusi dinamis dari live_settings ke dimensi potret (9:16) untuk kamera LiveKit. */
+export function resolveLiveVideoDimensions(resolution: string): { width: number; height: number } {
+  switch ((resolution || '').toLowerCase()) {
+    case '360p':
+      return { width: 360, height: 640 };
+    case '720p':
+      return { width: 720, height: 1280 };
+    case '1080p':
+      return { width: 1080, height: 1920 };
+    case '480p':
+    default:
+      return { width: 480, height: 854 };
+  }
+}

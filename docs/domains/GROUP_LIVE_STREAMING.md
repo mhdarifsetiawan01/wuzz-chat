@@ -60,7 +60,6 @@
   - Backend Go (`go vet`, SQLite, & PostgreSQL 16 nyata via `PG_TEST_ADMIN_DSN` termasuk konkurensi tiket/gift/slot/stage + OpenAPI sync) → **100% PASS**.
   - Web Admin (`node scripts/test/admin-live.cjs` + `npm run build` 20/20 route) → **100% PASS**.
   - Mobile (`npx tsc --noEmit` + `npm run test:unit` termasuk `live-session.test.js` & `live-fgs-plugin.test.js`) → **100% PASS**.
-- **Belum teruji / Menunggu Fase 0:**
-  1. Kredensial LiveKit Cloud Free Tier (`LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`) di env backend.
-  2. Spike & pemasangan SDK `@livekit/react-native` di `LiveMediaViewport.tsx` (verifikasi bebas bentrok Gradle dengan `react-native-webrtc` panggilan 1-on-1).
-  3. Aktivasi plugin `withAndroidLiveForegroundService` di `mobile/app.json` + deklarasi Foreground Service (`camera` + `microphone`) di Google Play Console + uji nyata 2 HP Android sebelum menyalakan `live_enabled = true` di `/admin/live`.
+- **Belum teruji / Menunggu Aksi Pengguna (Task 0.1 & Uji Perangkat):**
+  1. Kredensial LiveKit Cloud Free Tier (`LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`) di env backend VPS (`~/wuzz-chat/backend/.env`).
+  2. Rebuild APK lokal oleh pengguna (`-PskipSmartBump`), cek 16 KB alignment (`check-16kb-alignment.py`), uji nyata 2 HP Android (Live video/audio + regresi panggilan suara 1-on-1 screen-off), dan isi deklarasi Foreground Service (`camera` + `microphone`) di Play Console sebelum menyalakan `live_enabled = true` di `/admin/live`.

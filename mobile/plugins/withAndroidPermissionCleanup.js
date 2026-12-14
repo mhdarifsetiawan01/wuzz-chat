@@ -10,14 +10,19 @@ const { withAndroidManifest } = require('@expo/config-plugins');
 const REMOVE_PERMISSIONS = [
   'android.permission.SYSTEM_ALERT_WINDOW',
   'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+  'android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION',
 ];
 const REMOVE_SERVICES = [
   'expo.modules.audio.service.AudioControlsService',
   'com.oney.WebRTCModule.MediaProjectionService',
+  'io.livekit.reactnative.webrtc.MediaProjectionService',
 ];
 
-// BLUETOOTH lama hanya berlaku sampai Android 11 (API 30); Android 12+ memakai izin BLUETOOTH_* terpisah.
-const LEGACY_BLUETOOTH = 'android.permission.BLUETOOTH';
+// BLUETOOTH & BLUETOOTH_ADMIN lama hanya berlaku sampai Android 11 (API 30); Android 12+ memakai izin BLUETOOTH_* terpisah.
+const LEGACY_BLUETOOTH_PERMISSIONS = [
+  'android.permission.BLUETOOTH',
+  'android.permission.BLUETOOTH_ADMIN',
+];
 
 module.exports = function withAndroidPermissionCleanup(config) {
   return withAndroidManifest(config, (modConfig) => {
@@ -35,12 +40,14 @@ module.exports = function withAndroidPermissionCleanup(config) {
       }
     }
 
-    const bt = perms.find((p) => p.$['android:name'] === LEGACY_BLUETOOTH);
-    if (bt) {
-      bt.$['android:maxSdkVersion'] = '30';
-      bt.$['tools:replace'] = 'android:maxSdkVersion';
-    } else {
-      perms.push({ $: { 'android:name': LEGACY_BLUETOOTH, 'android:maxSdkVersion': '30', 'tools:replace': 'android:maxSdkVersion' } });
+    for (const btPerm of LEGACY_BLUETOOTH_PERMISSIONS) {
+      const bt = perms.find((p) => p.$['android:name'] === btPerm);
+      if (bt) {
+        bt.$['android:maxSdkVersion'] = '30';
+        bt.$['tools:replace'] = 'android:maxSdkVersion';
+      } else {
+        perms.push({ $: { 'android:name': btPerm, 'android:maxSdkVersion': '30', 'tools:replace': 'android:maxSdkVersion' } });
+      }
     }
 
     const app = manifest.application[0];

@@ -2,7 +2,7 @@
 
 > **Diperbarui:** 14 Des 2026  
 > **Branch Aktif:** `dev`  
-> **Status Terkini:** **Fase 1–5 (Backend, Web Admin `/admin/live`, Mobile Core Live Room & Dashboard Telegram Modern, + Docs Sync) SELESAI & terverifikasi otomatis 100% PASS.** Sisa akhir sebelum live video nyata: **Fase 0** (kredensial LiveKit Cloud Free Tier + spike `@livekit/react-native` pada `LiveMediaViewport.tsx` + persetujuan pendaftaran FGS `camera|microphone` di `app.json` & Play Console).
+> **Status Terkini:** **Task 0.2 (SDK LiveKit Mobile + FGS Android) & Fase 1–5 SELESAI & terverifikasi otomatis.** Tersisa **Task 0.1** (pengguna membuat akun LiveKit Cloud Free Tier & mengisi 3 env di VPS) + rebuild APK lokal pengguna untuk uji nyata 2 HP Android (panggilan 1-on-1 & Live video).
 
 ---
 
@@ -41,7 +41,7 @@ AI di sesi berikutnya wajib langsung membaca 4 berkas ini berurutan (tanpa mengu
 ---
 
 ## 3. Catatan Penting & Bukti Verifikasi (Akan Diisi Per Fase)
-- **Fase 0:** *(belum dijalankan)*
+- **Fase 0:** ✅ **Task 0.2 LULUS Otomatis (14 Des 2026)** — `react-native-webrtc` dihapus & diganti `@livekit/react-native-webrtc@150.2.0` + `@livekit/react-native@3.2.0` + `livekit-client@2.26.3` + `@livekit/react-native-expo-plugin@1.2.0`; `<LiveKitRoom>` + `<VideoTrack>` + `AudioSession` aktif di `LiveMediaViewport.tsx`; `LiveBroadcastService` (`camera|microphone`) & pembersihan `io.livekit.reactnative.webrtc.MediaProjectionService` + `BLUETOOTH_ADMIN` (`maxSdkVersion=30`) tersinkron di `app.json`, `AndroidManifest.xml`, `MainApplication.kt`, `proguard-rules.pro`. `npx tsc --noEmit` (0 error) & `npm run test:unit` (52/52 PASS). *(Task 0.1 kredensial LiveKit Cloud & uji nyata 2 HP menunggu aksi pengguna.)*
 - **Fase 1:** ✅ **LULUS (14 Des 2026)**
   - `cd backend && go vet ./...` → **0 error**.
   - `go test -v ./internal/store ./internal/live ./internal/api ./internal/worker ./internal/ws` (seluruh test Live, GroupPermissions, OpenAPI sync, Worker, & paket `internal/app`) → **100% PASS** (`TestLiveStore_*`, `TestGroupPermissions_StartLive*`, `TestLiveKitProvider_*`, `TestLiveService_*`, `TestLiveHandler_*`, `TestLiveLifecycleWorker_*`).

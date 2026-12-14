@@ -2,13 +2,13 @@
 
 > **Diperbarui:** 14 Des 2026  
 > **Legenda:** `[ ]` Belum mulai | `[/]` Sedang dikerjakan | `[x]` Selesai & terverifikasi  
-> **Posisi Terakhir:** **Fase 1–5 SELESAI & terverifikasi otomatis (Backend SQLite + PostgreSQL 16, Web Admin `/admin/live`, Mobile Core & Dashboard Telegram Modern).** Tersisa **Fase 0** (kredensial LiveKit Cloud + spike SDK `@livekit/react-native` pada `LiveMediaViewport.tsx` + aktivasi plugin FGS di `app.json` & Play Console) + uji 2 HP Android sebelum menyalakan `live_enabled=true`.
+> **Posisi Terakhir:** **Task 0.2 (SDK LiveKit Mobile + FGS Android) & Fase 1–5 SELESAI & terverifikasi otomatis 100% PASS.** Tersisa **Task 0.1** (aksi pengguna: kredensial LiveKit Cloud di `.env` VPS) + build APK lokal & uji nyata 2 HP Android (termasuk regresi panggilan 1-on-1).
 
 ---
 
 ## Fase 0 — Spike LiveKit Cloud & Kompatibilitas WebRTC Mobile
 - [ ] **0.1** Persiapan akun LiveKit Cloud Free Tier (`LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`) — *(aksi pengguna)*
-- [ ] **0.2** Spike kompatibilitas `@livekit/react-native-webrtc` vs `react-native-webrtc` (panggilan 1-on-1 0 regresi)
+- [x] **0.2** Ganti `react-native-webrtc` → `@livekit/react-native-webrtc@150.2.0` + `@livekit/react-native@3.2.0` + `livekit-client@2.26.3`, sambungkan `<LiveKitRoom>`/`<VideoTrack>` di `LiveMediaViewport.tsx`, daftarkan FGS `camera|microphone` & bersihkan `MediaProjectionService` (`DEC-LIVE-07`, `tsc` 0 error & 52/52 unit test PASS)
 
 ## Fase 1 — Backend Core, Skema DB, `LiveMediaProvider` & Worker Lifecycle
 - [x] **1.1** Skema DB aditif (8 tabel Live), seed `live_settings` & 7 `live_gifts` awal, tambah `AdminPermissions.StartLive`

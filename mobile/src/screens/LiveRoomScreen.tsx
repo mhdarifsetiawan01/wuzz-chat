@@ -190,6 +190,7 @@ export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
         accessToken={activeRoom.token.access_token}
         provider={activeRoom.token.provider}
         videoProfile={activeRoom.videoProfile}
+        hostUserId={session.host_user_id}
         hostTitle={session.title}
         isHost={activeRoom.isHost}
         canPublish={canPublish}

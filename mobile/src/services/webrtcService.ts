@@ -142,21 +142,33 @@ export function generateFallbackSDP(type: 'offer' | 'answer'): string {
   ].join('\r\n');
 }
 
-// Safely resolve native WebRTC modules (supports both native development build and web/fallback)
+// Safely resolve native WebRTC modules (@livekit/react-native-webrtc drop-in fork, fallback globalThis)
 let NativeRTCPeerConnection: any = null;
 let nativeMediaDevices: any = null;
 let NativeRTCSessionDescription: any = null;
 let NativeRTCIceCandidate: any = null;
 
-try {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const webrtc = require('react-native-webrtc');
-  NativeRTCPeerConnection = webrtc.RTCPeerConnection;
-  nativeMediaDevices = webrtc.mediaDevices;
-  NativeRTCSessionDescription = webrtc.RTCSessionDescription;
-  NativeRTCIceCandidate = webrtc.RTCIceCandidate;
-} catch {
-  // Native module not available (e.g. in Expo Go before custom dev build)
+function resolveNativeWebRTC(): any {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    return require('@livekit/react-native-webrtc');
+  } catch {
+    // Fallback untuk environment lama atau unit test
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      return require('react-native-webrtc');
+    } catch {
+      return null;
+    }
+  }
+}
+
+const resolvedWebRTC = resolveNativeWebRTC();
+if (resolvedWebRTC) {
+  NativeRTCPeerConnection = resolvedWebRTC.RTCPeerConnection;
+  nativeMediaDevices = resolvedWebRTC.mediaDevices;
+  NativeRTCSessionDescription = resolvedWebRTC.RTCSessionDescription;
+  NativeRTCIceCandidate = resolvedWebRTC.RTCIceCandidate;
 }
 
 export class WebRTCAudioSession {
