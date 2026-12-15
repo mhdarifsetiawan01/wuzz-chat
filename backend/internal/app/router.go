@@ -341,12 +341,14 @@ func (a *Application) setupRouter() http.Handler {
 		}))
 		groupPurchaseLimiter := ratelimit.NewIPRateLimiter(10, time.Hour)
 		groupPaidEditLimiter := ratelimit.NewIPRateLimiter(20, time.Hour)
+		groupLiveLimiter := ratelimit.NewIPRateLimiter(60, time.Minute)
 		groupPurchaseRoute := api.UserRateLimitMsg(groupPurchaseLimiter, "Terlalu banyak permohonan atau pembayaran, coba lagi nanti.", 600)(http.HandlerFunc(a.GroupHandler.RouteGroupRequest))
 		groupPaidEditRoute := api.UserRateLimitMsg(groupPaidEditLimiter, "Terlalu banyak perubahan pengaturan grup berbayar, coba lagi nanti.", 300)(http.HandlerFunc(a.GroupHandler.RouteGroupRequest))
 		groupDefaultRoute := http.HandlerFunc(a.GroupHandler.RouteGroupRequest)
+		groupLiveLimit := api.UserRateLimitMsg(groupLiveLimiter, "Terlalu banyak permintaan live streaming, coba lagi sebentar.", 60)
 		mux.HandleFunc("/api/groups/", withCORS(func(w http.ResponseWriter, r *http.Request) {
 			if a.LiveHandler != nil && (strings.HasSuffix(r.URL.Path, "/lives") || strings.HasSuffix(r.URL.Path, "/lives/active")) {
-				auth.RequireJWT()(http.HandlerFunc(a.LiveHandler.HandleGroupLives)).ServeHTTP(w, r)
+				auth.RequireJWT()(groupLiveLimit(http.HandlerFunc(a.LiveHandler.HandleGroupLives))).ServeHTTP(w, r)
 				return
 			}
 			next := http.Handler(groupDefaultRoute)
@@ -555,8 +557,9 @@ func (a *Application) setupRouter() http.Handler {
 		mux.HandleFunc("/api/admin/live/", withCORS(func(w http.ResponseWriter, r *http.Request) {
 			auth.RequireJWT()(liveAdminLimit(http.HandlerFunc(a.LiveHandler.HandleAdmin))).ServeHTTP(w, r)
 		}))
-		// Webhook LiveKit: tanpa RequireJWT pengguna, diverifikasi kriptografi JWT SHA-256 dengan LIVEKIT_API_SECRET.
-		mux.HandleFunc("/api/webhooks/livekit", a.LiveHandler.HandleLiveKitWebhook)
+		// Webhook LiveKit: tanpa RequireJWT pengguna, diverifikasi kriptografi JWT SHA-256 dengan LIVEKIT_API_SECRET + IP rate limit anti-flood.
+		liveWebhookLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(180, time.Minute), "Terlalu banyak permintaan webhook, coba lagi sebentar.", 60)
+		mux.Handle("/api/webhooks/livekit", liveWebhookLimit(http.HandlerFunc(a.LiveHandler.HandleLiveKitWebhook)))
 	}
 
 	// =========================================================================

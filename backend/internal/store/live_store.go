@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -190,6 +191,24 @@ type LiveStore struct {
 	db         *sql.DB
 	driverName string
 	now        func() time.Time
+
+	settingsMu       sync.RWMutex
+	cachedSettings   *LiveSettings
+	cachedSettingsAt time.Time
+}
+
+const liveSettingsCacheTTL = 15 * time.Second
+
+func cloneLiveSettings(in LiveSettings) LiveSettings {
+	out := in
+	if in.ExtraConfig != nil {
+		cp := make(map[string]any, len(in.ExtraConfig))
+		for k, v := range in.ExtraConfig {
+			cp[k] = v
+		}
+		out.ExtraConfig = cp
+	}
+	return out
 }
 
 func NewLiveStore(db *sql.DB, driverName string) *LiveStore {
@@ -202,7 +221,11 @@ func NewLiveStore(db *sql.DB, driverName string) *LiveStore {
 
 func (s *LiveStore) SetClock(fn func() time.Time) {
 	if fn != nil {
+		s.settingsMu.Lock()
 		s.now = fn
+		s.cachedSettings = nil
+		s.cachedSettingsAt = time.Time{}
+		s.settingsMu.Unlock()
 	}
 }
 
@@ -287,8 +310,18 @@ func ValidateLiveSettings(cfg LiveSettings) error {
 	return nil
 }
 
-// GetSettings memuat konfigurasi dinamis Live Streaming dengan fallback ke DefaultLiveSettings().
+// GetSettings memuat konfigurasi dinamis Live Streaming dengan cache in-memory singkat (TTL 15 dtk)
+// yang otomatis di-invalidasi saat UpdateSettings, untuk menghemat round-trip DB pada server berlatensi tinggi.
 func (s *LiveStore) GetSettings(ctx context.Context) (LiveSettings, error) {
+	now := s.now()
+	s.settingsMu.RLock()
+	if s.cachedSettings != nil && now.Sub(s.cachedSettingsAt) >= 0 && now.Sub(s.cachedSettingsAt) < liveSettingsCacheTTL {
+		hit := cloneLiveSettings(*s.cachedSettings)
+		s.settingsMu.RUnlock()
+		return hit, nil
+	}
+	s.settingsMu.RUnlock()
+
 	cfg := DefaultLiveSettings()
 	rows, err := s.db.QueryContext(ctx, s.q(`SELECT setting_key, setting_value FROM live_settings WHERE tenant_id = ?`), LiveTenantDefault)
 	if err != nil {
@@ -364,7 +397,15 @@ func (s *LiveStore) GetSettings(ctx context.Context) (LiveSettings, error) {
 			}
 		}
 	}
-	return cfg, rows.Err()
+	if err := rows.Err(); err != nil {
+		return cfg, err
+	}
+	s.settingsMu.Lock()
+	cached := cloneLiveSettings(cfg)
+	s.cachedSettings = &cached
+	s.cachedSettingsAt = s.now()
+	s.settingsMu.Unlock()
+	return cfg, nil
 }
 
 // UpdateSettings memvalidasi dan menyimpan seluruh pengaturan dinamis secara atomik dalam 1 transaksi.
@@ -429,6 +470,11 @@ func (s *LiveStore) UpdateSettings(ctx context.Context, actorID string, next Liv
 	if err := tx.Commit(); err != nil {
 		return LiveSettings{}, err
 	}
+	s.settingsMu.Lock()
+	cached := cloneLiveSettings(next)
+	s.cachedSettings = &cached
+	s.cachedSettingsAt = s.now()
+	s.settingsMu.Unlock()
 	return next, nil
 }
 
@@ -478,8 +524,14 @@ func (s *LiveStore) UpsertGift(ctx context.Context, g LiveGift) (*LiveGift, erro
 	g.Code = strings.ToLower(strings.TrimSpace(g.Code))
 	g.Name = strings.TrimSpace(g.Name)
 	g.IconKey = strings.TrimSpace(g.IconKey)
+	g.AssetURL = strings.TrimSpace(g.AssetURL)
 	if g.Code == "" || len(g.Code) > 32 || g.Name == "" || len(g.Name) > 64 || g.IconKey == "" || g.PriceStars <= 0 {
 		return nil, ErrLiveGiftInvalid
+	}
+	if g.AssetURL != "" {
+		if len(g.AssetURL) > 512 || !strings.HasPrefix(strings.ToLower(g.AssetURL), "https://") {
+			return nil, fmt.Errorf("%w: asset_url harus kosong atau URL https:// yang valid", ErrLiveGiftInvalid)
+		}
 	}
 	switch g.AnimationTier {
 	case LiveGiftTierMini, LiveGiftTierBanner, LiveGiftTierFloating, LiveGiftTierFullscreen:

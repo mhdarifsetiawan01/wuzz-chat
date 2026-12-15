@@ -536,3 +536,19 @@ Terasa di klien (dari Indonesia, termasuk jaringan ±130 ms): `/me` ±470 ms, ri
 **Dasar dokumentasi:** [Expo FileSystem SDK 57](https://docs.expo.dev/versions/v57.0.0/sdk/filesystem-legacy/) menjelaskan direktori dokumen persisten, task native, progres dan pembatalan; [Expo Audio SDK 57](https://docs.expo.dev/versions/v57.0.0/sdk/audio/) mendukung pemuatan setelah unduh; [Expo Sharing](https://docs.expo.dev/versions/v57.0.0/sdk/sharing/) menerima URI berkas lokal; [Android security](https://developer.android.com/privacy-and-security/security-best-practices) menganjurkan internal storage untuk data privat. Batas antrean/timeout dan kebijakan retry di atas adalah keputusan implementasi Wuzz, bukan angka wajib dari dokumentasi.
 
 **Verifikasi:** unit test mencakup transfer bersama/progres, cache usang, pemulihan cache terpotong, 403/404/410/500, ruang habis, batas ukuran, URL/path berbahaya, konkurensi/antrean, idle/total timeout, unmount, logout, sisa `.part`, sumber pengirim dan ACK; audio diuji agar ketukan terakhir menang. Kompilasi native Android dengan `expo-sharing` lulus. Uji langsung HP dan iOS belum dilakukan untuk perubahan ini.
+
+
+## Exclusive Group Live Streaming V1: Pengerasan Keamanan & Optimasi Performa (16 Desember 2026)
+
+Audit STRIDE/OWASP dan pengukuran jalur VPS ↔ PostgreSQL Supabase (±171 ms/round-trip) menghasilkan pengerasan & optimasi aditif berikut:
+
+- **Rate Limiting Rute Kritis (`backend/internal/app/router.go`):** `/api/groups/*/lives*` dibatasi 60 req/mnt per user; endpoint webhook tanpa JWT `POST /api/webhooks/livekit` dibatasi 180 req/mnt per IP (di atas verifikasi JWT HS256 + SHA-256 `subtle.ConstantTimeCompare` & `MaxBytesReader` 256 KB) untuk mencegah *CPU flood*.
+- **Validasi Input & Monetisasi (`backend/internal/store/live_store.go`, `live_monetization.go`):** `LiveGift.AssetURL` hanya menerima kosong atau `https://` (maks 512 karakter; menolak `javascript:`/`data:`/`http://`), `quantity` Gift dibatasi `1..99`, dan seluruh transaksi Star memakai `Idempotency-Key`, cek `star_debts == 0`, serta `UNIQUE(live_id, user_id)`.
+- **Index & Pengurangan Query Supabase (`backend/internal/store/sql.go`, `live_store.go`, `internal/live/service.go`):**
+  - Menambah index `idx_live_sessions_media_room ON live_sessions(media_room_name)` agar `GetSessionByRoomName` pada setiap webhook tidak pernah melakukan *full table scan*.
+  - `LiveStore.GetSettings()` memakai cache in-memory singkat (TTL 15 dtk, *shallow-cloned* `ExtraConfig`, otomatis di-invalidasi saat `UpdateSettings()`).
+  - `LiveLifecycleWorker.ProcessLifecycleTick` men-throttle sapuan `ListExpiredPausedSessions` (dan `ListLiveSessions` ketika `live_enabled == false`) menjadi tiap **5 menit**, memangkas >98% query latar belakang saat idle.
+- **HTTP Keep-Alive LiveKit Twirp (`backend/internal/live/livekit_provider.go`):** `callTwirp` menguras `resp.Body` (batas 8 KB) sebelum `Close()` pada status `2xx`/`404` agar koneksi TLS/HTTP2 ke LiveKit Cloud selalu dipakai ulang.
+- **Mobile Privacy & Render Budget (`LiveBroadcastService.kt`, `LiveRoomScreen.tsx`, `LiveMediaViewport.tsx`):** FGS kamera/mikrofon memakai `NotificationCompat.VISIBILITY_PRIVATE` (`exported="false"`, `stopWithTask="true"`), `BackHandler` Android membuka dialog Jeda/Akhiri bagi Host, dan timer 1 detik diisolasi ke `<LiveDurationTimer>` + `React.memo(LiveMediaViewport)` agar tidak me-rerender seluruh subtree layar Live.
+
+**Verifikasi:** `go vet ./...`, `TestLiveStore_GiftAssetURLSecurityAndSettingsCacheInvalidation`, seluruh tes `internal/live`, `internal/store`, `internal/ws`, `internal/worker`, `internal/app`, & tes Live/OpenAPI `internal/api` PASS 100%; `mobile` `tsc --noEmit` & `npm run test:unit` (52/52 lulus); `frontend` `npm run build` (20/20 route) PASS.

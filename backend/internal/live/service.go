@@ -91,6 +91,7 @@ type Service struct {
 	lastViewerEmitTime map[string]time.Time // throttle viewer count broadcast
 	stageRequestLast   map[string]time.Time // cooldown stage/request per liveID:userID
 	giftRateWindow     map[string][]time.Time
+	lastPausedSweepAt  time.Time // throttle sapuan sesi paused kedaluwarsa (tiap 5 menit)
 }
 
 func NewService(
@@ -732,19 +733,30 @@ func (s *Service) ProcessLifecycleTick(ctx context.Context) {
 		_, _ = s.pauseInternal(ctx, sess, "host_disconnected")
 	}
 
-	// 2. Batas durasi aktif sesi live -> end (duration_limit)
-	activeList, err := s.liveStore.ListLiveSessions(ctx)
-	if err == nil {
-		for _, sess := range activeList {
-			if sess.MaxDurationSeconds > 0 && sess.EffectiveActiveSeconds(now) >= sess.MaxDurationSeconds {
-				_, _ = s.endInternal(ctx, sess, store.LiveEndDurationLimit)
+	cfg, cfgErr := s.liveStore.GetSettings(ctx)
+
+	s.mu.Lock()
+	duePausedSweep := s.lastPausedSweepAt.IsZero() || now.Sub(s.lastPausedSweepAt) >= 5*time.Minute
+	if duePausedSweep {
+		s.lastPausedSweepAt = now
+	}
+	s.mu.Unlock()
+
+	// 2. Batas durasi aktif sesi live -> end (duration_limit).
+	// Saat fitur live_enabled=false, cukup sapu tiap 5 menit agar hemat round-trip DB saat idle.
+	if (cfgErr == nil && cfg.LiveEnabled) || duePausedSweep {
+		activeList, err := s.liveStore.ListLiveSessions(ctx)
+		if err == nil {
+			for _, sess := range activeList {
+				if sess.MaxDurationSeconds > 0 && sess.EffectiveActiveSeconds(now) >= sess.MaxDurationSeconds {
+					_, _ = s.endInternal(ctx, sess, store.LiveEndDurationLimit)
+				}
 			}
 		}
 	}
 
-	// 3. Retensi sesi paused kedaluwarsa -> end (paused_expired)
-	cfg, err := s.liveStore.GetSettings(ctx)
-	if err != nil || cfg.PausedRetentionHours <= 0 {
+	// 3. Retensi sesi paused kedaluwarsa -> end (paused_expired), disapu tiap 5 menit.
+	if !duePausedSweep || cfgErr != nil || cfg.PausedRetentionHours <= 0 {
 		return
 	}
 	cutoff := now.Add(-time.Duration(cfg.PausedRetentionHours) * time.Hour)

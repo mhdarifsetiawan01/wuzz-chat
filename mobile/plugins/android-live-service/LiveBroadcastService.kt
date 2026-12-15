@@ -77,6 +77,7 @@ class LiveBroadcastService : Service() {
       .setOngoing(true)
       .setCategory(NotificationCompat.CATEGORY_SERVICE)
       .setPriority(NotificationCompat.PRIORITY_LOW)
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .build()
   }
 }

@@ -243,3 +243,55 @@ func TestGroupPermissions_StartLiveDefaultAndOverride(t *testing.T) {
 		t.Fatalf("admin override harus punya StartLive=true, got %+v err=%v", aPermsAfter, err)
 	}
 }
+
+func TestLiveStore_GiftAssetURLSecurityAndSettingsCacheInvalidation(t *testing.T) {
+	ctx := context.Background()
+	ms := openMessageStore(t, "live_sec_cache")
+	ls := store.NewLiveStore(ms.DB(), ms.DriverName())
+
+	// 1. Tolak asset_url non-HTTPS (anti javascript: / http://)
+	for _, badURL := range []string{"javascript:alert(1)", "http://insecure.example/a.png", "data:image/svg+xml,boom"} {
+		_, err := ls.UpsertGift(ctx, store.LiveGift{
+			Code:          "bad_gift",
+			Name:          "Bad",
+			IconKey:       "star",
+			AssetURL:      badURL,
+			AnimationTier: store.LiveGiftTierMini,
+			PriceStars:    5,
+			IsActive:      true,
+		})
+		if err == nil {
+			t.Fatalf("UpsertGift harus menolak asset_url %q", badURL)
+		}
+	}
+
+	// Terima asset_url HTTPS valid
+	savedGift, err := ls.UpsertGift(ctx, store.LiveGift{
+		Code:          "good_gift",
+		Name:          "Good",
+		IconKey:       "star",
+		AssetURL:      "https://media.wuzzhub.id/gifts/good.png",
+		AnimationTier: store.LiveGiftTierMini,
+		PriceStars:    5,
+		IsActive:      true,
+	})
+	if err != nil || savedGift.AssetURL != "https://media.wuzzhub.id/gifts/good.png" {
+		t.Fatalf("UpsertGift HTTPS gagal: %+v err=%v", savedGift, err)
+	}
+
+	// 2. Cache GetSettings langsung ter-invalidasi saat UpdateSettings dipanggil
+	initial, err := ls.GetSettings(ctx)
+	if err != nil || initial.LiveEnabled {
+		t.Fatalf("bawaan harus live_enabled=false, got %+v err=%v", initial, err)
+	}
+	next := initial
+	next.LiveEnabled = true
+	next.MaxViewersPerLive = 35
+	if _, err := ls.UpdateSettings(ctx, "admin_1", next); err != nil {
+		t.Fatalf("UpdateSettings: %v", err)
+	}
+	after, err := ls.GetSettings(ctx)
+	if err != nil || !after.LiveEnabled || after.MaxViewersPerLive != 35 {
+		t.Fatalf("GetSettings harus langsung mencerminkan UpdateSettings tanpa stale cache: %+v err=%v", after, err)
+	}
+}

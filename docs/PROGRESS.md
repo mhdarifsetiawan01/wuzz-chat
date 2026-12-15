@@ -1,5 +1,13 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Audit & Pengerasan Security + Optimasi Performa Exclusive Group Live Streaming (16 Desember 2026)
+
+- Menutup seluruh temuan audit Security & Performance untuk fitur *Exclusive Group Live Streaming* (0 Critical/High, seluruh temuan Medium/Low selesai):
+  - **Backend Security (`router.go`, `live_store.go`, `live_store_test.go`):** menambahkan rate limiter pada `/api/groups/*/lives*` (60/mnt per user) dan `POST /api/webhooks/livekit` (180/mnt per IP anti *JWT verify CPU flood*), serta validasi skema `https://` pada `LiveGift.AssetURL` (anti `javascript:`/`data:` URI).
+  - **Backend Performance (`sql.go`, `live_store.go`, `service.go`, `livekit_provider.go`):** menambahkan index `idx_live_sessions_media_room` pada `live_sessions(media_room_name)` untuk lookup webhook O(log n), cache in-memory 15 dtk pada `LiveStore.GetSettings()` dengan auto-invalidasi di `UpdateSettings()`, throttling sapuan `ListExpiredPausedSessions` & idle `ListLiveSessions` tiap 5 menit (hemat >98% query Supabase saat idle), serta drain `resp.Body` di `LiveKitProvider.callTwirp` agar koneksi HTTP/2 & Keep-Alive dipakai ulang.
+  - **Mobile Security & Performance (`LiveBroadcastService.kt`, `LiveRoomScreen.tsx`, `LiveMediaViewport.tsx`):** menambahkan `NotificationCompat.VISIBILITY_PRIVATE` pada FGS kamera/mikrofon, `BackHandler` Android untuk mencegah Host keluar mendadak tanpa sheet Jeda/Akhiri, serta isolasi `<LiveDurationTimer>` + `React.memo(LiveMediaViewport)` untuk menghilangkan re-render 1 detik penuh.
+- **Verifikasi (*tes saja*):** Backend `go vet` & seluruh tes Live/OpenAPI (`internal/live`, `internal/store`, `internal/ws`, `internal/worker`, `internal/app`, `internal/api`) PASS 100%; Mobile `npx tsc --noEmit` & `npm run test:unit` (52/52 berkas lulus); Frontend `npm run build` (20/20 route) PASS. Rincian: `SECURITY_AND_PERFORMANCE.md`.
+
 ### Perbaikan Uji Nyata Live Streaming — Parsing `numParticipants` Webhook & Sinkronisasi Real-Time Mobile (16 Desember 2026)
 
 - Memperbaiki 2 temuan dari pengujian nyata *Exclusive Group Live Streaming* di perangkat Android (`Realme RMX3506` + LiveKit Cloud `wuzz-chat-live`):

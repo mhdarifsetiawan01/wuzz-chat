@@ -7,6 +7,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -17,7 +18,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LiveGift } from '../api/live';
+import { LiveGift, LiveSession } from '../api/live';
 import { BottomSheetModal } from '../components/BottomSheetModal';
 import { Icon } from '../components/Icon';
 import { GiftAnimationOverlay } from '../components/live/GiftAnimationOverlay';
@@ -41,6 +42,26 @@ export interface LiveRoomScreenProps {
   onOpenStarsWallet?: () => void;
 }
 
+// Komponen timer mandiri agar interval 1 detik tidak memicu re-render seluruh subtree LiveRoomScreen
+const LiveDurationTimer: React.FC<{ session: LiveSession; style: any }> = React.memo(
+  ({ session, style }) => {
+    const [elapsedSec, setElapsedSec] = useState(() => computeEffectiveDuration(session, Date.now()));
+    useEffect(() => {
+      setElapsedSec(computeEffectiveDuration(session, Date.now()));
+      const timer = setInterval(() => {
+        setElapsedSec(computeEffectiveDuration(session, Date.now()));
+      }, 1000);
+      return () => clearInterval(timer);
+    }, [session.id, session.status, session.resumed_at, session.active_duration_seconds]);
+
+    return (
+      <Text style={style}>
+        {formatLiveDuration(elapsedSec)} · {session.total_gift_stars} Star
+      </Text>
+    );
+  }
+);
+
 export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
   onClose,
   onOpenStarsWallet,
@@ -62,7 +83,6 @@ export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
     moderateViewer,
   } = useLive();
 
-  const [elapsedSec, setElapsedSec] = useState(0);
   const [chatText, setChatText] = useState('');
   const [isMicMuted, setIsMicMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
@@ -87,16 +107,6 @@ export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
     session && user?.id && (session.host_user_id === user.id || session.creator_id === user.id)
   );
   const canPublish = Boolean(activeRoom?.canPublish);
-
-  // Timer durasi aktif real-time
-  useEffect(() => {
-    if (!session) return;
-    setElapsedSec(computeEffectiveDuration(session, Date.now()));
-    const timer = setInterval(() => {
-      setElapsedSec(computeEffectiveDuration(session, Date.now()));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [session?.id, session?.status, session?.resumed_at, session?.active_duration_seconds]);
 
   // Pastikan WS tergabung ke room grup agar event Live (chat, gift, stage, viewer) tetap diterima
   // walau LiveRoomScreen dibuka dari Dashboard Manajemen Live tanpa lewat ChatScreen.
@@ -145,7 +155,7 @@ export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
     return activeRoom.stageParticipants.filter((p) => p.state === 'requested').length;
   }, [activeRoom]);
 
-  const handlePressExit = () => {
+  const handlePressExit = useCallback(() => {
     if (!activeRoom) {
       onClose();
       return;
@@ -157,7 +167,32 @@ export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
     liveForegroundService.stopLiveBroadcast();
     leaveRoomLocal();
     onClose();
-  };
+  }, [activeRoom, isHostOrCreator, leaveRoomLocal, onClose]);
+
+  // Tangkap tombol Back fisik Android agar Host melihat dialog Jeda/Akhiri, bukan keluar mendadak
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (showHostExitSheet) {
+        setShowHostExitSheet(false);
+        return true;
+      }
+      if (showGiftDrawer) {
+        setShowGiftDrawer(false);
+        return true;
+      }
+      if (showStageSheet) {
+        setShowStageSheet(false);
+        return true;
+      }
+      if (moderationTarget) {
+        setModerationTarget(null);
+        return true;
+      }
+      handlePressExit();
+      return true;
+    });
+    return () => sub.remove();
+  }, [showHostExitSheet, showGiftDrawer, showStageSheet, moderationTarget, handlePressExit]);
 
   const handleHostPause = async () => {
     if (actionBusy) return;
@@ -244,9 +279,7 @@ export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
             <Text style={styles.sessionTitle} numberOfLines={1}>
               {session.title}
             </Text>
-            <Text style={styles.timerText}>
-              {formatLiveDuration(elapsedSec)} · {session.total_gift_stars} Star
-            </Text>
+            <LiveDurationTimer session={session} style={styles.timerText} />
           </View>
         </View>
 

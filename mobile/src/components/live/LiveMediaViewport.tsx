@@ -194,7 +194,7 @@ const LiveKitStageRenderer: React.FC<StageRendererProps> = ({
   );
 };
 
-export const LiveMediaViewport: React.FC<LiveMediaViewportProps> = (props) => {
+export const LiveMediaViewport: React.FC<LiveMediaViewportProps> = React.memo((props) => {
   const { wsUrl, accessToken, videoProfile, canPublish, isMicMuted, isCameraOff } = props;
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -274,7 +274,7 @@ export const LiveMediaViewport: React.FC<LiveMediaViewportProps> = (props) => {
       <LiveKitStageRenderer {...props} mediaError={mediaError} />
     </LiveKitRoom>
   );
-};
+});
 
 const makeStyles = (colors: ColorTokens) =>
   StyleSheet.create({

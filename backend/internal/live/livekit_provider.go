@@ -94,10 +94,13 @@ func (p *LiveKitProvider) callTwirp(ctx context.Context, method, roomName string
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		// Kuras sisa body respons agar koneksi HTTP/2 & Keep-Alive ke LiveKit selalu dipakai ulang.
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8192))
 		return nil
 	}
 	// DeleteRoom / RemoveParticipant bersifat idempoten bila room/peserta sudah hilang.
 	if resp.StatusCode == http.StatusNotFound && (method == "DeleteRoom" || method == "RemoveParticipant") {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8192))
 		return nil
 	}
 	bodySnippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
