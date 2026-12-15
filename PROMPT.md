@@ -97,9 +97,9 @@ Sebelum mengeksekusi tugas, AI **HANYA PERLU MEMBACA** dokumen primer yang relev
 - **Terakhir diperbarui:** 16 Desember 2026
 - **Posisi Git & Produksi:**
   - Branch kerja `dev` sinkron dengan `main` & `origin/main` (termasuk redesain & hardening Web Admin Dashboard `/admin/*`, deploy otomatis ke Vercel).
-  - Backend VPS sudah berjalan dengan Exclusive Group Live Streaming V1 + LiveKit Cloud (`wuzz-chat-live`) + perbaikan webhook & hardening security/perf.
-  - **Google Play Console (Pending Review):** rilis produksi **`81 (1.47.1)`** + deklarasi Foreground Service (`camera`/`microphone`) + deklarasi *Trader status* sedang dalam peninjauan Google Play (*Managed Publishing ON*).
-  - **Pengingat Operasional:** pastikan sakelar `live_enabled` di `/admin/live` tetap **OFF** hingga rilis `1.47.1` dipublikasikan ke pengguna.
+  - Backend VPS sudah berjalan dengan Exclusive Group Live Streaming V1 + LiveKit Cloud (`wuzz-chat-live`) + perbaikan webhook & hardening security/perf, serta env versi mobile **`MIN_MOBILE_BUILD=81`**, **`LATEST_MOBILE_BUILD=81`**, **`LATEST_MOBILE_VERSION=1.47.1`** (*terbukti* di `/api/app/version`).
+  - **Google Play Console (Approved):** rilis produksi **`81 (1.47.1)`** + deklarasi Foreground Service (`camera`/`microphone`) + deklarasi *Trader status* telah disetujui Google Play.
+  - **Pengingat Operasional:** jika *Managed Publishing* masih ON di Play Console, pastikan tombol *Publish changes* sudah diklik agar `1.47.1 (81)` tersedia di Play Store; setelah tayang, sakelar `live_enabled` di `/admin/live` aman dinyalakan kapan saja pengguna siap.
 
 ### Rencana Kerja Sesi Berikutnya (Audit Keamanan & Stabilitas Menyeluruh)
 1. **Audit Anti-Fraud Mekanisme Star** *(rujuk [`docs/domains/STARS_WALLET.md`](docs/domains/STARS_WALLET.md))*:
