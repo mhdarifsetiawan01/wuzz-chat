@@ -19,6 +19,8 @@ import {
   unsuspendUser,
 } from '@/lib/admin-api'
 import { useAdminSession } from '../../AdminShell'
+import { AdminConfirmDialog } from '../../components/AdminConfirmDialog'
+import { AdminIcon } from '../../components/AdminIcons'
 
 type Pending = { kind: 'delete_content' | 'suspend_user' | 'unsuspend' }
 
@@ -34,6 +36,27 @@ function parseMediaUrls(raw?: string): string[] {
   } catch {
     return []
   }
+}
+
+const CONFIRM_COPY: Record<Pending['kind'], { title: string; body: string; cta: string; danger: boolean }> = {
+  delete_content: {
+    title: 'Hapus konten ini?',
+    body: 'Konten dihapus permanen dan laporan ditutup. Tindakan ini tidak bisa dibatalkan.',
+    cta: 'Hapus Konten',
+    danger: true,
+  },
+  suspend_user: {
+    title: 'Tangguhkan akun pemilik?',
+    body: 'Pemilik langsung keluar dari semua perangkat dan tidak bisa masuk. Data tidak dihapus dan akun bisa dipulihkan.',
+    cta: 'Tangguhkan',
+    danger: true,
+  },
+  unsuspend: {
+    title: 'Pulihkan akun pemilik?',
+    body: 'Pemilik bisa masuk kembali dan memakai Wuzz Chat seperti biasa.',
+    cta: 'Pulihkan',
+    danger: false,
+  },
 }
 
 export default function ReportDetailPage() {
@@ -63,7 +86,7 @@ export default function ReportDetailPage() {
   }, [id, expire])
 
   useEffect(() => {
-    load()
+    void load()
   }, [load])
 
   const owner = useMemo(() => (detail ? ownerOf(detail) : ''), [detail])
@@ -89,12 +112,31 @@ export default function ReportDetailPage() {
     await load()
   }
 
-  if (loading && !detail) return <p className="adm-muted adm-center-note">Memuat…</p>
+  if (loading && !detail) {
+    return (
+      <section>
+        <Link href="/admin/reports" className="adm-back">
+          <AdminIcon name="arrowLeft" size={14} />
+          Kembali ke daftar laporan
+        </Link>
+        <div className="adm-skeleton-list" aria-label="Memuat detail laporan">
+          <div className="adm-skeleton" style={{ height: 140 }} />
+          <div className="adm-skeleton" style={{ height: 180 }} />
+        </div>
+      </section>
+    )
+  }
+
   if (error) {
     return (
       <section>
-        <Link href="/admin/reports" className="adm-back">← Kembali ke daftar</Link>
-        <div className="adm-alert adm-alert-error" role="alert">{error}</div>
+        <Link href="/admin/reports" className="adm-back">
+          <AdminIcon name="arrowLeft" size={14} />
+          Kembali ke daftar laporan
+        </Link>
+        <div className="adm-alert adm-alert-error" role="alert">
+          {error}
+        </div>
       </section>
     )
   }
@@ -109,59 +151,78 @@ export default function ReportDetailPage() {
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     el?.focus()
   }
+  const activeConfirm = pending ? CONFIRM_COPY[pending.kind] : null
 
   return (
     <section aria-labelledby="adm-detail-title">
-      <Link href="/admin/reports" className="adm-back">← Kembali ke daftar</Link>
+      <Link href="/admin/reports" className="adm-back">
+        <AdminIcon name="arrowLeft" size={14} />
+        Kembali ke daftar laporan
+      </Link>
 
-      <div className="adm-toolbar">
-        <h1 id="adm-detail-title" className="adm-title">
-          {TARGET_LABEL[r.target_type] || r.target_type} · {REASON_LABEL[r.reason] || r.reason}
-        </h1>
+      <div className="adm-page-header">
+        <div>
+          <h1 id="adm-detail-title" className="adm-title">
+            {TARGET_LABEL[r.target_type] || r.target_type} · {REASON_LABEL[r.reason] || r.reason}
+          </h1>
+          <p className="adm-subtitle adm-mono">{r.id}</p>
+        </div>
         <div className="adm-badges">
-          {isHighPriority(r.reason) && isOpen && <span className="adm-badge adm-badge-danger">Prioritas</span>}
+          {isHighPriority(r.reason) && isOpen ? <span className="adm-badge adm-badge-danger">Prioritas</span> : null}
           <span className={`adm-badge ${isOpen ? 'adm-badge-warn' : 'adm-badge-muted'}`}>{STATUS_LABEL[r.status]}</span>
-          {detail.target_user_suspended && <span className="adm-badge adm-badge-danger">Pemilik ditangguhkan</span>}
-          {r.evidence_hold && <span className="adm-badge adm-badge-warn">Bukti ditahan</span>}
+          {detail.target_user_suspended ? <span className="adm-badge adm-badge-danger">Pemilik Ditangguhkan</span> : null}
+          {r.evidence_hold ? <span className="adm-badge adm-badge-warn">Bukti Ditahan</span> : null}
         </div>
       </div>
 
-      {message && <div className="adm-alert adm-alert-ok" role="status">{message}</div>}
+      {message ? (
+        <div className="adm-alert adm-alert-ok" role="status">
+          {message}
+        </div>
+      ) : null}
 
       {/* Pemulihan akun dibuat mencolok dan terpisah dari "Buka kembali laporan" (dua hal berbeda yang mudah tertukar). */}
-      {owner && detail.target_user_suspended && (
+      {owner && detail.target_user_suspended ? (
         <div className="adm-alert adm-alert-warn adm-suspend-box" role="status">
           <div className="adm-staff-main">
             <strong>Akun pemilik sedang ditangguhkan.</strong>
             <span className="adm-muted">
-              Pemilik hanya melihat layar penangguhan. &ldquo;Buka kembali laporan&rdquo; hanya mengubah status laporan dan
-              TIDAK memulihkan akun.
+              Pemilik hanya melihat layar penangguhan. &ldquo;Buka kembali laporan&rdquo; hanya mengubah status laporan dan TIDAK memulihkan akun.
             </span>
-            {needNote && (
+            {needNote ? (
               <button type="button" className="adm-inline-link" onClick={focusNote}>
-                Isi catatan terlebih dahulu agar tombol Pulihkan akun aktif
+                Isi catatan terlebih dahulu agar tombol Pulihkan Akun aktif
               </button>
-            )}
+            ) : null}
           </div>
-          <button type="button" className="btn btn-primary" disabled={busy || needNote} onClick={() => setPending({ kind: 'unsuspend' })}>
-            Pulihkan akun
+          <button
+            type="button"
+            className="adm-btn adm-btn-primary adm-btn-sm"
+            disabled={busy || needNote}
+            onClick={() => setPending({ kind: 'unsuspend' })}
+          >
+            Pulihkan Akun
           </button>
         </div>
-      )}
+      ) : null}
 
       <div className="adm-card">
-        <h2 className="adm-h2">Isi yang dilaporkan</h2>
+        <div className="adm-card-head">
+          <h2 className="adm-h2">Isi yang Dilaporkan</h2>
+        </div>
         {detail.content.available ? (
           <>
             <pre className="adm-content">{detail.content.text || '(tanpa teks)'}</pre>
-            {mediaUrls.length > 0 && (
-              <div>
-                <p className="adm-muted">Lampiran (tidak dimuat otomatis):</p>
+            {mediaUrls.length > 0 ? (
+              <div style={{ marginTop: 12 }}>
+                <p className="adm-muted">Lampiran (tidak dimuat otomatis demi keamanan):</p>
                 <ul className="adm-links">
                   {mediaUrls.map((u) => (
                     <li key={u} className="adm-mono adm-break">
                       {/^https?:\/\//i.test(u) ? (
-                        <a href={u} target="_blank" rel="noopener noreferrer nofollow">{u}</a>
+                        <a href={u} target="_blank" rel="noopener noreferrer nofollow">
+                          {u}
+                        </a>
                       ) : (
                         u
                       )}
@@ -169,121 +230,177 @@ export default function ReportDetailPage() {
                   ))}
                 </ul>
               </div>
-            )}
+            ) : null}
           </>
         ) : (
           <div className="adm-alert adm-alert-info">{detail.content.note || 'Isi tidak tersedia.'}</div>
         )}
-        <dl className="adm-meta">
-          <dt>ID target</dt><dd className="adm-mono adm-break">{r.target_id}</dd>
-          <dt>Pemilik</dt><dd className="adm-mono adm-break">{owner || '-'}</dd>
-          <dt>Dilaporkan</dt><dd>{formatDate(r.created_at)}</dd>
+        <dl className="adm-meta" style={{ marginTop: 14 }}>
+          <dt>ID Target</dt>
+          <dd className="adm-mono adm-break">{r.target_id}</dd>
+          <dt>Pemilik</dt>
+          <dd className="adm-mono adm-break">
+            {owner ? (
+              <Link href={`/admin/users/${encodeURIComponent(owner)}`} className="adm-inline-link">
+                {owner}
+              </Link>
+            ) : (
+              '-'
+            )}
+          </dd>
+          <dt>Dilaporkan</dt>
+          <dd>{formatDate(r.created_at)}</dd>
         </dl>
       </div>
 
       <div className="adm-card">
-        <h2 className="adm-h2">Dari pelapor</h2>
+        <div className="adm-card-head">
+          <h2 className="adm-h2">Dari Pelapor</h2>
+        </div>
         <dl className="adm-meta">
-          <dt>Rincian</dt><dd className="adm-pre">{r.details || '-'}</dd>
-          <dt>Bukti</dt><dd className="adm-pre">{r.evidence || '-'}</dd>
+          <dt>Rincian</dt>
+          <dd className="adm-pre">{r.details || '-'}</dd>
+          <dt>Bukti</dt>
+          <dd className="adm-pre">{r.evidence || '-'}</dd>
         </dl>
-        {r.evidence_purged_at && (
-          <div className="adm-alert adm-alert-info">
-            Bukti dan rincian pelapor dihapus otomatis pada {formatDate(r.evidence_purged_at)} sesuai kebijakan retensi.
-            Metadata laporan dan riwayat tindakan tetap tersimpan.
+        {r.evidence_purged_at ? (
+          <div className="adm-alert adm-alert-info" style={{ marginTop: 12 }}>
+            Bukti dan rincian pelapor dihapus otomatis pada {formatDate(r.evidence_purged_at)} sesuai kebijakan retensi. Metadata laporan dan
+            riwayat tindakan tetap tersimpan.
           </div>
-        )}
-        {r.evidence_hold && !r.evidence_purged_at && (
-          <div className="adm-alert adm-alert-warn">Bukti ditahan: tidak akan dihapus otomatis sampai tahanan dilepas.</div>
-        )}
-        {detail.evidence_expires_at && (
-          <p className="adm-muted">Bukti akan dihapus otomatis pada {formatDate(detail.evidence_expires_at)}. Gunakan &ldquo;Tahan bukti&rdquo; bila perlu disimpan lebih lama.</p>
-        )}
-        {r.target_type === 'message' && !detail.content.available && (
-          <p className="adm-muted">Untuk pesan terenkripsi, bukti dari pelapor adalah satu-satunya rujukan dan tidak dapat diverifikasi server.</p>
-        )}
+        ) : null}
+        {r.evidence_hold && !r.evidence_purged_at ? (
+          <div className="adm-alert adm-alert-warn" style={{ marginTop: 12 }}>
+            Bukti ditahan: tidak akan dihapus otomatis sampai tahanan dilepas.
+          </div>
+        ) : null}
+        {detail.evidence_expires_at ? (
+          <p className="adm-muted" style={{ marginTop: 10 }}>
+            Bukti akan dihapus otomatis pada {formatDate(detail.evidence_expires_at)}. Gunakan &ldquo;Tahan bukti&rdquo; bila perlu disimpan lebih
+            lama.
+          </p>
+        ) : null}
+        {r.target_type === 'message' && !detail.content.available ? (
+          <p className="adm-muted" style={{ marginTop: 8 }}>
+            Untuk pesan terenkripsi E2EE, bukti dari pelapor adalah satu-satunya rujukan dan tidak dapat diverifikasi server.
+          </p>
+        ) : null}
       </div>
 
-      {detail.related.length > 0 && (
+      {detail.related.length > 0 ? (
         <div className="adm-card">
-          <h2 className="adm-h2">Laporan lain pada target ini ({detail.related.length})</h2>
+          <div className="adm-card-head">
+            <h2 className="adm-h2">Laporan Lain pada Target Ini ({detail.related.length})</h2>
+          </div>
           <ul className="adm-list">
             {detail.related.map((x: AdminReport) => (
               <li key={x.id} className="adm-row adm-row-static">
-                <span>{REASON_LABEL[x.reason] || x.reason} · {STATUS_LABEL[x.status]}</span>
+                <span>
+                  {REASON_LABEL[x.reason] || x.reason} · {STATUS_LABEL[x.status]}
+                </span>
                 <span className="adm-muted">{formatDate(x.created_at)}</span>
               </li>
             ))}
           </ul>
         </div>
-      )}
+      ) : null}
 
       <div className="adm-card">
-        <h2 className="adm-h2">Tindakan</h2>
-        {actionError && <div className="adm-alert adm-alert-error" role="alert">{actionError}</div>}
-        <div className="form-group">
-          <label className="form-label" htmlFor="adm-note">
+        <div className="adm-card-head">
+          <h2 className="adm-h2">Tindakan Moderasi</h2>
+        </div>
+        {actionError ? (
+          <div className="adm-alert adm-alert-error" role="alert">
+            {actionError}
+          </div>
+        ) : null}
+        <div className="adm-field">
+          <label className="adm-label" htmlFor="adm-note">
             Catatan keputusan (wajib untuk hapus, tangguhkan, pulihkan, dan tahan bukti)
           </label>
           <textarea
             id="adm-note"
-            className="form-input adm-textarea"
+            className="adm-textarea"
             maxLength={MAX_NOTE}
             rows={3}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Alasan keputusan, tercatat di jejak audit"
+            placeholder="Alasan keputusan, tercatat permanen di jejak audit"
           />
-          <span className="form-hint">{note.length}/{MAX_NOTE}</span>
+          <span className="adm-hint">
+            {note.length}/{MAX_NOTE}
+          </span>
         </div>
-        <div className="adm-actions">
+        <div className="adm-actions adm-actions-top">
           {isOpen ? (
             <>
-              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run('dismiss')}>Tolak laporan</button>
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => run('resolve')}>Tandai selesai</button>
+              <button type="button" className="adm-btn adm-btn-secondary adm-btn-sm" disabled={busy} onClick={() => void run('dismiss')}>
+                Tolak Laporan
+              </button>
+              <button type="button" className="adm-btn adm-btn-primary adm-btn-sm" disabled={busy} onClick={() => void run('resolve')}>
+                Tandai Selesai
+              </button>
             </>
           ) : (
-            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run('reopen')}>Buka kembali laporan</button>
-          )}
-          {canDelete && (
-            <button type="button" className="btn adm-btn-danger" disabled={busy || needNote} onClick={() => setPending({ kind: 'delete_content' })}>
-              Hapus konten
+            <button type="button" className="adm-btn adm-btn-secondary adm-btn-sm" disabled={busy} onClick={() => void run('reopen')}>
+              Buka Kembali Laporan
             </button>
           )}
-          {owner && !detail.target_user_suspended && (
-            <button type="button" className="btn adm-btn-danger" disabled={busy || needNote} onClick={() => setPending({ kind: 'suspend_user' })}>
-              Tangguhkan akun
-            </button>
-          )}
-          {!r.evidence_purged_at && (r.evidence || r.details || r.evidence_hold) && (
+          {canDelete ? (
             <button
               type="button"
-              className="btn btn-secondary"
+              className="adm-btn adm-btn-danger adm-btn-sm"
               disabled={busy || needNote}
-              onClick={() => run(r.evidence_hold ? 'release_evidence' : 'hold_evidence')}
+              onClick={() => setPending({ kind: 'delete_content' })}
             >
-              {r.evidence_hold ? 'Lepas tahanan bukti' : 'Tahan bukti'}
+              Hapus Konten
             </button>
-          )}
+          ) : null}
+          {owner && !detail.target_user_suspended ? (
+            <button
+              type="button"
+              className="adm-btn adm-btn-danger adm-btn-sm"
+              disabled={busy || needNote}
+              onClick={() => setPending({ kind: 'suspend_user' })}
+            >
+              Tangguhkan Akun
+            </button>
+          ) : null}
+          {!r.evidence_purged_at && (r.evidence || r.details || r.evidence_hold) ? (
+            <button
+              type="button"
+              className="adm-btn adm-btn-secondary adm-btn-sm"
+              disabled={busy || needNote}
+              onClick={() => void run(r.evidence_hold ? 'release_evidence' : 'hold_evidence')}
+            >
+              {r.evidence_hold ? 'Lepas Tahanan Bukti' : 'Tahan Bukti'}
+            </button>
+          ) : null}
         </div>
-        {needNote && (
-          <p className="adm-muted">Hapus konten, tangguhkan, pulihkan akun, dan tahan bukti aktif setelah catatan diisi.</p>
-        )}
+        {needNote ? (
+          <p className="adm-muted" style={{ marginTop: 10 }}>
+            Tombol hapus konten, tangguhkan, pulihkan akun, dan tahan bukti aktif setelah catatan diisi.
+          </p>
+        ) : null}
       </div>
 
       <div className="adm-card">
-        <h2 className="adm-h2">Riwayat tindakan</h2>
+        <div className="adm-card-head">
+          <h2 className="adm-h2">Riwayat Tindakan</h2>
+        </div>
         {detail.history.length === 0 ? (
-          <p className="adm-muted">Belum ada tindakan.</p>
+          <div className="adm-empty">
+            <div className="adm-empty-title">Belum ada tindakan</div>
+          </div>
         ) : (
           <ul className="adm-list">
             {detail.history.map((h) => (
               <li key={h.id} className="adm-history">
-                <div className="adm-row-static adm-row">
+                <div className="adm-row adm-row-static">
                   <strong>{ACTION_LABEL[h.action] || h.action}</strong>
                   <span className="adm-muted">{formatDate(h.created_at)}</span>
                 </div>
-                {h.note && <p className="adm-pre">{h.note}</p>}
+                {h.note ? <p className="adm-pre">{h.note}</p> : null}
                 <span className="adm-muted adm-mono">oleh {h.moderator_id}</span>
               </li>
             ))}
@@ -291,73 +408,24 @@ export default function ReportDetailPage() {
         )}
       </div>
 
-      {pending && (
-        <ConfirmModal
-          pending={pending}
-          note={noteTrim}
-          busy={busy}
-          onCancel={() => !busy && setPending(null)}
-          onConfirm={() => run(pending.kind)}
-        />
-      )}
+      <AdminConfirmDialog
+        open={Boolean(pending && activeConfirm)}
+        title={activeConfirm?.title ?? ''}
+        description={activeConfirm?.body}
+        confirmLabel={activeConfirm?.cta ?? 'Konfirmasi'}
+        danger={activeConfirm?.danger ?? false}
+        busy={busy}
+        onCancel={() => !busy && setPending(null)}
+        onConfirm={() => {
+          if (pending) return run(pending.kind)
+        }}
+      >
+        {noteTrim ? (
+          <div className="adm-alert adm-alert-info" style={{ marginBottom: 14 }}>
+            <strong>Catatan Anda:</strong> {noteTrim}
+          </div>
+        ) : null}
+      </AdminConfirmDialog>
     </section>
-  )
-}
-
-const CONFIRM_COPY: Record<Pending['kind'], { title: string; body: string; cta: string; danger: boolean }> = {
-  delete_content: {
-    title: 'Hapus konten ini?',
-    body: 'Konten dihapus permanen dan laporan ditutup. Tindakan ini tidak bisa dibatalkan.',
-    cta: 'Hapus konten',
-    danger: true,
-  },
-  suspend_user: {
-    title: 'Tangguhkan akun pemilik?',
-    body: 'Pemilik langsung keluar dari semua perangkat dan tidak bisa masuk. Data tidak dihapus dan akun bisa dipulihkan.',
-    cta: 'Tangguhkan',
-    danger: true,
-  },
-  unsuspend: {
-    title: 'Pulihkan akun pemilik?',
-    body: 'Pemilik bisa masuk kembali dan memakai Wuzz Chat seperti biasa.',
-    cta: 'Pulihkan',
-    danger: false,
-  },
-}
-
-function ConfirmModal({
-  pending,
-  note,
-  busy,
-  onCancel,
-  onConfirm,
-}: {
-  pending: Pending
-  note: string
-  busy: boolean
-  onCancel: () => void
-  onConfirm: () => void
-}) {
-  const c = CONFIRM_COPY[pending.kind]
-  return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="adm-confirm-title" onClick={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="modal-card-unified" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header-unified">
-          <h3 id="adm-confirm-title" className="modal-title-unified">{c.title}</h3>
-          <button type="button" className="modal-close-btn" onClick={onCancel} aria-label="Tutup" disabled={busy}>✕</button>
-        </div>
-        <div className="modal-body-unified">
-          <p className="adm-muted">{c.body}</p>
-          <p className="adm-muted">Catatan Anda:</p>
-          <p className="adm-pre">{note}</p>
-        </div>
-        <div className="modal-footer-unified">
-          <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>Batal</button>
-          <button type="button" className={c.danger ? 'btn adm-btn-danger' : 'btn btn-primary'} onClick={onConfirm} disabled={busy}>
-            {busy ? 'Memproses…' : c.cta}
-          </button>
-        </div>
-      </div>
-    </div>
   )
 }

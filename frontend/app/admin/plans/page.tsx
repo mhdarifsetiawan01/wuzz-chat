@@ -18,6 +18,8 @@ import {
   planSummary,
 } from '@/lib/adminPlans'
 import { useAdminSession } from '../AdminShell'
+import { AdminConfirmDialog } from '../components/AdminConfirmDialog'
+import { AdminIcon } from '../components/AdminIcons'
 
 type Pending =
   | { kind: 'grant' }
@@ -153,8 +155,12 @@ export default function PlansPage() {
   if (!isAdmin) {
     return (
       <section>
-        <h1 className="adm-title">Paket</h1>
-        <div className="adm-alert adm-alert-warn" role="alert">Halaman ini khusus admin.</div>
+        <div className="adm-page-header">
+          <h1 className="adm-title">Paket Pro</h1>
+        </div>
+        <div className="adm-alert adm-alert-warn" role="alert">
+          Halaman ini khusus admin (`wuzz_admin`).
+        </div>
       </section>
     )
   }
@@ -163,19 +169,33 @@ export default function PlansPage() {
 
   return (
     <section aria-labelledby="adm-plans-title">
-      <h1 id="adm-plans-title" className="adm-title">Paket</h1>
-      <p className="adm-muted">
-        Beri atau cabut paket Pro secara manual. Pencabutan tidak menghapus forum atau memori; hanya pembuatan forum dan
-        ringkasan AI berikutnya yang mengikuti paket Gratis. Setiap perubahan dicatat dengan nama admin.
-      </p>
+      <div className="adm-page-header">
+        <div>
+          <h1 id="adm-plans-title" className="adm-title">
+            Paket Pro & Grandfather
+          </h1>
+          <p className="adm-subtitle">
+            Beri atau cabut paket Pro secara manual. Pencabutan tidak menghapus forum atau memori; setiap perubahan dicatat di jejak audit.
+          </p>
+        </div>
+      </div>
 
-      {message && <div className="adm-alert adm-alert-ok" role="status">{message}</div>}
+      {message ? (
+        <div className="adm-alert adm-alert-ok" role="status">
+          {message}
+        </div>
+      ) : null}
 
       <div className="adm-card">
-        <h2 className="adm-h2">Cari akun</h2>
+        <div className="adm-card-head">
+          <div>
+            <h2 className="adm-h2">Cari Akun & Kelola Paket</h2>
+            <p className="adm-muted">Periksa kuota forum & ringkasan AI, lalu berikan atau cabut paket Pro secara manual.</p>
+          </div>
+        </div>
         <form className="adm-inline-form" onSubmit={search}>
           <input
-            className="form-input"
+            className="adm-input"
             aria-label="Username pengguna"
             placeholder="Username (tanpa @)"
             autoCapitalize="none"
@@ -183,118 +203,175 @@ export default function PlansPage() {
             value={username}
             onChange={(e) => setUsername(e.target.value)}
           />
-          <button type="submit" className="btn btn-secondary" disabled={searching || !username.trim()}>
+          <button type="submit" className="adm-btn adm-btn-primary adm-btn-sm" disabled={searching || !username.trim()}>
+            <AdminIcon name="search" size={14} />
             {searching ? 'Mencari…' : 'Cari'}
           </button>
         </form>
-        {searchError && <div className="adm-alert adm-alert-error" role="alert">{searchError}</div>}
+        {searchError ? (
+          <div className="adm-alert adm-alert-error" role="alert">
+            {searchError}
+          </div>
+        ) : null}
 
-        {found && summary && (
+        {found && summary ? (
           <div className="adm-block">
             <div className="adm-row adm-row-static">
               <div className="adm-staff-main">
-                <span className="adm-staff-name">{found.user.display_name || found.user.username}</span>
-                <span className="adm-muted adm-mono">@{found.user.username}</span>
+                <span className="adm-staff-name">
+                  {found.user.display_name || found.user.username} <span className="adm-muted adm-mono">@{found.user.username}</span>
+                </span>
                 <span className="adm-muted">{summary.detail}</span>
               </div>
               <div className="adm-row-side">
-                <span className={`adm-badge ${summary.tone === 'pro' ? 'adm-badge-warn' : 'adm-badge-muted'}`}>{summary.headline}</span>
+                <span className={`adm-badge ${summary.tone === 'pro' ? 'adm-badge-ok' : 'adm-badge-muted'}`}>{summary.headline}</span>
               </div>
             </div>
-            <p className="adm-muted">
-              Forum aktif: {found.status.forums.active} dari {found.status.forums.limit}
-              {' · '}Ringkasan AI bulan ini: {found.status.ai.used} dari {found.status.ai.limit}
-            </p>
+            <div className="adm-kpi-grid" style={{ marginTop: 12, marginBottom: 12 }}>
+              <div className="adm-kpi">
+                <div className="adm-kpi-label">Forum Aktif</div>
+                <div className="adm-kpi-value">
+                  {found.status.forums.active} / {found.status.forums.limit}
+                </div>
+              </div>
+              <div className="adm-kpi">
+                <div className="adm-kpi-label">Ringkasan AI Bulan Ini</div>
+                <div className="adm-kpi-value">
+                  {found.status.ai.used} / {found.status.ai.limit}
+                </div>
+              </div>
+            </div>
             <p className="adm-muted">{enforcementNote(found.status)}</p>
             <div className="adm-actions adm-actions-top">
-              <button type="button" className="btn btn-primary" onClick={openGrant}>
-                {found.status.plan === 'pro' ? 'Ubah masa Pro' : 'Beri Pro'}
+              <button type="button" className="adm-btn adm-btn-primary adm-btn-sm" onClick={openGrant}>
+                {found.status.plan === 'pro' ? 'Ubah Masa Pro' : 'Beri Paket Pro'}
               </button>
-              {found.entitlement && found.entitlement.status === 'active' && (
-                <button type="button" className="btn adm-btn-danger" onClick={openRevoke}>Cabut paket</button>
-              )}
+              {found.entitlement && found.entitlement.status === 'active' ? (
+                <button type="button" className="adm-btn adm-btn-danger adm-btn-sm" onClick={openRevoke}>
+                  Cabut Paket
+                </button>
+              ) : null}
             </div>
           </div>
-        )}
+        ) : null}
       </div>
 
       <div className="adm-card">
-        <h2 className="adm-h2">Pro sementara untuk pengguna lama</h2>
-        <p className="adm-muted">
-          Untuk admin dan pembuat grup yang sudah ada sebelum batas paket berlaku. Jalankan tepat sebelum batas diaktifkan di
-          server: masa Pro dihitung sejak tombol Terapkan ditekan. Akun yang sudah punya paket (termasuk yang sengaja
-          dicabut) dilewati, dan aman dijalankan ulang.
-        </p>
-        <form className="adm-inline-form" onSubmit={(e) => { e.preventDefault(); preview() }}>
-          <input
-            className="form-input"
-            aria-label="Lama Pro (hari)"
-            inputMode="numeric"
-            placeholder="Hari"
-            value={gfDays}
-            onChange={(e) => { setGfDays(e.target.value); setGfPreview(null) }}
-          />
-          <button type="submit" className="btn btn-secondary" disabled={gfLoading}>
-            {gfLoading ? 'Memuat…' : 'Lihat pratinjau'}
-          </button>
-        </form>
-        {gfError && <div className="adm-alert adm-alert-error" role="alert">{gfError}</div>}
-        {gfPreview && (
-          <div className="adm-block">
-            <p className="adm-pre">{grandfatherPreviewText(gfPreview.data)}</p>
-            {gfPreview.data.eligible > 0 && (
-              <div className="adm-actions adm-actions-top">
-                <button type="button" className="btn btn-primary" onClick={openGrandfather}>
-                  Terapkan ke {gfPreview.data.eligible} akun
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {pending && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="adm-plans-confirm" onClick={(e) => e.target === e.currentTarget && !busy && setPending(null)}>
-          <div className="modal-card-unified" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header-unified">
-              <h3 id="adm-plans-confirm" className="modal-title-unified">
-                {pending.kind === 'grant' ? 'Beri paket Pro?' : pending.kind === 'revoke' ? 'Cabut paket?' : 'Terapkan Pro sementara?'}
-              </h3>
-              <button type="button" className="modal-close-btn" onClick={() => !busy && setPending(null)} aria-label="Tutup" disabled={busy}>✕</button>
-            </div>
-            <div className="modal-body-unified">
-              {pending.kind === 'grandfather' ? (
-                <p className="adm-pre">
-                  <strong>{pending.preview.eligible} akun</strong> akan mendapat Pro selama <strong>{pending.days} hari</strong> mulai
-                  sekarang. Tindakan ini tidak dapat dibatalkan sekaligus; paket tiap akun dapat dicabut satu per satu.
-                </p>
-              ) : (
-                found && <p className="adm-pre"><strong>{found.user.display_name || found.user.username}</strong> (@{found.user.username})</p>
-              )}
-              {pending.kind === 'grant' && (
-                <div className="form-group">
-                  <label className="form-label" htmlFor="adm-plans-days">Lama Pro (hari; 0 = tanpa batas waktu)</label>
-                  <input id="adm-plans-days" className="form-input" inputMode="numeric" value={proDays} onChange={(e) => setProDays(e.target.value)} />
-                </div>
-              )}
-              {pending.kind === 'revoke' && (
-                <p className="adm-muted">Akun kembali ke paket Gratis. Forum aktif tetap berjalan sampai selesai; hanya pembuatan baru yang mengikuti batas Gratis.</p>
-              )}
-              {actionError && <div className="adm-alert adm-alert-error" role="alert">{actionError}</div>}
-              <div className="form-group">
-                <label className="form-label" htmlFor="adm-plans-note">Catatan (opsional, tercatat di audit)</label>
-                <textarea id="adm-plans-note" className="form-input adm-textarea" rows={2} maxLength={MAX_NOTE} value={note} onChange={(e) => setNote(e.target.value)} />
-              </div>
-            </div>
-            <div className="modal-footer-unified">
-              <button type="button" className="btn btn-secondary" onClick={() => setPending(null)} disabled={busy}>Batal</button>
-              <button type="button" className={pending.kind === 'revoke' ? 'btn adm-btn-danger' : 'btn btn-primary'} onClick={confirm} disabled={busy}>
-                {busy ? 'Memproses…' : pending.kind === 'revoke' ? 'Cabut' : pending.kind === 'grant' ? 'Simpan' : 'Terapkan'}
-              </button>
-            </div>
+        <div className="adm-card-head">
+          <div>
+            <h2 className="adm-h2">Pro Sementara untuk Pengguna Lama (Grandfather)</h2>
+            <p className="adm-muted">
+              Untuk admin dan pembuat grup yang sudah ada sebelum batas paket berlaku. Akun yang sudah punya paket dilewati, dan aman dijalankan
+              ulang.
+            </p>
           </div>
         </div>
-      )}
+        <form
+          className="adm-inline-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void preview()
+          }}
+        >
+          <input
+            className="adm-input"
+            aria-label="Lama Pro (hari)"
+            inputMode="numeric"
+            placeholder="Jumlah hari (1–365)"
+            value={gfDays}
+            onChange={(e) => {
+              setGfDays(e.target.value)
+              setGfPreview(null)
+            }}
+          />
+          <button type="submit" className="adm-btn adm-btn-secondary adm-btn-sm" disabled={gfLoading}>
+            {gfLoading ? 'Memuat…' : 'Lihat Pratinjau'}
+          </button>
+        </form>
+        {gfError ? (
+          <div className="adm-alert adm-alert-error" role="alert">
+            {gfError}
+          </div>
+        ) : null}
+        {gfPreview ? (
+          <div className="adm-block">
+            <div className="adm-alert adm-alert-info" role="status">
+              {grandfatherPreviewText(gfPreview.data)}
+            </div>
+            {gfPreview.data.eligible > 0 ? (
+              <div className="adm-actions adm-actions-top">
+                <button type="button" className="adm-btn adm-btn-primary adm-btn-sm" onClick={openGrandfather}>
+                  Terapkan ke {gfPreview.data.eligible} Akun
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      <AdminConfirmDialog
+        open={Boolean(pending)}
+        title={
+          pending?.kind === 'grant'
+            ? 'Beri paket Pro?'
+            : pending?.kind === 'revoke'
+              ? 'Cabut paket Pro?'
+              : pending?.kind === 'grandfather'
+                ? 'Terapkan Pro sementara?'
+                : ''
+        }
+        description={
+          pending?.kind === 'grandfather' ? (
+            <>
+              <strong>{pending.preview.eligible} akun</strong> akan mendapat Pro selama <strong>{pending.days} hari</strong> mulai sekarang.
+              Tindakan ini tidak dapat dibatalkan sekaligus; paket tiap akun dapat dicabut satu per satu.
+            </>
+          ) : found ? (
+            <>
+              <strong>{found.user.display_name || found.user.username}</strong> (@{found.user.username})
+              {pending?.kind === 'revoke'
+                ? ' — Akun kembali ke paket Gratis. Forum aktif tetap berjalan sampai selesai; hanya pembuatan baru yang mengikuti batas Gratis.'
+                : ''}
+            </>
+          ) : undefined
+        }
+        error={actionError}
+        danger={pending?.kind === 'revoke'}
+        busy={busy}
+        confirmLabel={pending?.kind === 'revoke' ? 'Cabut Paket' : pending?.kind === 'grant' ? 'Simpan' : 'Terapkan'}
+        onCancel={() => !busy && setPending(null)}
+        onConfirm={confirm}
+      >
+        {pending?.kind === 'grant' ? (
+          <div className="adm-field" style={{ marginBottom: 12 }}>
+            <label className="adm-label" htmlFor="adm-plans-days">
+              Lama Pro (hari; 0 = tanpa batas waktu)
+            </label>
+            <input
+              id="adm-plans-days"
+              className="adm-input"
+              inputMode="numeric"
+              value={proDays}
+              onChange={(e) => setProDays(e.target.value)}
+            />
+          </div>
+        ) : null}
+        {pending ? (
+          <div className="adm-field" style={{ marginBottom: 12 }}>
+            <label className="adm-label" htmlFor="adm-plans-note">
+              Catatan (opsional, tercatat di audit)
+            </label>
+            <textarea
+              id="adm-plans-note"
+              className="adm-textarea"
+              rows={2}
+              maxLength={MAX_NOTE}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </div>
+        ) : null}
+      </AdminConfirmDialog>
     </section>
   )
 }

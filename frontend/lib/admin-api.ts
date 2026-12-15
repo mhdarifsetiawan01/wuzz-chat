@@ -183,7 +183,22 @@ export interface AdminResult<T> {
 export async function adminFetch<T>(path: string, init: RequestInit = {}): Promise<AdminResult<T>> {
   const token = getAdminToken()
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 15000)
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, 15000)
+
+  const callerSignal = init.signal
+  const onCallerAbort = () => controller.abort()
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      clearTimeout(timer)
+      return { status: 0, code: 'ABORTED', error: '' }
+    }
+    callerSignal.addEventListener('abort', onCallerAbort, { once: true })
+  }
+
   try {
     const res = await fetch(path, {
       ...init,
@@ -201,9 +216,15 @@ export async function adminFetch<T>(path: string, init: RequestInit = {}): Promi
     return { status: res.status, data: body as T }
   } catch (err: unknown) {
     const aborted = err instanceof Error && err.name === 'AbortError'
+    if (aborted && !timedOut) {
+      return { status: 0, code: 'ABORTED', error: '' }
+    }
     return { status: aborted ? 408 : 0, error: aborted ? 'Server terlalu lama menjawab' : 'Tidak dapat terhubung ke server' }
   } finally {
     clearTimeout(timer)
+    if (callerSignal) {
+      callerSignal.removeEventListener('abort', onCallerAbort)
+    }
   }
 }
 

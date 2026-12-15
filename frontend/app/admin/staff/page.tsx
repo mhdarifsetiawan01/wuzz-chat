@@ -10,6 +10,8 @@ import {
   revokeModerator,
 } from '@/lib/admin-api'
 import { useAdminSession } from '../AdminShell'
+import { AdminConfirmDialog } from '../components/AdminConfirmDialog'
+import { AdminIcon } from '../components/AdminIcons'
 
 type Pending = { kind: 'grant' | 'revoke'; user: StaffMember }
 
@@ -46,7 +48,7 @@ export default function StaffPage() {
   }, [expire])
 
   useEffect(() => {
-    if (isAdmin) load()
+    if (isAdmin) void load()
     else setLoading(false)
   }, [isAdmin, load])
 
@@ -92,27 +94,51 @@ export default function StaffPage() {
   if (!isAdmin) {
     return (
       <section>
-        <h1 className="adm-title">Moderator</h1>
-        <div className="adm-alert adm-alert-warn" role="alert">Halaman ini khusus admin.</div>
+        <div className="adm-page-header">
+          <h1 className="adm-title">Staf & Moderator</h1>
+        </div>
+        <div className="adm-alert adm-alert-warn" role="alert">
+          Halaman ini khusus admin (`wuzz_admin`).
+        </div>
       </section>
     )
   }
 
   return (
     <section aria-labelledby="adm-staff-title">
-      <h1 id="adm-staff-title" className="adm-title">Moderator</h1>
-      <p className="adm-muted">
-        Admin dapat mengangkat dan mencabut moderator. Peran admin hanya bisa diubah lewat database. Perubahan dicatat di
-        riwayat tindakan.
-      </p>
+      <div className="adm-page-header">
+        <div>
+          <h1 id="adm-staff-title" className="adm-title">
+            Staf & Moderator
+          </h1>
+          <p className="adm-subtitle">
+            Admin dapat mengangkat dan mencabut moderator. Peran admin hanya bisa diubah lewat database; seluruh perubahan dicatat di jejak audit.
+          </p>
+        </div>
+        <div className="adm-page-actions">
+          <button type="button" className="adm-btn adm-btn-secondary adm-btn-sm" onClick={() => void load()} disabled={loading}>
+            <AdminIcon name="refresh" size={14} />
+            Muat Ulang
+          </button>
+        </div>
+      </div>
 
-      {message && <div className="adm-alert adm-alert-ok" role="status">{message}</div>}
+      {message ? (
+        <div className="adm-alert adm-alert-ok" role="status">
+          {message}
+        </div>
+      ) : null}
 
       <div className="adm-card">
-        <h2 className="adm-h2">Angkat moderator baru</h2>
+        <div className="adm-card-head">
+          <div>
+            <h2 className="adm-h2">Angkat Moderator Baru</h2>
+            <p className="adm-muted">Cari pengguna berdasarkan username untuk diberi peran moderator.</p>
+          </div>
+        </div>
         <form className="adm-inline-form" onSubmit={search}>
           <input
-            className="form-input"
+            className="adm-input"
             aria-label="Username pengguna"
             placeholder="Username (tanpa @)"
             autoCapitalize="none"
@@ -120,82 +146,129 @@ export default function StaffPage() {
             value={username}
             onChange={(e) => setUsername(e.target.value)}
           />
-          <button type="submit" className="btn btn-secondary" disabled={searching || !username.trim()}>
+          <button type="submit" className="adm-btn adm-btn-primary adm-btn-sm" disabled={searching || !username.trim()}>
+            <AdminIcon name="search" size={14} />
             {searching ? 'Mencari…' : 'Cari'}
           </button>
         </form>
-        {searchError && <div className="adm-alert adm-alert-error" role="alert">{searchError}</div>}
-        {found && <FoundCard user={found} onGrant={() => { setActionError(''); setNote(''); setPending({ kind: 'grant', user: found }) }} />}
+        {searchError ? (
+          <div className="adm-alert adm-alert-error" role="alert">
+            {searchError}
+          </div>
+        ) : null}
+        {found ? (
+          <FoundCard
+            user={found}
+            onGrant={() => {
+              setActionError('')
+              setNote('')
+              setPending({ kind: 'grant', user: found })
+            }}
+          />
+        ) : null}
       </div>
 
       <div className="adm-card">
-        <h2 className="adm-h2">Staf saat ini</h2>
-        {error && <div className="adm-alert adm-alert-error" role="alert">{error}</div>}
-        {loading && <p className="adm-muted">Memuat…</p>}
-        <ul className="adm-list">
-          {staff.map((m) => (
-            <li key={m.id} className="adm-row">
-              <div className="adm-staff-main">
-                <span className="adm-staff-name">{m.display_name || m.username}</span>
-                <span className="adm-muted adm-mono">@{m.username}</span>
-                {!m.has_password && (
-                  <span className="adm-muted">Akun Google saja: belum bisa masuk ke halaman admin ini.</span>
-                )}
-              </div>
-              <div className="adm-row-side">
-                <span className={`adm-badge ${m.system_role === 'wuzz_admin' ? 'adm-badge-warn' : 'adm-badge-muted'}`}>
-                  {ROLE_LABEL[m.system_role] || m.system_role}
-                </span>
-                {m.suspended && <span className="adm-badge adm-badge-danger">Ditangguhkan</span>}
-                {m.system_role === 'wuzz_moderator' && (
-                  <button
-                    type="button"
-                    className="btn adm-btn-danger"
-                    onClick={() => { setActionError(''); setNote(''); setPending({ kind: 'revoke', user: m }) }}
-                  >
-                    Cabut
-                  </button>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      {pending && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="adm-staff-confirm" onClick={(e) => e.target === e.currentTarget && !busy && setPending(null)}>
-          <div className="modal-card-unified" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header-unified">
-              <h3 id="adm-staff-confirm" className="modal-title-unified">
-                {pending.kind === 'grant' ? 'Angkat jadi moderator?' : 'Cabut peran moderator?'}
-              </h3>
-              <button type="button" className="modal-close-btn" onClick={() => !busy && setPending(null)} aria-label="Tutup" disabled={busy}>✕</button>
-            </div>
-            <div className="modal-body-unified">
-              <p className="adm-pre"><strong>{pending.user.display_name || pending.user.username}</strong> (@{pending.user.username})</p>
-              <p className="adm-muted">
-                {pending.kind === 'grant'
-                  ? 'Moderator dapat membaca laporan, menghapus konten, dan menangguhkan akun pengguna. Mereka tidak bisa mengelola moderator lain.'
-                  : 'Akses moderasinya berhenti dalam beberapa detik. Akun dan datanya tidak dihapus.'}
-              </p>
-              {pending.kind === 'grant' && !pending.user.has_password && (
-                <div className="adm-alert adm-alert-warn">Akun ini hanya punya login Google, jadi belum bisa masuk ke halaman admin web.</div>
-              )}
-              {actionError && <div className="adm-alert adm-alert-error" role="alert">{actionError}</div>}
-              <div className="form-group">
-                <label className="form-label" htmlFor="adm-staff-note">Catatan (opsional, tercatat di audit)</label>
-                <textarea id="adm-staff-note" className="form-input adm-textarea" rows={2} maxLength={MAX_NOTE} value={note} onChange={(e) => setNote(e.target.value)} />
-              </div>
-            </div>
-            <div className="modal-footer-unified">
-              <button type="button" className="btn btn-secondary" onClick={() => setPending(null)} disabled={busy}>Batal</button>
-              <button type="button" className={pending.kind === 'revoke' ? 'btn adm-btn-danger' : 'btn btn-primary'} onClick={confirm} disabled={busy}>
-                {busy ? 'Memproses…' : pending.kind === 'grant' ? 'Angkat' : 'Cabut'}
-              </button>
-            </div>
+        <div className="adm-card-head">
+          <div>
+            <h2 className="adm-h2">Daftar Staf Saat Ini</h2>
+            <p className="adm-muted">Total {staff.length} akun memiliki akses staf di dashboard.</p>
           </div>
         </div>
-      )}
+        {error ? (
+          <div className="adm-alert adm-alert-error" role="alert">
+            {error}
+          </div>
+        ) : null}
+        {loading && staff.length === 0 ? (
+          <div className="adm-skeleton-list" aria-label="Memuat daftar staf">
+            <div className="adm-skeleton" style={{ height: 58 }} />
+            <div className="adm-skeleton" style={{ height: 58 }} />
+          </div>
+        ) : null}
+        {!loading && !error && staff.length === 0 ? (
+          <div className="adm-empty">
+            <div className="adm-empty-title">Belum ada staf terdaftar</div>
+          </div>
+        ) : null}
+        {staff.length > 0 ? (
+          <ul className="adm-list">
+            {staff.map((m) => (
+              <li key={m.id} className="adm-row adm-row-static">
+                <div className="adm-staff-main">
+                  <span className="adm-staff-name">
+                    {m.display_name || m.username} <span className="adm-muted adm-mono">@{m.username}</span>
+                  </span>
+                  {!m.has_password ? (
+                    <span className="adm-muted">Akun Google saja: belum bisa masuk ke halaman admin web ini.</span>
+                  ) : null}
+                </div>
+                <div className="adm-row-side">
+                  <span className={`adm-badge ${m.system_role === 'wuzz_admin' ? 'adm-badge-warn' : 'adm-badge-info'}`}>
+                    {ROLE_LABEL[m.system_role] || m.system_role}
+                  </span>
+                  {m.suspended ? <span className="adm-badge adm-badge-danger">Ditangguhkan</span> : null}
+                  {m.system_role === 'wuzz_moderator' ? (
+                    <button
+                      type="button"
+                      className="adm-btn adm-btn-danger adm-btn-sm"
+                      onClick={() => {
+                        setActionError('')
+                        setNote('')
+                        setPending({ kind: 'revoke', user: m })
+                      }}
+                    >
+                      Cabut
+                    </button>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+
+      <AdminConfirmDialog
+        open={Boolean(pending)}
+        title={pending?.kind === 'grant' ? 'Angkat jadi moderator?' : pending?.kind === 'revoke' ? 'Cabut peran moderator?' : ''}
+        description={
+          pending ? (
+            <>
+              <strong>{pending.user.display_name || pending.user.username}</strong> (@{pending.user.username}) —{' '}
+              {pending.kind === 'grant'
+                ? 'Moderator dapat membaca laporan, menghapus konten, dan menangguhkan akun pengguna. Mereka tidak bisa mengelola moderator lain.'
+                : 'Akses moderasinya berhenti dalam beberapa detik. Akun dan datanya tidak dihapus.'}
+            </>
+          ) : undefined
+        }
+        error={actionError}
+        danger={pending?.kind === 'revoke'}
+        busy={busy}
+        confirmLabel={pending?.kind === 'grant' ? 'Angkat Moderator' : 'Cabut Peran'}
+        onCancel={() => !busy && setPending(null)}
+        onConfirm={confirm}
+      >
+        {pending?.kind === 'grant' && !pending.user.has_password ? (
+          <div className="adm-alert adm-alert-warn" style={{ marginBottom: 12 }}>
+            Akun ini hanya punya login Google, jadi belum bisa masuk ke halaman admin web.
+          </div>
+        ) : null}
+        {pending ? (
+          <div className="adm-field" style={{ marginBottom: 12 }}>
+            <label className="adm-label" htmlFor="adm-staff-note">
+              Catatan (opsional, tercatat di audit)
+            </label>
+            <textarea
+              id="adm-staff-note"
+              className="adm-textarea"
+              rows={2}
+              maxLength={MAX_NOTE}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </div>
+        ) : null}
+      </AdminConfirmDialog>
     </section>
   )
 }
@@ -208,15 +281,22 @@ function FoundCard({ user, onGrant }: { user: StaffMember; onGrant: () => void }
       ? 'Akun ini sedang ditangguhkan dan tidak bisa diangkat.'
       : ''
   return (
-    <div className="adm-row adm-row-static">
+    <div className="adm-row adm-row-static" style={{ marginTop: 12 }}>
       <div className="adm-staff-main">
-        <span className="adm-staff-name">{user.display_name || user.username}</span>
-        <span className="adm-muted adm-mono">@{user.username}</span>
-        {reason ? <span className="adm-muted">{reason}</span> : !user.has_password && <span className="adm-muted">Akun Google saja: belum bisa masuk ke halaman admin web.</span>}
+        <span className="adm-staff-name">
+          {user.display_name || user.username} <span className="adm-muted adm-mono">@{user.username}</span>
+        </span>
+        {reason ? (
+          <span className="adm-muted">{reason}</span>
+        ) : !user.has_password ? (
+          <span className="adm-muted">Akun Google saja: belum bisa masuk ke halaman admin web.</span>
+        ) : null}
       </div>
-      <button type="button" className="btn btn-primary" onClick={onGrant} disabled={!!reason}>
-        Angkat jadi moderator
-      </button>
+      <div className="adm-row-side">
+        <button type="button" className="adm-btn adm-btn-primary adm-btn-sm" onClick={onGrant} disabled={!!reason}>
+          Angkat Moderator
+        </button>
+      </div>
     </div>
   )
 }

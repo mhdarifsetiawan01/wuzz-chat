@@ -1,5 +1,13 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Redesain UI/UX & Pengerasan Keamanan/Performa Web Admin Dashboard (`/admin/*`) (16 Desember 2026)
+
+- Meredesain total seluruh 8 halaman Web Admin Dashboard (`frontend/app/admin/*`, `frontend/lib/admin-api.ts`, `frontend/next.config.ts`) dengan tema Dark default + toggle Light, navigasi sidebar desktop (`256px`) & slide-over drawer mobile (`≤ 960px`), tanpa perubahan backend Go maupun aplikasi mobile:
+  - **Komponen & Design System Baru:** `AdminIcons.tsx` (ikon SVG vektor), `AdminThemeToggle.tsx` (sinkron antar-tab `localStorage`), `AdminConfirmDialog.tsx` (dialog konfirmasi `<dialog>` native dengan fokus aman pada tombol Batal untuk aksi destruktif), serta `admin.css` terisolasi (`.adm-root`, `max-width: 1180px`, modern switches, sticky unsaved save bar, skeleton, dan empty state).
+  - **Halaman Overview (`/admin`) & Penyelarasan Modul:** mengganti redirect `/admin` menjadi halaman Ringkasan KPI 1× muat (**0 auto-polling**); merombak `/admin/live` & `/admin/stars` dengan **lazy-load per tab** (memangkas query awal `/admin/stars` dari 6 request ke 1 request) dan sticky save bar; menyelaraskan `/admin/reports`, `/admin/reports/[id]`, `/admin/users`, `/admin/users/[id]`, `/admin/plans`, dan `/admin/staff`.
+  - **Hardening Keamanan:** menambahkan header HTTP khusus `/admin/:path*` (`Cache-Control: no-store, max-age=0`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow`) di `next.config.ts`, `AbortSignal` eksternal pada `adminFetch`, serta pemeriksaan kedaluwarsa sesi saat `visibilitychange` di `AdminShell.tsx`.
+- **Verifikasi:** `cd frontend && npx tsc --noEmit` (0 error), 5/5 unit test `scripts/test/*.cjs` PASS, `npm run build` (**20/20 route** lulus), dan `cd backend && go test ./internal/live` ok. Rincian keamanan & performa: `SECURITY_AND_PERFORMANCE.md`.
+
 ### Pembaruan Kebijakan Privasi & Syarat Layanan untuk Persiapan Google Play (`/privacy` & `/terms`) (16 Desember 2026)
 
 - Menyelaraskan dokumen legal web (`frontend/app/privacy/page.tsx`, `frontend/app/terms/page.tsx`, `frontend/lib/legal.ts` → `LEGAL_EFFECTIVE_DATE = 16 Desember 2026`) sebelum pengajuan build AAB dengan Foreground Service `camera` + `microphone` ke Google Play Console:

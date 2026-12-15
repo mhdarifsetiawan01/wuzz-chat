@@ -552,3 +552,15 @@ Audit STRIDE/OWASP dan pengukuran jalur VPS ↔ PostgreSQL Supabase (±171 ms/ro
 - **Mobile Privacy & Render Budget (`LiveBroadcastService.kt`, `LiveRoomScreen.tsx`, `LiveMediaViewport.tsx`):** FGS kamera/mikrofon memakai `NotificationCompat.VISIBILITY_PRIVATE` (`exported="false"`, `stopWithTask="true"`), `BackHandler` Android membuka dialog Jeda/Akhiri bagi Host, dan timer 1 detik diisolasi ke `<LiveDurationTimer>` + `React.memo(LiveMediaViewport)` agar tidak me-rerender seluruh subtree layar Live.
 
 **Verifikasi:** `go vet ./...`, `TestLiveStore_GiftAssetURLSecurityAndSettingsCacheInvalidation`, seluruh tes `internal/live`, `internal/store`, `internal/ws`, `internal/worker`, `internal/app`, & tes Live/OpenAPI `internal/api` PASS 100%; `mobile` `tsc --noEmit` & `npm run test:unit` (52/52 lulus); `frontend` `npm run build` (20/20 route) PASS.
+
+
+## Web Admin Dashboard (`/admin/*`): Hardening Keamanan & Optimasi Beban Query (16 Desember 2026)
+
+Audit & redesain Web Admin Dashboard (100% frontend, tanpa menyentuh jalur aplikasi chat/mobile produksi) menambahkan perlindungan berikut:
+
+- **HTTP Security Headers Khusus Admin (`frontend/next.config.ts`):** seluruh rute `/admin/:path*` mengirim `Cache-Control: no-store, max-age=0` (mencegah caching halaman moderasi di browser/proxy), `Referrer-Policy: no-referrer`, dan `X-Robots-Tag: noindex, nofollow`.
+- **Penguncian Sesi & Pembatalan Request (`frontend/app/admin/AdminShell.tsx`, `frontend/lib/admin-api.ts`):** token admin tetap terisolasi di `sessionStorage` (`wuzz_admin_token`, tanpa `device_id` agar terpisah dari sesi chat/E2EE); `AdminShell` kini memeriksa kedaluwarsa sesi saat tab kembali aktif (`visibilitychange`), dan `adminFetch` mendukung caller `AbortSignal` yang digabung dengan batas waktu 15 detik.
+- **Konfirmasi Aksi Destruktif Aman (`AdminConfirmDialog.tsx`):** seluruh tindakan berisiko (hapus konten, tangguhkan/hapus akun, cabut paket/moderator, refund/blokir Star, force end Live) memakai `<dialog>` native (`showModal()`) dengan fokus awal otomatis pada tombol **Batal** serta ringkasan perubahan (*diff*).
+- **Nol Auto-Polling & Lazy-Load Per Tab (`app/admin/page.tsx`, `live/page.tsx`, `stars/page.tsx`):** tidak ada `setInterval` pada seluruh halaman admin; `/admin/stars` dipecah menjadi 4 tab *lazy-load* (memangkas request awal dari 6 → 1 panggilan API) dan `/admin/live` dari 3 → 1 panggilan API agar aktivitas admin tidak pernah membebani PostgreSQL Supabase atau VPS produksi.
+
+**Verifikasi:** `cd frontend && npx tsc --noEmit` (0 error), 5/5 unit test `scripts/test/*.cjs` PASS, `cd frontend && npm run build` (20/20 route) PASS.

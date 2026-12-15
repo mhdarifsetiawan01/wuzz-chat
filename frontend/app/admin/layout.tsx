@@ -4,7 +4,7 @@ import AdminShell from './AdminShell'
 
 // Alat internal: jangan diindeks mesin pencari.
 export const metadata: Metadata = {
-  title: 'Moderasi — Wuzz Chat',
+  title: 'Admin & Moderasi — WuzzChat',
   robots: { index: false, follow: false, nocache: true },
 }
 
