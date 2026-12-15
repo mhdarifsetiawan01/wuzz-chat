@@ -382,6 +382,19 @@ Format standar: `<type>(<optional scope>): <description>`
    - Batasi output terminal yang panjang (gunakan `git log -n 5`, `head -n 20`, atau grep filter).
    - Jangan melakukan dump log error yang masif ke context; ambil hanya stack trace yang relevan.
 
+---
+
+## 📝 Session End Handover Documentation Rule (MANDATORY)
+
+**Setiap kali pengguna menyatakan ingin mengakhiri sesi (mis. *"akhiri sesi"*, *"sesi selesai"*, *"cukup untuk hari ini"*, *"lanjut besok"*), AI WAJIB memperbarui dokumentasi handover agar pekerjaan berikutnya bisa dimulai bersih dari sesi baru.**
+
+### Aturan konkret:
+
+1. **Perbarui `PROMPT.md` Bagian 5 (`Status Terakhir & Rencana Kerja Sesi Berikutnya`)**:
+   - Catat tanggal, status branch/commit/deployment terkini, hal yang masih *pending* (mis. review Play Console atau sakelar produksi), serta daftar rencana kerja sesi berikutnya yang disampaikan pengguna beserta tautan domain doc terkait.
+2. **Sinkronkan `docs/PROGRESS.md`** jika ada hasil akhir atau catatan penting sesi yang belum tertulis.
+3. **Konfirmasi Commit Handover**: tawarkan atau commit pembaruan dokumen handover di branch `dev` (sesuai izin pengguna) agar repositori selalu bersih saat sesi baru dibuka.
+
 
 
 

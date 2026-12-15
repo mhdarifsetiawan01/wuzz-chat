@@ -71,6 +71,7 @@ Sebelum mengeksekusi tugas, AI **HANYA PERLU MEMBACA** dokumen primer yang relev
    - **Operasional**: `docs/OPERATIONS.md` bila ada env/sakelar baru, perubahan alur rilis/Play, tenggat, atau jebakan yang baru ditemukan.
    - **Backlog**: `docs/plans/backlog/README.md` dan header status berkas rencana terkait; bila rencana tuntas, pindahkan ke `docs/plans/archived/<tanggal>-<nama>/` dan perbaiki tautan silangnya.
    - Dokumen yang tidak terdampak tidak perlu disentuh, tetapi laporan akhir wajib menyebut **dokumen apa saja yang diperbarui** (atau alasan tidak ada yang perlu). Jangan menaruh rahasia (kata sandi, token, IP VPS) di dokumen yang di-commit.
+11. **Handover Akhir Sesi (keputusan 16 Desember 2026)**: Setiap kali pengguna menyatakan ingin **mengakhiri sesi** (mis. *"akhiri sesi"*, *"sesi selesai"*, *"lanjut besok"*), AI **WAJIB** memperbarui bagian **`5. Status Terakhir & Rencana Kerja Sesi Berikutnya`** di bawah ini (dan `docs/PROGRESS.md` bila ada hal penting yang belum tercatat) berisi: status branch/rilis terkini, hal yang masih menunggu (*pending*), serta daftar rencana kerja sesi berikutnya yang disampaikan pengguna — agar besok bisa langsung dimulai dari sesi baru yang bersih tanpa kehilangan konteks.
 
 ---
 
@@ -88,3 +89,24 @@ Sebelum mengeksekusi tugas, AI **HANYA PERLU MEMBACA** dokumen primer yang relev
    ```bash
    cd mobile && npx expo start
    ```
+
+---
+
+## 📌 5. Status Terakhir & Rencana Kerja Sesi Berikutnya (Session Handover)
+
+- **Terakhir diperbarui:** 16 Desember 2026
+- **Posisi Git & Produksi:**
+  - Branch kerja `dev` sinkron dengan `main` & `origin/main` (termasuk redesain & hardening Web Admin Dashboard `/admin/*`, deploy otomatis ke Vercel).
+  - Backend VPS sudah berjalan dengan Exclusive Group Live Streaming V1 + LiveKit Cloud (`wuzz-chat-live`) + perbaikan webhook & hardening security/perf.
+  - **Google Play Console (Pending Review):** rilis produksi **`81 (1.47.1)`** + deklarasi Foreground Service (`camera`/`microphone`) + deklarasi *Trader status* sedang dalam peninjauan Google Play (*Managed Publishing ON*).
+  - **Pengingat Operasional:** pastikan sakelar `live_enabled` di `/admin/live` tetap **OFF** hingga rilis `1.47.1` dipublikasikan ke pengguna.
+
+### Rencana Kerja Sesi Berikutnya (Audit Keamanan & Stabilitas Menyeluruh)
+1. **Audit Anti-Fraud Mekanisme Star** *(rujuk [`docs/domains/STARS_WALLET.md`](docs/domains/STARS_WALLET.md))*:
+   - Pastikan tidak ada celah bagi user curang untuk menambah Star tanpa membeli (verifikasi token Google Play & anti-replay, `STARS_TEST_GRANTS` aman/mati di produksi, cek *race condition* saldo/spend/refund/escrow/tiket/gift/voided purchase, integer negatif/overflow, *Idempotency-Key*, serta isolasi endpoint admin).
+2. **Audit Bug Fatal Fitur Utama** *(rujuk [`docs/domains/MESSAGING_CHAT.md`](docs/domains/MESSAGING_CHAT.md), [`docs/domains/MEDIA_LIFECYCLE.md`](docs/domains/MEDIA_LIFECYCLE.md), [`docs/domains/WEBRTC_CALLING.md`](docs/domains/WEBRTC_CALLING.md))*:
+   - **Chat 1-on-1:** kirim/terima pesan (*online*, *offline queue*, *reconnect*), sinkronisasi *receipt*, urutan pesan, stabilitas jaringan lambat/putus-nyambung.
+   - **Pengiriman Media:** unggah/unduh foto, video, voice note, dokumen, cache lokal, pembatalan, *timeout*, dan ACK/retensi R2.
+   - **Panggilan Suara:** verifikasi regresi pasca-migrasi ke `@livekit/react-native-webrtc`, *cold-start* notifikasi, layar mati (`OngoingCallService`), *race condition* signaling, dan pemutusan bersih tanpa *leak*.
+3. **Verifikasi Ulang Mekanisme Enkripsi (E2EE) Chat 1-on-1** *(rujuk [`docs/domains/MESSAGING_CHAT.md`](docs/domains/MESSAGING_CHAT.md) & [`docs/domains/AUTH_SESSION.md`](docs/domains/AUTH_SESSION.md))*:
+   - Audit pertukaran kunci, penyimpanan kunci privat lokal, enkripsi/dekripsi *ciphertext* pesan & media, transfer kunci antar perangkat, dan pastikan nol kebocoran *plaintext* di API, log, maupun database server.
