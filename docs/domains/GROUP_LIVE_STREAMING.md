@@ -1,7 +1,7 @@
 # Domain Specification: Exclusive Group Live Streaming (V1)
 
-> **Status:** `IMPLEMENTED (Fase 1–5 — tes saja; menunggu Fase 0 LiveKit Cloud & SDK spike sebelum rollout produksi)`  
-> **Diperbarui:** 14 Des 2026  
+> **Status:** `IMPLEMENTED (Fase 0.1–0.2 & Fase 1–5 — LiveKit Cloud & SDK terintegrasi; menunggu uji fisik 2 HP & deklarasi Play Console FGS sebelum live_enabled=true)`  
+> **Diperbarui:** 15 Des 2026  
 > **Tenant Scope:** Eksklusif untuk tenant `'default'`.  
 > **Rujukan Desain:** [`docs/plans/backlog/GROUP_LIVE_STREAMING.md`](../plans/backlog/GROUP_LIVE_STREAMING.md), [`docs/domains/STARS_WALLET.md`](STARS_WALLET.md), [`docs/OPERATIONS.md`](../OPERATIONS.md).
 
@@ -60,6 +60,29 @@
   - Backend Go (`go vet`, SQLite, & PostgreSQL 16 nyata via `PG_TEST_ADMIN_DSN` termasuk konkurensi tiket/gift/slot/stage + OpenAPI sync) → **100% PASS**.
   - Web Admin (`node scripts/test/admin-live.cjs` + `npm run build` 20/20 route) → **100% PASS**.
   - Mobile (`npx tsc --noEmit` + `npm run test:unit` termasuk `live-session.test.js` & `live-fgs-plugin.test.js`) → **100% PASS**.
-- **Belum teruji / Menunggu Aksi Pengguna (Task 0.1 & Uji Perangkat):**
-  1. Kredensial LiveKit Cloud Free Tier (`LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`) di env backend VPS (`~/wuzz-chat/backend/.env`).
-  2. Rebuild APK lokal oleh pengguna (`-PskipSmartBump`), cek 16 KB alignment (`check-16kb-alignment.py`), uji nyata 2 HP Android (Live video/audio + regresi panggilan suara 1-on-1 screen-off), dan isi deklarasi Foreground Service (`camera` + `microphone`) di Play Console sebelum menyalakan `live_enabled = true` di `/admin/live`.
+- **Belum teruji / Menunggu Aksi Pengguna (Uji Perangkat & Play Console):**
+  1. Rebuild APK lokal oleh pengguna (`-PskipSmartBump`), cek 16 KB alignment (`check-16kb-alignment.py`), uji nyata 2 HP Android (Live video/audio + regresi panggilan suara 1-on-1 screen-off).
+  2. Isi deklarasi Foreground Service (`camera` + `microphone`) di Play Console dan tayangkan AAB baru sebelum menyalakan `live_enabled = true` permanen di `/admin/live`.
+
+---
+
+## 4. Operasional, Manajemen Kredensial & Maintenance LiveKit (`lk` CLI)
+
+1. **Lokasi Kredensial (Zero Secrets di Git):**
+   - Produksi: `~/wuzz-chat/backend/.env` di VPS (`chmod 600`, muat ulang via `cd ~/wuzz-chat/backend && docker compose up -d`).
+   - Lokal: `backend/.env` (gitignored) & `~/.livekit/cli-config.yaml` (sesi OAuth `lk` CLI v3+).
+   - Catatan non-git lokal pemilik: `docs/local/LIVEKIT_ACCESS.md` (gitignored, `chmod 600`). **Dilarang keras** menulis `LIVEKIT_API_SECRET` di berkas yang ter-track Git.
+2. **Komponen LiveKit Cloud (Tahap Uji Free Tier — Build $0/bln):**
+   - Proyek: `wuzz-chat-live`, kunci server: service account `wuzzchat-backend` (tidak terikat user pribadi).
+   - Webhook: `https://chat-api.wuzzhub.id/api/webhooks/livekit` (event: `room_started`, `room_finished`, `participant_joined`, `participant_left`), ditandatangani dengan kunci server yang sama agar `VerifyWebhook` SHA-256 lolos.
+3. **Perintah Maintenance Rutin (`lk` CLI):**
+   - Audit room aktif (deteksi room yatim/zombie): `lk room list`
+   - Uji pengiriman webhook ke backend VPS: `lk project webhook test <WEBHOOK_ID>`
+   - Daftar kunci & webhook proyek: `lk project key list` / `lk project webhook list`
+4. **Prosedur Rotasi API Key Tanpa Kehilangan Akses (Anti-Lockout):**
+   1. Buat kunci service account baru: `lk project key create --service-account --description wuzzchat-backend-YYYYMM --json`.
+   2. Daftarkan/perbarui webhook agar memakai `--signing-key <NEW_API_KEY>` (atau buat webhook baru sebelum menghapus yang lama).
+   3. Perbarui `LIVEKIT_API_KEY` & `LIVEKIT_API_SECRET` di VPS `~/wuzz-chat/backend/.env` + `docker compose up -d`, lalu verifikasi `lk project webhook test` & `/admin/live`.
+   4. Setelah terverifikasi normal, cabut kunci lama (`lk project key delete <OLD_API_KEY>`).
+5. **Migrasi ke Self-Hosted LiveKit VPS (Bila Trafik Tumbuh):**
+   - Jalankan kontainer `livekit/livekit-server` di VPS khusus dengan TLS (`wss://live.wuzzhub.id`) + konfigurasi webhook mengarah ke `https://chat-api.wuzzhub.id/api/webhooks/livekit`, lalu cukup ganti 3 env `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` di `~/wuzz-chat/backend/.env` dan jalankan `docker compose up -d`. **Tidak perlu ubah kode maupun rilis APK baru.**
