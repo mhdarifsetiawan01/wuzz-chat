@@ -1,5 +1,12 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Pembaruan Kebijakan Privasi & Syarat Layanan untuk Persiapan Google Play (`/privacy` & `/terms`) (16 Desember 2026)
+
+- Menyelaraskan dokumen legal web (`frontend/app/privacy/page.tsx`, `frontend/app/terms/page.tsx`, `frontend/lib/legal.ts` → `LEGAL_EFFECTIVE_DATE = 16 Desember 2026`) sebelum pengajuan build AAB dengan Foreground Service `camera` + `microphone` ke Google Play Console:
+  - Menjelaskan penggunaan izin **Kamera** & **Mikrofon** untuk Siaran Langsung Grup (`LiveBroadcastService`) dan panggilan suara latar belakang (`OngoingCallService`), serta menegaskan video/audio siaran tidak direkam dan *live chat* bersifat *ephemeral*.
+  - Menambahkan pemroses media real-time (*saat ini LiveKit*), menyelaraskan penyimpanan media ke **Cloudflare R2** + basis data **Supabase**, menghapus kalimat duplikat Creator, dan memperluas Bagian `5a` Syarat Layanan untuk tiket, Gift Star, jeda sesi oleh Host, serta moderasi siaran.
+- **Verifikasi:** `cd frontend && npm run build` **lulus 20/20 route** (0 error).
+
 ### Audit & Pengerasan Security + Optimasi Performa Exclusive Group Live Streaming (16 Desember 2026)
 
 - Menutup seluruh temuan audit Security & Performance untuk fitur *Exclusive Group Live Streaming* (0 Critical/High, seluruh temuan Medium/Low selesai):
