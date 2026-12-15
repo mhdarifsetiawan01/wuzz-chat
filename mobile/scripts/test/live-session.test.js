@@ -114,6 +114,12 @@ const { liveSession, live } = loadFresh(['utils/liveSession.ts', 'api/live.ts'])
   assert.deepEqual(liveSession.resolveLiveVideoDimensions('1080p'), { width: 1080, height: 1920 });
   assert.deepEqual(liveSession.resolveLiveVideoDimensions('unknown'), { width: 480, height: 854 });
 
+  // 5c. Sinkronisasi jumlah penonton (prioritas SDK real-time saat tersambung, fallback server WS)
+  assert.equal(liveSession.computeLiveViewerDisplayCount(0, 2, true), 2);
+  assert.equal(liveSession.computeLiveViewerDisplayCount(3, 1, true), 1);
+  assert.equal(liveSession.computeLiveViewerDisplayCount(5, 0, false), 5);
+  assert.equal(liveSession.computeLiveViewerDisplayCount(-1, -2, true), 0);
+
   // 6. Klien API: Idempotency-Key, encoding, abort signal, normalisasi array
   const ctrl = new AbortController();
   nextApiResponse = { live_enabled: true, gifts: null };

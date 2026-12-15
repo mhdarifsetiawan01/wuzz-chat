@@ -4,7 +4,7 @@
  * 0 emoji mentah di UI chrome, dan integrasi Foreground Service kamera/mikrofon saat publish.
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -28,8 +28,13 @@ import { useAuth } from '../context/AuthContext';
 import { LiveChatEntry, useLive } from '../context/LiveContext';
 import { showAlert } from '../services/dialog';
 import { liveForegroundService } from '../services/liveForegroundService';
+import { websocketClient } from '../services/websocket';
 import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../theme';
-import { computeEffectiveDuration, formatLiveDuration } from '../utils/liveSession';
+import {
+  computeEffectiveDuration,
+  computeLiveViewerDisplayCount,
+  formatLiveDuration,
+} from '../utils/liveSession';
 
 export interface LiveRoomScreenProps {
   onClose: () => void;
@@ -66,6 +71,13 @@ export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
   const [showHostExitSheet, setShowHostExitSheet] = useState(false);
   const [moderationTarget, setModerationTarget] = useState<{ userId: string; name: string } | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
+  const [sdkViewerCount, setSdkViewerCount] = useState(0);
+  const [sdkMediaConnected, setSdkMediaConnected] = useState(false);
+
+  const handleMediaViewerCountChange = useCallback((count: number, connected: boolean) => {
+    setSdkViewerCount(count);
+    setSdkMediaConnected(connected);
+  }, []);
 
   const chatListRef = useRef<FlatList<LiveChatEntry>>(null);
   const kickedHandledRef = useRef(false);
@@ -85,6 +97,25 @@ export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
     }, 1000);
     return () => clearInterval(timer);
   }, [session?.id, session?.status, session?.resumed_at, session?.active_duration_seconds]);
+
+  // Pastikan WS tergabung ke room grup agar event Live (chat, gift, stage, viewer) tetap diterima
+  // walau LiveRoomScreen dibuka dari Dashboard Manajemen Live tanpa lewat ChatScreen.
+  useEffect(() => {
+    const groupId = session?.group_id;
+    if (!groupId) return;
+    websocketClient.joinRoom(groupId);
+    let first = true;
+    const unsub = websocketClient.onStateChange((state) => {
+      const wasFirst = first;
+      first = false;
+      if (state === 'connected' && !wasFirst) {
+        websocketClient.joinRoom(groupId);
+      }
+    });
+    return () => {
+      unsub();
+    };
+  }, [session?.group_id]);
 
   // Android Foreground Service kamera/mikrofon untuk Host & tamu yang sedang on_stage
   useEffect(() => {
@@ -197,6 +228,7 @@ export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
         isMicMuted={isMicMuted}
         isCameraOff={isCameraOff}
         stageParticipants={activeRoom.stageParticipants}
+        onViewerCountChange={handleMediaViewerCountChange}
       />
 
       {/* HEADER TERISOLASI DI LUAR KeyboardAvoidingView (Aturan Android 11-16+) */}
@@ -221,7 +253,13 @@ export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
         <View style={styles.topRight}>
           <View style={styles.viewerPill}>
             <Icon name="users" size={14} color={colors.textOnAccent} />
-            <Text style={styles.viewerText}>{session.current_viewers}</Text>
+            <Text style={styles.viewerText}>
+              {computeLiveViewerDisplayCount(
+                session.current_viewers,
+                sdkViewerCount,
+                sdkMediaConnected
+              )}
+            </Text>
           </View>
           <TouchableOpacity
             style={styles.closeBtn}

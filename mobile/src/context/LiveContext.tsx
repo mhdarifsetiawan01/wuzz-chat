@@ -5,6 +5,7 @@
  */
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, AppStateStatus } from 'react-native';
 import {
   ActiveLiveInfo,
   generateLiveIdempotencyKey,
@@ -98,6 +99,7 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [activeRoom, setActiveRoom] = useState<ActiveLiveRoomState | null>(null);
   const activeRoomRef = useRef<ActiveLiveRoomState | null>(null);
   activeRoomRef.current = activeRoom;
+  const lastConfigFetchMsRef = useRef(0);
 
   const refreshConfig = useCallback(async (): Promise<LivePublicConfig | null> => {
     if (!isAuthenticated) {
@@ -106,6 +108,7 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     try {
       const cfg = await liveApi.getConfig();
+      lastConfigFetchMsRef.current = Date.now();
       setConfig(cfg);
       return cfg;
     } catch {
@@ -121,6 +124,23 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
     void refreshConfig();
+  }, [isAuthenticated, refreshConfig]);
+
+  // Sinkronkan perubahan sakelar /admin/live saat aplikasi kembali ke foreground (throttle 15 dtk)
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let prevState: AppStateStatus = AppState.currentState;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (prevState !== 'active' && nextState === 'active') {
+        if (Date.now() - lastConfigFetchMsRef.current >= 15000) {
+          void refreshConfig();
+        }
+      }
+      prevState = nextState;
+    });
+    return () => {
+      sub.remove();
+    };
   }, [isAuthenticated, refreshConfig]);
 
   const refreshGroupLive = useCallback(async (groupId: string): Promise<ActiveLiveInfo | null> => {

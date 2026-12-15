@@ -148,3 +148,35 @@ func TestLiveKitProvider_VerifyWebhookValidAndTampered(t *testing.T) {
 		t.Fatalf("webhook dengan token palsu harus ditolak")
 	}
 }
+
+func TestLiveKitProvider_VerifyWebhookCamelCaseProtoJSON(t *testing.T) {
+	const key = "APIKeyWebhookCamel"
+	const secret = "WebhookSecretCamelTesting1234567890"
+	p := live.NewLiveKitProvider("wss://demo.livekit.cloud", key, secret)
+
+	// LiveKit Cloud mengirim webhook ProtoJSON dengan field camelCase ("numParticipants").
+	body, _ := json.Marshal(map[string]any{
+		"event":       "participant_joined",
+		"room":        map[string]any{"name": "wuzz_live_camel", "numParticipants": 4},
+		"participant": map[string]any{"identity": "usr_viewer_2"},
+	})
+	sum := sha256.Sum256(body)
+	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"iss":    key,
+		"nbf":    time.Now().Add(-time.Minute).Unix(),
+		"exp":    time.Now().Add(5 * time.Minute).Unix(),
+		"sha256": base64.StdEncoding.EncodeToString(sum[:]),
+	})
+	signed, err := tok.SignedString([]byte(secret))
+	if err != nil {
+		t.Fatalf("sign webhook token: %v", err)
+	}
+
+	ev, err := p.VerifyWebhook("Bearer "+signed, body)
+	if err != nil {
+		t.Fatalf("VerifyWebhook camelCase gagal: %v", err)
+	}
+	if ev.Event != "participant_joined" || ev.RoomName != "wuzz_live_camel" || ev.ParticipantIdentity != "usr_viewer_2" || ev.NumParticipants != 4 {
+		t.Fatalf("event webhook camelCase tidak sesuai: %+v (want NumParticipants=4)", ev)
+	}
+}

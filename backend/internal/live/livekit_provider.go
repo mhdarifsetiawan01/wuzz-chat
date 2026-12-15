@@ -221,8 +221,9 @@ func (p *LiveKitProvider) VerifyWebhook(authHeader string, body []byte) (*MediaW
 	var payload struct {
 		Event string `json:"event"`
 		Room  struct {
-			Name            string `json:"name"`
-			NumParticipants int    `json:"num_participants"`
+			Name                 string `json:"name"`
+			NumParticipantsCamel int    `json:"numParticipants"`
+			NumParticipantsSnake int    `json:"num_participants"`
 		} `json:"room"`
 		Participant struct {
 			Identity string `json:"identity"`
@@ -231,10 +232,14 @@ func (p *LiveKitProvider) VerifyWebhook(authHeader string, body []byte) (*MediaW
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return nil, fmt.Errorf("webhook payload invalid: %w", err)
 	}
+	numParticipants := payload.Room.NumParticipantsCamel
+	if numParticipants == 0 {
+		numParticipants = payload.Room.NumParticipantsSnake
+	}
 	return &MediaWebhookEvent{
 		Event:               payload.Event,
 		RoomName:            payload.Room.Name,
 		ParticipantIdentity: payload.Participant.Identity,
-		NumParticipants:     payload.Room.NumParticipants,
+		NumParticipants:     numParticipants,
 	}, nil
 }

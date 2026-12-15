@@ -1,5 +1,12 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Perbaikan Uji Nyata Live Streaming — Parsing `numParticipants` Webhook & Sinkronisasi Real-Time Mobile (16 Desember 2026)
+
+- Memperbaiki 2 temuan dari pengujian nyata *Exclusive Group Live Streaming* di perangkat Android (`Realme RMX3506` + LiveKit Cloud `wuzz-chat-live`):
+  - **Backend Go (`backend/internal/live/livekit_provider.go`, `livekit_provider_test.go`):** mendukung field ProtoJSON *camelCase* `"numParticipants"` dari LiveKit Cloud (dengan fallback `"num_participants"`) agar jumlah penonton aktif dan puncak penonton pada kartu rekap tercatat akurat.
+  - **Mobile React Native (`LiveMediaViewport.tsx`, `LiveRoomScreen.tsx`, `LiveContext.tsx`, `ChatScreen.tsx`, `liveSession.ts`):** menampilkan hitungan penonton instan dari `useParticipants()` saat media tersambung (`computeLiveViewerDisplayCount`), memastikan WS `joinRoom(group_id)` di `LiveRoomScreen`, auto-refresh `/api/live/config` saat `AppState` kembali aktif (throttle 15 dtk), serta auto-sync kartu rekap grup saat event `live_ended` tiba.
+- **Verifikasi (*tes saja*):** Backend `go vet` & unit/integration test Live (`TestLiveKitProvider_VerifyWebhookCamelCaseProtoJSON`, `internal/live`, `internal/store`, `internal/ws`, `internal/worker`, `internal/app`) PASS; Mobile `npx tsc --noEmit` (0 error) & `npm run test:unit` (52/52 berkas lulus); Frontend `npm run build` (20/20 route) PASS.
+
 ### Exclusive Group Live Streaming V1 — Fase 0.1–0.2 & Fase 1–5 (Backend, Web Admin `/admin/live`, Mobile SDK LiveKit, LiveKit Cloud & Dashboard) (14–15 Desember 2026)
 
 - Mengimplementasikan penuh fondasi lintas-stack **Exclusive Group Live Streaming (V1)** khusus anggota grup (`grp_*`, tenant `'default'`, *fail-closed* bawaan `live_enabled=false`):

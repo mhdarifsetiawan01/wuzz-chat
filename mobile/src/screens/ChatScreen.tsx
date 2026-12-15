@@ -1082,12 +1082,25 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       }
     });
 
+    // D. Sinkronisasi kartu rekap Live saat sesi grup berakhir permanen
+    let liveRecapSyncTimer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribeLiveEnded = websocketClient.on('live_ended', (data: any) => {
+      const targetRoom = data?.room || data?.room_id;
+      if (targetRoom && targetRoom !== roomId) return;
+      if (liveRecapSyncTimer) clearTimeout(liveRecapSyncTimer);
+      liveRecapSyncTimer = setTimeout(() => {
+        websocketClient.joinRoom(roomId);
+      }, 350);
+    });
+
     return () => {
+      if (liveRecapSyncTimer) clearTimeout(liveRecapSyncTimer);
       unsubscribeMessage();
       unsubscribeAck();
       unsubscribeSystem();
       unsubscribePinned();
       unsubscribeUnpinned();
+      unsubscribeLiveEnded();
     };
   }, [roomId, currentUserId, isAccessDenied, isSubGroup]);
 

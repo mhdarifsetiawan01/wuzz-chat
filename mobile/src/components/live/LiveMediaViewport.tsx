@@ -12,6 +12,7 @@ import {
   LiveKitRoom,
   useConnectionState,
   useLocalParticipant,
+  useParticipants,
   useTracks,
   VideoTrack,
 } from '@livekit/react-native';
@@ -33,6 +34,7 @@ export interface LiveMediaViewportProps {
   isMicMuted: boolean;
   isCameraOff: boolean;
   stageParticipants: LiveStageParticipant[];
+  onViewerCountChange?: (nonHostCount: number, isConnected: boolean) => void;
 }
 
 interface StageRendererProps {
@@ -46,6 +48,7 @@ interface StageRendererProps {
   isCameraOff: boolean;
   stageParticipants: LiveStageParticipant[];
   mediaError: string | null;
+  onViewerCountChange?: (nonHostCount: number, isConnected: boolean) => void;
 }
 
 const LiveKitStageRenderer: React.FC<StageRendererProps> = ({
@@ -59,14 +62,24 @@ const LiveKitStageRenderer: React.FC<StageRendererProps> = ({
   isCameraOff,
   stageParticipants,
   mediaError,
+  onViewerCountChange,
 }) => {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const connectionState = useConnectionState();
   const { localParticipant } = useLocalParticipant();
+  const participants = useParticipants();
   const cameraTracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: false }], {
     onlySubscribed: false,
   });
+
+  // Laporkan jumlah peserta non-Host secara instan ke LiveRoomScreen saat room LiveKit tersambung
+  useEffect(() => {
+    if (!onViewerCountChange) return;
+    const isConnected = connectionState === ConnectionState.Connected;
+    const nonHostCount = participants.filter((p) => p.identity !== hostUserId).length;
+    onViewerCountChange(nonHostCount, isConnected);
+  }, [participants, hostUserId, connectionState, onViewerCountChange]);
 
   // Sinkronkan toggle mic/kamera lokal secara reaktif ketika user berhak publish (Host / tamu on_stage)
   useEffect(() => {

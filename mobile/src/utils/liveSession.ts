@@ -205,3 +205,18 @@ export function resolveLiveVideoDimensions(resolution: string): { width: number;
       return { width: 480, height: 854 };
   }
 }
+
+/**
+ * Menghitung angka penonton real-time yang ditampilkan di header LiveRoomScreen.
+ * Saat koneksi media LiveKit sudah tersambung, utamakan hitungan peserta non-Host
+ * langsung dari SDK agar instan 0ms; saat belum tersambung, gunakan nilai dari WS server.
+ */
+export function computeLiveViewerDisplayCount(
+  serverViewers: number,
+  sdkNonHostCount: number,
+  isMediaConnected: boolean
+): number {
+  const safeServer = Number.isFinite(serverViewers) ? Math.max(0, Math.floor(serverViewers)) : 0;
+  const safeSdk = Number.isFinite(sdkNonHostCount) ? Math.max(0, Math.floor(sdkNonHostCount)) : 0;
+  return isMediaConnected ? safeSdk : safeServer;
+}
