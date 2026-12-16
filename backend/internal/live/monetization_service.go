@@ -2,7 +2,6 @@ package live
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
@@ -10,8 +9,8 @@ import (
 )
 
 var (
-	// ErrLiveRateLimited dikembalikan bila pengguna melampaui batas frekuensi aksi Live (mis. kirim Gift / minta naik panggung).
-	ErrLiveRateLimited = errors.New("terlalu banyak aksi live dalam waktu singkat, coba lagi sebentar")
+	// ErrLiveRateLimited dikembalikan bila pengguna melampaui batas frekuensi aksi Live (mis. kirim Gift / minta naik panggung / live chat).
+	ErrLiveRateLimited = store.ErrLiveRateLimited
 )
 
 const (

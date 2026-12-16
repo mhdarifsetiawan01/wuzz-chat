@@ -108,3 +108,61 @@ func TestLiveChatMessage_EphemeralBroadcastAndMuteBlock(t *testing.T) {
 		t.Fatalf("live_chat_message tidak boleh disimpan ke tabel messages: len=%d err=%v", len(hist), err)
 	}
 }
+
+func TestLiveChatMessage_InternalErrorMaskedAndOversizedLiveIDRejected(t *testing.T) {
+	cs := store.NewMemoryClientStore()
+	ms := store.NewMemoryMessageStore()
+	hub := NewHub(cs, ms)
+
+	validatorCalls := 0
+	hub.SetLiveChatValidator(func(_ context.Context, gotLiveID, userID, tenantID, content string) (string, string, string, error) {
+		validatorCalls++
+		return "", "", "", errors.New("pq: password authentication failed for user postgres")
+	})
+
+	sender := NewClient("user_err_test", "Tester", nil, hub)
+	hub.Register(sender)
+
+	// 1. liveID > 64 karakter harus ditolak sebelum menyentuh validator/DB
+	sender.handleMessage(Message{
+		Type:     TypeLiveChatMessage,
+		From:     sender.ID,
+		Room:     "live_room:live_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		Content:  "halo",
+		TenantID: "default",
+	})
+	if validatorCalls != 0 {
+		t.Fatalf("oversized liveID tidak boleh memanggil validator, got calls=%d", validatorCalls)
+	}
+	select {
+	case errMsg := <-sender.send:
+		if errMsg.Type != TypeSystem || errMsg.Content == "" {
+			t.Fatalf("harus menerima error sistem untuk oversized liveID: %+v", errMsg)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("timeout menunggu error oversized liveID")
+	}
+
+	// 2. Error internal database tidak boleh bocor ke klien WebSocket
+	sender.handleMessage(Message{
+		Type:     TypeLiveChatMessage,
+		From:     sender.ID,
+		Room:     "live_room:live_valid_1",
+		Content:  "halo",
+		TenantID: "default",
+	})
+	if validatorCalls != 1 {
+		t.Fatalf("validator seharusnya dipanggil 1x, got %d", validatorCalls)
+	}
+	select {
+	case errMsg := <-sender.send:
+		if errMsg.Type != TypeSystem {
+			t.Fatalf("expected TypeSystem, got %s", errMsg.Type)
+		}
+		if errMsg.Content == "ERROR: pq: password authentication failed for user postgres" {
+			t.Fatalf("error internal DB bocor ke klien: %q", errMsg.Content)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("timeout menunggu error masked")
+	}
+}

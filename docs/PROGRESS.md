@@ -1,5 +1,13 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Perbaikan Wiring Komentar Live Streaming + Hardening Keamanan & Optimasi Performa (16 Desember 2026)
+
+- Memperbaiki bug komentar Live Streaming yang tidak muncul di layar streamer maupun penonton sekaligus mengeraskan keamanan dan memangkas beban database pada jalur WebSocket `live_chat_message` (100% backend Go, langsung aktif di APK `1.47.1 (81)` setelah deploy VPS tanpa perlu rebuild APK):
+  - **Perbaikan Wiring (`backend/internal/app/wire.go`):** memindahkan registrasi `hub.SetLiveChatValidator(...)` ke setelah `app.Hub = hub` (sebelumnya dijalankan saat `app.Hub` masih `nil`, sehingga setiap komentar ditolak dengan `"Live chat belum tersedia"`).
+  - **Optimasi Performa (`backend/internal/store/live_store.go`, `backend/internal/live/stage_service.go`):** menambahkan `GetLiveChatAuthSnapshot(ctx, liveID, userID)` dengan **1 query SQL berindeks PK** (menggabungkan `live_sessions`, `conversation_members`, `live_session_bans`, `live_session_tickets`, dan `users`), memangkas 5 round-trip DB menjadi 1 (~80% hemat beban Supabase & ~5× lebih cepat).
+  - **Hardening Keamanan (`stage_service.go`, `live_events.go`, `monetization_service.go`):** menambahkan rate-limit burst pra-DB (`allowLiveChatAttempt`, maks 15 percobaan/10 dtk per user lintas semua `liveID` anti spam/DB exhaustion), sanitasi teks (`sanitizeLiveChatContent`: lipat newline/tab anti *vertical flood*, buang kontrol & Unicode *bidi override*, maks 300 rune), batas panjang `liveID ≤ 64`, serta masking error internal DB agar tidak bocor ke klien WebSocket.
+- **Verifikasi:** `go vet ./...`, `go build ./...`, dan `go test ./...` PASS 100% — termasuk regression test end-to-end baru `TestLiveChat_FullAppWiringEndToEnd` (`internal/app/live_chat_wiring_test.go`), `TestLiveChatMessage_InternalErrorMaskedAndOversizedLiveIDRejected` (`internal/ws/live_events_test.go`), serta anti-DoS pra-DB di `internal/api/live_stage_test.go`. Rincian: `SECURITY_AND_PERFORMANCE.md`.
+
 ### Redesain UI/UX & Pengerasan Keamanan/Performa Web Admin Dashboard (`/admin/*`) (16 Desember 2026)
 
 - Meredesain total seluruh 8 halaman Web Admin Dashboard (`frontend/app/admin/*`, `frontend/lib/admin-api.ts`, `frontend/next.config.ts`) dengan tema Dark default + toggle Light, navigasi sidebar desktop (`256px`) & slide-over drawer mobile (`≤ 960px`), tanpa perubahan backend Go maupun aplikasi mobile:

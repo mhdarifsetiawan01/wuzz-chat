@@ -272,6 +272,7 @@ func New(cfg *config.Config) (*Application, error) {
 		mediaReleaser *store.MediaReleaser
 		uploadTickets *store.UploadTicketStore
 		orphanSweeper *store.UploadOrphanSweeper
+		liveSvc       *live.Service
 	)
 	if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok && mediaStorage != nil {
 		if o, ok := mediaStorage.(interface{ OwnsURL(string) bool }); ok {
@@ -387,7 +388,7 @@ func New(cfg *config.Config) (*Application, error) {
 				lkURL, lkKey, lkSecret, liveInterval = cfg.LiveKitURL, cfg.LiveKitAPIKey, cfg.LiveKitAPISecret, cfg.LiveWorkerInterval
 			}
 			liveProvider := live.NewLiveKitProvider(lkURL, lkKey, lkSecret)
-			liveSvc := live.NewService(liveStore, groupStore, permStore, userStore, liveProvider)
+			liveSvc = live.NewService(liveStore, groupStore, permStore, userStore, liveProvider)
 			liveSvc.SetEventHook(func(ev live.ServiceEvent) {
 				if app.Hub == nil || ev.Session == nil {
 					return
@@ -404,15 +405,6 @@ func New(cfg *config.Config) (*Application, error) {
 					}
 				}
 			})
-			if app.Hub != nil {
-				app.Hub.SetLiveChatValidator(func(ctx context.Context, liveID, userID, tenantID, content string) (string, string, string, error) {
-					res, err := liveSvc.ValidateLiveChatMessage(ctx, liveID, userID, tenantID, content)
-					if err != nil {
-						return "", "", "", err
-					}
-					return res.GroupID, res.SenderName, res.Content, nil
-				})
-			}
 			app.LiveHandler = api.NewLiveHandler(liveSvc)
 			app.LiveWorker = worker.NewLiveLifecycleWorker(liveSvc, liveInterval)
 			inviteStore := store.NewInviteLinkStore(sqlStore.DB(), sqlStore.DriverName())
@@ -697,6 +689,16 @@ func New(cfg *config.Config) (*Application, error) {
 	}
 	hub.SetBroker(messageBroker)
 	app.Hub = hub
+
+	if liveSvc != nil {
+		hub.SetLiveChatValidator(func(ctx context.Context, liveID, userID, tenantID, content string) (string, string, string, error) {
+			res, err := liveSvc.ValidateLiveChatMessage(ctx, liveID, userID, tenantID, content)
+			if err != nil {
+				return "", "", "", err
+			}
+			return res.GroupID, res.SenderName, res.Content, nil
+		})
+	}
 
 	if suspension != nil {
 		hub.SetSuspensionGate(func(userID string) bool { return suspension.IsSuspended(context.Background(), userID) })

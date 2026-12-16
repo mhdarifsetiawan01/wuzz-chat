@@ -3,7 +3,9 @@ package ws
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -73,6 +75,24 @@ func BroadcastLivePayloadEvent(hub *Hub, groupID, tenantID string, evType Messag
 	}, "")
 }
 
+func safeLiveChatErrorMessage(err error) (string, bool) {
+	switch {
+	case errors.Is(err, store.ErrLiveNotFound),
+		errors.Is(err, store.ErrLiveAlreadyEnded),
+		errors.Is(err, store.ErrLiveNotActive),
+		errors.Is(err, store.ErrLiveForbidden),
+		errors.Is(err, store.ErrLiveBanned),
+		errors.Is(err, store.ErrLiveChatMuted),
+		errors.Is(err, store.ErrLiveTicketRequired),
+		errors.Is(err, store.ErrLiveTenant),
+		errors.Is(err, store.ErrLiveSettingsInvalid),
+		errors.Is(err, store.ErrLiveRateLimited):
+		return err.Error(), true
+	default:
+		return "Gagal memproses komentar live, coba lagi sebentar.", false
+	}
+}
+
 // onLiveChatMessage menangani event TypeLiveChatMessage dari klien secara ephemeral (tanpa simpan ke tabel messages).
 func (c *Client) onLiveChatMessage(msg Message) {
 	validator := c.hub.getLiveChatValidator()
@@ -81,8 +101,8 @@ func (c *Client) onLiveChatMessage(msg Message) {
 		return
 	}
 	liveID := strings.TrimPrefix(strings.TrimSpace(msg.Room), "live_room:")
-	if liveID == "" {
-		c.sendError("ID sesi live wajib diisi")
+	if liveID == "" || len(liveID) > 64 {
+		c.sendError("ID sesi live tidak valid")
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -90,7 +110,11 @@ func (c *Client) onLiveChatMessage(msg Message) {
 
 	groupID, senderName, sanitized, err := validator(ctx, liveID, c.ID, c.getTenantID(), msg.Content)
 	if err != nil {
-		c.sendError(err.Error())
+		safeMsg, isDomain := safeLiveChatErrorMessage(err)
+		if !isDomain {
+			log.Printf("[LiveChat] gagal validasi komentar user=%s live=%s: %v", safePrefix(c.ID, 8), safePrefix(liveID, 16), err)
+		}
+		c.sendError(safeMsg)
 		return
 	}
 	if senderName == "" {

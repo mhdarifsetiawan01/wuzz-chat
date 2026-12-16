@@ -6,16 +6,19 @@ import (
 	"log"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/bms-del112/wuzz-chat/internal/store"
 )
 
 const (
-	stageRequestCooldown = 15 * time.Second
-	liveChatRateMaxCount = 5
-	liveChatRateWindow   = 10 * time.Second
-	liveChatMaxRunes     = 300
+	stageRequestCooldown    = 15 * time.Second
+	liveChatRateMaxCount    = 5
+	liveChatAttemptMaxCount = 15
+	liveChatRateWindow      = 10 * time.Second
+	liveChatMaxRunes        = 300
+	liveIDMaxLen            = 64
 )
 
 // LiveChatValidationResult adalah hasil validasi pesan live chat ephemeral sebelum disiarkan ke WS.
@@ -41,9 +44,18 @@ func (s *Service) allowStageRequest(liveID, userID string) bool {
 }
 
 func (s *Service) allowLiveChat(liveID, userID string) bool {
-	key := "chat:" + liveID + ":" + userID
+	return s.allowWindowRate("chat:"+liveID+":"+userID, liveChatRateMaxCount, liveChatRateWindow)
+}
+
+// allowLiveChatAttempt menahan flood WebSocket per-user sebelum menyentuh database
+// (mencegah spam liveID acak atau spam saat di-mute membebani pool koneksi DB).
+func (s *Service) allowLiveChatAttempt(userID string) bool {
+	return s.allowWindowRate("chat_try:"+userID, liveChatAttemptMaxCount, liveChatRateWindow)
+}
+
+func (s *Service) allowWindowRate(key string, maxCount int, window time.Duration) bool {
 	now := s.now()
-	cutoff := now.Add(-liveChatRateWindow)
+	cutoff := now.Add(-window)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	prev := s.giftRateWindow[key]
@@ -53,13 +65,56 @@ func (s *Service) allowLiveChat(liveID, userID string) bool {
 			kept = append(kept, ts)
 		}
 	}
-	if len(kept) >= liveChatRateMaxCount {
+	if len(kept) >= maxCount {
 		s.giftRateWindow[key] = kept
 		return false
 	}
 	kept = append(kept, now)
 	s.giftRateWindow[key] = kept
 	return true
+}
+
+func isUnsafeLiveChatRune(r rune) bool {
+	if unicode.IsControl(r) {
+		return true
+	}
+	// Cegah Bidi override/isolate (RTL spoofing) dan BOM tersembunyi pada overlay chat.
+	if (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) {
+		return true
+	}
+	switch r {
+	case 0x200E, 0x200F, 0x061C, 0xFEFF:
+		return true
+	}
+	return false
+}
+
+// sanitizeLiveChatContent membersihkan newline beruntun (anti vertical flood),
+// karakter kontrol/bidi override, lalu memotong aman maksimal liveChatMaxRunes rune.
+func sanitizeLiveChatContent(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	lastSpace := false
+	for _, r := range raw {
+		if r == '\r' || r == '\n' || r == '\t' || unicode.IsSpace(r) {
+			if !lastSpace && b.Len() > 0 {
+				b.WriteByte(' ')
+				lastSpace = true
+			}
+			continue
+		}
+		if isUnsafeLiveChatRune(r) {
+			continue
+		}
+		b.WriteRune(r)
+		lastSpace = false
+	}
+	clean := strings.TrimSpace(b.String())
+	if utf8.RuneCountInString(clean) > liveChatMaxRunes {
+		runes := []rune(clean)
+		clean = string(runes[:liveChatMaxRunes])
+	}
+	return clean
 }
 
 // ListStageParticipants mengembalikan daftar permintaan/tamu panggung aktif (wajib anggota grup).
@@ -408,72 +463,67 @@ func (s *Service) pruneRateLimitMaps(now time.Time) {
 	}
 }
 
-// ValidateLiveChatMessage memverifikasi izin, status mute/kick, tiket, panjang teks (maks 300 karakter),
-// serta rate limit (maks 5 pesan / 10 detik) sebelum pesan live chat ephemeral disiarkan lewat WebSocket.
+// ValidateLiveChatMessage memverifikasi izin, status mute/kick, tiket, sanitasi & panjang teks (maks 300 karakter),
+// serta rate limit (maks 5 pesan valid / 10 detik + proteksi burst pra-DB) sebelum pesan live chat ephemeral disiarkan lewat WebSocket.
 func (s *Service) ValidateLiveChatMessage(ctx context.Context, liveID, actorID, tenantID, content string) (*LiveChatValidationResult, error) {
 	if tenantID != "" && tenantID != store.LiveTenantDefault {
 		return nil, store.ErrLiveTenant
 	}
 	liveID = strings.TrimPrefix(strings.TrimSpace(liveID), "live_room:")
-	if liveID == "" {
+	if liveID == "" || len(liveID) > liveIDMaxLen {
 		return nil, store.ErrLiveNotFound
 	}
-	clean := strings.TrimSpace(content)
+	clean := sanitizeLiveChatContent(content)
 	if clean == "" {
 		return nil, fmt.Errorf("%w: pesan live chat tidak boleh kosong", store.ErrLiveSettingsInvalid)
 	}
-	if utf8.RuneCountInString(clean) > liveChatMaxRunes {
-		runes := []rune(clean)
-		clean = string(runes[:liveChatMaxRunes])
+	if !s.allowLiveChatAttempt(actorID) {
+		return nil, ErrLiveRateLimited
 	}
 
-	sess, err := s.liveStore.GetSession(ctx, liveID)
+	snap, err := s.liveStore.GetLiveChatAuthSnapshot(ctx, liveID, actorID)
 	if err != nil {
 		return nil, err
 	}
-	if sess.Status == store.LiveStatusEnded || sess.EndedAt != nil {
+	if snap.TenantID != "" && snap.TenantID != store.LiveTenantDefault {
+		return nil, store.ErrLiveTenant
+	}
+	if snap.Status == store.LiveStatusEnded || snap.HasEnded {
 		return nil, store.ErrLiveAlreadyEnded
 	}
-	if sess.Status != store.LiveStatusLive {
+	if snap.Status != store.LiveStatusLive {
 		return nil, store.ErrLiveNotActive
 	}
-
-	role, err := s.groupStore.GetUserRoleInGroup(sess.GroupID, actorID)
-	if err != nil || strings.TrimSpace(role) == "" {
+	if strings.TrimSpace(snap.GroupRole) == "" {
 		return nil, store.ErrLiveForbidden
 	}
-
-	banType, err := s.liveStore.GetBanType(ctx, liveID, actorID)
-	if err != nil {
-		return nil, err
-	}
-	if banType == store.LiveBanKick {
+	if snap.BanType == store.LiveBanKick {
 		return nil, store.ErrLiveBanned
 	}
-	if banType == store.LiveBanMuteChat {
+	if snap.BanType == store.LiveBanMuteChat {
 		return nil, store.ErrLiveChatMuted
 	}
-
-	if sess.IsPaid && actorID != sess.HostUserID && actorID != sess.CreatorID {
-		hasTicket, err := s.liveStore.HasTicket(ctx, liveID, actorID)
-		if err != nil {
-			return nil, err
-		}
-		if !hasTicket {
-			return nil, store.ErrLiveTicketRequired
-		}
+	if snap.IsPaid && actorID != snap.HostUserID && actorID != snap.CreatorID && !snap.HasTicket {
+		return nil, store.ErrLiveTicketRequired
 	}
-
 	if !s.allowLiveChat(liveID, actorID) {
 		return nil, ErrLiveRateLimited
 	}
 
+	senderName := strings.TrimSpace(snap.DisplayName)
+	if senderName == "" {
+		senderName = strings.TrimSpace(snap.Username)
+	}
+	if senderName == "" {
+		senderName = actorID
+	}
+
 	return &LiveChatValidationResult{
 		LiveID:     liveID,
-		GroupID:    sess.GroupID,
-		TenantID:   sess.TenantID,
+		GroupID:    snap.GroupID,
+		TenantID:   snap.TenantID,
 		SenderID:   actorID,
-		SenderName: s.displayNameOf(actorID),
+		SenderName: senderName,
 		Content:    clean,
 	}, nil
 }

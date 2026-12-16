@@ -57,6 +57,7 @@ var (
 	ErrLiveChatMuted        = errors.New("chat anda sedang dibisukan pada sesi live ini")
 	ErrLiveStageFull        = errors.New("slot tamu naik panggung sudah penuh")
 	ErrLiveStageDisabled    = errors.New("fitur naik panggung sedang dinonaktifkan")
+	ErrLiveRateLimited      = errors.New("terlalu banyak aksi live dalam waktu singkat, coba lagi sebentar")
 )
 
 // LiveSettings menyimpan seluruh sakelar & batas dinamis Exclusive Group Live Streaming
@@ -813,6 +814,72 @@ func (s *LiveStore) GetBanType(ctx context.Context, liveID, userID string) (stri
 		return "", nil
 	}
 	return banType, err
+}
+
+// LiveChatAuthSnapshot merangkum seluruh pemeriksaan otorisasi & nama pengirim live chat
+// dalam 1 query SQL berindeks PK (memangkas 5 round-trip DB menjadi 1).
+type LiveChatAuthSnapshot struct {
+	GroupID     string
+	TenantID    string
+	CreatorID   string
+	HostUserID  string
+	Status      string
+	IsPaid      bool
+	HasEnded    bool
+	GroupRole   string
+	BanType     string
+	HasTicket   bool
+	DisplayName string
+	Username    string
+}
+
+func (s *LiveStore) GetLiveChatAuthSnapshot(ctx context.Context, liveID, userID string) (*LiveChatAuthSnapshot, error) {
+	var snap LiveChatAuthSnapshot
+	var hasEndedInt, hasTicketInt int
+	err := s.db.QueryRowContext(ctx, s.q(`
+		SELECT
+			ls.group_id,
+			ls.tenant_id,
+			ls.creator_id,
+			ls.host_user_id,
+			ls.status,
+			ls.is_paid,
+			CASE WHEN ls.ended_at IS NOT NULL THEN 1 ELSE 0 END,
+			CASE WHEN cm.user_id IS NOT NULL THEN COALESCE(cm.role, 'member') ELSE '' END,
+			COALESCE(lb.ban_type, ''),
+			CASE WHEN lt.id IS NOT NULL THEN 1 ELSE 0 END,
+			COALESCE(u.display_name, ''),
+			COALESCE(u.username, '')
+		FROM live_sessions ls
+		LEFT JOIN conversation_members cm ON cm.conversation_id = ls.group_id AND cm.user_id = ?
+		LEFT JOIN live_session_bans lb ON lb.live_id = ls.id AND lb.user_id = ?
+		LEFT JOIN live_session_tickets lt ON lt.live_id = ls.id AND lt.user_id = ?
+		LEFT JOIN users u ON u.id = ?
+		WHERE ls.id = ?`),
+		userID, userID, userID, userID, liveID,
+	).Scan(
+		&snap.GroupID,
+		&snap.TenantID,
+		&snap.CreatorID,
+		&snap.HostUserID,
+		&snap.Status,
+		&snap.IsPaid,
+		&hasEndedInt,
+		&snap.GroupRole,
+		&snap.BanType,
+		&hasTicketInt,
+		&snap.DisplayName,
+		&snap.Username,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrLiveNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	snap.HasEnded = hasEndedInt != 0
+	snap.HasTicket = hasTicketInt != 0
+	return &snap, nil
 }
 
 func (s *LiveStore) ListLiveSessions(ctx context.Context) ([]*LiveSession, error) {

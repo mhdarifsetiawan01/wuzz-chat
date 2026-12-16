@@ -551,7 +551,12 @@ Audit STRIDE/OWASP dan pengukuran jalur VPS ↔ PostgreSQL Supabase (±171 ms/ro
 - **HTTP Keep-Alive LiveKit Twirp (`backend/internal/live/livekit_provider.go`):** `callTwirp` menguras `resp.Body` (batas 8 KB) sebelum `Close()` pada status `2xx`/`404` agar koneksi TLS/HTTP2 ke LiveKit Cloud selalu dipakai ulang.
 - **Mobile Privacy & Render Budget (`LiveBroadcastService.kt`, `LiveRoomScreen.tsx`, `LiveMediaViewport.tsx`):** FGS kamera/mikrofon memakai `NotificationCompat.VISIBILITY_PRIVATE` (`exported="false"`, `stopWithTask="true"`), `BackHandler` Android membuka dialog Jeda/Akhiri bagi Host, dan timer 1 detik diisolasi ke `<LiveDurationTimer>` + `React.memo(LiveMediaViewport)` agar tidak me-rerender seluruh subtree layar Live.
 
-**Verifikasi:** `go vet ./...`, `TestLiveStore_GiftAssetURLSecurityAndSettingsCacheInvalidation`, seluruh tes `internal/live`, `internal/store`, `internal/ws`, `internal/worker`, `internal/app`, & tes Live/OpenAPI `internal/api` PASS 100%; `mobile` `tsc --noEmit` & `npm run test:unit` (52/52 lulus); `frontend` `npm run build` (20/20 route) PASS.
+- **Live Chat Ephemeral Hardening & Optimasi Query (`backend/internal/app/wire.go`, `store/live_store.go`, `live/stage_service.go`, `ws/live_events.go`):**
+  - Pendaftaran `hub.SetLiveChatValidator` dipastikan dieksekusi setelah `app.Hub = hub` dan dilindungi regression test wiring penuh (`TestLiveChat_FullAppWiringEndToEnd`).
+  - Validasi komentar digabung menjadi **1 query berindeks PK** (`GetLiveChatAuthSnapshot`: `live_sessions` + `conversation_members` + `live_session_bans` + `live_session_tickets` + `users`), memangkas 5 round-trip Supabase menjadi 1 (~170 ms vs ~850 ms).
+  - Proteksi anti-DoS pra-DB (`allowLiveChatAttempt`, maks 15 percobaan/10 dtk per `actorID` lintas `liveID`), validasi `len(liveID) <= 64`, sanitasi teks (`sanitizeLiveChatContent`: lipat newline/tab, hapus kontrol & Unicode *bidi override*, batas 300 rune), serta masking error internal DB pada `onLiveChatMessage` agar pesan error driver/SQL tidak pernah dikirim ke klien WebSocket.
+
+**Verifikasi:** `go vet ./...`, `go build ./...`, `TestLiveChat_FullAppWiringEndToEnd`, `TestLiveChatMessage_InternalErrorMaskedAndOversizedLiveIDRejected`, `TestLiveStore_GiftAssetURLSecurityAndSettingsCacheInvalidation`, seluruh tes `internal/live`, `internal/store`, `internal/ws`, `internal/worker`, `internal/app`, & `internal/api` PASS 100%; `mobile` `tsc --noEmit` & `npm run test:unit` (52/52 lulus); `frontend` `npm run build` (20/20 route) PASS.
 
 
 ## Web Admin Dashboard (`/admin/*`): Hardening Keamanan & Optimasi Beban Query (16 Desember 2026)

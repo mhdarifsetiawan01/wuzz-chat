@@ -257,4 +257,15 @@ func TestLiveStageModerationAndMonetizationHTTP(t *testing.T) {
 	if !foundKickEv {
 		t.Fatalf("event live_kicked tidak terpancar")
 	}
+
+	// 9. Proteksi anti-DoS pra-DB: spam liveID palsu > 15x dalam 10 detik ditahan oleh ErrLiveRateLimited
+	for i := 0; i < 15; i++ {
+		_, err := svc.ValidateLiveChatMessage(ctx, "live_palsu_"+string(rune('a'+i)), v3.ID, "default", "spam")
+		if !errors.Is(err, store.ErrLiveNotFound) {
+			t.Fatalf("percobaan palsu #%d seharusnya ErrLiveNotFound, got: %v", i+1, err)
+		}
+	}
+	if _, err := svc.ValidateLiveChatMessage(ctx, "live_palsu_burst", v3.ID, "default", "spam"); !errors.Is(err, live.ErrLiveRateLimited) {
+		t.Fatalf("spam liveID palsu ke-16 harus ditahan pra-DB dengan ErrLiveRateLimited, got: %v", err)
+	}
 }
