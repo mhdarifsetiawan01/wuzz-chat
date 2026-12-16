@@ -37,4 +37,17 @@ assert.ok(mainApp.includes('add(LiveForegroundPackage())'));
 const proguard = plugin.patchProguardRules('# base rules');
 assert.ok(proguard.includes('-keep class com.wuzzchat.mobile.live.** { *; }'));
 
+// Verifikasi keep-screen-on di LiveForegroundModule.kt tanpa izin WAKE_LOCK baru
+const fs = require('fs');
+const path = require('path');
+const moduleKt = fs.readFileSync(
+  path.join(__dirname, '../../plugins/android-live-service/LiveForegroundModule.kt'),
+  'utf8'
+);
+assert.ok(moduleKt.includes('fun setKeepScreenOn(enabled: Boolean)'), 'setKeepScreenOn harus tersedia');
+assert.ok(moduleKt.includes('FLAG_KEEP_SCREEN_ON'), 'harus memakai FLAG_KEEP_SCREEN_ON');
+assert.ok(moduleKt.includes('addFlags(') && moduleKt.includes('clearFlags('), 'harus mendukung addFlags & clearFlags');
+assert.ok(moduleKt.includes('override fun invalidate()'), 'harus melepas flag saat invalidate');
+assert.ok(!permNames.includes('android.permission.WAKE_LOCK'), 'tidak boleh menambah izin WAKE_LOCK baru');
+
 console.log('live-fgs-plugin: OK');

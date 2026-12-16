@@ -1,5 +1,12 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Keep Screen On Android Selama Sesi Live Streaming (16 Desember 2026)
+
+- Menambahkan mekanisme menjaga layar HP tetap menyala selama sesi *Exclusive Group Live Streaming* berlangsung (berlaku untuk Host/streamer, tamu panggung, maupun seluruh penonton) tanpa menambah library maupun izin Android baru (ikut di build APK/AAB berikutnya):
+  - **Native Android (`mobile/plugins/android-live-service/LiveForegroundModule.kt`, sinkron ke `mobile/android/`):** menambahkan `@ReactMethod fun setKeepScreenOn(enabled: Boolean)` menggunakan `WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON` (`addFlags`/`clearFlags`) pada UI thread + pelepasan otomatis pada `invalidate()` (0 izin `WAKE_LOCK` tambahan).
+  - **Mobile JS (`liveForegroundService.ts`, `LiveRoomScreen.tsx`):** mengaktifkan `setKeepScreenOn(true)` selama `session.status === 'live'` dan `!endedReason`, lalu melepas otomatis saat keluar ruang Live atau saat sesi dijeda/berakhir.
+- **Verifikasi:** `cd mobile && npx tsc --noEmit` (0 error) & `npm run test:unit` (**52/52 berkas lulus**, termasuk verifikasi `FLAG_KEEP_SCREEN_ON` & 0 izin `WAKE_LOCK` pada `live-fgs-plugin.test.js`).
+
 ### Perbaikan Wiring Komentar Live Streaming + Hardening Keamanan & Optimasi Performa (16 Desember 2026)
 
 - Memperbaiki bug komentar Live Streaming yang tidak muncul di layar streamer maupun penonton sekaligus mengeraskan keamanan dan memangkas beban database pada jalur WebSocket `live_chat_message` (100% backend Go, langsung aktif di APK `1.47.1 (81)` setelah deploy VPS tanpa perlu rebuild APK):

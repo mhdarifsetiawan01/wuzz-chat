@@ -139,6 +139,18 @@ export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
     };
   }, [session?.id, session?.title, canPublish, activeRoom?.isHost]);
 
+  // Jaga layar HP tetap menyala selama sesi Live berjalan (Host, tamu panggung, maupun penonton),
+  // lalu lepaskan otomatis saat keluar layar Live atau sesi dijeda/berakhir agar baterai tetap hemat.
+  const shouldKeepScreenOn = Boolean(
+    session && session.status === 'live' && !activeRoom?.endedReason
+  );
+  useEffect(() => {
+    liveForegroundService.setKeepScreenOn(shouldKeepScreenOn);
+    return () => {
+      liveForegroundService.setKeepScreenOn(false);
+    };
+  }, [shouldKeepScreenOn]);
+
   // Tangani kick dari Host
   useEffect(() => {
     if (activeRoom?.isKicked && !kickedHandledRef.current) {

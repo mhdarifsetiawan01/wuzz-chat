@@ -1,6 +1,7 @@
 package com.wuzzchat.mobile.live
 
 import android.content.Intent
+import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -37,5 +38,30 @@ class LiveForegroundModule(private val reactCtx: ReactApplicationContext) :
     } catch (_: Exception) {
       // no-op
     }
+  }
+
+  @ReactMethod
+  fun setKeepScreenOn(enabled: Boolean) {
+    try {
+      val activity = reactCtx.currentActivity ?: return
+      activity.runOnUiThread {
+        try {
+          if (enabled) {
+            activity.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+          } else {
+            activity.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+          }
+        } catch (_: Exception) {
+          // no-op
+        }
+      }
+    } catch (_: Exception) {
+      // no-op
+    }
+  }
+
+  override fun invalidate() {
+    setKeepScreenOn(false)
+    super.invalidate()
   }
 }

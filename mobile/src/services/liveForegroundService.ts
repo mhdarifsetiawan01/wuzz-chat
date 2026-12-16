@@ -9,6 +9,7 @@ import { NativeModules, Platform } from 'react-native';
 interface NativeLiveForegroundModule {
   startLiveService(title: string, statusText: string): Promise<boolean>;
   stopLiveService(): void;
+  setKeepScreenOn?: (enabled: boolean) => void;
 }
 
 function getNativeModule(): NativeLiveForegroundModule | null {
@@ -54,6 +55,17 @@ class LiveForegroundServiceClient {
     if (!mod) return;
     try {
       mod.stopLiveService();
+    } catch {
+      // no-op
+    }
+  }
+
+  /** Menjaga layar tetap menyala selama di ruang Live (tanpa izin WAKE_LOCK tambahan). */
+  public setKeepScreenOn(enabled: boolean): void {
+    const mod = getNativeModule();
+    if (!mod || typeof mod.setKeepScreenOn !== 'function') return;
+    try {
+      mod.setKeepScreenOn(Boolean(enabled));
     } catch {
       // no-op
     }
