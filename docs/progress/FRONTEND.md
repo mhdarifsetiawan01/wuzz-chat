@@ -4,6 +4,12 @@ Dokumen ini mencatat seluruh riwayat pengerjaan, status kapabilitas, dan rencana
 
 ---
 
+### Web Admin `/admin/roles` & Server-Driven UI Config Store (21 Des 2026, di `dev`, *tes saja*, belum dideploy)
+
+- `app/admin/roles/page.tsx` (baru), `app/admin/AdminShell.tsx`, `lib/admin-api.ts`: halaman khusus `wuzz_admin` bertab ekstensibel (*Label Role & Kustomisasi UI*, siap ditambah tab Tema Chat / Tema Grup) untuk mengedit label/warna WCAG AA/visibilitas role inti maupun menambah & menghapus role kustom lengkap dengan pratinjau langsung Mode Terang & Gelap dan `AdminConfirmDialog`.
+- `lib/appConfigStore.ts` (baru), `lib/groupBubble.ts`, `app/chat/ChatWindow.tsx`, `app/chat/MessageBubble.tsx`, `app/globals.css`: store konfigurasi server-driven (`localStorage` cache + throttle 5 menit `GET /api/config`), default `creator` = `"Creator"`, dan 7 kelas warna badge WCAG AA (`amber|blue|purple|emerald|rose|slate|none`).
+- **Bukti (*tes saja*, belum dideploy Vercel):** `cd frontend && npx tsc --noEmit` (0 error) & `npm run build` (**21/21 rute Next.js**, termasuk `/admin/roles`) PASS.
+
 ### Redesign Tampilan Percakapan Grup Ala WhatsApp + Sentuhan WuzzChat (20 Des 2026, di `dev`, *tes saja*, belum dideploy)
 
 - `lib/groupBubble.ts` (baru), `lib/types.ts`, `app/chat/ChatWindow.tsx`, `app/chat/MessageBubble.tsx`, `app/globals.css`: menyelaraskan tampilan grup/sub-grup dengan Mobile — foto profil asli di kiri-atas dengan ring aksen peran, header pengirim di dalam bubble (`nama` + `VerifiedBadge` + pil role dinamis `Pembuat`/`Admin`/role kustom masa depan), grouping pesan beruntun `≤ 5 menit` dengan spacer sejajar & sudut bubble berklaster, serta klik foto/nama membuka `ContactProfileModal` (responsif desktop & mobile web; 1-on-1 DM tidak diubah).

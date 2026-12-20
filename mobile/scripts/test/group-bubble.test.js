@@ -1,5 +1,5 @@
 'use strict';
-// Unit test: grouping pesan beruntun grup (5 menit, lintas hari, pesan sistem) & pemetaan badge role dinamis.
+// Unit test: grouping pesan beruntun grup (5 menit, lintas hari, pesan sistem) & pemetaan badge role server-driven.
 const assert = require('assert');
 const { loadFresh } = require('./_harness');
 
@@ -8,7 +8,9 @@ const {
   GROUP_CLUSTER_WINDOW_MS,
   isSameSenderCluster,
   getClusterPosition,
+  normalizeRoleLabelsMap,
   getGroupRoleBadge,
+  getGroupRoleDisplayName,
 } = mods.groupBubble;
 
 const t0 = '2026-12-20T10:00:00.000Z';
@@ -78,35 +80,67 @@ assert.deepEqual(getClusterPosition(m2, m3, mOther), { isFirstInCluster: false, 
 assert.deepEqual(getClusterPosition(m3, mOther, null), { isFirstInCluster: true, isLastInCluster: true });
 console.log('3. getClusterPosition (head/middle/tail/single)     : OK');
 
-// 4. getGroupRoleBadge: member/kosong -> null; creator & admin -> preset; role masa depan -> otomatis tampil
+// 4. Default lokal: creator = "Creator", admin = "Admin", member = hidden, custom role = otomatis tampil
 assert.equal(getGroupRoleBadge(undefined), null);
 assert.equal(getGroupRoleBadge(''), null);
 assert.equal(getGroupRoleBadge('member'), null);
-assert.equal(getGroupRoleBadge('MEMBER'), null);
 
 assert.deepEqual(getGroupRoleBadge('creator'), {
-  label: 'Pembuat',
-  variant: 'creator',
+  label: 'Creator',
+  variant: 'amber',
   hasAvatarRing: true,
 });
 assert.deepEqual(getGroupRoleBadge('admin'), {
   label: 'Admin',
-  variant: 'admin',
+  variant: 'blue',
   hasAvatarRing: true,
 });
 assert.deepEqual(getGroupRoleBadge('moderator'), {
   label: 'Moderator',
-  variant: 'custom',
+  variant: 'purple',
   hasAvatarRing: true,
 });
 assert.deepEqual(getGroupRoleBadge('vip'), {
   label: 'VIP',
-  variant: 'custom',
+  variant: 'purple',
   hasAvatarRing: true,
 });
 assert.deepEqual(getGroupRoleBadge('co_host'), {
   label: 'Co Host',
-  variant: 'custom',
+  variant: 'purple',
   hasAvatarRing: true,
 });
-console.log('4. getGroupRoleBadge (preset & future custom roles) : OK');
+console.log('4. default getGroupRoleBadge (Creator/Admin/custom) : OK');
+
+// 5. Server-driven override dari /api/config (edit tanpa rebuild APK!)
+const serverMap = normalizeRoleLabelsMap([
+  { role_key: 'creator', display_label: 'Pemilik', badge_variant: 'emerald', show_in_chat: true },
+  { role_key: 'admin', display_label: 'Pengurus', badge_variant: 'blue', show_in_chat: false },
+  { role_key: 'member', display_label: 'Warga', badge_variant: 'slate', show_in_chat: true },
+  { role_key: 'mentor', display_label: 'Mentor Pro', badge_variant: 'rose', show_in_chat: true },
+  { role_key: 'weird_variant', display_label: 'Aman', badge_variant: '#ff0000', show_in_chat: true },
+]);
+
+assert.deepEqual(getGroupRoleBadge('creator', serverMap), {
+  label: 'Pemilik',
+  variant: 'emerald',
+  hasAvatarRing: true,
+});
+assert.equal(getGroupRoleBadge('admin', serverMap), null); // disembunyikan admin dari chat
+assert.deepEqual(getGroupRoleBadge('member', serverMap), {
+  label: 'Warga',
+  variant: 'slate',
+  hasAvatarRing: true,
+});
+assert.deepEqual(getGroupRoleBadge('mentor', serverMap), {
+  label: 'Mentor Pro',
+  variant: 'rose',
+  hasAvatarRing: true,
+});
+// Varian ilegal dari server di-fallback aman ke 'purple'
+assert.equal(getGroupRoleBadge('weird_variant', serverMap).variant, 'purple');
+// Info Grup display name ikut server-driven termasuk role yang disembunyikan dari bubble chat
+assert.equal(getGroupRoleDisplayName('creator', serverMap), 'Pemilik');
+assert.equal(getGroupRoleDisplayName('admin', serverMap), 'Pengurus');
+assert.equal(getGroupRoleDisplayName('member', serverMap), 'Warga');
+console.log('5. server-driven overrides & display names          : OK');

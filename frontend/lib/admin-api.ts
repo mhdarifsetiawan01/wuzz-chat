@@ -597,3 +597,70 @@ export function forceEndLiveAdminSession(liveId: string) {
     { method: 'POST' },
   )
 }
+
+// ── Server-Driven Group Role Labels (/api/admin/group-role-labels, khusus wuzz_admin) ──
+
+export type AdminRoleBadgeVariant =
+  | 'amber'
+  | 'blue'
+  | 'purple'
+  | 'emerald'
+  | 'rose'
+  | 'slate'
+  | 'none'
+
+export interface AdminGroupRoleLabel {
+  role_key: string
+  display_label: string
+  badge_variant: AdminRoleBadgeVariant
+  show_in_chat: boolean
+  sort_order: number
+  is_core: boolean
+  metadata?: Record<string, unknown>
+  updated_by?: string
+  updated_at?: string
+}
+
+export interface AdminGroupRoleLabelsData {
+  items: AdminGroupRoleLabel[]
+  config_version: string
+  max_roles: number
+  allowed_variants: AdminRoleBadgeVariant[]
+}
+
+export interface UpsertGroupRoleLabelPayload {
+  role_key: string
+  display_label: string
+  badge_variant: AdminRoleBadgeVariant
+  show_in_chat: boolean
+  sort_order: number
+  metadata?: Record<string, unknown>
+}
+
+export function listGroupRoleLabels() {
+  return adminFetch<AdminGroupRoleLabelsData>('/api/admin/group-role-labels')
+}
+
+export function createGroupRoleLabel(payload: UpsertGroupRoleLabelPayload) {
+  return adminFetch<{ item: AdminGroupRoleLabel; config_version: string }>(
+    '/api/admin/group-role-labels',
+    { method: 'POST', body: JSON.stringify(payload) },
+  )
+}
+
+export function updateGroupRoleLabel(
+  roleKey: string,
+  payload: Omit<UpsertGroupRoleLabelPayload, 'role_key'>,
+) {
+  return adminFetch<{ item: AdminGroupRoleLabel; config_version: string }>(
+    `/api/admin/group-role-labels/${encodeURIComponent(roleKey)}`,
+    { method: 'PUT', body: JSON.stringify(payload) },
+  )
+}
+
+export function deleteGroupRoleLabel(roleKey: string) {
+  return adminFetch<{ deleted: boolean; role_key: string; config_version: string }>(
+    `/api/admin/group-role-labels/${encodeURIComponent(roleKey)}`,
+    { method: 'DELETE' },
+  )
+}

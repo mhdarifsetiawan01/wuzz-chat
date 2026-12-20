@@ -896,6 +896,18 @@ func (s *SQLMessageStore) autoMigrate() error {
 			created_at TIMESTAMP NOT NULL,
 			PRIMARY KEY (live_id, user_id)
 		);`,
+		// Label tampilan role grup yang server-driven (dapat diubah dari /admin tanpa update APK).
+		// Kolom metadata (JSON object) dicadangkan untuk perluasan masa depan (ikon, deskripsi, tema).
+		`CREATE TABLE IF NOT EXISTS group_role_labels (
+			role_key VARCHAR(32) PRIMARY KEY,
+			display_label VARCHAR(32) NOT NULL,
+			badge_variant VARCHAR(16) NOT NULL DEFAULT 'purple',
+			show_in_chat BOOLEAN NOT NULL DEFAULT TRUE,
+			sort_order INTEGER NOT NULL DEFAULT 100,
+			metadata TEXT NOT NULL DEFAULT '{}',
+			updated_by VARCHAR(64) NOT NULL DEFAULT '',
+			updated_at TIMESTAMP NOT NULL
+		);`,
 	}
 
 	for _, query := range migrations {

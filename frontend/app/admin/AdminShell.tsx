@@ -67,7 +67,10 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'Sistem',
-    items: [{ href: '/admin/staff', label: 'Staf Moderator', icon: 'staff', adminOnly: true }],
+    items: [
+      { href: '/admin/roles', label: 'Label Role & UI', icon: 'sliders', adminOnly: true },
+      { href: '/admin/staff', label: 'Staf Moderator', icon: 'staff', adminOnly: true },
+    ],
   },
 ]
 
@@ -80,6 +83,7 @@ function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith('/admin/live')) return 'Live Streaming'
   if (pathname.startsWith('/admin/stars')) return 'Star & Kreator'
   if (pathname.startsWith('/admin/plans')) return 'Paket Pro'
+  if (pathname.startsWith('/admin/roles')) return 'Label Role & UI'
   if (pathname.startsWith('/admin/staff')) return 'Staf Moderator'
   return 'Admin WuzzChat'
 }

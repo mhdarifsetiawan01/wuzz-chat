@@ -76,6 +76,7 @@ import { ChatHeaderStatus } from '../components/ChatHeaderStatus';
 import { shouldSendTyping } from '../utils/typingTracker';
 import { isSystemMessage } from '../utils/systemMessage';
 import { getClusterPosition } from '../utils/groupBubble';
+import { useGroupRoleLabels } from '../services/appConfigStore';
 import { showAlert } from '../services/dialog';
 
 export interface ChatScreenProps {
@@ -1859,6 +1860,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const handleBubbleLongPress = useCallback((msg: Message) => setActionSheetMessage(msg), []);
   const messageKeyExtractor = useCallback((item: Message) => item.id, []);
   const username = user?.username;
+  const groupRoleLabels = useGroupRoleLabels();
 
   const renderMessageItem = useCallback(
     ({ item, index }: { item: Message; index: number }) => {
@@ -1913,6 +1915,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           senderAvatarUrl={senderAvatarUrl}
           senderIsVerified={senderIsVerified}
           senderRole={senderRole}
+          roleLabelsMap={isGroupChat ? groupRoleLabels : undefined}
           currentUserId={currentUserId}
           isHighlighted={item.id === highlightedMessageId}
           onMediaLoaded={handleMediaLoaded}
@@ -1941,6 +1944,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       username,
       isDirect,
       memberInfoMap,
+      groupRoleLabels,
       highlightedMessageId,
       handleMediaLoaded,
       handleBubbleReply,

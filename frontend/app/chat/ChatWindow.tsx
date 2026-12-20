@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import type { Message, PinnedMessage } from '@/lib/types'
 import { getClusterPosition } from '@/lib/groupBubble'
+import { useGroupRoleLabels } from '@/lib/appConfigStore'
 import { MessageBubble } from './MessageBubble'
 import { PinnedMessageBanner } from './PinnedMessageBanner'
 import { ContactProfileModal } from './ContactProfileModal'
@@ -62,6 +63,7 @@ export function ChatWindow({
 }: ChatWindowProps) {
   const bottomRef = useRef<HTMLDivElement>(null)
   const [profileTarget, setProfileTarget] = useState<{ userId?: string; username?: string } | null>(null)
+  const groupRoleLabels = useGroupRoleLabels()
   const containerRef = useRef<HTMLDivElement>(null)
 
   // Auto-scroll ke bawah setiap ada pesan baru atau typing indicator (terisolasi hanya di container, tidak men-scroll window)
@@ -256,6 +258,7 @@ export function ChatWindow({
             peerAvatarUrl={peerAvatarUrl}
             peerNickname={peerNickname}
             isPinned={isMsgPinned}
+            roleLabelsMap={!isDirectChat ? groupRoleLabels : undefined}
             onReply={onReply}
             onReact={onReact}
             onImageClick={onImageClick}

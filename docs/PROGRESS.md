@@ -1,5 +1,16 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Fondasi Server-Driven UI Config & Manajemen Label Role Grup (`/admin/roles`) (21 Desember 2026)
+
+- Memisahkan kode RBAC grup (`creator`, `admin`, `member`, dsb.) dari label tampilan agar perubahan teks/warna/visibilitas role (serta perluasan masa depan seperti tema chat & tema grup) dapat dikelola dari DB & Web Admin **tanpa perlu rebuild APK / update Play Console**:
+  - **Backend (`store/group_role_labels.go`, `store/sql.go`, `api/role_labels_handler.go`, `api/media_handler.go`, `app/wire.go`, `app/router.go`, kedua salinan `openapi.yaml`):** tabel aditif `group_role_labels` (dengan kolom JSON `metadata` siap ekstensi, seed default `creator` = `"Creator"`, `admin` = `"Admin"`, `member` = `"Anggota"` tersembunyi), RAM cache TTL 5 menit + *instant invalidation* (0 query DB di `GET /api/config`), validasi ketat (`role_key` regex, sanitasi Unicode bidi-override, allowlist 7 varian WCAG AA, maks 30 role, proteksi hapus role inti, `MaxBytesReader` 8 KB), dan endpoint khusus `wuzz_admin` (`GET|POST /api/admin/group-role-labels`, `PUT|DELETE /api/admin/group-role-labels/{roleKey}`, rate-limit 60/menit).
+  - **Web Admin (`/admin/roles`, `AdminShell.tsx`, `lib/admin-api.ts`):** halaman tab-ready *"Label Role & Kustomisasi UI"* khusus `wuzz_admin` dengan pratinjau langsung Mode Terang & Gelap, edit label/varian/visibilitas, tambah role kustom, dan hapus role kustom berkonfirmasi.
+  - **Mobile & Web (`mobile/src/services/appConfigStore.ts`, `frontend/lib/appConfigStore.ts`, `groupBubble.ts`, `MessageBubble.tsx`, `ChatScreen.tsx`, `GroupInfoScreen.tsx`, `App.tsx`, `globals.css`):** pusat store *server-driven UI config* (`GET /api/config`, hidrasi 0ms dari `FileSystem`/`localStorage` cache, throttle refresh 5 menit, `AbortController` 10 dtk, forward-compatible untuk tema masa depan), mendukung 7 varian WCAG AA secara serentak di bubble chat grup maupun Info Grup.
+- **Verifikasi (*tes saja*, di `dev`, belum dideploy VPS / belum diuji di HP fisik):**
+  - Backend: `go vet ./...`, `go build ./...`, `TestGroupRoleLabelStore_CRUDValidationAndCache`, `TestRoleLabelsHandler_RBACConfigSyncAndCRUD`, `TestOpenAPISpecCopiesInSync`, `./internal/app/...`, dan validasi YAML `openapi.yaml` (129 paths) PASS 100%.
+  - Web Frontend: `npx tsc --noEmit` (0 error) & `npm run build` (**21/21 rute Next.js**, termasuk `/admin/roles`) PASS.
+  - Mobile: `npx tsc --noEmit` (0 error) & `npm run test:unit` (**56/56 berkas uji lulus**, termasuk perluasan `group-bubble.test.js`).
+
 ### Redesign Tampilan Percakapan Grup Ala WhatsApp + Sentuhan WuzzChat (Mobile, Web & Backend Enrichment) (20 Desember 2026)
 
 - Meredesain tampilan percakapan **Grup (`grp_`) & Sub-grup/Forum (`sub_`)** di Mobile & Web tanpa mengubah tampilan chat 1-on-1 (DM):

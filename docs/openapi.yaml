@@ -4288,6 +4288,84 @@ paths:
                     type: integer
                   auto_delete_on_download:
                     type: boolean
+                  config_version:
+                    type: string
+                    description: Deterministic hash version of server-driven UI configuration.
+                  group_role_labels:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GroupRoleLabel'
+
+  /api/admin/group-role-labels:
+    get:
+      tags:
+        - Utility & Diagnostics
+      summary: List Server-Driven Group Role Labels (wuzz_admin)
+      description: Returns all group role label definitions and allowed WCAG AA badge variants. Requires wuzz_admin.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Group role label definitions
+        '403':
+          description: Admin only
+    post:
+      tags:
+        - Utility & Diagnostics
+      summary: Create or Update Group Role Label (wuzz_admin)
+      description: Upserts a server-driven group role display label, WCAG AA badge variant, and chat visibility. Requires wuzz_admin.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Saved role label
+        '400':
+          description: Validation error
+        '403':
+          description: Admin only
+
+  /api/admin/group-role-labels/{roleKey}:
+    put:
+      tags:
+        - Utility & Diagnostics
+      summary: Update Group Role Label by Key (wuzz_admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: roleKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated role label
+        '400':
+          description: Validation error
+        '403':
+          description: Admin only
+    delete:
+      tags:
+        - Utility & Diagnostics
+      summary: Delete Custom Group Role Label (wuzz_admin)
+      description: Deletes a custom role label. Core keys (creator, admin, member) are protected and return 400.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: roleKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Deleted
+        '400':
+          description: Core role protected or invalid key
+        '403':
+          description: Admin only
+        '404':
+          description: Not found
 
   /api/link-preview:
     get:
@@ -6378,3 +6456,26 @@ components:
       properties:
         hidden:
           type: boolean
+
+    GroupRoleLabel:
+      type: object
+      description: Server-driven group role display configuration (decoupled from RBAC role codes).
+      properties:
+        role_key:
+          type: string
+          example: creator
+        display_label:
+          type: string
+          example: Creator
+        badge_variant:
+          type: string
+          enum: [amber, blue, purple, emerald, rose, slate, none]
+        show_in_chat:
+          type: boolean
+        sort_order:
+          type: integer
+        is_core:
+          type: boolean
+        metadata:
+          type: object
+          additionalProperties: true

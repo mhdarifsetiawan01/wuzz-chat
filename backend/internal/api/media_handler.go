@@ -48,15 +48,18 @@ type SignedUploadURLResponse struct {
 	ThumbPublicURL string `json:"thumb_public_url,omitempty"`
 }
 
-// AppConfigResponse adalah struktur JSON konfigurasi publik untuk frontend.
+// AppConfigResponse adalah struktur JSON konfigurasi publik untuk frontend (server-driven UI & media).
+// Didesain ekstensibel: field tema chat/grup atau konfigurasi UI masa depan dapat ditambahkan di sini tanpa endpoint baru.
 type AppConfigResponse struct {
-	MediaUploadEnabled   bool   `json:"media_upload_enabled"`
-	MaxFileSizeMB        int64  `json:"max_file_size_mb"`
-	MaxVideoSizeMB       int64  `json:"max_video_size_mb"`
-	MaxVideoDurationSec  int    `json:"max_video_duration_seconds"`
-	StorageDriver        string `json:"storage_driver"`
-	MediaRetentionDays   int    `json:"media_retention_days"`
-	AutoDeleteOnDownload bool   `json:"auto_delete_on_download"`
+	MediaUploadEnabled   bool                   `json:"media_upload_enabled"`
+	MaxFileSizeMB        int64                  `json:"max_file_size_mb"`
+	MaxVideoSizeMB       int64                  `json:"max_video_size_mb"`
+	MaxVideoDurationSec  int                    `json:"max_video_duration_seconds"`
+	StorageDriver        string                 `json:"storage_driver"`
+	MediaRetentionDays   int                    `json:"media_retention_days"`
+	AutoDeleteOnDownload bool                   `json:"auto_delete_on_download"`
+	ConfigVersion        string                 `json:"config_version,omitempty"`
+	GroupRoleLabels      []store.GroupRoleLabel `json:"group_role_labels,omitempty"`
 }
 
 // MediaAckRequest payload untuk konfirmasi download file oleh client.
@@ -80,7 +83,12 @@ type MediaHandler struct {
 	tickets UploadTicketRecorder
 	// refChecker (opsional): mencegah penghapusan berkas yang masih dirujuk pesan/avatar/feed lain.
 	refChecker MediaRefChecker
+	// roleLabels (opsional): sumber label role grup dari RAM cache untuk GET /api/config (0 query DB per request).
+	roleLabels *store.GroupRoleLabelStore
 }
+
+// SetGroupRoleLabelStore memasang store label role grup untuk diekspos melalui GET /api/config.
+func (h *MediaHandler) SetGroupRoleLabelStore(s *store.GroupRoleLabelStore) { h.roleLabels = s }
 
 // MediaRefChecker memeriksa apakah URL media masih dirujuk oleh entitas aktif lain.
 type MediaRefChecker interface {
@@ -168,7 +176,16 @@ func (h *MediaHandler) Config(w http.ResponseWriter, r *http.Request) {
 		driverName = h.storage.DriverName()
 	}
 
+	var roleLabels []store.GroupRoleLabel
+	var cfgVersion string
+	if h.roleLabels != nil {
+		roleLabels, cfgVersion = h.roleLabels.GetPublicConfig(r.Context())
+	} else {
+		roleLabels = store.DefaultGroupRoleLabels()
+	}
+
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "public, max-age=60")
 	_ = json.NewEncoder(w).Encode(AppConfigResponse{
 		MediaUploadEnabled:   h.enabled,
 		MaxFileSizeMB:        h.maxFileSizeMB,
@@ -177,6 +194,8 @@ func (h *MediaHandler) Config(w http.ResponseWriter, r *http.Request) {
 		StorageDriver:        driverName,
 		MediaRetentionDays:   h.retentionDays,
 		AutoDeleteOnDownload: h.autoDeleteOnDownload,
+		ConfigVersion:        cfgVersion,
+		GroupRoleLabels:      roleLabels,
 	})
 }
 

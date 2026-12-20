@@ -46,6 +46,8 @@ import { GroupedRow, GroupedSection, QuickActionBar, QuickActionTile } from '../
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { useAuth } from '../context/AuthContext';
 import { showAlert } from '../services/dialog';
+import { useGroupRoleLabels } from '../services/appConfigStore';
+import { getGroupRoleDisplayName } from '../utils/groupBubble';
 import { ColorTokens, makeTypography, radius, spacing, useTheme, useThemedStyles } from '../theme';
 
 export interface GroupInfoScreenProps {
@@ -473,8 +475,9 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
     );
   };
 
-  const roleLabel = (role?: string) =>
-    role === 'creator' ? 'Pembuat' : role === 'admin' ? 'Admin' : 'Anggota';
+  const groupRoleLabels = useGroupRoleLabels();
+
+  const roleLabel = (role?: string) => getGroupRoleDisplayName(role, groupRoleLabels);
 
   const openForumAction = () => {
     if (onOpenForum) {
@@ -755,13 +758,20 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
                       </View>
 
                       <View style={styles.memberMetaRow}>
-                        {item.role === 'creator' ? (
-                          <View style={[styles.rolePill, styles.creatorPill]}>
-                            <Text style={styles.creatorPillText}>Pembuat</Text>
-                          </View>
-                        ) : item.role === 'admin' ? (
-                          <View style={[styles.rolePill, styles.adminPill]}>
-                            <Text style={styles.adminPillText}>Admin</Text>
+                        {item.role && item.role !== 'member' ? (
+                          <View
+                            style={[
+                              styles.rolePill,
+                              item.role === 'creator' ? styles.creatorPill : styles.adminPill,
+                            ]}
+                          >
+                            <Text
+                              style={
+                                item.role === 'creator' ? styles.creatorPillText : styles.adminPillText
+                              }
+                            >
+                              {roleLabel(item.role)}
+                            </Text>
                           </View>
                         ) : null}
                         {canManageThisUser ? (

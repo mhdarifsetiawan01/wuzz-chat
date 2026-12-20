@@ -14,7 +14,7 @@ import { getAvatarStyle } from '@/lib/avatarColor'
 import { ReceiptIcon } from './ReceiptIcon'
 import { UserAvatar } from './UserAvatar'
 import { VerifiedBadge } from './VerifiedBadge'
-import { getGroupRoleBadge } from '@/lib/groupBubble'
+import { getGroupRoleBadge, type GroupRoleLabelsMap } from '@/lib/groupBubble'
 
 interface MessageBubbleProps {
   message: Message
@@ -35,6 +35,7 @@ interface MessageBubbleProps {
   onPinMessage?: (message: Message) => void
   onUnpinMessage?: (messageId: string) => void
   onSenderClick?: (userId?: string, username?: string) => void
+  roleLabelsMap?: GroupRoleLabelsMap
   members?: import('@/lib/types').GroupMember[]
 }
 
@@ -168,6 +169,7 @@ export function MessageBubble({
   onPinMessage,
   onUnpinMessage,
   onSenderClick,
+  roleLabelsMap,
   members,
 }: MessageBubbleProps) {
   const isSystem = message.type === 'system' || message.from === 'server'
@@ -388,13 +390,14 @@ export function MessageBubble({
       resolvedRole = message.sender_role || groupMember?.role
     }
   }
-  const roleBadge = isGroupMessage && !isSelf ? getGroupRoleBadge(resolvedRole) : null
+  const roleBadge = isGroupMessage && !isSelf ? getGroupRoleBadge(resolvedRole, roleLabelsMap) : null
   const clusterClasses = isGroupMessage
     ? ` group-chat ${isFirstInCluster ? 'cluster-head' : 'cluster-cont'} ${isLastInCluster ? 'cluster-tail' : 'cluster-mid'}`
     : ''
-  const avatarRingClass = roleBadge
-    ? `avatar-ring-${roleBadge.variant}`
-    : 'avatar-ring-default'
+  const avatarRingClass =
+    roleBadge && roleBadge.hasAvatarRing
+      ? `avatar-ring-${roleBadge.variant}`
+      : 'avatar-ring-default'
   const handleSenderProfileClick = () => {
     if (!onSenderClick || !isGroupMessage || isSelf) return
     onSenderClick(groupMember?.user_id || msgSenderId, groupMember?.username || message.sender_username)

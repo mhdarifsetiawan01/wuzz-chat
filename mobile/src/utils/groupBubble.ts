@@ -1,7 +1,8 @@
 /**
  * Utilitas murni untuk tampilan percakapan grup ala WhatsApp dengan sentuhan WuzzChat:
  * 1. Pengelompokan pesan beruntun (cluster) dari pengirim yang sama dalam jendela waktu 5 menit.
- * 2. Pemetaan badge role grup yang data-driven (mendukung creator, admin, dan role kustom masa depan).
+ * 2. Pemetaan badge & nama role grup yang server-driven (dari `/api/config` → `group_role_labels`),
+ *    mendukung perubahan label dari `/admin/roles` tanpa rebuild APK serta role kustom masa depan.
  */
 
 export const GROUP_CLUSTER_WINDOW_MS = 5 * 60 * 1000;
@@ -14,13 +15,107 @@ export interface ClusterableMessage {
   created_at?: string;
 }
 
-export type GroupRoleVariant = 'creator' | 'admin' | 'custom';
+/** Allowlist preset warna WCAG 2.1 AA yang disepakati dengan backend (`group_role_labels.badge_variant`). */
+export type GroupRoleBadgeVariant =
+  | 'amber'
+  | 'blue'
+  | 'purple'
+  | 'emerald'
+  | 'rose'
+  | 'slate'
+  | 'none';
+
+export interface GroupRoleLabelConfig {
+  role_key: string;
+  display_label: string;
+  badge_variant: GroupRoleBadgeVariant;
+  show_in_chat: boolean;
+  sort_order?: number;
+  is_core?: boolean;
+  metadata?: Record<string, unknown>;
+}
+
+export type GroupRoleLabelsMap = Record<string, GroupRoleLabelConfig>;
 
 export interface GroupRoleBadgeInfo {
   label: string;
-  variant: GroupRoleVariant;
+  variant: GroupRoleBadgeVariant;
   hasAvatarRing: boolean;
 }
+
+const VALID_VARIANTS = new Set<GroupRoleBadgeVariant>([
+  'amber',
+  'blue',
+  'purple',
+  'emerald',
+  'rose',
+  'slate',
+  'none',
+]);
+
+export const DEFAULT_GROUP_ROLE_LABELS: readonly GroupRoleLabelConfig[] = [
+  {
+    role_key: 'creator',
+    display_label: 'Creator',
+    badge_variant: 'amber',
+    show_in_chat: true,
+    sort_order: 10,
+    is_core: true,
+  },
+  {
+    role_key: 'admin',
+    display_label: 'Admin',
+    badge_variant: 'blue',
+    show_in_chat: true,
+    sort_order: 20,
+    is_core: true,
+  },
+  {
+    role_key: 'member',
+    display_label: 'Anggota',
+    badge_variant: 'none',
+    show_in_chat: false,
+    sort_order: 90,
+    is_core: true,
+  },
+];
+
+export function normalizeBadgeVariant(raw?: string | null): GroupRoleBadgeVariant {
+  if (!raw || typeof raw !== 'string') return 'purple';
+  const v = raw.trim().toLowerCase() as GroupRoleBadgeVariant;
+  return VALID_VARIANTS.has(v) ? v : 'purple';
+}
+
+/** Mengonversi array `group_role_labels` dari `/api/config` menjadi peta lookup O(1) yang aman. */
+export function normalizeRoleLabelsMap(
+  items?: readonly Partial<GroupRoleLabelConfig>[] | null
+): GroupRoleLabelsMap {
+  const map: GroupRoleLabelsMap = {};
+  for (const def of DEFAULT_GROUP_ROLE_LABELS) {
+    map[def.role_key] = { ...def };
+  }
+  if (!Array.isArray(items)) return map;
+  for (const raw of items) {
+    if (!raw || typeof raw.role_key !== 'string') continue;
+    const key = raw.role_key.trim().toLowerCase();
+    if (!key) continue;
+    const label = typeof raw.display_label === 'string' ? raw.display_label.trim() : '';
+    if (!label) continue;
+    map[key] = {
+      role_key: key,
+      display_label: label,
+      badge_variant: normalizeBadgeVariant(raw.badge_variant),
+      show_in_chat: Boolean(raw.show_in_chat),
+      sort_order: typeof raw.sort_order === 'number' ? raw.sort_order : 100,
+      is_core: Boolean(raw.is_core),
+      metadata: raw.metadata && typeof raw.metadata === 'object' ? raw.metadata : undefined,
+    };
+  }
+  return map;
+}
+
+export const DEFAULT_GROUP_ROLE_LABELS_MAP: GroupRoleLabelsMap =
+  normalizeRoleLabelsMap(DEFAULT_GROUP_ROLE_LABELS);
 
 export function isClusterSystemMessage(msg?: ClusterableMessage | null): boolean {
   if (!msg) return true;
@@ -46,10 +141,6 @@ function localDayKey(ms: number): string {
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
-/**
- * Mengembalikan true jika `olderMsg` dan `newerMsg` berasal dari pengirim yang sama,
- * bukan pesan sistem, pada hari kalender yang sama, dan terpaut <= `windowMs` (default 5 menit).
- */
 export function isSameSenderCluster(
   olderMsg?: ClusterableMessage | null,
   newerMsg?: ClusterableMessage | null,
@@ -72,11 +163,6 @@ export function isSameSenderCluster(
   return diff >= 0 && diff <= windowMs;
 }
 
-/**
- * Menghitung posisi item di dalam rangkaian pesan beruntun (untuk FlatList inverted maupun normal).
- * `olderMsg` adalah pesan yang tampil tepat DI ATAS `currentMsg`;
- * `newerMsg` adalah pesan yang tampil tepat DI BAWAH `currentMsg`.
- */
 export function getClusterPosition(
   olderMsg?: ClusterableMessage | null,
   currentMsg?: ClusterableMessage | null,
@@ -101,39 +187,63 @@ function formatCustomRoleLabel(raw: string): string {
     .split(' ')
     .map((part) => (part ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : ''))
     .join(' ');
-  return titled.length > 20 ? titled.slice(0, 20).trim() : titled;
+  return titled.length > 24 ? titled.slice(0, 24).trim() : titled;
+}
+
+function lookupRoleConfig(
+  normalizedRole: string,
+  roleLabelsMap?: GroupRoleLabelsMap | null
+): GroupRoleLabelConfig | undefined {
+  const map = roleLabelsMap || DEFAULT_GROUP_ROLE_LABELS_MAP;
+  if (map[normalizedRole]) return map[normalizedRole];
+  if (normalizedRole === 'owner' && map.creator) return map.creator;
+  return undefined;
 }
 
 /**
- * Memetakan role grup (`creator`, `admin`, `member`, atau role kustom masa depan seperti `moderator`/`vip`/`mentor`)
- * menjadi metadata pil badge yang siap dirender di header bubble grup.
- * Mengembalikan `null` untuk `member` / kosong agar anggota biasa tetap bersih tanpa badge.
+ * Memetakan role grup menjadi metadata pil badge di bubble percakapan grup.
+ * Prioritas: peta server-driven (`roleLabelsMap` dari `/api/config`) -> fallback lokal -> format otomatis role kustom baru.
  */
-export function getGroupRoleBadge(role?: string | null): GroupRoleBadgeInfo | null {
+export function getGroupRoleBadge(
+  role?: string | null,
+  roleLabelsMap?: GroupRoleLabelsMap | null
+): GroupRoleBadgeInfo | null {
   if (!role || typeof role !== 'string') return null;
   const normalized = role.trim().toLowerCase();
-  if (!normalized || normalized === 'member' || normalized === 'user' || normalized === 'anggota') {
+  if (!normalized || normalized === 'user') return null;
+
+  const configured = lookupRoleConfig(normalized, roleLabelsMap);
+  if (configured) {
+    if (!configured.show_in_chat) return null;
+    return {
+      label: configured.display_label,
+      variant: configured.badge_variant,
+      hasAvatarRing: configured.badge_variant !== 'none',
+    };
+  }
+
+  if (normalized === 'member' || normalized === 'anggota') {
     return null;
   }
-  if (normalized === 'creator' || normalized === 'owner') {
-    return {
-      label: 'Pembuat',
-      variant: 'creator',
-      hasAvatarRing: true,
-    };
-  }
-  if (normalized === 'admin') {
-    return {
-      label: 'Admin',
-      variant: 'admin',
-      hasAvatarRing: true,
-    };
-  }
+
   const label = formatCustomRoleLabel(role);
   if (!label) return null;
   return {
     label,
-    variant: 'custom',
+    variant: 'purple',
     hasAvatarRing: true,
   };
+}
+
+/**
+ * Mengembalikan nama tampilan role untuk Info Grup / daftar anggota (termasuk `member` -> "Anggota" atau editan admin).
+ */
+export function getGroupRoleDisplayName(
+  role?: string | null,
+  roleLabelsMap?: GroupRoleLabelsMap | null
+): string {
+  const normalized = (role || 'member').trim().toLowerCase();
+  const configured = lookupRoleConfig(normalized, roleLabelsMap);
+  if (configured) return configured.display_label;
+  return formatCustomRoleLabel(normalized) || 'Anggota';
 }

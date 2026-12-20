@@ -52,12 +52,16 @@ import {
 import { AppNavigator as MainAppNavigator, navigationRef } from './src/navigation';
 import { createNotificationNavigationQueue, NotificationTarget } from './src/services/notificationTarget';
 import { notificationService } from './src/services/notificationService';
+import { appConfigStore } from './src/services/appConfigStore';
 import { colors, ThemeProvider, useTheme } from './src/theme';
 import { AppDialogHost } from './src/components/AppDialogHost';
 import { showAlert } from './src/services/dialog';
 
 // Enable native screens for fluid 60fps stack transitions
 enableScreens(true);
+
+// Inisialisasi store konfigurasi UI server-driven (/api/config -> label role grup, dll.)
+appConfigStore.init();
 
 // Daftarkan global WebRTC LiveKit sekali saat startup dengan autoConfigureAudioSession=false
 // agar routing earpiece panggilan suara 1-on-1 (callAudioManager) tidak dibajak secara global di iOS.

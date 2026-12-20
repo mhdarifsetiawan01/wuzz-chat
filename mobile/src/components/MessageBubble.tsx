@@ -24,7 +24,11 @@ import { Message } from '../api/types';
 import { AudioPlayerBubble } from './AudioPlayerBubble';
 import { Avatar, getSenderNameColor } from './Avatar';
 import { VerifiedBadge } from './VerifiedBadge';
-import { getGroupRoleBadge, GroupRoleVariant } from '../utils/groupBubble';
+import {
+  getGroupRoleBadge,
+  GroupRoleBadgeVariant,
+  GroupRoleLabelsMap,
+} from '../utils/groupBubble';
 import { mediaCache } from '../services/mediaCache';
 import { mediaDownloadFeedback } from '../utils/mediaDownloadFeedback';
 import { MediaViewerModal } from './MediaViewerModal';
@@ -61,6 +65,7 @@ export interface MessageBubbleProps {
   senderAvatarUrl?: string;
   senderIsVerified?: boolean;
   senderRole?: string;
+  roleLabelsMap?: GroupRoleLabelsMap;
   currentUserId?: string;
   isHighlighted?: boolean;
   onMediaLoaded?: (message: Message) => void;
@@ -113,20 +118,69 @@ function getGroupBubbleRadii(isSelf: boolean, isFirst: boolean, isLast: boolean)
   };
 }
 
-function getRoleRingStyleKey(variant?: GroupRoleVariant): 'groupAvatarRingCreator' | 'groupAvatarRingAdmin' | 'groupAvatarRingCustom' | 'groupAvatarRingDefault' {
-  if (variant === 'creator') return 'groupAvatarRingCreator';
-  if (variant === 'admin') return 'groupAvatarRingAdmin';
-  if (variant === 'custom') return 'groupAvatarRingCustom';
-  return 'groupAvatarRingDefault';
+function getRoleRingStyleKey(
+  variant?: GroupRoleBadgeVariant
+):
+  | 'groupAvatarRingAmber'
+  | 'groupAvatarRingBlue'
+  | 'groupAvatarRingPurple'
+  | 'groupAvatarRingEmerald'
+  | 'groupAvatarRingRose'
+  | 'groupAvatarRingSlate'
+  | 'groupAvatarRingDefault' {
+  switch (variant) {
+    case 'amber':
+      return 'groupAvatarRingAmber';
+    case 'blue':
+      return 'groupAvatarRingBlue';
+    case 'purple':
+      return 'groupAvatarRingPurple';
+    case 'emerald':
+      return 'groupAvatarRingEmerald';
+    case 'rose':
+      return 'groupAvatarRingRose';
+    case 'slate':
+      return 'groupAvatarRingSlate';
+    default:
+      return 'groupAvatarRingDefault';
+  }
 }
 
-function getRolePillStyleKeys(variant: GroupRoleVariant): {
-  pill: 'rolePillCreator' | 'rolePillAdmin' | 'rolePillCustom';
-  text: 'rolePillTextCreator' | 'rolePillTextAdmin' | 'rolePillTextCustom';
-} {
-  if (variant === 'creator') return { pill: 'rolePillCreator', text: 'rolePillTextCreator' };
-  if (variant === 'admin') return { pill: 'rolePillAdmin', text: 'rolePillTextAdmin' };
-  return { pill: 'rolePillCustom', text: 'rolePillTextCustom' };
+function getRolePillColors(
+  variant: GroupRoleBadgeVariant,
+  scheme: ResolvedScheme
+): { bg: string; text: string } {
+  const dark = scheme === 'dark';
+  switch (variant) {
+    case 'amber':
+      return dark
+        ? { bg: 'rgba(251, 191, 36, 0.18)', text: '#fbbf24' }
+        : { bg: 'rgba(245, 158, 11, 0.14)', text: '#b45309' };
+    case 'blue':
+      return dark
+        ? { bg: 'rgba(48, 175, 255, 0.20)', text: '#7cc7ff' }
+        : { bg: 'rgba(48, 175, 255, 0.14)', text: '#0369a1' };
+    case 'emerald':
+      return dark
+        ? { bg: 'rgba(52, 211, 153, 0.18)', text: '#6ee7b7' }
+        : { bg: 'rgba(16, 185, 129, 0.14)', text: '#047857' };
+    case 'rose':
+      return dark
+        ? { bg: 'rgba(251, 113, 133, 0.18)', text: '#fda4af' }
+        : { bg: 'rgba(244, 63, 94, 0.13)', text: '#be123c' };
+    case 'slate':
+      return dark
+        ? { bg: 'rgba(148, 163, 184, 0.18)', text: '#cbd5e1' }
+        : { bg: 'rgba(100, 116, 139, 0.14)', text: '#334155' };
+    case 'none':
+      return dark
+        ? { bg: 'transparent', text: '#9aa8bd' }
+        : { bg: 'transparent', text: '#64748b' };
+    default:
+      return dark
+        ? { bg: 'rgba(192, 132, 252, 0.18)', text: '#d8b4fe' }
+        : { bg: 'rgba(126, 34, 206, 0.12)', text: '#7e22ce' };
+  }
 }
 
 const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
@@ -140,6 +194,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   senderAvatarUrl,
   senderIsVerified,
   senderRole,
+  roleLabelsMap,
   currentUserId,
   isHighlighted,
   onMediaLoaded,
@@ -469,7 +524,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   const footerColor = footerOverImage ? '#ffffff' : subColor;
 
   const isGroupIncoming = isGroupChat && !isSelf;
-  const roleBadge = isGroupIncoming ? getGroupRoleBadge(senderRole) : null;
+  const roleBadge = isGroupIncoming ? getGroupRoleBadge(senderRole, roleLabelsMap) : null;
   const groupSpacingStyle = isGroupChat
     ? {
         marginTop: isFirstInCluster ? 8 : 2,
@@ -479,7 +534,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   const groupRadiiStyle = isGroupChat
     ? getGroupBubbleRadii(isSelf, isFirstInCluster, isLastInCluster)
     : null;
-  const rolePillKeys = roleBadge ? getRolePillStyleKeys(roleBadge.variant) : null;
+  const rolePillPalette = roleBadge ? getRolePillColors(roleBadge.variant, scheme) : null;
 
   const renderSenderHeader = () => {
     if (!showSenderName || isSelf || !senderName || isDeleted) return null;
@@ -510,9 +565,9 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             </Text>
             {senderIsVerified ? <VerifiedBadge size={13} /> : null}
           </View>
-          {roleBadge && rolePillKeys ? (
-            <View style={[styles.rolePill, styles[rolePillKeys.pill]]}>
-              <Text style={[styles.rolePillText, styles[rolePillKeys.text]]} numberOfLines={1}>
+          {roleBadge && rolePillPalette ? (
+            <View style={[styles.rolePill, { backgroundColor: rolePillPalette.bg }]}>
+              <Text style={[styles.rolePillText, { color: rolePillPalette.text }]} numberOfLines={1}>
                 {roleBadge.label}
               </Text>
             </View>
@@ -1399,14 +1454,23 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
   groupAvatarRingDefault: {
     borderColor: colors.borderDefault,
   },
-  groupAvatarRingAdmin: {
+  groupAvatarRingBlue: {
     borderColor: colors.accentPrimary,
   },
-  groupAvatarRingCreator: {
+  groupAvatarRingAmber: {
     borderColor: colors.colorWarning,
   },
-  groupAvatarRingCustom: {
+  groupAvatarRingPurple: {
     borderColor: colors.colorPurple,
+  },
+  groupAvatarRingEmerald: {
+    borderColor: colors.colorSuccess,
+  },
+  groupAvatarRingRose: {
+    borderColor: colors.colorError,
+  },
+  groupAvatarRingSlate: {
+    borderColor: colors.textSecondary,
   },
   groupAvatarSpacer: {
     width: 34,
@@ -1443,28 +1507,10 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     borderRadius: 999,
     flexShrink: 0,
   },
-  rolePillAdmin: {
-    backgroundColor: scheme === 'dark' ? 'rgba(48, 175, 255, 0.20)' : 'rgba(48, 175, 255, 0.14)',
-  },
-  rolePillCreator: {
-    backgroundColor: scheme === 'dark' ? 'rgba(251, 191, 36, 0.18)' : 'rgba(245, 158, 11, 0.14)',
-  },
-  rolePillCustom: {
-    backgroundColor: scheme === 'dark' ? 'rgba(192, 132, 252, 0.18)' : 'rgba(126, 34, 206, 0.12)',
-  },
   rolePillText: {
     fontSize: 10.5,
     fontWeight: '700',
     letterSpacing: 0.15,
-  },
-  rolePillTextAdmin: {
-    color: scheme === 'dark' ? '#7cc7ff' : '#0369a1',
-  },
-  rolePillTextCreator: {
-    color: scheme === 'dark' ? '#fbbf24' : '#b45309',
-  },
-  rolePillTextCustom: {
-    color: scheme === 'dark' ? '#d8b4fe' : '#7e22ce',
   },
 });
 };

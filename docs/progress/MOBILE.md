@@ -1,5 +1,10 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Server-Driven UI Config Store & Dynamic Group Role Labels (21 Des 2026, di `dev`, *tes saja*, butuh build baru)
+
+- `src/services/appConfigStore.ts` (baru), `App.tsx`, `src/utils/groupBubble.ts`, `src/components/MessageBubble.tsx`, `src/screens/ChatScreen.tsx`, `src/screens/GroupInfoScreen.tsx`: pusat store *server-driven UI config* (`GET /api/config`, hidrasi 0ms via `expo-file-system/legacy` tanpa batas 2 KB, throttle refresh 5 menit + `AppState` foreground + `AbortController` 10 dtk, forward-compatible menyimpan `raw` untuk tema chat/grup masa depan); default `creator` = `"Creator"`, dukungan penuh 7 varian warna WCAG AA (`amber|blue|purple|emerald|rose|slate|none`) di mode Terang & Gelap, tersinkron serentak antara bubble chat grup dan `GroupInfoScreen`.
+- **Bukti (*tes saja*, belum diuji di HP fisik):** `npx tsc --noEmit` (0 error) & `npm run test:unit` (**56/56 berkas uji lulus**, termasuk 5 skenario server-driven override pada `scripts/test/group-bubble.test.js`).
+
 ## Redesign Tampilan Percakapan Grup Ala WhatsApp + Sentuhan WuzzChat (20 Des 2026, di `dev`, *tes saja*, butuh build baru)
 
 - `src/utils/groupBubble.ts` (baru) + `scripts/test/group-bubble.test.js` (baru): utilitas murni pengelompokan pesan beruntun `≤ 5 menit` lintas hari/pesan sistem (`getClusterPosition`) dan pemetaan pil badge role dinamis (`getGroupRoleBadge`: `creator` → `Pembuat`, `admin` → `Admin`, `member` disembunyikan, role kustom masa depan otomatis terformat kapital rapi).

@@ -497,6 +497,16 @@ func (a *Application) setupRouter() http.Handler {
 		}
 	}
 
+	// Manajemen label role grup (server-driven, khusus wuzz_admin).
+	if a.RoleLabelsHandler != nil {
+		roleLabelLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(60, time.Minute), "Terlalu banyak perubahan label role, coba lagi sebentar lagi.", 60)
+		for _, path := range []string{"/api/admin/group-role-labels", "/api/admin/group-role-labels/"} {
+			mux.HandleFunc(path, withCORS(func(w http.ResponseWriter, r *http.Request) {
+				auth.RequireJWT()(roleLabelLimit(http.HandlerFunc(a.RoleLabelsHandler.Handle))).ServeHTTP(w, r)
+			}))
+		}
+	}
+
 	// Tes notifikasi: sangat dibatasi supaya tidak bisa dipakai membanjiri chat moderator.
 	if a.ModerationHandler != nil {
 		testLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(5, time.Hour), "Terlalu banyak tes notifikasi, coba lagi nanti.", 3600)

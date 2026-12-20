@@ -1,5 +1,11 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
+### Server-Driven Group Role Labels & Extensible `/api/config` (21 Des 2026, di `dev`, belum dideploy)
+
+- **Store & Cache (`store/group_role_labels.go`, `store/sql.go`, `store/group_role_labels_test.go`)**: tabel aditif `group_role_labels` (dengan kolom JSON `metadata` siap ekstensi tema/ikon, seed idempoten `creator` = `"Creator"`, `admin` = `"Admin"`, `member` = `"Anggota"` tersembunyi), validasi ketat (regex `role_key`, sanitasi Unicode bidi-override, allowlist 7 varian WCAG AA, maks 30 role, proteksi hapus 3 role inti), dan RAM cache TTL 5 menit + *instant invalidation* dengan `config_version` SHA-256.
+- **API & Wiring (`api/role_labels_handler.go`, `api/media_handler.go`, `app/wire.go`, `app/router.go`, kedua salinan `openapi.yaml`)**: mengekspos `config_version` & `group_role_labels` di `GET /api/config` (`Cache-Control: public, max-age=60`, 0 query DB pada cache hit) serta CRUD `GET|POST|PUT|DELETE /api/admin/group-role-labels[/{roleKey}]` khusus `wuzz_admin` (verifikasi live via `RolePolicy`, `MaxBytesReader` 8 KB, rate-limit 60/mnt).
+- **Bukti (*tes saja*, SQLite; belum dideploy VPS)**: `go vet ./...`, `go build ./...`, `TestGroupRoleLabelStore_CRUDValidationAndCache`, `TestRoleLabelsHandler_RBACConfigSyncAndCRUD`, `TestOpenAPISpecCopiesInSync`, `internal/app/...`, dan validasi YAML `openapi.yaml` (129 paths) PASS 100%.
+
 ### Pengayaan Metadata Pengirim Pesan Grup (`avatar_url`, `is_verified`, `sender_username`, `sender_role`) (20 Des 2026, di `dev`, belum dideploy)
 
 - **History Queries (`store/store.go`, `store/sql.go`, `messaging/infra/sql_repository.go`)**: menambah 4 field JSON opsional aditif pada `StoredMessage` dan `LEFT JOIN users` / `conversations` / `conversation_members` (termasuk pewarisan role grup induk pada sub-grup `sub_`, kosong pada DM `direct`, 0 migrasi DB) pada subquery luar `GetRoomHistoryForUser`, `GetRoomHistorySince`, dan `GetRoomHistoryBefore` + helper `GetSenderEffectiveRole`.

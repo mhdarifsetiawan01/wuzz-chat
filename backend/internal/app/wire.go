@@ -93,6 +93,7 @@ type Application struct {
 	GameHandler         *api.GameHandler
 	ReportHandler       *api.ReportHandler
 	ModerationHandler   *api.ModerationHandler
+	RoleLabelsHandler   *api.RoleLabelsHandler
 	EntitlementHandler  *api.EntitlementHandler
 	ShortLinkHandler    *api.ShortLinkHandler
 	// StarsHandler: Star & grup berbayar (V2 Tahap 2a). nil = STARS_ENABLED mati.
@@ -506,6 +507,12 @@ func New(cfg *config.Config) (*Application, error) {
 		app.MediaHandler.SetRefChecker(mediaReleaser)
 	} else if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
 		app.MediaHandler.SetRefChecker(store.NewMediaReleaser(sqlStore.DB(), sqlStore.DriverName(), nil, nil))
+	}
+
+	if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
+		roleLabelsStore := store.NewGroupRoleLabelStore(sqlStore.DB(), sqlStore.DriverName())
+		app.MediaHandler.SetGroupRoleLabelStore(roleLabelsStore)
+		app.RoleLabelsHandler = api.NewRoleLabelsHandler(roleLabelsStore, rolePolicy)
 	}
 
 	app.LinkPreviewHandler = api.NewLinkPreviewHandler(messageBroker)

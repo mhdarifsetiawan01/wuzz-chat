@@ -1,6 +1,6 @@
 /**
  * Utilitas murni untuk tampilan percakapan grup ala WhatsApp dengan sentuhan WuzzChat di Web Frontend.
- * Konsisten dengan `mobile/src/utils/groupBubble.ts`.
+ * Konsisten dengan `mobile/src/utils/groupBubble.ts` dan skema `GET /api/config -> group_role_labels`.
  */
 
 export const GROUP_CLUSTER_WINDOW_MS = 5 * 60 * 1000
@@ -12,12 +12,105 @@ export interface ClusterableMessage {
   timestamp?: string
 }
 
-export type GroupRoleVariant = 'creator' | 'admin' | 'custom'
+export type GroupRoleBadgeVariant =
+  | 'amber'
+  | 'blue'
+  | 'purple'
+  | 'emerald'
+  | 'rose'
+  | 'slate'
+  | 'none'
+
+export interface GroupRoleLabelConfig {
+  role_key: string
+  display_label: string
+  badge_variant: GroupRoleBadgeVariant
+  show_in_chat: boolean
+  sort_order?: number
+  is_core?: boolean
+  metadata?: Record<string, unknown>
+}
+
+export type GroupRoleLabelsMap = Record<string, GroupRoleLabelConfig>
 
 export interface GroupRoleBadgeInfo {
   label: string
-  variant: GroupRoleVariant
+  variant: GroupRoleBadgeVariant
+  hasAvatarRing: boolean
 }
+
+const VALID_VARIANTS = new Set<GroupRoleBadgeVariant>([
+  'amber',
+  'blue',
+  'purple',
+  'emerald',
+  'rose',
+  'slate',
+  'none',
+])
+
+export const DEFAULT_GROUP_ROLE_LABELS: readonly GroupRoleLabelConfig[] = [
+  {
+    role_key: 'creator',
+    display_label: 'Creator',
+    badge_variant: 'amber',
+    show_in_chat: true,
+    sort_order: 10,
+    is_core: true,
+  },
+  {
+    role_key: 'admin',
+    display_label: 'Admin',
+    badge_variant: 'blue',
+    show_in_chat: true,
+    sort_order: 20,
+    is_core: true,
+  },
+  {
+    role_key: 'member',
+    display_label: 'Anggota',
+    badge_variant: 'none',
+    show_in_chat: false,
+    sort_order: 90,
+    is_core: true,
+  },
+]
+
+export function normalizeBadgeVariant(raw?: string | null): GroupRoleBadgeVariant {
+  if (!raw || typeof raw !== 'string') return 'purple'
+  const v = raw.trim().toLowerCase() as GroupRoleBadgeVariant
+  return VALID_VARIANTS.has(v) ? v : 'purple'
+}
+
+export function normalizeRoleLabelsMap(
+  items?: readonly Partial<GroupRoleLabelConfig>[] | null
+): GroupRoleLabelsMap {
+  const map: GroupRoleLabelsMap = {}
+  for (const def of DEFAULT_GROUP_ROLE_LABELS) {
+    map[def.role_key] = { ...def }
+  }
+  if (!Array.isArray(items)) return map
+  for (const raw of items) {
+    if (!raw || typeof raw.role_key !== 'string') continue
+    const key = raw.role_key.trim().toLowerCase()
+    if (!key) continue
+    const label = typeof raw.display_label === 'string' ? raw.display_label.trim() : ''
+    if (!label) continue
+    map[key] = {
+      role_key: key,
+      display_label: label,
+      badge_variant: normalizeBadgeVariant(raw.badge_variant),
+      show_in_chat: Boolean(raw.show_in_chat),
+      sort_order: typeof raw.sort_order === 'number' ? raw.sort_order : 100,
+      is_core: Boolean(raw.is_core),
+      metadata: raw.metadata && typeof raw.metadata === 'object' ? raw.metadata : undefined,
+    }
+  }
+  return map
+}
+
+export const DEFAULT_GROUP_ROLE_LABELS_MAP: GroupRoleLabelsMap =
+  normalizeRoleLabelsMap(DEFAULT_GROUP_ROLE_LABELS)
 
 function isSystemMsg(msg?: ClusterableMessage | null): boolean {
   if (!msg) return true
@@ -83,22 +176,51 @@ function formatCustomRoleLabel(raw: string): string {
     .split(' ')
     .map((part) => (part ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : ''))
     .join(' ')
-  return titled.length > 20 ? titled.slice(0, 20).trim() : titled
+  return titled.length > 24 ? titled.slice(0, 24).trim() : titled
 }
 
-export function getGroupRoleBadge(role?: string | null): GroupRoleBadgeInfo | null {
+function lookupRoleConfig(
+  normalizedRole: string,
+  roleLabelsMap?: GroupRoleLabelsMap | null
+): GroupRoleLabelConfig | undefined {
+  const map = roleLabelsMap || DEFAULT_GROUP_ROLE_LABELS_MAP
+  if (map[normalizedRole]) return map[normalizedRole]
+  if (normalizedRole === 'owner' && map.creator) return map.creator
+  return undefined
+}
+
+export function getGroupRoleBadge(
+  role?: string | null,
+  roleLabelsMap?: GroupRoleLabelsMap | null
+): GroupRoleBadgeInfo | null {
   if (!role || typeof role !== 'string') return null
   const normalized = role.trim().toLowerCase()
-  if (!normalized || normalized === 'member' || normalized === 'user' || normalized === 'anggota') {
+  if (!normalized || normalized === 'user') return null
+
+  const configured = lookupRoleConfig(normalized, roleLabelsMap)
+  if (configured) {
+    if (!configured.show_in_chat) return null
+    return {
+      label: configured.display_label,
+      variant: configured.badge_variant,
+      hasAvatarRing: configured.badge_variant !== 'none',
+    }
+  }
+
+  if (normalized === 'member' || normalized === 'anggota') {
     return null
-  }
-  if (normalized === 'creator' || normalized === 'owner') {
-    return { label: 'Pembuat', variant: 'creator' }
-  }
-  if (normalized === 'admin') {
-    return { label: 'Admin', variant: 'admin' }
   }
   const label = formatCustomRoleLabel(role)
   if (!label) return null
-  return { label, variant: 'custom' }
+  return { label, variant: 'purple', hasAvatarRing: true }
+}
+
+export function getGroupRoleDisplayName(
+  role?: string | null,
+  roleLabelsMap?: GroupRoleLabelsMap | null
+): string {
+  const normalized = (role || 'member').trim().toLowerCase()
+  const configured = lookupRoleConfig(normalized, roleLabelsMap)
+  if (configured) return configured.display_label
+  return formatCustomRoleLabel(normalized) || 'Anggota'
 }
