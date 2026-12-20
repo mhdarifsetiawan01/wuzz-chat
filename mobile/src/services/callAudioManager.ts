@@ -63,6 +63,7 @@ class CallAudioManager {
   private isMuted: boolean = false;
   private activePlayer: AudioPlayer | null = null;
   private toneGeneration: number = 0;
+  private audioSessionGen: number = 0;
 
   /**
    * Menyiapkan WAV nada dering / nada sambung di cache. Keberadaan berkas SELALU diperiksa ulang:
@@ -135,6 +136,8 @@ class CallAudioManager {
    * Enables microphone recording, silent mode playback, and initial routing.
    */
   public async startCallAudioSession(speakerphone: boolean = false): Promise<void> {
+    this.audioSessionGen += 1;
+    const gen = this.audioSessionGen;
     this.stopAllCallTones();
     this.isSpeakerphoneOn = speakerphone;
     this.isMuted = false;
@@ -145,6 +148,7 @@ class CallAudioManager {
         shouldPlayInBackground: true,
         shouldRouteThroughEarpiece: !speakerphone,
       });
+      if (gen !== this.audioSessionGen) return;
       // Sinkronkan routing MODE_IN_COMMUNICATION di native Android (mengatasi expo-audio yang
       // mengembalikan MODE_NORMAL saat speaker aktif) + kelola proximity wake lock.
       callForegroundService.setNativeSpeakerphone(speakerphone);
@@ -182,8 +186,11 @@ class CallAudioManager {
 
   /**
    * End call audio session and reset audio mode to default state.
+   * Guarded by audioSessionGen so a slow cleanup NEVER kills a newly started call's OngoingCallService.
    */
-  public async endCallAudioSession(): Promise<void> {
+  public async endCallAudioSession(options?: { skipStopFgs?: boolean }): Promise<void> {
+    this.audioSessionGen += 1;
+    const gen = this.audioSessionGen;
     this.stopAllCallTones();
     this.isSpeakerphoneOn = false;
     this.isMuted = false;
@@ -198,9 +205,10 @@ class CallAudioManager {
     } catch (err) {
       console.warn('[CallAudioManager] Error resetting audio mode after call:', err);
     } finally {
-      // Hentikan OngoingCallService SETELAH expo-audio selesai agar restoreAudioState() native menjadi penutup
-      // terakhir yang membersihkan FOR_COMMUNICATION (mencegah setSpeakerphoneOn(true) tertinggal global).
-      callForegroundService.stopOngoingCall();
+      // Hanya hentikan OngoingCallService bila tidak ada sesi panggilan baru yang dimulai selama await
+      if (!options?.skipStopFgs && gen === this.audioSessionGen) {
+        callForegroundService.stopOngoingCall();
+      }
     }
   }
 

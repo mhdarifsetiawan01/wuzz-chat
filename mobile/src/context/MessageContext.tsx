@@ -10,6 +10,11 @@
  */
 
 import { mergeHistoryWindow } from '../utils/historyMerge';
+import {
+  applyAckToMessages,
+  applyReceiptToMessages,
+  parseMentions,
+} from '../utils/messageStatus';
 import React, {
   createContext,
   useCallback,
@@ -242,10 +247,15 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
         if (stored && stored.length > 0) {
           setMessagesByRoom((prev) => {
-            if (prev[roomId] && prev[roomId].length > 0) return prev;
+            const current = prev[roomId] || [];
+            if (current.length === 0) {
+              return { ...prev, [roomId]: stored };
+            }
+            // Gabungkan riwayat SQLite dengan pesan live yang terlanjur masuk saat baca disk
+            const merged = mergeHistoryWindow(stored, current);
             return {
               ...prev,
-              [roomId]: stored,
+              [roomId]: merged.slice(-MAX_CACHED_MESSAGES_PER_ROOM),
             };
           });
           return stored;
@@ -472,22 +482,32 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
               content: typeof m.reply_to_content === 'string' ? m.reply_to_content : '',
             };
           }
+          if (replyToObj && replyToObj.content && isEncryptedMessage(replyToObj.content) && key) {
+            try {
+              replyToObj = { ...replyToObj, content: decryptText(key, replyToObj.content) };
+            } catch {
+              replyToObj = { ...replyToObj, content: '🔒 Pesan terenkripsi' };
+            }
+          }
 
           return {
             id: msgId,
             room_id: m.room || m.room_id || roomId,
-            sender_id: m.sender_id || m.from || '',
+            sender_id: m.sender_id || m.from_id || m.from || '',
             content,
             is_encrypted: isEncrypted,
-            from: m.from || m.nickname,
-            nickname: m.nickname || m.from,
+            from: m.from || m.from_id || m.nickname,
+            nickname: m.nickname || m.from_nickname || m.from,
             created_at: m.timestamp || m.created_at || new Date().toISOString(),
             timestamp: m.timestamp || m.created_at || new Date().toISOString(),
             status: m.status || 'sent',
             reply_to: replyToObj,
-            mentions: Array.isArray(m.mentions) ? m.mentions : undefined,
+            mentions: parseMentions(m.mentions),
             reactions: normalizeReactions(m.reactions),
             is_deleted: Boolean(m.is_deleted),
+            is_edited: Boolean(m.is_edited),
+            edited_at: m.edited_at || undefined,
+            is_forwarded: Boolean(m.is_forwarded),
             is_pinned: Boolean(m.is_pinned),
             media_url: m.media_url,
             media_type: m.media_type,
@@ -557,8 +577,16 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
           let content = m.content || '';
           let isEncrypted = false;
 
-          // DEC-015: Preserve existing decrypted plaintext if already cached
-          if (existingMsg && !isEncryptedMessage(existingMsg.content) && existingMsg.content) {
+          // DEC-015: Preserve existing decrypted plaintext if already cached AND message was NOT edited on server
+          const serverEditedChanged =
+            Boolean(m.is_edited) &&
+            (!existingMsg?.is_edited || (m.edited_at && m.edited_at !== existingMsg.edited_at));
+          if (
+            existingMsg &&
+            !serverEditedChanged &&
+            !isEncryptedMessage(existingMsg.content) &&
+            existingMsg.content
+          ) {
             content = existingMsg.content;
             isEncrypted = Boolean(existingMsg.is_encrypted);
           } else if (isEncryptedMessage(content)) {
@@ -587,22 +615,32 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
               content: typeof m.reply_to_content === 'string' ? m.reply_to_content : '',
             };
           }
+          if (replyToObj && replyToObj.content && isEncryptedMessage(replyToObj.content) && key) {
+            try {
+              replyToObj = { ...replyToObj, content: decryptText(key, replyToObj.content) };
+            } catch {
+              replyToObj = { ...replyToObj, content: '🔒 Pesan terenkripsi' };
+            }
+          }
 
           return {
             id: msgId,
             room_id: m.room || m.room_id || roomId,
-            sender_id: m.sender_id || m.from || '',
+            sender_id: m.sender_id || m.from_id || m.from || '',
             content,
             is_encrypted: isEncrypted,
-            from: m.from || m.nickname,
-            nickname: m.nickname || m.from,
+            from: m.from || m.from_id || m.nickname,
+            nickname: m.nickname || m.from_nickname || m.from,
             created_at: m.timestamp || m.created_at || new Date().toISOString(),
             timestamp: m.timestamp || m.created_at || new Date().toISOString(),
             status: m.status || 'sent',
             reply_to: replyToObj,
-            mentions: Array.isArray(m.mentions) ? m.mentions : undefined,
+            mentions: parseMentions(m.mentions),
             reactions: normalizeReactions(m.reactions),
             is_deleted: Boolean(m.is_deleted),
+            is_edited: Boolean(m.is_edited),
+            edited_at: m.edited_at || undefined,
+            is_forwarded: Boolean(m.is_forwarded),
             is_pinned: Boolean(m.is_pinned),
             media_url: m.media_url,
             media_type: m.media_type,
@@ -728,15 +766,21 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       let content = incoming.content || '';
       let isEncrypted = false;
 
+      let incomingKey: Uint8Array | undefined;
+      const incomingReplyEncrypted = Boolean(
+        incoming.reply_to?.content && isEncryptedMessage(incoming.reply_to.content)
+      );
+      if (isEncryptedMessage(content) || incomingReplyEncrypted) {
+        incomingKey = roomKeysCacheRef.current.get(targetRoom);
+        if (!incomingKey) {
+          incomingKey = (await getRoomAESKey(targetRoom)) || undefined;
+        }
+      }
       if (isEncryptedMessage(content)) {
         isEncrypted = true;
-        let key = roomKeysCacheRef.current.get(targetRoom);
-        if (!key) {
-          key = (await getRoomAESKey(targetRoom)) || undefined;
-        }
-        if (key) {
+        if (incomingKey) {
           try {
-            content = decryptText(key, content);
+            content = decryptText(incomingKey, content);
           } catch (err) {
             console.warn('[MessageContext] Incoming decrypt error:', err);
             content = '🔒 Pesan terenkripsi (kunci tidak cocok)';
@@ -746,10 +790,18 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       let replyToObj: Message['reply_to'] | undefined = undefined;
       if (incoming.reply_to && incoming.reply_to.id) {
+        let replyContent = incoming.reply_to.content || '';
+        if (incomingReplyEncrypted && incomingKey) {
+          try {
+            replyContent = decryptText(incomingKey, replyContent);
+          } catch {
+            replyContent = '🔒 Pesan terenkripsi';
+          }
+        }
         replyToObj = {
           id: incoming.reply_to.id,
           nickname: incoming.reply_to.nickname || incoming.reply_to.from || '',
-          content: incoming.reply_to.content || '',
+          content: replyContent,
         };
       }
 
@@ -815,7 +867,7 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
     });
 
-    // 2. ACK Listener
+    // 2. ACK Listener (tangani ack.status === 'error' -> 'failed' & cegah downgrade delivered/read -> sent)
     const unsubscribeAck = websocketClient.on('ack', (ack: any) => {
       const reqId = ack.request_id || ack.id;
       if (!reqId) return;
@@ -829,20 +881,11 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ackMessage = null;
 
         for (const roomId of Object.keys(next)) {
-          const list = next[roomId];
-          const matchIndex = list.findIndex(
-            (m) => m.id === reqId || (m as any).request_id === reqId
-          );
-          if (matchIndex !== -1) {
-            const updated = [...list];
-            updated[matchIndex] = {
-              ...updated[matchIndex],
-              status: 'sent',
-              id: ack.id || updated[matchIndex].id,
-            };
-            next[roomId] = updated;
+          const res = applyAckToMessages(next[roomId], ack);
+          if (res.changed) {
+            next[roomId] = res.messages;
             ackRoom = roomId;
-            ackMessage = updated[matchIndex];
+            ackMessage = res.changed;
             changed = true;
             break;
           }
@@ -853,53 +896,33 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (ackRoom && ackMessage) queuePersist(ackRoom, [ackMessage]);
     });
 
-    // 3. Receipt Listener
+    // 3. Receipt Listener (monotonik & single-target tidak pernah menyentuh pesan lain)
     const unsubscribeReceipt = websocketClient.on('receipt', (receipt: any) => {
       const targetRoom = receipt.room || receipt.room_id;
       if (!targetRoom) return;
-
-      const newStatus = receipt.status as 'delivered' | 'read' | 'sent';
-      const realMsgId = receipt.id;
-      const reqId = receipt.request_id;
 
       let changedByReceipt: Message[] = [];
       setMessagesByRoom((prev) => {
         const existing = prev[targetRoom];
         if (!existing) return prev;
-        changedByReceipt = [];
-
-        const updated = existing.map((msg) => {
-          let next = msg;
-          if (reqId && (msg.id === reqId || (msg as any).request_id === reqId)) {
-            next = {
-              ...msg,
-              id: realMsgId || msg.id,
-              status: newStatus || 'sent',
-            };
-          } else if (newStatus === 'read' || newStatus === 'delivered') {
-            if (msg.sender_id === currentUserId || msg.status === 'sent') {
-              next = { ...msg, status: newStatus };
-            }
-          }
-          if (next !== msg && (next.status !== msg.status || next.id !== msg.id)) {
-            changedByReceipt.push(next);
-          }
-          return next;
-        });
-
-        return { ...prev, [targetRoom]: updated };
+        const res = applyReceiptToMessages(existing, receipt, currentUserId || '');
+        changedByReceipt = res.changed;
+        if (res.changed.length === 0) return prev;
+        return { ...prev, [targetRoom]: res.messages };
       });
-      queuePersist(targetRoom, changedByReceipt);
+      if (changedByReceipt.length > 0) {
+        queuePersist(targetRoom, changedByReceipt);
+      }
     });
 
-    // 4. Reaction Listener
+    // 4. Reaction Listener (Array.isArray agar penghapusan reaksi terakhir mengosongkan pil reaksi)
     const unsubscribeReaction = websocketClient.on('reaction', (data: any) => {
       const targetRoom = data.room || data.room_id;
       if (!targetRoom) return;
 
       const targetId = data.id || data.reaction?.message_id;
-      const reactions = normalizeReactions(data.reactions);
-      if (targetId && reactions.length > 0) {
+      if (targetId && Array.isArray(data.reactions)) {
+        const reactions = normalizeReactions(data.reactions);
         updateMessage(targetRoom, targetId, { reactions });
       }
     });
@@ -938,7 +961,7 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const targetId = data.id || data.message_id;
       if (!targetId) return;
 
-      let content = data.content || '';
+      let content = data.new_content || data.content || '';
       if (isEncryptedMessage(content)) {
         let key = roomKeysCacheRef.current.get(targetRoom);
         if (!key) {
@@ -947,7 +970,9 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (key) {
           try {
             content = decryptText(key, content);
-          } catch {}
+          } catch {
+            content = '🔒 Pesan terenkripsi (kunci tidak cocok)';
+          }
         }
       }
 

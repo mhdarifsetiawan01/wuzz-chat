@@ -1509,13 +1509,36 @@ function ChatPageContent() {
 
         case 'message_edited': {
           const editId = msg.id
-          const editContent = msg.new_content || msg.content
-          if (editId && editContent) {
-            dispatch({
-              type: 'EDIT_MESSAGE',
-              payload: { id: editId, newContent: editContent, editedAt: msg.edited_at },
-            })
-            updateMessageContentInCache(editId, editContent, msg.edited_at).catch(() => {})
+          const rawEditContent = msg.new_content || msg.content
+          if (editId && rawEditContent) {
+            const applyEdit = (finalContent: string) => {
+              dispatch({
+                type: 'EDIT_MESSAGE',
+                payload: { id: editId, newContent: finalContent, editedAt: msg.edited_at },
+              })
+              updateMessageContentInCache(editId, finalContent, msg.edited_at).catch(() => {})
+            }
+            if (isEncryptedMessage(rawEditContent)) {
+              ;(async () => {
+                let key = roomAESKeyRef.current
+                if (!key && user?.id && activePeerRef.current?.id && activePeerRef.current?.publicKey && currentRoom) {
+                  key = await getSharedRoomAESKey(user.id, activePeerRef.current.id, activePeerRef.current.publicKey, currentRoom)
+                  roomAESKeyRef.current = key
+                }
+                if (key) {
+                  try {
+                    applyEdit(await decryptText(key, rawEditContent))
+                    return
+                  } catch {
+                    applyEdit('🔒 Pesan terenkripsi (kunci tidak cocok)')
+                    return
+                  }
+                }
+                applyEdit('🔒 Pesan terenkripsi')
+              })()
+            } else {
+              applyEdit(rawEditContent)
+            }
           }
           break
         }
@@ -1797,6 +1820,21 @@ function ChatPageContent() {
 
   const handleSaveEdit = useCallback(async (messageId: string, newContent: string) => {
     try {
+      const isGroupChat = roomId.startsWith('grp_') || roomId.startsWith('sub_') || roomId.startsWith('room-')
+      let wireContent = newContent
+
+      if (!isGroupChat && newContent.trim() !== '') {
+        let key = roomAESKeyRef.current
+        if (!key && user?.id && activePeerRef.current?.id && activePeerRef.current?.publicKey) {
+          key = await getSharedRoomAESKey(user.id, activePeerRef.current.id, activePeerRef.current.publicKey, roomId)
+          roomAESKeyRef.current = key
+        }
+        if (!key) {
+          throw new Error('Kunci enkripsi belum siap. Edit dibatalkan demi melindungi privasi E2EE Anda.')
+        }
+        wireContent = await encryptText(key, newContent)
+      }
+
       const token = typeof window !== 'undefined' ? localStorage.getItem('wuzz_auth_token') : null
       const res = await fetch('/api/messages/edit', {
         method: 'PUT',
@@ -1804,7 +1842,7 @@ function ChatPageContent() {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ message_id: messageId, new_content: newContent }),
+        body: JSON.stringify({ message_id: messageId, new_content: wireContent }),
         signal: AbortSignal.timeout(15000),
       })
       if (!res.ok) {
@@ -1812,17 +1850,19 @@ function ChatPageContent() {
         throw new Error(data.error || 'Gagal mengedit pesan')
       }
       const data = await res.json()
+      // Selalu render & cache teks plaintext di UI lokal (server mengembalikan ciphertext e2ee:v1: untuk DM)
+      const displayContent = !isGroupChat ? newContent : (data.new_content || newContent)
       dispatch({
         type: 'EDIT_MESSAGE',
-        payload: { id: messageId, newContent: data.new_content || newContent, editedAt: data.edited_at },
+        payload: { id: messageId, newContent: displayContent, editedAt: data.edited_at },
       })
-      updateMessageContentInCache(messageId, data.new_content || newContent, data.edited_at).catch(() => {})
+      updateMessageContentInCache(messageId, displayContent, data.edited_at).catch(() => {})
       setEditingMessage(null)
     } catch (err: any) {
       alert(err.message || 'Gagal mengedit pesan')
       throw err
     }
-  }, [])
+  }, [roomId, user?.id])
 
   const handleOpenForward = useCallback(async (msg: Message) => {
     setForwardingMessage(msg)
@@ -1927,13 +1967,26 @@ function ChatPageContent() {
         }
       : undefined
 
+    let wireReplyPayload = replyPayload
+    if (!isGroupChat && key && replyPayload?.content && !replyPayload.content.startsWith('e2ee:v1:')) {
+      try {
+        wireReplyPayload = {
+          ...replyPayload,
+          content: await encryptText(key, replyPayload.content),
+        }
+      } catch (err) {
+        console.warn('[E2EE] Enkripsi kutipan balasan gagal:', err)
+        wireReplyPayload = { ...replyPayload, content: '' }
+      }
+    }
+
     clientRef.current?.send({
       id: msgId,
       type: 'message',
       content: outgoingContent,
       room: roomId,
       nickname: session?.nickname,
-      reply_to: replyPayload,
+      reply_to: wireReplyPayload,
       media_url: media?.url,
       media_type: media?.media_type,
       file_name: media?.file_name,

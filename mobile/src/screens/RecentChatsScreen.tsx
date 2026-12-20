@@ -155,9 +155,14 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
       refreshConversations(false);
     }
 
-    // Subscribe to WebSocket connection state banner
+    // Subscribe to WebSocket connection state banner & refresh otomatis saat reconnect berhasil
+    let prevWsState: ConnectionState | null = null;
     const unsubscribeWs = websocketClient.onStateChange((state) => {
       setWsState(state);
+      if (prevWsState !== null && prevWsState !== 'connected' && state === 'connected') {
+        refreshConversations(true);
+      }
+      prevWsState = state;
     });
 
     return () => {

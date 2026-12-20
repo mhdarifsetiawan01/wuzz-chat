@@ -206,13 +206,104 @@ export async function uploadTransferSession(
   return { expires_in: res.data?.expires_in || 300 }
 }
 
-// Ambil bundle terenkripsi dari server (device baru) dan selesaikan migrasi
+const HEX_TOKEN_RE = /^[a-fA-F0-9]{16,128}$/
+
+export interface ParsedTransferCode {
+  sessionToken: string
+  wrappingKey: string
+}
+
+/**
+ * Pisahkan kode transfer menjadi sessionToken (lookup server) dan wrappingKey (client-only).
+ * Kompatibel mundur dengan token tunggal 64-hex legacy (wrappingKey = sessionToken).
+ */
+export function splitTransferCode(rawData: string): ParsedTransferCode | null {
+  if (!rawData || typeof rawData !== 'string') return null
+  const clean = rawData.trim()
+  if (!clean) return null
+
+  // 1. Format URL: https://.../transfer?token=<sessionToken>#k=<wrappingKey>
+  if (clean.includes('token=')) {
+    const tokenMatch = clean.match(/[?&]token=([a-fA-F0-9]{16,128})/)
+    if (tokenMatch && tokenMatch[1]) {
+      const sessionToken = tokenMatch[1].toLowerCase()
+      const keyMatch = clean.match(/[#&]k=([a-fA-F0-9]{16,128})/)
+      const wrappingKey = keyMatch && keyMatch[1] ? keyMatch[1].toLowerCase() : sessionToken
+      return { sessionToken, wrappingKey }
+    }
+  }
+
+  // 2. Format JSON: {"token":"...","k":"..."}
+  if (clean.startsWith('{') && clean.endsWith('}')) {
+    try {
+      const obj = JSON.parse(clean)
+      const token = obj.token || obj.session_token || obj.sessionToken
+      const key = obj.k || obj.wrapping_key || obj.wrappingKey || token
+      if (
+        typeof token === 'string' &&
+        typeof key === 'string' &&
+        HEX_TOKEN_RE.test(token.trim()) &&
+        HEX_TOKEN_RE.test(key.trim())
+      ) {
+        return {
+          sessionToken: token.trim().toLowerCase(),
+          wrappingKey: key.trim().toLowerCase(),
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // 3. Format gabungan Zero-Knowledge manual: <sessionToken>.<wrappingKey>
+  if (clean.includes('.')) {
+    const parts = clean.split('.')
+    if (parts.length === 2 && HEX_TOKEN_RE.test(parts[0]) && HEX_TOKEN_RE.test(parts[1])) {
+      return {
+        sessionToken: parts[0].toLowerCase(),
+        wrappingKey: parts[1].toLowerCase(),
+      }
+    }
+  }
+
+  // 4. Legacy single Hex token
+  if (HEX_TOKEN_RE.test(clean)) {
+    const lower = clean.toLowerCase()
+    return { sessionToken: lower, wrappingKey: lower }
+  }
+
+  return null
+}
+
+export function formatTransferCode(sessionToken: string, wrappingKey?: string): string {
+  const s = sessionToken.trim().toLowerCase()
+  const k = wrappingKey ? wrappingKey.trim().toLowerCase() : ''
+  return k && k !== s ? `${s}.${k}` : s
+}
+
+export function buildTransferQRUrl(origin: string, sessionToken: string, wrappingKey: string): string {
+  const cleanOrigin = origin.replace(/\/+$/, '')
+  return `${cleanOrigin}/transfer?token=${sessionToken.toLowerCase()}#k=${wrappingKey.toLowerCase()}`
+}
+
+export function parseTransferQRData(scannedData: string): string | null {
+  const parsed = splitTransferCode(scannedData)
+  if (!parsed) return null
+  return formatTransferCode(parsed.sessionToken, parsed.wrappingKey)
+}
+
+// Ambil bundle terenkripsi dari server (device baru) dan selesaikan migrasi (Zero-Knowledge)
 export async function consumeAndImportTransfer(
   userId: string,
-  sessionToken: string
+  rawCode: string
 ): Promise<{ publicKeyJWK: string }> {
+  const parsed = splitTransferCode(rawCode)
+  if (!parsed) {
+    throw new Error('Format kode transfer tidak valid')
+  }
   const deviceId = getOrCreateDeviceId()
 
+  // HANYA kirim sessionToken ke server; wrappingKey tidak pernah meninggalkan perangkat klien
   const res = await apiRequest<{
     status: string
     encrypted_bundle?: string
@@ -221,7 +312,7 @@ export async function consumeAndImportTransfer(
   }>('/api/users/transfer/consume', {
     method: 'POST',
     body: JSON.stringify({
-      session_token: sessionToken,
+      session_token: parsed.sessionToken,
       device_id: deviceId,
     }),
   })
@@ -234,10 +325,10 @@ export async function consumeAndImportTransfer(
     throw new Error('Server tidak mengembalikan bundle terenkripsi')
   }
 
-  // Dekripsi bundle lokal
+  // Dekripsi bundle lokal menggunakan wrappingKey
   const { privateKeyJWK, publicKeyJWK } = await decryptKeyBundleFromTransfer(
     res.data.encrypted_bundle,
-    sessionToken
+    parsed.wrappingKey
   )
 
   // Simpan ke IndexedDB & CacheStorage

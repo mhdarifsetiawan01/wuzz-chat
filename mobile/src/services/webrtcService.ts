@@ -281,6 +281,7 @@ export class WebRTCAudioSession {
             });
           } catch (micErr) {
             console.warn('[WebRTC] Failed to capture local microphone:', micErr);
+            throw new Error('Gagal mengakses mikrofon perangkat untuk panggilan suara');
           }
         }
 
@@ -292,11 +293,11 @@ export class WebRTCAudioSession {
         return offer.sdp || (typeof offer === 'string' ? offer : JSON.stringify(offer));
       } catch (err) {
         console.warn('[WebRTC] createOffer error:', err);
+        throw err;
       }
     }
 
-    // Standardized Raw SDP Signaling Payload Fallback with RFC DTLS & ICE attributes
-    return generateFallbackSDP('offer');
+    throw new Error('Modul audio WebRTC tidak tersedia di perangkat ini');
   }
 
   /**
@@ -309,6 +310,10 @@ export class WebRTCAudioSession {
   ): Promise<string> {
     const pc = this.getPeerConnection(onIceCandidate);
     const cleanOfferSDP = extractRawSDP(offerSdpInput);
+
+    if (!cleanOfferSDP) {
+      throw new Error('SDP panggilan masuk tidak tersedia atau tidak valid');
+    }
 
     if (pc && typeof pc.setRemoteDescription === 'function') {
       try {
@@ -332,6 +337,7 @@ export class WebRTCAudioSession {
             });
           } catch (micErr) {
             console.warn('[WebRTC] Failed to capture local microphone for answer:', micErr);
+            throw new Error('Gagal mengakses mikrofon perangkat untuk menjawab panggilan');
           }
         }
 
@@ -356,11 +362,11 @@ export class WebRTCAudioSession {
         return answer.sdp || (typeof answer === 'string' ? answer : JSON.stringify(answer));
       } catch (err) {
         console.warn('[WebRTC] createAnswer error:', err);
+        throw err;
       }
     }
 
-    // Standardized Raw SDP Signaling Payload Fallback with RFC DTLS & ICE attributes
-    return generateFallbackSDP('answer');
+    throw new Error('Modul audio WebRTC tidak tersedia di perangkat ini');
   }
 
   /**

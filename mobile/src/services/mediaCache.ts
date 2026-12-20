@@ -252,6 +252,7 @@ class MediaCacheService {
             throw new MediaDownloadError('incomplete', 'Salinan media tidak lengkap');
           }
           if (generation !== this.generation) throw new MediaDownloadError('cancelled', 'Sesi berakhir');
+          await FileSystem.deleteAsync(destPath, { idempotent: true }).catch(() => {});
           await FileSystem.moveAsync({ from: partPath, to: destPath });
         }
         if (generation !== this.generation) throw new MediaDownloadError('cancelled', 'Sesi berakhir');
@@ -523,6 +524,7 @@ class MediaCacheService {
       }
       if (size > MEDIA_DOWNLOAD_LIMITS.maxBytes) throw new MediaDownloadError('too_large', 'Media terlalu besar');
       if (failure || signal.aborted) throw failure || new MediaDownloadError('cancelled', 'Unduhan dibatalkan');
+      await FileSystem.deleteAsync(finalPath, { idempotent: true }).catch(() => {});
       await FileSystem.moveAsync({ from: partPath, to: finalPath });
       progress(1);
       return finalPath;

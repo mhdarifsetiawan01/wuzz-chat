@@ -13,6 +13,9 @@ import {
   encryptKeyBundleForTransfer,
   uploadTransferSession,
   consumeAndImportTransfer,
+  formatTransferCode,
+  buildTransferQRUrl,
+  parseTransferQRData,
 } from '@/lib/crypto/keyTransfer'
 
 interface DeviceTransferModalProps {
@@ -184,15 +187,10 @@ export function DeviceTransferModal({
       }
 
       const onScanSuccess = async (decodedText: string) => {
-        let token = decodedText.trim()
-        if (token.includes('token=')) {
-          const match = token.match(/token=([a-f0-9]{64})/i)
-          if (match) token = match[1]
-        }
-
-        if (/^[a-f0-9]{64}$/i.test(token)) {
+        const parsedCode = parseTransferQRData(decodedText)
+        if (parsedCode) {
           await stopScanner()
-          await handleProcessToken(token)
+          await handleProcessToken(parsedCode)
         } else {
           setCameraError('QR Code tidak valid atau bukan sesi transfer Wuzz Chat.')
         }
@@ -361,15 +359,10 @@ export function DeviceTransferModal({
         } catch (_) {}
       }
 
-      let token = decodedText.trim()
-      if (token.includes('token=')) {
-        const match = token.match(/token=([a-f0-9]{64})/i)
-        if (match) token = match[1]
-      }
-
-      if (/^[a-f0-9]{64}$/i.test(token)) {
+      const parsedCode = parseTransferQRData(decodedText)
+      if (parsedCode) {
         setIsLoading(false)
-        await handleProcessToken(token)
+        await handleProcessToken(parsedCode)
       } else {
         throw new Error('Gambar tidak mengandung QR Code sesi transfer Wuzz Chat yang valid.')
       }
@@ -476,14 +469,16 @@ export function DeviceTransferModal({
       const privJWK = await exportPrivateKeyJWK(keyPair.privateKey)
       const pubJWK = keyPair.publicKeyJWK
 
-      const token = generateTransferSessionToken()
-      const encryptedBundle = await encryptKeyBundleForTransfer(privJWK, pubJWK, token)
+      // Zero-Knowledge: sessionId hanya untuk lookup server, wrappingKey tidak pernah dikirim ke server
+      const sessionId = generateTransferSessionToken()
+      const wrappingKey = generateTransferSessionToken()
+      const encryptedBundle = await encryptKeyBundleForTransfer(privJWK, pubJWK, wrappingKey)
 
-      const { expires_in } = await uploadTransferSession(token, encryptedBundle)
-      setSessionToken(token)
+      const { expires_in } = await uploadTransferSession(sessionId, encryptedBundle)
+      setSessionToken(formatTransferCode(sessionId, wrappingKey))
       setTimeLeft(expires_in)
 
-      const transferUrl = `${window.location.origin}/transfer?token=${token}`
+      const transferUrl = buildTransferQRUrl(window.location.origin, sessionId, wrappingKey)
       const qrUrl = await QRCode.toDataURL(transferUrl, {
         width: 260,
         margin: 2,

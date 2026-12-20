@@ -18,7 +18,9 @@ export function mergeHistoryWindow(existing: Message[], serverWindow: Message[])
   const serverIds = new Set(serverWindow.map((m) => m.id));
 
   const pendingOptimistic = existing.filter(
-    (m) => (m.status === 'sending' || (m as any).request_id) && !serverIds.has(m.id)
+    (m) =>
+      (m.status === 'sending' || m.status === 'failed' || (m as any).request_id) &&
+      !serverIds.has(m.id)
   );
 
   let olderThanWindow: Message[] = [];

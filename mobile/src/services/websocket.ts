@@ -5,7 +5,7 @@
  * Reference: docs/MOBILE_INTEGRATION_GUIDE.md Section 2B & 2C.
  */
 
-import { Platform } from 'react-native';
+import { AppState, AppStateStatus, Platform } from 'react-native';
 import { getBaseWsUrl } from '../api/config';
 import { APP_CHANNEL, getAppVersionInfo, notifyForceUpdateRequired } from '../utils/appVersion';
 import { isLinkRequiredClose, notifyGoogleLinkRequired } from '../utils/linkFrozen';
@@ -46,9 +46,29 @@ class WebSocketClient {
   private listeners: Map<string, Set<WebSocketEventListener>> = new Map();
   private stateChangeListeners: Set<(state: ConnectionState) => void> = new Set();
   private sessionReplacedHandler: SessionReplacedCallback | null = null;
+  private appStateSub: { remove: () => void } | null = null;
 
   private readonly INITIAL_RECONNECT_DELAY_MS = 1000;
   private readonly MAX_RECONNECT_DELAY_MS = 30000;
+
+  private ensureAppStateListener(): void {
+    if (this.appStateSub) return;
+    try {
+      this.appStateSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+        if (nextState !== 'active') return;
+        if (this.isExplicitlyClosed || this.isTerminated || this.destroyed) return;
+        if (!this.token || !this.deviceId) return;
+        if (!this.ws || (this.ws.readyState !== WebSocket.OPEN && this.ws.readyState !== WebSocket.CONNECTING)) {
+          console.log('[WS] App foreground resume: reconnecting immediately');
+          this.reconnectAttempt = 0;
+          this.clearReconnectTimer();
+          this.initSocket();
+        }
+      });
+    } catch {
+      // Abaikan pada lingkungan non-RN / unit test
+    }
+  }
 
   /**
    * Register callback when Close Code 4001: SESSION_REPLACED is triggered.
@@ -145,6 +165,7 @@ class WebSocketClient {
     this.deviceId = deviceId;
     this.isExplicitlyClosed = false;
     this.clearReconnectTimer();
+    this.ensureAppStateListener();
 
     this.initSocket();
   }
@@ -177,6 +198,7 @@ class WebSocketClient {
       this.ws = ws;
 
       ws.onopen = () => {
+        if (this.ws !== ws) return;
         console.log('[WS] Connected successfully to WuzzChat Hub');
         this.reconnectAttempt = 0;
         this.clearReconnectTimer();
@@ -184,6 +206,7 @@ class WebSocketClient {
       };
 
       ws.onmessage = (event) => {
+        if (this.ws !== ws) return;
         try {
           const parsed = JSON.parse(event.data);
           this.dispatchMessage(parsed);
@@ -193,10 +216,13 @@ class WebSocketClient {
       };
 
       ws.onerror = (error) => {
+        if (this.ws !== ws) return;
         console.log('[WS] Socket error encountered:', error);
       };
 
       ws.onclose = (event) => {
+        if (this.ws !== ws) return;
+        this.ws = null;
         console.log(`[WS] Socket closed with code ${event.code}, reason: "${event.reason}"`);
 
         // Penangguhan moderator (kode 4004, atau 4001 dari server lama dengan alasan ACCOUNT_SUSPENDED). Wajib diperiksa SEBELUM
@@ -299,8 +325,13 @@ class WebSocketClient {
    */
   public send(payload: any): boolean {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(typeof payload === 'string' ? payload : JSON.stringify(payload));
-      return true;
+      try {
+        this.ws.send(typeof payload === 'string' ? payload : JSON.stringify(payload));
+        return true;
+      } catch (err) {
+        console.warn('[WS] Failed to send payload over socket:', err);
+        return false;
+      }
     }
     console.warn('[WS] Cannot send message, socket not open');
     return false;

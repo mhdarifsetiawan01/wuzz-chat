@@ -279,6 +279,8 @@ export interface Conversation {
   peer_avatar_url?: string;
   peer_public_key?: string;
   peer_is_verified?: boolean;
+  /** Status online real-time lawan bicara DM dari RAM Hub server (Batch B4). */
+  peer_online?: boolean;
   last_message?: string | Message;
   last_sender?: string;
   last_sender_id?: string;

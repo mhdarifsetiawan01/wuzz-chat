@@ -8,12 +8,12 @@
 import React from 'react';
 import {
   Modal,
-  SafeAreaView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCall } from '../context';
 import { radius, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
 import { IconText } from './IconText';
@@ -30,6 +30,7 @@ function formatCallDuration(seconds: number): string {
 export const ActiveCallOverlay: React.FC = () => {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
+  const insets = useSafeAreaInsets();
   const {
     activeCall,
     callDuration,
@@ -87,7 +88,15 @@ export const ActiveCallOverlay: React.FC = () => {
       // Jangan memutus panggilan secara tidak sengaja saat pengguna menekan tombol Back Android.
       onRequestClose={() => {}}
     >
-      <SafeAreaView style={styles.container}>
+      <View
+        style={[
+          styles.container,
+          {
+            paddingTop: Math.max(insets.top, spacing.md),
+            paddingBottom: Math.max(insets.bottom, spacing.lg),
+          },
+        ]}
+      >
         {/* Top Header info */}
         <View style={styles.headerSection}>
           <View style={styles.securityBadge}>
@@ -168,7 +177,7 @@ export const ActiveCallOverlay: React.FC = () => {
             </View>
           </View>
         </View>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 };

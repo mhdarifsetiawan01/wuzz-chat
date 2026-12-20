@@ -51,6 +51,70 @@ export const mediaApi = {
     const cleanFileName = fileName || `media_${Date.now()}`;
     const cleanMimeType = mimeType || 'application/octet-stream';
 
+    // Streaming upload langsung dari disk untuk berkas lokal (hindari OOM pada RAM JS)
+    if (!base64 && uri && uri.startsWith('file://')) {
+      try {
+        const info = await FileSystem.getInfoAsync(uri);
+        if (info.exists && !info.isDirectory && typeof info.size === 'number' && info.size > 0) {
+          const ticket = await apiClient<SignedUploadTicketResponse>(`/api/media/signed-upload-url${purposeQuery}`, {
+            method: 'POST',
+            body: JSON.stringify({
+              file_name: cleanFileName,
+              file_size: info.size,
+              mime_type: cleanMimeType,
+            }),
+            timeoutMs: 15000,
+          });
+          if (!ticket?.signed_url || !ticket?.public_url) {
+            throw new Error('Server tidak menerbitkan tiket unggah. Coba lagi sebentar lagi.');
+          }
+          const task = FileSystem.createUploadTask(
+            ticket.signed_url,
+            uri,
+            {
+              httpMethod: 'PUT',
+              uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+              headers: { 'Content-Type': cleanMimeType },
+            }
+          );
+          let timedOut = false;
+          const timeoutId = setTimeout(() => {
+            timedOut = true;
+            task.cancelAsync().catch(() => {});
+          }, 60000);
+          try {
+            const directRes = await task.uploadAsync();
+            if (timedOut) {
+              throw new Error('Unggah terlalu lama. Periksa koneksi lalu coba lagi.');
+            }
+            if (!directRes || directRes.status < 200 || directRes.status >= 300) {
+              throw new Error(`Unggah ke penyimpanan gagal (status ${directRes?.status ?? 0}). Coba lagi.`);
+            }
+          } finally {
+            clearTimeout(timeoutId);
+          }
+          return {
+            url: ticket.public_url,
+            file_name: cleanFileName,
+            file_size: info.size,
+            media_type: classifyMediaType(cleanMimeType, cleanFileName),
+            mime_type: cleanMimeType,
+          };
+        }
+      } catch (streamErr) {
+        // Jika kesalahan sudah berasal dari tiket/upload/timeout, teruskan langsung ke pemanggil
+        if (streamErr instanceof Error && (
+          streamErr.message.includes('tiket') ||
+          streamErr.message.includes('Unggah') ||
+          streamErr.message.includes('penyimpanan') ||
+          streamErr.message.includes('terlalu lama')
+        )) {
+          throw streamErr;
+        }
+        console.warn('[mediaApi] Disk streaming stat failed, falling back to bytes read:', streamErr);
+      }
+    }
+
     let bytes: Uint8Array | null = null;
 
     if (base64) {
@@ -160,6 +224,10 @@ export const mediaApi = {
     const { uri, fileName, fileSize, thumbUri, thumbSize, onProgress, signal } = params;
     const mimeType = 'video/mp4';
 
+    if (signal?.aborted) {
+      throw new Error('Unggah video dibatalkan.');
+    }
+
     const ticket = await apiClient<SignedUploadTicketResponse>('/api/media/signed-upload-url?purpose=video', {
       method: 'POST',
       body: JSON.stringify({
@@ -170,18 +238,50 @@ export const mediaApi = {
       }),
       timeoutMs: 15000,
     });
+    if (signal?.aborted) {
+      throw new Error('Unggah video dibatalkan.');
+    }
     if (!ticket?.signed_url || !ticket?.public_url || !ticket?.thumb_signed_url) {
       throw new Error('Server belum mendukung unggah video. Perbarui aplikasi atau coba lagi nanti.');
     }
 
-    // Thumbnail dulu (kecil): bila gagal, video besar tidak sempat terunggah sia-sia.
-    const thumbRes = await FileSystem.uploadAsync(ticket.thumb_signed_url, thumbUri, {
-      httpMethod: 'PUT',
-      uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
-      headers: { 'Content-Type': 'image/jpeg' },
-    });
-    if (thumbRes.status < 200 || thumbRes.status >= 300) {
-      throw new Error(`Unggah pratinjau video gagal (status ${thumbRes.status}). Coba lagi.`);
+    // Thumbnail dulu (kecil): bila gagal/timeout 60s, video besar tidak sempat terunggah sia-sia.
+    const thumbTask = FileSystem.createUploadTask(
+      ticket.thumb_signed_url,
+      thumbUri,
+      {
+        httpMethod: 'PUT',
+        uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+        headers: { 'Content-Type': 'image/jpeg' },
+      }
+    );
+    let thumbTimedOut = false;
+    const onThumbAbort = () => {
+      thumbTask.cancelAsync().catch(() => {});
+    };
+    const thumbTimeoutId = setTimeout(() => {
+      thumbTimedOut = true;
+      thumbTask.cancelAsync().catch(() => {});
+    }, 60000);
+    signal?.addEventListener('abort', onThumbAbort);
+    try {
+      const thumbRes = await thumbTask.uploadAsync();
+      if (signal?.aborted) {
+        throw new Error('Unggah video dibatalkan.');
+      }
+      if (thumbTimedOut) {
+        throw new Error('Unggah pratinjau video terlalu lama. Periksa koneksi lalu coba lagi.');
+      }
+      if (!thumbRes || thumbRes.status < 200 || thumbRes.status >= 300) {
+        throw new Error(`Unggah pratinjau video gagal (status ${thumbRes?.status ?? 0}). Coba lagi.`);
+      }
+    } finally {
+      clearTimeout(thumbTimeoutId);
+      signal?.removeEventListener('abort', onThumbAbort);
+    }
+
+    if (signal?.aborted) {
+      throw new Error('Unggah video dibatalkan.');
     }
 
     const task = FileSystem.createUploadTask(
@@ -198,12 +298,20 @@ export const mediaApi = {
         }
       }
     );
+    let videoTimedOut = false;
     const onAbort = () => {
       task.cancelAsync().catch(() => {});
     };
+    const videoTimeoutId = setTimeout(() => {
+      videoTimedOut = true;
+      task.cancelAsync().catch(() => {});
+    }, 180000);
     signal?.addEventListener('abort', onAbort);
     try {
       const res = await task.uploadAsync();
+      if (videoTimedOut) {
+        throw new Error('Unggah video terlalu lama. Periksa koneksi lalu coba lagi.');
+      }
       if (signal?.aborted || !res) {
         throw new Error('Unggah video dibatalkan.');
       }
@@ -211,6 +319,7 @@ export const mediaApi = {
         throw new Error(`Unggah video gagal (status ${res.status}). Coba lagi.`);
       }
     } finally {
+      clearTimeout(videoTimeoutId);
       signal?.removeEventListener('abort', onAbort);
     }
     onProgress?.(1);

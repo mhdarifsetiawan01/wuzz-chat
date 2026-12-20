@@ -99,3 +99,46 @@ export function shouldRejoinCallRoomOnWsReconnect(
 export function buildForegroundCallSyncKey(payload: OngoingCallNotificationPayload): string {
   return `${payload.peerName}|${payload.statusText}|${payload.isSpeaker ? 1 : 0}|${payload.connectedAtMs}`;
 }
+
+/**
+ * Memastikan event sinyal WebRTC (call_answer, ice_candidate, call_reject, call_end, call_busy)
+ * benar-benar milik room panggilan yang sedang aktif saat ini.
+ */
+export function isCallEventForActiveRoom(
+  activeRoom: string | undefined | null,
+  eventRoom: string | undefined | null
+): boolean {
+  if (!activeRoom || !eventRoom) return false;
+  return activeRoom === eventRoom;
+}
+
+/**
+ * Menolak notifikasi panggilan masuk (FCM) yang usang (> maxAgeMs, bawaan 65 detik)
+ * agar ponsel yang baru kembali online tidak berdering untuk panggilan lama.
+ */
+export function isIncomingCallPushStale(
+  timestampMs: number | string | undefined | null,
+  nowMs: number = Date.now(),
+  maxAgeMs: number = 65000
+): boolean {
+  if (timestampMs === undefined || timestampMs === null || timestampMs === '') return false;
+  const parsed = typeof timestampMs === 'number' ? timestampMs : Number(timestampMs);
+  if (!Number.isFinite(parsed) || parsed <= 0) return false;
+  return nowMs - parsed > maxAgeMs;
+}
+
+/**
+ * Menyusun kunci deduplikasi respons notifikasi yang unik per panggilan (bukan statis per room),
+ * agar panggilan kedua dari kontak yang sama di background tetap bisa diketuk.
+ */
+export function buildNotificationResponseKey(
+  identifier?: string | null,
+  notificationDate?: number | string | null,
+  callId?: string | null,
+  timestamp?: number | string | null
+): string | null {
+  const base = identifier || callId || '';
+  if (!base) return null;
+  const qualifier = callId || notificationDate || timestamp || '';
+  return qualifier ? `${base}:${qualifier}` : base;
+}

@@ -210,73 +210,132 @@ export async function decryptKeyBundleFromTransfer(
   }
 }
 
+const HEX_TOKEN_RE = /^[a-fA-F0-9]{16,128}$/;
+
+export interface ParsedTransferCode {
+  sessionToken: string;
+  wrappingKey: string;
+}
+
+/**
+ * Pisahkan kode transfer menjadi sessionToken (dikirim ke server untuk lookup) dan wrappingKey (client-only,
+ * tidak pernah dikirim ke server). Kompatibel mundur dengan token tunggal 64-hex legacy (wrappingKey = sessionToken).
+ */
+export function splitTransferCode(rawData: string): ParsedTransferCode | null {
+  if (!rawData || typeof rawData !== 'string') return null;
+  const clean = rawData.trim();
+  if (!clean) return null;
+
+  // 1. Format URL: https://chat.wuzzhub.id/transfer?token=<sessionToken>#k=<wrappingKey>
+  if (clean.includes('token=')) {
+    const tokenMatch = clean.match(/[?&]token=([a-fA-F0-9]{16,128})/);
+    if (tokenMatch && tokenMatch[1]) {
+      const sessionToken = tokenMatch[1].toLowerCase();
+      const keyMatch = clean.match(/[#&]k=([a-fA-F0-9]{16,128})/);
+      const wrappingKey = keyMatch && keyMatch[1] ? keyMatch[1].toLowerCase() : sessionToken;
+      return { sessionToken, wrappingKey };
+    }
+  }
+
+  // 2. Format JSON: {"token":"...","k":"..."}
+  if (clean.startsWith('{') && clean.endsWith('}')) {
+    try {
+      const obj = JSON.parse(clean);
+      const token = obj.token || obj.session_token || obj.sessionToken;
+      const key = obj.k || obj.wrapping_key || obj.wrappingKey || token;
+      if (
+        typeof token === 'string' &&
+        typeof key === 'string' &&
+        HEX_TOKEN_RE.test(token.trim()) &&
+        HEX_TOKEN_RE.test(key.trim())
+      ) {
+        return {
+          sessionToken: token.trim().toLowerCase(),
+          wrappingKey: key.trim().toLowerCase(),
+        };
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // 3. Format gabungan Zero-Knowledge manual: <sessionToken>.<wrappingKey>
+  if (clean.includes('.')) {
+    const parts = clean.split('.');
+    if (parts.length === 2 && HEX_TOKEN_RE.test(parts[0]) && HEX_TOKEN_RE.test(parts[1])) {
+      return {
+        sessionToken: parts[0].toLowerCase(),
+        wrappingKey: parts[1].toLowerCase(),
+      };
+    }
+  }
+
+  // 4. Format legacy token tunggal Hex
+  if (HEX_TOKEN_RE.test(clean)) {
+    const lower = clean.toLowerCase();
+    return { sessionToken: lower, wrappingKey: lower };
+  }
+
+  return null;
+}
+
+export function formatTransferCode(sessionToken: string, wrappingKey?: string): string {
+  const s = sessionToken.trim().toLowerCase();
+  const k = wrappingKey ? wrappingKey.trim().toLowerCase() : '';
+  return k && k !== s ? `${s}.${k}` : s;
+}
+
+export function buildTransferQRUrl(origin: string, sessionToken: string, wrappingKey: string): string {
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  return `${cleanOrigin}/transfer?token=${sessionToken.toLowerCase()}#k=${wrappingKey.toLowerCase()}`;
+}
+
 /**
  * Upload encrypted keypair bundle to server (Source Device / Sender).
+ * Server HANYA menerima sessionToken untuk lookup; wrappingKey tetap lokal di QR fragment (#k=...) / kode manual.
  */
 export async function uploadTransferSession(
   keyPair: E2EEKeyPair,
-  sessionToken: string
+  sessionToken: string,
+  wrappingKey?: string
 ): Promise<{ expires_in: number }> {
-  const encryptedBundle = await encryptKeyBundleForTransfer(keyPair, sessionToken);
+  const secretKey = wrappingKey || sessionToken;
+  const encryptedBundle = await encryptKeyBundleForTransfer(keyPair, secretKey);
   const res = await createTransferSession(sessionToken, encryptedBundle);
   return { expires_in: res.expires_in || 300 };
 }
 
 /**
  * Consume and decrypt only. AuthContext owns the guarded write to Keystore.
+ * Hanya mengirim sessionToken ke server; mendekripsi lokal dengan wrappingKey (Zero-Knowledge).
  */
 export async function consumeAndDecryptTransfer(
-  sessionToken: string,
+  rawCode: string,
   deviceId: string
 ): Promise<E2EEKeyPair> {
-  const res = await consumeTransferSession(sessionToken, deviceId);
+  const parsed = splitTransferCode(rawCode);
+  if (!parsed) {
+    throw new Error('Format kode transfer tidak valid');
+  }
+  const res = await consumeTransferSession(parsed.sessionToken, deviceId);
   if (!res.encrypted_bundle) {
     throw new Error('Server tidak mengembalikan bundle terenkripsi');
   }
 
-  const keyPair = await decryptKeyBundleFromTransfer(res.encrypted_bundle, sessionToken);
+  const keyPair = await decryptKeyBundleFromTransfer(res.encrypted_bundle, parsed.wrappingKey);
   return keyPair;
 }
 
 /**
- * Robust parser to extract session token from various QR Code formats:
- * - Direct Web URL: https://chat.wuzzhub.id/transfer?token=abcd...
- * - JSON Payload: {"type":"wuzz_transfer","token":"abcd..."}
- * - Raw Hex Token: 64-char hex string
+ * Robust parser to extract canonical transfer code (<sessionToken>.<wrappingKey> atau legacy <sessionToken>)
+ * dari berbagai format QR Code / input manual:
+ * - Zero-Knowledge Web URL: https://chat.wuzzhub.id/transfer?token=abcd...#k=ef01...
+ * - Manual ZK Code: <sessionToken>.<wrappingKey>
+ * - JSON Payload: {"type":"wuzz_transfer","token":"abcd...","k":"ef01..."}
+ * - Legacy Raw Hex Token: 64-char hex string
  */
 export function parseTransferQRData(scannedData: string): string | null {
-  if (!scannedData || typeof scannedData !== 'string') return null;
-  const clean = scannedData.trim();
-
-  // 1. Try parse as URL query parameter
-  if (clean.includes('token=')) {
-    try {
-      const match = clean.match(/[?&]token=([a-fA-F0-9]{16,128})/);
-      if (match && match[1]) {
-        return match[1].toLowerCase();
-      }
-    } catch {
-      // ignore
-    }
-  }
-
-  // 2. Try parse as JSON
-  if (clean.startsWith('{') && clean.endsWith('}')) {
-    try {
-      const obj = JSON.parse(clean);
-      const token = obj.token || obj.session_token || obj.sessionToken;
-      if (token && typeof token === 'string' && /^[a-fA-F0-9]{16,128}$/.test(token.trim())) {
-        return token.trim().toLowerCase();
-      }
-    } catch {
-      // ignore
-    }
-  }
-
-  // 3. Try parse as direct Hex Token string
-  if (/^[a-fA-F0-9]{16,128}$/.test(clean)) {
-    return clean.toLowerCase();
-  }
-
-  return null;
+  const parsed = splitTransferCode(scannedData);
+  if (!parsed) return null;
+  return formatTransferCode(parsed.sessionToken, parsed.wrappingKey);
 }

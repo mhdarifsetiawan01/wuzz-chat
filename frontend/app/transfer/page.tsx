@@ -9,35 +9,59 @@ import { consumeAndImportTransfer } from '@/lib/crypto/keyTransfer'
 function TransferContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const token = searchParams.get('token') || ''
+  const urlToken = searchParams.get('token') || ''
 
   const { user, isLoading: isAuthLoading } = useAuth()
   const [status, setStatus] = useState<'idle' | 'processing' | 'success' | 'error'>('idle')
   const [statusText, setStatusText] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
-  const [manualToken, setManualToken] = useState(token)
+  const [resolvedCode, setResolvedCode] = useState(urlToken)
+  const [manualToken, setManualToken] = useState(urlToken)
 
+  // Ekstrak #k=<wrappingKey> dari URL fragment (tidak pernah dikirim ke server) atau dari sessionStorage pasca-login
   useEffect(() => {
-    if (token) {
-      setManualToken(token)
+    if (typeof window === 'undefined') return
+    const hash = window.location.hash || ''
+    const keyMatch = hash.match(/[#&]k=([a-fA-F0-9]{16,128})/)
+    const hashKey = keyMatch ? keyMatch[1].toLowerCase() : ''
+
+    let combined = ''
+    if (urlToken) {
+      combined = hashKey ? `${urlToken.toLowerCase()}.${hashKey}` : urlToken.toLowerCase()
+      // Jika user kembali dari /login yang menghapus #fragment, pulihkan wrappingKey dari sessionStorage jika sessionToken cocok
+      if (!hashKey) {
+        const pending = sessionStorage.getItem('wuzz_pending_transfer_token') || ''
+        if (pending.toLowerCase().startsWith(`${urlToken.toLowerCase()}.`)) {
+          combined = pending
+        }
+      }
+    } else {
+      const pending = sessionStorage.getItem('wuzz_pending_transfer_token') || ''
+      if (pending) combined = pending
     }
-  }, [token])
+
+    if (combined) {
+      setResolvedCode(combined)
+      setManualToken(combined)
+    }
+  }, [urlToken])
 
   useEffect(() => {
     if (isAuthLoading) return
 
-    // Jika user belum login, simpan token sementara dan arahkan ke login
-    if (!user && token) {
-      sessionStorage.setItem('wuzz_pending_transfer_token', token)
-      router.replace(`/login?redirect=${encodeURIComponent(`/transfer?token=${token}`)}`)
+    // Jika user belum login, simpan kode lengkap (termasuk wrappingKey) di sessionStorage dan arahkan ke login
+    if (!user && resolvedCode) {
+      sessionStorage.setItem('wuzz_pending_transfer_token', resolvedCode)
+      const queryToken = urlToken || resolvedCode.split('.')[0]
+      router.replace(`/login?redirect=${encodeURIComponent(`/transfer?token=${queryToken}`)}`)
       return
     }
 
-    // Jika user sudah login dan ada token di URL, jalankan auto-transfer
-    if (user && token && status === 'idle') {
-      executeTransfer(token)
+    // Jika user sudah login dan ada kode transfer di URL, jalankan auto-transfer
+    if (user && resolvedCode && status === 'idle') {
+      executeTransfer(resolvedCode)
     }
-  }, [user, isAuthLoading, token])
+  }, [user, isAuthLoading, resolvedCode, urlToken])
 
   const executeTransfer = async (sessionToken: string) => {
     if (!user) return

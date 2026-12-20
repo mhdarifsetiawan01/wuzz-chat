@@ -652,10 +652,14 @@ export function MessageBubble({
             </div>
           )}
 
-          {/* Pratinjau Tautan Web (OpenGraph Link Preview) */}
-          {message.content && message.content.match(/(https?:\/\/[^\s]+)/i) && (
-            <LinkPreviewCard url={message.content.match(/(https?:\/\/[^\s]+)/i)![0]} />
-          )}
+          {/* Pratinjau Tautan Web (OpenGraph Link Preview) — dinonaktifkan untuk DM/E2EE agar URL privat tidak bocor ke server */}
+          {!isDirectChat &&
+            !message.room?.startsWith('dm_') &&
+            message.content &&
+            !message.content.startsWith('e2ee:v1:') &&
+            message.content.match(/(https?:\/\/[^\s]+)/i) && (
+              <LinkPreviewCard url={message.content.match(/(https?:\/\/[^\s]+)/i)![0]} />
+            )}
 
           {/* Tombol Aksi Read Mode / Baca Selengkapnya */}
           {isLongMessage && (

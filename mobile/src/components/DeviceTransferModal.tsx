@@ -35,6 +35,8 @@ import {
   generateTransferSessionToken,
   uploadTransferSession,
   parseTransferQRData,
+  formatTransferCode,
+  buildTransferQRUrl,
 } from '../services/keyTransfer';
 import { canTransfer, TransferRole } from '../services/keyTransferPolicy';
 import { radius, shadows, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
@@ -127,13 +129,15 @@ export const DeviceTransferModal: React.FC<DeviceTransferModalProps> = ({
       initTimer.current = null;
       try {
         if (controller.signal.aborted) return;
-        const code = generateTransferSessionToken();
-        const { expires_in } = await uploadTransferSession(e2eeKeyPair, code);
+        // Zero-Knowledge: sessionId hanya untuk lookup server, wrappingKey hanya di QR fragment (#k=) / kode manual
+        const sessionId = generateTransferSessionToken();
+        const wrappingKey = generateTransferSessionToken();
+        const { expires_in } = await uploadTransferSession(e2eeKeyPair, sessionId, wrappingKey);
         if (controller.signal.aborted) return;
         const deadline = Date.now() + (expires_in || 300) * 1000;
-        setSessionToken(code);
+        setSessionToken(formatTransferCode(sessionId, wrappingKey));
         setTimeLeft(expires_in || 300);
-        setQrUrl(`https://chat.wuzzhub.id/transfer?token=${code}`);
+        setQrUrl(buildTransferQRUrl('https://chat.wuzzhub.id', sessionId, wrappingKey));
         timerRef.current = setInterval(() => {
           const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
           setTimeLeft(remaining);
@@ -255,7 +259,7 @@ export const DeviceTransferModal: React.FC<DeviceTransferModalProps> = ({
 
     const token = parseTransferQRData(cleanToken);
     if (!token) {
-      setErrorMsg('Format token tidak valid. Token harus berupa 64-karakter heksadesimal.');
+      setErrorMsg('Format kode transfer tidak valid. Salin seluruh kode transfer atau tautan dari perangkat sumber.');
       return;
     }
 

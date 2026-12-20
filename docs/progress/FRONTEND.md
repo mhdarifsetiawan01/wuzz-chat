@@ -4,6 +4,12 @@ Dokumen ini mencatat seluruh riwayat pengerjaan, status kapabilitas, dan rencana
 
 ---
 
+### Hardening E2EE DM & Zero-Knowledge Key Transfer — Fase 2 Batch M3 (20 Des 2026, di `dev`, belum dideploy)
+
+- **Zero-Knowledge Key Transfer Split (`lib/crypto/keyTransfer.ts`, `app/chat/DeviceTransferModal.tsx`, `app/transfer/page.tsx`)**: memisahkan `sessionToken` (lookup server) dari `wrappingKey` (client-only di URL fragment `#k=<wrappingKey>` / kode manual `<token>.<k>`, dipertahankan di `sessionStorage` melintasi redirect `/login`; 100% kompatibel mundur dengan token tunggal 64-hex legacy & mobile).
+- **Enkripsi Edit & Reply DM + Anti-Leak Link Preview (`app/chat/page.tsx`, `app/chat/MessageBubble.tsx`)**: `handleSaveEdit` kini mengenkripsi pesan DM secara *fail-closed* sebelum `PUT /api/messages/edit` sambil merender/caching plaintext lokal; listener WS `message_edited` mendekripsi payload `e2ee:v1:...`; `handleSend` mengenkripsi `reply_to.content` di wire untuk DM; `<LinkPreviewCard>` dinonaktifkan pada percakapan DM/E2EE agar URL privat tidak bocor ke `/api/link-preview`.
+- **Bukti (*tes saja*)**: `cd frontend && npx tsc --noEmit` (0 error) & `npm run build` (**20/20 rute Next.js** berhasil di-build). **Belum:** deploy ke Vercel & verifikasi langsung di browser produksi.
+
 ### `/admin/stars`: Sakelar Grup Berbayar Terbuka, KYC/Blokir Darurat Kreator, Moderasi Sengketa & Escrow Dompet (12–13 Des 2026, di `dev`, belum dideploy)
 
 - **Pengaturan Dinamis**: 6 kontrol baru di `/admin/stars` (`open_creators_enabled`, `public_paid_groups_enabled`, `non_kyc_price_max`, `creator_min_account_age_days`, `escrow_expiry_days`, `auto_kick_on_void`) lengkap dengan validasi dan dialog ringkasan perubahan sebelum simpan.

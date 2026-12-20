@@ -15,7 +15,9 @@ import {
   Pressable,
   Animated,
   PanResponder,
+  ActivityIndicator,
 } from 'react-native';
+import * as Sharing from 'expo-sharing';
 import { CachedChatImage } from './CachedChatImage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Message } from '../api/types';
@@ -65,6 +67,21 @@ export interface MessageBubbleProps {
   onPressPost?: (postId: string, post?: import('../api/types').FeedPost) => void;
   /** Dipanggil saat pesan E2EE yang gagal didekripsi diketuk untuk dicoba lagi */
   onRetryDecrypt?: (message: Message) => void;
+  /** Dipanggil saat pesan berstatus 'failed' diketuk untuk dikirim ulang */
+  onRetry?: (message: Message) => void;
+}
+
+function getStatusIconName(status?: Message['status']): 'alert' | 'clock' | 'checkDouble' | 'check' {
+  if (status === 'failed') return 'alert';
+  if (status === 'sending') return 'clock';
+  if (status === 'read' || status === 'delivered') return 'checkDouble';
+  return 'check';
+}
+
+function getStatusIconColor(status?: Message['status']): string {
+  if (status === 'failed') return '#fecaca';
+  if (status === 'read') return '#ffffff';
+  return '#bae6fd';
 }
 
 const isLocalMediaUri = (uri?: string | null): boolean => Boolean(uri && /^(file|content):\/\//i.test(uri));
@@ -85,6 +102,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   onPressPost,
   onPressMention,
   onRetryDecrypt,
+  onRetry,
 }) => {
   const { colors, scheme } = useTheme();
   const bubblePalette = getBubblePalette(scheme);
@@ -93,6 +111,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isVideoOpen, setIsVideoOpen] = useState(false);
   const [videoProgress, setVideoProgress] = useState<number | null>(null);
+  const [documentDownloading, setDocumentDownloading] = useState(false);
   const [cachedMediaUri, setCachedMediaUri] = useState<string | null>(null);
 
   const mediaEpochRef = useRef(0);
@@ -206,13 +225,18 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         /\.(m4a|aac|mp3|wav|ogg|webm)$/i.test(effectiveMediaUrl) ||
         (message.file_name && /\.(m4a|aac|mp3|wav|ogg|webm)$/i.test(message.file_name)))
   );
+  const isDocument = Boolean(effectiveMediaUrl && !isVideo && !isImage && !isAudio);
 
   // DEC-034: Media is only expired if the server marked it as expired AND we do not have a local cached file
   const isExpired = Boolean(message.media_status === 'expired' && !cachedMediaUri);
 
-  // DEC-037 & DEC-038: Ekstrak URL pertama untuk LinkPreviewCard jika pesan aktif
+  // DEC-037 & DEC-038 + Privacy Audit: JANGAN pernah kirim URL dari chat E2EE/DM ke server /api/link-preview
+  const isPrivateE2EEContext = Boolean(message.is_encrypted || message.room_id?.startsWith('dm_'));
   const sharedPost = !isDeleted && !isE2EE ? parseSharedPost(message.content) : null;
-  const previewUrl = !isDeleted && !isE2EE && !sharedPost && message.content ? extractFirstUrl(message.content) : null;
+  const previewUrl =
+    !isDeleted && !isE2EE && !isPrivateE2EEContext && !sharedPost && message.content
+      ? extractFirstUrl(message.content)
+      : null;
 
   // Render teks pesan dengan deteksi auto-linking aman (http/https/www)
   const renderMessageTextWithLinks = (
@@ -324,6 +348,45 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         videoOpeningRef.current = false;
         setVideoProgress(null);
       }
+    }
+  };
+
+  const formatFileSize = (bytes?: number): string => {
+    if (!bytes || bytes <= 0) return 'Dokumen';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const handleDocumentPress = async (url: string) => {
+    if (documentDownloading) return;
+    setDocumentDownloading(true);
+    const epoch = mediaEpochRef.current;
+    const current = () => mediaEpochRef.current === epoch;
+    const controller = new AbortController();
+    videoAbortRef.current = controller;
+    try {
+      const localUri = await mediaCache.downloadToCache(url, message.id, message.file_name, {
+        expectedSize: message.file_size,
+        allowLocalSource: isSelf,
+        signal: controller.signal,
+      });
+      if (!current()) return;
+      setCachedMediaUri(localUri);
+      if (!isSelf) onMediaLoaded?.(message);
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(localUri, {
+          dialogTitle: message.file_name || 'Buka Dokumen',
+        });
+      } else {
+        showAlert('Dokumen Tersimpan', `Berkas tersimpan di perangkat: ${message.file_name || 'Dokumen'}`);
+      }
+    } catch (err) {
+      if (!current()) return;
+      const feedback = mediaDownloadFeedback(err, 'Dokumen');
+      if (feedback) showAlert(feedback.title, feedback.message);
+    } finally {
+      if (current()) setDocumentDownloading(false);
     }
   };
 
@@ -509,6 +572,44 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 />
               ) : null}
 
+              {/* Document / Generic File Attachment Card */}
+              {isDocument && !isExpired && effectiveMediaUrl ? (
+                <TouchableOpacity
+                  style={[
+                    styles.documentCard,
+                    isSelf ? styles.documentCardSelf : styles.documentCardOther,
+                  ]}
+                  onPress={() => handleDocumentPress(effectiveMediaUrl)}
+                  onLongPress={handleBubbleLongPress}
+                  activeOpacity={0.78}
+                  disabled={documentDownloading}
+                >
+                  <View style={styles.documentIconWrap}>
+                    {documentDownloading ? (
+                      <ActivityIndicator size="small" color={isSelf ? bubblePalette.self.text : colors.accentPrimary} />
+                    ) : (
+                      <Icon name="file" size={20} color={isSelf ? bubblePalette.self.text : colors.accentPrimary} />
+                    )}
+                  </View>
+                  <View style={styles.documentMeta}>
+                    <Text
+                      style={[
+                        styles.documentName,
+                        { color: isSelf ? bubblePalette.self.text : bubblePalette.other.text },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {message.file_name || 'Lampiran Dokumen'}
+                    </Text>
+                    <Text style={[styles.documentSub, { color: subColor }]} numberOfLines={1}>
+                      {documentDownloading
+                        ? 'Mengunduh berkas...'
+                        : `${formatFileSize(message.file_size)} · Ketuk untuk buka`}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              ) : null}
+
               {/* Text Content / Caption */}
               {isUndecryptable ? (
                 <TouchableOpacity
@@ -569,19 +670,24 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             <Text style={[styles.timeText, !isSelf && styles.timeTextOther, footerOverImage && styles.footerOverImageText, isDeleted && styles.timeTextDeleted]}>{timeString}</Text>
             {isSelf && !isDeleted ? (
               <Icon
-                name={
-                  message.status === 'sending'
-                    ? 'clock'
-                    : message.status === 'read' || message.status === 'delivered'
-                    ? 'checkDouble'
-                    : 'check'
-                }
+                name={getStatusIconName(message.status)}
                 size={14}
-                color={message.status === 'read' ? '#ffffff' : '#bae6fd'}
+                color={getStatusIconColor(message.status)}
               />
             ) : null}
           </View>
         </Pressable>
+
+        {isSelf && !isDeleted && message.status === 'failed' && onRetry ? (
+          <TouchableOpacity
+            style={styles.failedRetryButton}
+            onPress={() => onRetry(message)}
+            activeOpacity={0.75}
+          >
+            <Icon name="alert" size={12} color={colors.colorErrorText} />
+            <Text style={styles.failedRetryText}>Gagal terkirim · Ketuk untuk kirim ulang</Text>
+          </TouchableOpacity>
+        ) : null}
 
         {/* Reaction Pills Row */}
         {Array.isArray(message.reactions) && message.reactions.length > 0 && !isDeleted ? (
@@ -849,6 +955,42 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     overflow: 'hidden',
     backgroundColor: colors.bgInput,
   },
+  documentCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderRadius: 10,
+    marginBottom: 4,
+    minWidth: 200,
+    maxWidth: 260,
+  },
+  documentCardSelf: {
+    backgroundColor: 'rgba(0, 0, 0, 0.16)',
+  },
+  documentCardOther: {
+    backgroundColor: colors.bgInput,
+  },
+  documentIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(148, 163, 184, 0.18)',
+  },
+  documentMeta: {
+    flex: 1,
+    gap: 2,
+  },
+  documentName: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  documentSub: {
+    fontSize: 11,
+  },
   imageTouchable: {
     width: 240,
     height: 200,
@@ -1082,6 +1224,24 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     fontSize: 14,
     color: colors.textPrimary,
     textAlign: 'center',
+  },
+  failedRetryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-end',
+    gap: 4,
+    marginTop: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+    backgroundColor: colors.bgSurface,
+    borderWidth: 1,
+    borderColor: colors.colorErrorText,
+  },
+  failedRetryText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.colorErrorText,
   },
 });
 };

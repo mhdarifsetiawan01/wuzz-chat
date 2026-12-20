@@ -615,3 +615,17 @@ Batch terakhir Fase 1 backend murni (kompatibel 100% dengan APK `1.47.1` tanpa r
 - **Presence Real-Time Zero-DB (`ws/message.go`, `ws/hub.go`, `store/user_store.go`, `api/chat_handler.go`, `openapi.yaml`):** `Hub.IsUserOnline` + `peer_online` pada `GET /api/conversations` + event WS `presence` khusus room DM aktif pada tenant yang sama (**0 query DB**).
 
 **Verifikasi (*tes saja*, SQLite):** `go vet ./...`, `go build ./...`, `internal/push/...` (`b4_fcm_test.go`), `internal/connection/...` (`b4_call_privacy_test.go`), `internal/ws/...` (`b4_calling_presence_test.go`), `internal/api` (`OpenAPI|Chat|Connection`, `TestOpenAPISpecCopiesInSync` PASS), dan `yaml.safe_load` (127 paths) PASS 100%.
+
+
+## Hardening Keamanan & Stabilitas Klien Mobile + Web — Fase 2 Batch M1–M3 (20 Desember 2026)
+
+Menutup temuan audit sisi klien (Mobile React Native + Web Next.js) tanpa perubahan backend Go:
+
+- **Zero-Knowledge Key Transfer Sejati (Mobile & Web):** memisahkan `sessionToken` (lookup server) dan `wrappingKey` (client-only di URL `#k=<wrappingKey>` atau `<token>.<k>`); server tidak pernah melihat `wrappingKey` sehingga tidak mampu mendekripsi bundle kunci privat meskipun memegang DB + trafik HTTP; kompatibel mundur dengan token tunggal legacy.
+- **Privasi E2EE DM Penuh & Anti-Kebocoran Metadata:** `clearCryptoMemoryCaches()` menol-kan byte kunci AES di RAM saat logout/`4001`/reset/hapus akun; menonaktifkan `LinkPreviewCard` pada seluruh DM/E2EE (Mobile + Web) agar URL privat tidak dikirim ke `/api/link-preview`; mengenkripsi `reply_to.content` di wire untuk DM E2EE (Mobile + Web) serta mendekripsinya di riwayat/incoming; mengenkripsi edit DM Web (`handleSaveEdit`, *fail-closed*) + mendekripsi live WS `message_edited`.
+- **Ketahanan Media & Memori Mobile (`media.ts`, `mediaCache.ts`, `MediaViewerModal.tsx`, `MessageBubble.tsx`):** `uploadMedia` streaming langsung dari disk via `FileSystem.createUploadTask(..., BINARY_CONTENT)` (menghindari lonjakan RAM JS/OOM) + timeout 60 dtk; `uploadVideo` menambah early abort & timeout 60/180 dtk; `deleteAsync` sebelum `moveAsync` (anti-crash iOS); `expo-sharing` untuk URI `file://` Android; kartu lampiran dokumen (`isDocument`).
+- **Stabilitas Chat & Calling Mobile (`CallContext.tsx`, `callAudioManager.ts`, `mediaSessionGuard.ts`, `ChatScreen.tsx`, `websocket.ts`):** `registerGlobals({ autoConfigureAudioSession: false })`, generasi `audioSessionGen` + `skipStopFgs` mencegah cleanup lama mematikan `OngoingCallService` saat layar mati, mutual exclusion Call ↔ Group Live, tolak push panggilan >65 dtk & ID notifikasi unik per panggilan, timeout dering 45 dtk, isolasi room WS panggilan, presence DM real-time (`peer_online` + WS `presence`), status pesan monotonik + tombol kirim ulang (timeout 15 dtk), dan guard zombie-socket.
+
+**Verifikasi:**
+- *Tes saja:* `mobile`: `npx tsc --noEmit` (0 error) & `npm run test:unit` **55/55 PASS** (`message-status.test.js`, `call-hardening.test.js`, `key-transfer-zk.test.js`); `frontend`: `npx tsc --noEmit` (0 error) & `npm run build` **20/20 route PASS**.
+- *Terbukti di HP fisik (`RMX3506` ARM64 + live VPS + CLI peer):* presence DM real-time, stabilitas header+keyboard, pesan & `reply_to.content` terenkripsi `e2ee:v1:...` di wire/DB, nol `LinkPreviewCard` di DM, kartu dokumen + Android `ChooserActivity`, serta panggilan suara WebRTC 46 dtk (`underrun count: 0`, layar redup tetap bersuara, 0 `OngoingCallService` nyangkut, 0 crash). *Belum teruji fisik:* 2 HP dengan APK baru sama via Play Internal Testing & QR transfer `#k=` lintas perangkat fisik.

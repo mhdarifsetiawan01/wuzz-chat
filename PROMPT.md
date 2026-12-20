@@ -94,19 +94,16 @@ Sebelum mengeksekusi tugas, AI **HANYA PERLU MEMBACA** dokumen primer yang relev
 
 ## 📌 5. Status Terakhir & Rencana Kerja Sesi Berikutnya (Session Handover)
 
-- **Terakhir diperbarui:** 16 Desember 2026
+- **Terakhir diperbarui:** 20 Desember 2026
 - **Posisi Git & Produksi:**
-  - Branch kerja `dev` sinkron dengan `main` & `origin/main` (termasuk redesain & hardening Web Admin Dashboard `/admin/*`, deploy otomatis ke Vercel).
-  - Backend VPS sudah berjalan dengan Exclusive Group Live Streaming V1 + LiveKit Cloud (`wuzz-chat-live`) + perbaikan webhook & hardening security/perf, serta env versi mobile **`MIN_MOBILE_BUILD=81`**, **`LATEST_MOBILE_BUILD=81`**, **`LATEST_MOBILE_VERSION=1.47.1`** (*terbukti* di `/api/app/version`).
+  - **Audit #1 (Star Anti-Fraud — 8 temuan + `PLAY_TEST_PURCHASE_ALLOWLIST`)** & **Fase 1 Backend-Only (Batch B1–B4: AI Memory/IDOR/E2EE, Media & R2 Security, Chat 1-on-1/Receipts/Ghost Socket, Calling WebRTC/FCM/Presence Zero-DB)**: **100% SELESAI**, ter-merge ke `main`, pushed ke `origin/main` (`1bfcb31`), dan **terbukti live di VPS produksi** (0 startup error, `/health` 200, `/api/config` 200, `/api/openapi.yaml` 200).
+  - **Fase 2 Klien Mobile & Web (Batch M1 Chat 1-on-1 & Presence, Batch M2 Voice Calling & LiveKit Mutual Exclusion, Batch M3 Media & E2EE Klien + Zero-Knowledge Key Transfer `#k=`)**: **100% SELESAI** di branch `dev` (`mobile`: `tsc` 0 error, 55/55 unit test lulus; `frontend`: `tsc` 0 error, `npm run build` 20/20 rute lulus; sebagian besar jalur inti **terbukti langsung di HP fisik `RMX3506` ARM64** melawan live VPS).
   - **Google Play Console (Approved):** rilis produksi **`81 (1.47.1)`** + deklarasi Foreground Service (`camera`/`microphone`) + deklarasi *Trader status* telah disetujui Google Play.
-  - **Pengingat Operasional:** jika *Managed Publishing* masih ON di Play Console, pastikan tombol *Publish changes* sudah diklik agar `1.47.1 (81)` tersedia di Play Store; setelah tayang, sakelar `live_enabled` di `/admin/live` aman dinyalakan kapan saja pengguna siap.
 
-### Rencana Kerja Sesi Berikutnya (Audit Keamanan & Stabilitas Menyeluruh)
-1. **Audit Anti-Fraud Mekanisme Star** *(rujuk [`docs/domains/STARS_WALLET.md`](docs/domains/STARS_WALLET.md))*:
-   - Pastikan tidak ada celah bagi user curang untuk menambah Star tanpa membeli (verifikasi token Google Play & anti-replay, `STARS_TEST_GRANTS` aman/mati di produksi, cek *race condition* saldo/spend/refund/escrow/tiket/gift/voided purchase, integer negatif/overflow, *Idempotency-Key*, serta isolasi endpoint admin).
-2. **Audit Bug Fatal Fitur Utama** *(rujuk [`docs/domains/MESSAGING_CHAT.md`](docs/domains/MESSAGING_CHAT.md), [`docs/domains/MEDIA_LIFECYCLE.md`](docs/domains/MEDIA_LIFECYCLE.md), [`docs/domains/WEBRTC_CALLING.md`](docs/domains/WEBRTC_CALLING.md))*:
-   - **Chat 1-on-1:** kirim/terima pesan (*online*, *offline queue*, *reconnect*), sinkronisasi *receipt*, urutan pesan, stabilitas jaringan lambat/putus-nyambung.
-   - **Pengiriman Media:** unggah/unduh foto, video, voice note, dokumen, cache lokal, pembatalan, *timeout*, dan ACK/retensi R2.
-   - **Panggilan Suara:** verifikasi regresi pasca-migrasi ke `@livekit/react-native-webrtc`, *cold-start* notifikasi, layar mati (`OngoingCallService`), *race condition* signaling, dan pemutusan bersih tanpa *leak*.
-3. **Verifikasi Ulang Mekanisme Enkripsi (E2EE) Chat 1-on-1** *(rujuk [`docs/domains/MESSAGING_CHAT.md`](docs/domains/MESSAGING_CHAT.md) & [`docs/domains/AUTH_SESSION.md`](docs/domains/AUTH_SESSION.md))*:
-   - Audit pertukaran kunci, penyimpanan kunci privat lokal, enkripsi/dekripsi *ciphertext* pesan & media, transfer kunci antar perangkat, dan pastikan nol kebocoran *plaintext* di API, log, maupun database server.
+### Status Rencana Audit Keamanan & Stabilitas Menyeluruh
+1. **Audit Anti-Fraud Mekanisme Star** — ✅ **SELESAI & LIVE DI VPS** (`d1c8ea5`; 8 temuan ditutup + `PLAY_TEST_PURCHASE_ALLOWLIST`).
+2. **Audit Bug Fatal Fitur Utama (Chat 1-on-1, Media, Voice Calling)** — ✅ **SELESAI** (Backend B2–B4 live di VPS `1bfcb31`; Mobile + Web M1–M3 di `dev`, siap rilis Internal Testing Play Console & Vercel).
+3. **Verifikasi Ulang Mekanisme Enkripsi (E2EE) Chat 1-on-1** — ✅ **SELESAI** (Backend B1 live di VPS; Mobile + Web M3 Zero-Knowledge split `#k=`, RAM crypto wipe, encrypted `reply_to`/edit, no DM link preview di `dev`).
+
+### Langkah Lanjutan Berikutnya
+- Promosi Fase 2 dari `dev` → `main` / `origin/main` (otomatis memperbarui Web Frontend di Vercel), lalu unggah AAB terbaru ke **Google Play Internal Testing** untuk uji silang 2 perangkat fisik dengan build APK yang sama (panggilan layar mati di kedua HP, panggilan ke-2 background, mutual exclusion Group Live, dan QR transfer `#k=`).

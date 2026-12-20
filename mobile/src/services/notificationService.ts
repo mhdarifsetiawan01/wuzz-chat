@@ -1,4 +1,5 @@
 import { NotificationTarget, parseNotificationTarget } from './notificationTarget';
+import { buildNotificationResponseKey } from '../utils/callLifecycle';
 /**
  * WuzzChat Mobile Push Notification Service
  * Encapsulated notification adapter supporting Expo Go development simulation
@@ -461,18 +462,24 @@ export const notificationService = {
 
       const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
         try {
-          const respId =
-            response?.notification?.request?.identifier ||
-            (response?.notification?.request?.content?.data as any)?.message_id ||
-            response?.actionIdentifier;
-          if (respId && handledResponseIdentifiers.has(respId)) {
+          const data = response?.notification?.request?.content?.data as Record<string, any> | undefined;
+          const respKey = buildNotificationResponseKey(
+            response?.notification?.request?.identifier || data?.message_id || response?.actionIdentifier,
+            response?.notification?.date,
+            data?.call_id,
+            data?.timestamp
+          );
+          if (respKey && handledResponseIdentifiers.has(respKey)) {
             return;
           }
-          if (respId) {
-            handledResponseIdentifiers.add(respId);
+          if (respKey) {
+            if (handledResponseIdentifiers.size >= 200) {
+              const first = handledResponseIdentifiers.values().next().value;
+              if (first) handledResponseIdentifiers.delete(first);
+            }
+            handledResponseIdentifiers.add(respKey);
           }
 
-          const data = response?.notification?.request?.content?.data as Record<string, any> | undefined;
           const target = this.extractTargetRoom(data);
           if (target) onResponse(target);
         } catch (err) {
@@ -506,18 +513,24 @@ export const notificationService = {
       const response = await Notifications.getLastNotificationResponseAsync();
       if (!response) return;
 
-      const respId =
-        response?.notification?.request?.identifier ||
-        (response?.notification?.request?.content?.data as any)?.message_id ||
-        response?.actionIdentifier;
-      if (respId && handledResponseIdentifiers.has(respId)) {
+      const data = response?.notification?.request?.content?.data as Record<string, any> | undefined;
+      const respKey = buildNotificationResponseKey(
+        response?.notification?.request?.identifier || data?.message_id || response?.actionIdentifier,
+        response?.notification?.date,
+        data?.call_id,
+        data?.timestamp
+      );
+      if (respKey && handledResponseIdentifiers.has(respKey)) {
         return;
       }
-      if (respId) {
-        handledResponseIdentifiers.add(respId);
+      if (respKey) {
+        if (handledResponseIdentifiers.size >= 200) {
+          const first = handledResponseIdentifiers.values().next().value;
+          if (first) handledResponseIdentifiers.delete(first);
+        }
+        handledResponseIdentifiers.add(respKey);
       }
 
-      const data = response?.notification?.request?.content?.data as Record<string, any> | undefined;
       const target = this.extractTargetRoom(data);
       if (target) onResponse(target);
     } catch (err) {

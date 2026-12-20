@@ -36,9 +36,11 @@ import {
   buildForegroundCallSyncKey,
   computeElapsedCallSeconds,
   formatOngoingCallStatus,
+  isCallEventForActiveRoom,
   shouldRejoinCallRoomOnWsReconnect,
   shouldRunForegroundCallService,
 } from '../utils/callLifecycle';
+import { mediaSessionGuard } from '../services/mediaSessionGuard';
 import { logBreadcrumb, recordNonFatal, setCrashAttributes } from '../services/crashReporting';
 import { showAlert } from '../services/dialog';
 
@@ -75,7 +77,9 @@ interface CallContextType {
 const CallContext = createContext<CallContextType | undefined>(undefined);
 
 export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
+  const userRef = useRef(user);
+  userRef.current = user;
   const [activeCall, setActiveCall] = useState<CallSession | null>(null);
   const [callDuration, setCallDuration] = useState<number>(0);
   const [isMuted, setIsMuted] = useState<boolean>(false);
@@ -99,6 +103,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Kandidat ICE penjawab ditahan sampai WebSocket benar-benar OPEN & joinRoom terkirim (mencegah gagal cold-start).
   const answerIceRef = useRef<OutgoingIceBuffer>(new OutgoingIceBuffer());
   const durationTimerRef = useRef<any>(null);
+  const clearEndedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ringTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const callOpGenRef = useRef<number>(0);
   const fgsStartedRef = useRef<boolean>(false);
   const fgsSessionGenRef = useRef<number>(0);
   const lastFgsSyncKeyRef = useRef<string | null>(null);
@@ -295,27 +302,110 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     []
   );
 
-  const cleanupCallSession = useCallback(() => {
-    clearMediaTimeout();
-    clearDurationTimer();
-    fgsSessionGenRef.current += 1;
-    fgsStartedRef.current = false;
-    lastFgsSyncKeyRef.current = null;
-    prevMediaStateRef.current = undefined;
-    // endCallAudioSession() akan menjalankan setAudioModeAsync lalu stopOngoingCall() di finally
-    // agar restoreAudioState() native menjadi penutup terakhir yang membersihkan routing audio global.
-    callAudioManager.endCallAudioSession();
-    if (webrtcSessionRef.current) {
-      webrtcSessionRef.current.cleanup();
-      webrtcSessionRef.current = null;
+  const cancelEndedClearTimer = useCallback(() => {
+    if (clearEndedTimerRef.current) {
+      clearTimeout(clearEndedTimerRef.current);
+      clearEndedTimerRef.current = null;
     }
-    pendingOfferSdpRef.current = null;
-    earlyIceCandidatesRef.current = [];
-    outgoingIceRef.current.reset();
-    answerIceRef.current.reset();
-    setIsMuted(false);
-    setIsSpeaker(false);
-  }, [clearDurationTimer, clearMediaTimeout]);
+  }, []);
+
+  const scheduleClearEndedCall = useCallback(
+    (delayMs: number) => {
+      cancelEndedClearTimer();
+      clearEndedTimerRef.current = setTimeout(() => {
+        clearEndedTimerRef.current = null;
+        setActiveCall((prev) => (prev && prev.status === 'ended' ? null : prev));
+      }, delayMs);
+    },
+    [cancelEndedClearTimer]
+  );
+
+  const clearRingTimeout = useCallback(() => {
+    if (ringTimeoutRef.current) {
+      clearTimeout(ringTimeoutRef.current);
+      ringTimeoutRef.current = null;
+    }
+  }, []);
+
+  const cleanupCallSession = useCallback(
+    async (options?: { skipStopFgs?: boolean }) => {
+      clearMediaTimeout();
+      clearDurationTimer();
+      clearRingTimeout();
+      callOpGenRef.current += 1;
+      fgsSessionGenRef.current += 1;
+      fgsStartedRef.current = false;
+      lastFgsSyncKeyRef.current = null;
+      prevMediaStateRef.current = undefined;
+      if (webrtcSessionRef.current) {
+        webrtcSessionRef.current.cleanup();
+        webrtcSessionRef.current = null;
+      }
+      pendingOfferSdpRef.current = null;
+      earlyIceCandidatesRef.current = [];
+      outgoingIceRef.current.reset();
+      answerIceRef.current.reset();
+      setIsMuted(false);
+      setIsSpeaker(false);
+      // endCallAudioSession() dilindungi audioSessionGen agar pembersihan lambat tidak mematikan sesi baru
+      await callAudioManager.endCallAudioSession(options);
+    },
+    [clearDurationTimer, clearMediaTimeout, clearRingTimeout]
+  );
+
+  const armRingTimeout = useCallback(
+    (roomId: string, isCaller: boolean) => {
+      clearRingTimeout();
+      ringTimeoutRef.current = setTimeout(() => {
+        ringTimeoutRef.current = null;
+        const cur = activeCallRef.current;
+        if (!cur || cur.room !== roomId) return;
+        if (cur.status !== 'outgoing_calling' && cur.status !== 'incoming_ringing') return;
+        if (isCaller) {
+          websocketClient.sendCallEnd(cur.room);
+        }
+        recordCallLog(cur, isCaller ? 'cancelled' : 'missed', 0);
+        notificationService.dismissNotification('call_' + cur.room);
+        void cleanupCallSession();
+        setActiveCall((prev) =>
+          prev && prev.room === roomId
+            ? { ...prev, status: 'ended', endReason: isCaller ? 'Tidak Dijawab' : 'Panggilan Tak Terjawab' }
+            : prev
+        );
+        scheduleClearEndedCall(1800);
+      }, 45000);
+    },
+    [clearRingTimeout, cleanupCallSession, recordCallLog, scheduleClearEndedCall]
+  );
+
+  // Sinkronkan status mutual exclusion panggilan 1-on-1 dengan Live Streaming
+  useEffect(() => {
+    const busy = Boolean(activeCall && activeCall.status !== 'idle' && activeCall.status !== 'ended');
+    mediaSessionGuard.setCallActive(busy);
+  }, [activeCall]);
+
+  // Teardown panggilan aktif seketika saat logout / sesi dicabut (4001/4004)
+  useEffect(() => {
+    if (!isAuthenticated && activeCallRef.current) {
+      cancelEndedClearTimer();
+      const cur = activeCallRef.current;
+      if (cur.room && cur.status !== 'ended') {
+        websocketClient.sendCallEnd(cur.room);
+        notificationService.dismissNotification('call_' + cur.room);
+      }
+      void cleanupCallSession();
+      setActiveCall(null);
+    }
+  }, [isAuthenticated, cancelEndedClearTimer, cleanupCallSession]);
+
+  // Bersihkan timer saat CallProvider unmount
+  useEffect(() => {
+    return () => {
+      cancelEndedClearTimer();
+      clearRingTimeout();
+      mediaSessionGuard.setCallActive(false);
+    };
+  }, [cancelEndedClearTimer, clearRingTimeout]);
 
   /**
    * Start an outgoing 1-on-1 voice call
@@ -328,6 +418,15 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       peerNickname: string,
       peerAvatar?: string
     ): Promise<boolean> => {
+      // 0. Mutual exclusion dengan Siaran Langsung Grup (LiveKit)
+      if (mediaSessionGuard.isLiveActive()) {
+        showAlert(
+          'Sedang di Ruang Live',
+          'Keluar dari Siaran Langsung terlebih dahulu sebelum memulai panggilan suara.'
+        );
+        return false;
+      }
+
       // 1. Validate permissions
       const hasPermission = await callAudioManager.requestMicrophonePermission();
       if (!hasPermission) {
@@ -338,8 +437,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return false;
       }
 
-      // 2. Clean previous state if any
-      cleanupCallSession();
+      // 2. Clean previous state if any (tunggu selesai sebelum start FGS baru agar tidak mematikan FGS baru!)
+      cancelEndedClearTimer();
+      await cleanupCallSession({ skipStopFgs: true });
+      const opGen = ++callOpGenRef.current;
       loggedCallIdRef.current = null;
 
       // Auto-resolve room ID if empty, with resilient room vs user ID detection
@@ -394,6 +495,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
 
       setActiveCall(newCall);
+      armRingTimeout(targetRoomId, true);
       // Mulai Android Ongoing Call Foreground Service segera saat masih di foreground dan izin mic sudah granted
       startForegroundCallGuarded({
         peerName: peerNickname,
@@ -407,6 +509,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // FIX-C: Pass onRemoteStream callback agar remote audio track terhubung ke native audio output.
       // Tanpa callback ini, suara dari peer tidak akan terdengar meskipun WebRTC connected.
       const iceConfig = await fetchIceServers();
+      if (opGen !== callOpGenRef.current || activeCallRef.current?.room !== targetRoomId) {
+        return false;
+      }
       const session = new WebRTCAudioSession(
         (state) => {
           console.log('[CallContext] PeerConnection state (caller):', state);
@@ -427,19 +532,26 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           outgoingIceRef.current.submit(candidateJson, (c) => websocketClient.sendIceCandidate(targetRoomId, c));
         });
 
+        if (opGen !== callOpGenRef.current || activeCallRef.current?.room !== targetRoomId) {
+          session.cleanup();
+          if (webrtcSessionRef.current === session) webrtcSessionRef.current = null;
+          return false;
+        }
+
         // 4. Send SDP Offer via WebSocket signaling
         websocketClient.sendCallOffer(targetRoomId, offerSdp, effectivePeerId);
         return true;
-      } catch (err) {
+      } catch (err: any) {
         console.error('[CallContext] Failed to start call:', err);
         recordCallLog(newCall, 'failed', 0);
-        cleanupCallSession();
-        setActiveCall({ ...newCall, status: 'ended' });
-        setTimeout(() => setActiveCall(null), 1500);
+        void cleanupCallSession();
+        setActiveCall({ ...newCall, status: 'ended', endReason: err?.message || 'Gagal Memulai Panggilan' });
+        showAlert('Gagal Memulai Panggilan', err?.message || 'Tidak dapat menyiapkan audio panggilan.');
+        scheduleClearEndedCall(1500);
         return false;
       }
     },
-    [cleanupCallSession, recordCallLog, handlePeerConnectionState]
+    [armRingTimeout, cancelEndedClearTimer, cleanupCallSession, recordCallLog, handlePeerConnectionState, scheduleClearEndedCall, startForegroundCallGuarded]
   );
 
   /**
@@ -453,15 +565,21 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       peerAvatar?: string;
       sdp?: string | null;
     }) => {
+      const curUser = userRef.current;
       // Abaikan panggilan masuk jika diinisiasi oleh akun sendiri
       if (
         callInfo.peerId &&
-        user?.id &&
-        (callInfo.peerId === user.id ||
-          callInfo.peerId === user.username ||
-          (user.username && callInfo.peerNickname === user.username))
+        curUser?.id &&
+        (callInfo.peerId === curUser.id ||
+          callInfo.peerId === curUser.username ||
+          (curUser.username && callInfo.peerNickname === curUser.username))
       ) {
         console.log('[CallContext] Mengabaikan triggerIncomingCall dari akun sendiri');
+        return;
+      }
+
+      if (mediaSessionGuard.isLiveActive()) {
+        websocketClient.sendCallBusy(callInfo.room);
         return;
       }
 
@@ -470,6 +588,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
+      cancelEndedClearTimer();
       loggedCallIdRef.current = null;
       if (callInfo.sdp) {
         pendingOfferSdpRef.current = callInfo.sdp;
@@ -486,9 +605,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isSpeaker: false,
       });
 
+      armRingTimeout(callInfo.room, false);
       callAudioManager.playIncomingRingtone();
     },
-    []
+    [armRingTimeout, cancelEndedClearTimer]
   );
 
   /**
@@ -497,6 +617,14 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const acceptCall = useCallback(async () => {
     const current = activeCallRef.current;
     if (!current || current.status !== 'incoming_ringing') return;
+
+    if (mediaSessionGuard.isLiveActive()) {
+      showAlert(
+        'Sedang di Ruang Live',
+        'Keluar dari Siaran Langsung terlebih dahulu sebelum menjawab panggilan suara.'
+      );
+      return;
+    }
 
     // 1. Validate permissions
     const hasPermission = await callAudioManager.requestMicrophonePermission();
@@ -509,6 +637,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
 
+    clearRingTimeout();
+    cancelEndedClearTimer();
+    notificationService.dismissNotification('call_' + current.room);
     callAudioManager.stopAllCallTones();
     setActiveCall((prev) => (prev ? { ...prev, status: 'connecting' } : null));
     // Mulai Android Ongoing Call Foreground Service saat pengguna menekan Angkat (foreground + izin mic granted)
@@ -601,14 +732,15 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : null
       );
       armMediaTimeout();
-    } catch (err) {
+    } catch (err: any) {
       console.error('[CallContext] Failed to accept call:', err);
       recordCallLog(current, 'failed', 0);
-      cleanupCallSession();
-      setActiveCall((prev) => (prev ? { ...prev, status: 'ended' } : null));
-      setTimeout(() => setActiveCall(null), 1500);
+      void cleanupCallSession();
+      setActiveCall((prev) => (prev ? { ...prev, status: 'ended', endReason: err?.message || 'Gagal Menyambungkan' } : null));
+      showAlert('Gagal Menjawab Panggilan', err?.message || 'Tidak dapat menyambungkan audio panggilan.');
+      scheduleClearEndedCall(1500);
     }
-  }, [cleanupCallSession, isSpeaker, recordCallLog, handlePeerConnectionState, armMediaTimeout]);
+  }, [cancelEndedClearTimer, clearRingTimeout, cleanupCallSession, isSpeaker, recordCallLog, handlePeerConnectionState, armMediaTimeout, scheduleClearEndedCall, startForegroundCallGuarded]);
 
   /**
    * Reject incoming call
@@ -625,10 +757,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       recordCallLog(current, 'rejected', 0);
       notificationService.dismissNotification('call_' + current.room);
     }
-    cleanupCallSession();
+    void cleanupCallSession();
     setActiveCall((prev) => (prev ? { ...prev, status: 'ended' } : null));
-    setTimeout(() => setActiveCall(null), 1000);
-  }, [cleanupCallSession, recordCallLog]);
+    scheduleClearEndedCall(1000);
+  }, [cleanupCallSession, recordCallLog, scheduleClearEndedCall]);
 
   /**
    * Hang up / End active or outgoing call
@@ -637,6 +769,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const current = activeCallRef.current;
     if (current) {
       websocketClient.sendCallEnd(current.room);
+      notificationService.dismissNotification('call_' + current.room);
       const finalStatus =
         current.status === 'connected'
           ? 'completed'
@@ -645,10 +778,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : 'missed';
       recordCallLog(current, finalStatus, callDurationRef.current);
     }
-    cleanupCallSession();
+    void cleanupCallSession();
     setActiveCall((prev) => (prev ? { ...prev, status: 'ended' } : null));
-    setTimeout(() => setActiveCall(null), 1000);
-  }, [cleanupCallSession, recordCallLog]);
+    scheduleClearEndedCall(1000);
+  }, [cleanupCallSession, recordCallLog, scheduleClearEndedCall]);
   endCallRef.current = endCall;
 
   // Sinkronkan status notifikasi Android OngoingCallService hanya saat transisi state bermakna (0 bridge spam)
@@ -771,16 +904,26 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const current = activeCallRef.current;
-      if (current && current.status !== 'idle' && current.status !== 'ended') {
-        // Already in a call: send busy signal back
+      if (
+        mediaSessionGuard.isLiveActive() ||
+        (current && current.status !== 'idle' && current.status !== 'ended')
+      ) {
+        // Already in a call or Live room: send busy signal back
+        // Pengecualian: cold-start recovery offer untuk room yang sama saat pendingOfferSdpRef masih kosong
+        if (current && current.room === (msg.room || '') && !pendingOfferSdpRef.current && msg.sdp) {
+          pendingOfferSdpRef.current = msg.sdp;
+          return;
+        }
         websocketClient.sendCallBusy(msg.room || '');
         return;
       }
 
+      cancelEndedClearTimer();
       loggedCallIdRef.current = null;
       pendingOfferSdpRef.current = msg.sdp || null;
+      const incomingRoom = msg.room || '';
       setActiveCall({
-        room: msg.room || '',
+        room: incomingRoom,
         peerId: msg.from || msg.nickname || 'Peer',
         peerNickname: msg.nickname || 'Pengguna WuzzChat',
         mediaType: 'audio',
@@ -790,12 +933,17 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isSpeaker: false,
       });
 
+      armRingTimeout(incomingRoom, false);
       callAudioManager.playIncomingRingtone();
     });
 
     const unsubAnswer = websocketClient.on('call_answer', (msg: any) => {
       const current = activeCallRef.current;
-      if (current && current.isCaller) {
+      const eventRoom = msg?.room || msg?.room_id;
+      if (!current || !isCallEventForActiveRoom(current.room, eventRoom)) return;
+
+      if (current.isCaller) {
+        clearRingTimeout();
         callAudioManager.stopAllCallTones();
         if (msg.sdp && webrtcSessionRef.current) {
           webrtcSessionRef.current.handleAnswer(msg.sdp).catch((err) => {
@@ -818,16 +966,20 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             : null
         );
         armMediaTimeout();
-      } else if (current && !current.isCaller && current.status === 'incoming_ringing') {
+      } else if (!current.isCaller && current.status === 'incoming_ringing') {
         // Panggilan telah dijawab di perangkat lain milik akun yang sama
         callAudioManager.stopAllCallTones();
-        cleanupCallSession();
+        void cleanupCallSession();
         notificationService.dismissNotification('call_' + current.room);
         setActiveCall(null);
       }
     });
 
     const unsubCandidate = websocketClient.on('ice_candidate', (msg: any) => {
+      const current = activeCallRef.current;
+      const eventRoom = msg?.room || msg?.room_id;
+      if (!current || !isCallEventForActiveRoom(current.room, eventRoom)) return;
+
       if (msg.candidate) {
         if (webrtcSessionRef.current) {
           webrtcSessionRef.current.addIceCandidate(msg.candidate).catch(() => {});
@@ -839,49 +991,55 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const unsubReject = websocketClient.on('call_reject', (msg?: any) => {
       const current = activeCallRef.current;
+      const eventRoom = msg?.room || msg?.room_id;
+      if (!current || !isCallEventForActiveRoom(current.room, eventRoom)) return;
+
       const reason = msg?.content || '';
-      if (current) {
-        // Jika panggilan sudah aktif terhubung, abaikan reject terlambat dari perangkat lain
-        if (current.status === 'connected') {
-          console.log('[CallContext] Mengabaikan call_reject karena panggilan sudah aktif (connected)');
-          return;
-        }
-        recordCallLog(current, 'rejected', 0);
+      // Jika panggilan sudah aktif terhubung, abaikan reject terlambat dari perangkat lain
+      if (current.status === 'connected') {
+        console.log('[CallContext] Mengabaikan call_reject karena panggilan sudah aktif (connected)');
+        return;
       }
-      cleanupCallSession();
+      recordCallLog(current, 'rejected', 0);
+      notificationService.dismissNotification('call_' + current.room);
+      void cleanupCallSession();
       setActiveCall((prev) => (prev ? {
         ...prev,
         status: 'ended',
         endReason: reason || 'Panggilan Ditolak',
       } : null));
-      setTimeout(() => setActiveCall(null), 2500);
+      scheduleClearEndedCall(2500);
     });
 
-    const unsubEnd = websocketClient.on('call_end', () => {
+    const unsubEnd = websocketClient.on('call_end', (msg?: any) => {
       const current = activeCallRef.current;
-      if (current) {
-        const finalStatus =
-          current.status === 'connected'
-            ? 'completed'
-            : current.isCaller
-            ? 'cancelled'
-            : 'missed';
-        recordCallLog(current, finalStatus, callDurationRef.current);
-      }
-      cleanupCallSession();
+      const eventRoom = msg?.room || msg?.room_id;
+      if (!current || !isCallEventForActiveRoom(current.room, eventRoom)) return;
+
+      const finalStatus =
+        current.status === 'connected'
+          ? 'completed'
+          : current.isCaller
+          ? 'cancelled'
+          : 'missed';
+      recordCallLog(current, finalStatus, callDurationRef.current);
+      notificationService.dismissNotification('call_' + current.room);
+      void cleanupCallSession();
       setActiveCall((prev) => (prev ? { ...prev, status: 'ended' } : null));
-      setTimeout(() => setActiveCall(null), 1200);
+      scheduleClearEndedCall(1200);
     });
 
-    const unsubBusy = websocketClient.on('call_busy', () => {
+    const unsubBusy = websocketClient.on('call_busy', (msg?: any) => {
       const current = activeCallRef.current;
-      if (current) {
-        recordCallLog(current, 'busy', 0);
-      }
-      cleanupCallSession();
+      const eventRoom = msg?.room || msg?.room_id;
+      if (!current || !isCallEventForActiveRoom(current.room, eventRoom)) return;
+
+      recordCallLog(current, 'busy', 0);
+      notificationService.dismissNotification('call_' + current.room);
+      void cleanupCallSession();
       setActiveCall((prev) => (prev ? { ...prev, status: 'ended' } : null));
       showAlert('Pengguna Sedang Sibuk', 'Kontak sedang berada dalam panggilan lain.');
-      setTimeout(() => setActiveCall(null), 1500);
+      scheduleClearEndedCall(1500);
     });
 
     return () => {
@@ -892,7 +1050,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unsubEnd();
       unsubBusy();
     };
-  }, [cleanupCallSession, isSpeaker, recordCallLog, armMediaTimeout]);
+  }, [armRingTimeout, cancelEndedClearTimer, clearRingTimeout, cleanupCallSession, isSpeaker, recordCallLog, armMediaTimeout, scheduleClearEndedCall, user?.id, user?.username]);
 
   return (
     <CallContext.Provider

@@ -21,6 +21,7 @@ import {
   StartLiveResponse,
 } from '../api/live';
 import { websocketClient } from '../services/websocket';
+import { mediaSessionGuard } from '../services/mediaSessionGuard';
 import {
   LiveGiftBroadcastEvent,
   LiveGiftComboItem,
@@ -192,6 +193,9 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const startGroupLive = useCallback(
     async (groupId: string, input: { title: string; is_paid?: boolean; ticket_price_stars?: number }) => {
+      if (mediaSessionGuard.isCallActive()) {
+        throw new Error('Akhiri panggilan suara aktif terlebih dahulu sebelum memulai Siaran Langsung.');
+      }
       const res = await liveApi.startLive(groupId, input);
       await enterRoomFromResponse(res);
       return res;
@@ -201,6 +205,9 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const joinLiveSession = useCallback(
     async (liveId: string) => {
+      if (mediaSessionGuard.isCallActive()) {
+        throw new Error('Akhiri panggilan suara aktif terlebih dahulu sebelum bergabung ke Siaran Langsung.');
+      }
       const res = await liveApi.joinLive(liveId);
       await enterRoomFromResponse(res);
       return res;
@@ -210,12 +217,24 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const resumeLiveSession = useCallback(
     async (liveId: string) => {
+      if (mediaSessionGuard.isCallActive()) {
+        throw new Error('Akhiri panggilan suara aktif terlebih dahulu sebelum melanjutkan Siaran Langsung.');
+      }
       const res = await liveApi.resumeLive(liveId);
       await enterRoomFromResponse(res);
       return res;
     },
     [enterRoomFromResponse]
   );
+
+  // Sinkronkan status mutual exclusion Siaran Langsung dengan panggilan suara 1-on-1
+  useEffect(() => {
+    const busy = Boolean(activeRoom && !activeRoom.endedReason);
+    mediaSessionGuard.setLiveActive(busy);
+    return () => {
+      if (busy) mediaSessionGuard.setLiveActive(false);
+    };
+  }, [activeRoom]);
 
   const pauseActiveLive = useCallback(async () => {
     const room = activeRoomRef.current;

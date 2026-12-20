@@ -12,6 +12,7 @@
 
 import { Platform } from 'react-native';
 import { secureStorage } from './secureStorage';
+import { isIncomingCallPushStale } from '../utils/callLifecycle';
 import {
   decryptText,
   isEncryptedMessage,
@@ -184,9 +185,10 @@ if (modules && modules.TaskManager && typeof modules.TaskManager.defineTask === 
             const roomId = notificationData.room_id || '';
             const callId = notificationData.call_id || '';
             if (modules.Notifications && typeof modules.Notifications.dismissNotificationAsync === 'function') {
-              if (roomId) await modules.Notifications.dismissNotificationAsync('call_' + roomId);
-              if (callId) await modules.Notifications.dismissNotificationAsync('call_' + callId);
-              if (callId) await modules.Notifications.dismissNotificationAsync(callId);
+              if (roomId) await modules.Notifications.dismissNotificationAsync('call_' + roomId).catch(() => {});
+              if (callId) await modules.Notifications.dismissNotificationAsync('call_' + callId).catch(() => {});
+              if (roomId && callId) await modules.Notifications.dismissNotificationAsync(`call_${roomId}_${callId}`).catch(() => {});
+              if (callId) await modules.Notifications.dismissNotificationAsync(callId).catch(() => {});
               console.log('[notificationBackgroundTask] Dismissed call notification for room:', roomId, 'callId:', callId);
             }
             return;
@@ -194,6 +196,11 @@ if (modules && modules.TaskManager && typeof modules.TaskManager.defineTask === 
 
           // 2. Tangani panggilan suara masuk (call_incoming)
           if (notifType === 'call_incoming') {
+            // Tolak push panggilan yang sudah usang (> 65 dtk) agar HP tidak berdering terlambat
+            if (isIncomingCallPushStale(notificationData.timestamp)) {
+              console.log('[notificationBackgroundTask] Mengabaikan notifikasi panggilan usang');
+              return;
+            }
             const currentUserId = await secureStorage.getCurrentUserId();
             const userData = await secureStorage.getUserData<{ id?: string; username?: string }>();
             const callerId = String(notificationData.caller_id || '');
@@ -209,7 +216,10 @@ if (modules && modules.TaskManager && typeof modules.TaskManager.defineTask === 
             const callerName = notificationData.caller_nickname || 'Pengguna WuzzChat';
             const roomId = notificationData.room_id || '';
             const callId = notificationData.call_id || '';
-            const callIdentifier = 'call_' + (roomId || callId || `${Date.now()}`);
+            // Gunakan identifier unik per call_id agar panggilan kedua dari kontak sama tetap bisa diketuk
+            const callIdentifier = callId
+              ? (roomId ? `call_${roomId}_${callId}` : `call_${callId}`)
+              : `call_${roomId || 'unknown'}_${Date.now()}`;
 
             if (modules.Notifications && typeof modules.Notifications.scheduleNotificationAsync === 'function') {
               await modules.Notifications.scheduleNotificationAsync({

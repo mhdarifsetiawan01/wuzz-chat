@@ -23,6 +23,7 @@ import {
   PanResponderGestureState,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Sharing from 'expo-sharing';
 import { useTheme, useThemedStyles, ColorTokens } from '../theme';
 import { IconText } from './IconText';
 import { Icon } from './Icon';
@@ -321,10 +322,16 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
     }
   };
 
-  // Native Share Sheet trigger
+  // Native Share Sheet trigger (expo-sharing for local file:// URIs via Android FileProvider)
   const handleShare = async () => {
     if (!mediaUrl) return;
     try {
+      if (mediaUrl.startsWith('file://') && (await Sharing.isAvailableAsync())) {
+        await Sharing.shareAsync(mediaUrl, {
+          dialogTitle: fileName || 'Media Wuzz Chat',
+        });
+        return;
+      }
       await Share.share({
         title: fileName || 'Media Wuzz Chat',
         message: caption ? `${caption}\n${mediaUrl}` : mediaUrl,

@@ -133,6 +133,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
         avatarUrl={avatarUrl}
         size={54}
         isGroup={isGroup}
+        isOnline={!isGroup && Boolean(conversation.peer_online)}
         shape="circle"
         unreadCount={unreadCount}
       />

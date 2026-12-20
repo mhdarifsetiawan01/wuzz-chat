@@ -269,6 +269,18 @@ export function getCachedPeerPublicKey(userId: string): string | undefined {
   return peerPublicKeyMemoryCache.get(userId);
 }
 
+/**
+ * Hapus dan nol-kan seluruh kunci AES turunan serta cache kunci publik lawan di memori RAM.
+ * Wajib dipanggil saat logout, session replaced (4001), reset kunci, delete account, atau cancel key conflict.
+ */
+export function clearCryptoMemoryCaches(): void {
+  for (const keyBytes of derivedAESKeyMemoryCache.values()) {
+    keyBytes.fill(0);
+  }
+  derivedAESKeyMemoryCache.clear();
+  peerPublicKeyMemoryCache.clear();
+}
+
 function roomKeyCacheId(myPrivateKeyHex: string, theirPublicKeyJWK: string, roomId: string): string {
   // Masukan LENGKAP (bukan potongan): 32 karakter pertama JWK hanya memuat 1 karakter `x`, sehingga peer yang
   // berganti kunci dalam satu sesi bisa tabrakan dan terus memakai kunci lama. Cache hanya di memori, dan kunci

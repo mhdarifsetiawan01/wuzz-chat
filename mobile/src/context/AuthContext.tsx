@@ -17,7 +17,7 @@ import {
   User,
 } from '../api/types';
 import { updatePublicKey, resetPublicKey } from '../api/users';
-import { E2EEKeyPair, generateE2EEKeyPair } from '../services/crypto';
+import { E2EEKeyPair, generateE2EEKeyPair, clearCryptoMemoryCaches } from '../services/crypto';
 import { deviceIdService } from '../services/deviceIdService';
 import { signInWithGoogle, signOutGoogleLocal } from '../services/googleAuth';
 import { isGoogleLinkRequiredError, onGoogleLinkRequired } from '../utils/linkFrozen';
@@ -340,6 +340,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const freshPair = generateE2EEKeyPair();
       await resetPublicKey(freshPair.publicKeyJWK, currentDeviceId, proof === undefined ? undefined : normalizeProof(proof));
       await secureStorage.setE2EEKeyPair(user.id, freshPair);
+      clearCryptoMemoryCaches();
       setE2eeKeyPair(freshPair);
       setE2eeStatus('ready');
     } catch (err) {
@@ -394,7 +395,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       console.warn('[AuthContext] Session replacement triggered:', reason);
       // Unsubscribe push token from backend
       notificationService.unsubscribeDevice().catch(() => {});
-      // Purge local credentials
+      // Purge local credentials and wipe derived E2EE keys from RAM
+      clearCryptoMemoryCaches();
       secureStorage.clearSession();
       setUser((prev) => {
         if (prev?.id) {
@@ -463,6 +465,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             // If token expired or unauthorized (401), clean up
             if (err?.status === 401) {
               console.warn('[AuthContext] Stored token expired, clearing session.');
+              clearCryptoMemoryCaches();
               await notificationService.unsubscribeDevice().catch(() => {});
               await secureStorage.clearSession();
               // Token habis bukan logout sukarela: cache lokal dipertahankan agar login ulang tidak mengunduh ulang
@@ -751,6 +754,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // on this trusted phone, the existing key is retained and past messages decrypt cleanly
       // without needing to re-scan the QR code every time.
       await secureStorage.clearSession();
+      clearCryptoMemoryCaches();
       signOutGoogleLocal().catch(() => {});
       const loggedOutUserId = user?.id;
       setUser(null);
@@ -791,6 +795,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           await secureStorage.deleteE2EEKeyPair(deletedUserId);
         } catch {}
       }
+      clearCryptoMemoryCaches();
       await secureStorage.clearSession();
       signOutGoogleLocal().catch(() => {});
       setUser(null);
@@ -834,6 +839,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           await secureStorage.deleteE2EEKeyPair(user.id);
         } catch {}
       }
+      clearCryptoMemoryCaches();
       await secureStorage.clearSession();
 
       const cancelledUserId = user?.id;

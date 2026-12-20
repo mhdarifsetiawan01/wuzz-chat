@@ -568,6 +568,67 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     return '';
   }, [conversation.peer_id, conversation.participants, roomId, currentUserId]);
 
+  // Real-time DM peer presence (initialized from GET /api/conversations peer_online + live WS presence/room_users)
+  const [isPeerOnline, setIsPeerOnline] = useState<boolean>(Boolean(conversation.peer_online));
+  const pendingSendTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  useEffect(() => {
+    setIsPeerOnline(Boolean(conversation.peer_online));
+  }, [conversation.id, conversation.peer_online]);
+
+  useEffect(() => {
+    if (!isDirect || !resolvedPeerId) return;
+    const unsubPresence = websocketClient.on('presence', (data: any) => {
+      if (data?.from === resolvedPeerId) {
+        setIsPeerOnline(data.status === 'online');
+      }
+    });
+    const unsubRoomUsers = websocketClient.on('room_users', (data: any) => {
+      const targetRoom = data?.room || data?.room_id;
+      if (targetRoom !== roomId || !Array.isArray(data?.users)) return;
+      const peerPresent = data.users.some((u: any) => u?.id === resolvedPeerId);
+      if (peerPresent) {
+        setIsPeerOnline(true);
+      }
+    });
+    return () => {
+      unsubPresence();
+      unsubRoomUsers();
+    };
+  }, [isDirect, resolvedPeerId, roomId]);
+
+  useEffect(() => {
+    const timers = pendingSendTimersRef.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
+
+  const scheduleSendAckTimeout = useCallback(
+    (msgId: string) => {
+      const existing = pendingSendTimersRef.current.get(msgId);
+      if (existing) clearTimeout(existing);
+      const timer = setTimeout(() => {
+        pendingSendTimersRef.current.delete(msgId);
+        setRoomMessages(roomId, (prev) =>
+          prev.map((m) => (m.id === msgId && m.status === 'sending' ? { ...m, status: 'failed' } : m))
+        );
+      }, 15000);
+      pendingSendTimersRef.current.set(msgId, timer);
+    },
+    [roomId, setRoomMessages]
+  );
+
+  // Subjudul header bebas nested ternary
+  const headerSubtitleText = useMemo(() => {
+    if (isDirect) {
+      const presenceLabel = isPeerOnline ? 'Online' : 'Offline';
+      return roomAESKey ? `${presenceLabel} · 🔒 E2EE` : presenceLabel;
+    }
+    return memberCount > 0 ? `${memberCount} anggota` : 'Grup';
+  }, [isDirect, isPeerOnline, roomAESKey, memberCount]);
+
   // Load connection status with peer for 1-on-1 Direct Chat (Milestone M-Mobile-10)
   useEffect(() => {
     if (!isDirect || !resolvedPeerId) return;
@@ -804,6 +865,11 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
 
   // 0. Resolve Peer Public Key & Derive Room AES Key (ECDH + HKDF)
   useEffect(() => {
+    // Segera bersihkan kunci room sebelumnya saat berpindah room agar pesan tidak pernah terenkripsi dengan kunci room lama!
+    roomAESKeyRef.current = null;
+    setRoomAESKey(null);
+    setPeerPublicKey(undefined);
+
     if (!isDirect) return;
 
     let mounted = true;
@@ -1303,20 +1369,32 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         }
       }
 
-      // B. Enkripsi teks caption via AES-256-GCM jika percakapan direct chat
+      // B. Enkripsi teks caption via AES-256-GCM jika percakapan direct chat (Fail-Closed: tidak pernah turun diam-diam ke plaintext)
       let payloadToSend = trimmedText;
       let isEncrypted = false;
 
-      if (isDirect && roomAESKeyRef.current && trimmedText) {
+      if (isDirect && trimmedText) {
+        if (!roomAESKeyRef.current) {
+          showAlert(
+            'Kunci Enkripsi Belum Siap',
+            'Sedang menyiapkan enkripsi end-to-end untuk obrolan ini. Tunggu sebentar lalu coba kirim lagi.'
+          );
+          return;
+        }
         try {
           payloadToSend = encryptText(roomAESKeyRef.current, trimmedText);
           isEncrypted = true;
         } catch (err) {
-          console.error('[ChatScreen] Encryption failed, fallback to plaintext:', err);
+          console.error('[ChatScreen] Encryption failed (fail-closed):', err);
+          showAlert(
+            'Gagal Mengenkripsi Pesan',
+            'Pesan tidak dikirim demi menjaga privasi end-to-end. Silakan coba lagi.'
+          );
+          return;
         }
       }
 
-      // Quoted Reply Context (if active)
+      // Quoted Reply Context (plaintext untuk UI lokal, terenkripsi di wire untuk DM E2EE)
       const replyPayload = replyingTo
         ? {
             id: replyingTo.id,
@@ -1326,6 +1404,18 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             media_type: replyingTo.media_type,
           }
         : undefined;
+      let wireReplyPayload = replyPayload;
+      if (isDirect && replyPayload?.content && roomAESKeyRef.current && !isEncryptedMessage(replyPayload.content)) {
+        try {
+          wireReplyPayload = {
+            ...replyPayload,
+            content: encryptText(roomAESKeyRef.current, replyPayload.content),
+          };
+        } catch (err) {
+          console.warn('[ChatScreen] Reply quote encryption failed, omitting plaintext quote:', err);
+          wireReplyPayload = { ...replyPayload, content: '' };
+        }
+      }
 
       // C. Render optimistic di timeline
       const optimisticMsg: Message = {
@@ -1369,17 +1459,19 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         payloadToSend,
         msgId,
         mediaOptions,
-        replyPayload,
+        wireReplyPayload,
         msgId,
         mentions
       );
-      if (!sent) {
+      if (sent) {
+        scheduleSendAckTimeout(msgId);
+      } else {
         setMessages((prev) =>
           prev.map((m) => (m.id === msgId ? { ...m, status: 'failed' } : m))
         );
       }
     },
-    [roomId, currentUserId, isDirect, replyingTo, title, safeQuotePreview]
+    [roomId, currentUserId, isDirect, replyingTo, title, safeQuotePreview, scheduleSendAckTimeout]
   );
 
   // 4b. Handle Send Audio Voice Note (WhatsApp Store-and-Forward + Optimistic UI)
@@ -1390,7 +1482,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       const nowIso = new Date().toISOString();
       const fileName = `voice_note_${Date.now()}.m4a`;
 
-      // Quoted Reply Context (if active)
+      // Quoted Reply Context (plaintext lokal, terenkripsi di wire untuk DM E2EE)
       const replyPayload = replyingTo
         ? {
             id: replyingTo.id,
@@ -1400,6 +1492,18 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             media_type: replyingTo.media_type,
           }
         : undefined;
+      let wireAudioReplyPayload = replyPayload;
+      if (isDirect && replyPayload?.content && roomAESKeyRef.current && !isEncryptedMessage(replyPayload.content)) {
+        try {
+          wireAudioReplyPayload = {
+            ...replyPayload,
+            content: encryptText(roomAESKeyRef.current, replyPayload.content),
+          };
+        } catch (err) {
+          console.warn('[ChatScreen] Audio reply quote encryption failed:', err);
+          wireAudioReplyPayload = { ...replyPayload, content: '' };
+        }
+      }
 
       // A. Render optimistic audio bubble in timeline immediately (0ms)
       const optimisticMsg: Message = {
@@ -1447,11 +1551,12 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           '',
           msgId,
           mediaOptions,
-          replyPayload,
+          wireAudioReplyPayload,
           msgId
         );
 
         if (sent) {
+          // Pertahankan status 'sending' hingga server mengirim ACK/receipt (jangan ubah prematur ke 'sent')
           setMessages((prev) =>
             prev.map((m) =>
               m.id === msgId
@@ -1460,11 +1565,11 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                     media_url: uploadRes.url,
                     file_name: uploadRes.file_name,
                     file_size: uploadRes.file_size,
-                    status: 'sent',
                   }
                 : m
             )
           );
+          scheduleSendAckTimeout(msgId);
         } else {
           setMessages((prev) =>
             prev.map((m) => (m.id === msgId ? { ...m, status: 'failed' } : m))
@@ -1481,7 +1586,87 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         );
       }
     },
-    [roomId, currentUserId, replyingTo, title, safeQuotePreview]
+    [roomId, currentUserId, replyingTo, title, safeQuotePreview, scheduleSendAckTimeout]
+  );
+
+  // Retry mengirim ulang pesan yang berstatus 'failed'
+  const handleRetryFailedMessage = useCallback(
+    (msg: Message) => {
+      if (!msg || msg.status !== 'failed') return;
+
+      const trimmedText = (msg.content || '').trim();
+      let payloadToSend = trimmedText;
+      if (isDirect && trimmedText) {
+        if (!roomAESKeyRef.current) {
+          showAlert(
+            'Kunci Enkripsi Belum Siap',
+            'Tunggu sebentar hingga kunci enkripsi siap, lalu ketuk ulang.'
+          );
+          return;
+        }
+        try {
+          payloadToSend = encryptText(roomAESKeyRef.current, trimmedText);
+        } catch (err) {
+          console.error('[ChatScreen] Retry encryption failed:', err);
+          showAlert('Gagal Mengenkripsi Pesan', 'Pesan gagal dienkripsi. Silakan coba lagi.');
+          return;
+        }
+      }
+
+      // Pastikan media lokal yang belum sempat terunggah tidak dikirim sebagai file:// URI mentah
+      const hasRemoteMedia = Boolean(msg.media_url && !/^(file|content):\/\//i.test(msg.media_url));
+      if (msg.media_url && !hasRemoteMedia) {
+        showAlert(
+          'Unggahan Media Terputus',
+          'Lampiran belum sempat terunggah ke server. Silakan kirim ulang berkas tersebut.'
+        );
+        return;
+      }
+
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, status: 'sending' } : m))
+      );
+
+      const mediaOptions = hasRemoteMedia
+        ? {
+            media_url: msg.media_url,
+            media_type: msg.media_type,
+            file_name: msg.file_name,
+            file_size: msg.file_size,
+          }
+        : undefined;
+
+      let wireRetryReply = msg.reply_to;
+      if (isDirect && msg.reply_to?.content && roomAESKeyRef.current && !isEncryptedMessage(msg.reply_to.content)) {
+        try {
+          wireRetryReply = {
+            ...msg.reply_to,
+            content: encryptText(roomAESKeyRef.current, msg.reply_to.content),
+          };
+        } catch (err) {
+          console.warn('[ChatScreen] Retry reply quote encryption failed:', err);
+          wireRetryReply = { ...msg.reply_to, content: '' };
+        }
+      }
+
+      const sent = websocketClient.sendMessage(
+        roomId,
+        payloadToSend,
+        msg.id,
+        mediaOptions,
+        wireRetryReply,
+        msg.id,
+        msg.mentions
+      );
+      if (sent) {
+        scheduleSendAckTimeout(msg.id);
+      } else {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === msg.id ? { ...m, status: 'failed' } : m))
+        );
+      }
+    },
+    [isDirect, roomId, scheduleSendAckTimeout, setMessages]
   );
 
   // 5. Handle Reaction on Message
@@ -1657,6 +1842,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           onPressPost={onOpenPost}
           onPressMention={handlePressMention}
           onRetryDecrypt={handleRetryDecrypt}
+          onRetry={handleRetryFailedMessage}
         />
       );
 
@@ -1681,6 +1867,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       onOpenPost,
       handleRetryDecrypt,
       handlePressMention,
+      handleRetryFailedMessage,
     ]
   );
 
@@ -1693,6 +1880,28 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const handleSaveEdit = useCallback(
     async (messageId: string, newContent: string) => {
       setEditingMessage(null);
+
+      // Fail-closed E2EE pada edit DM
+      let payloadContent = newContent;
+      if (isDirect) {
+        if (!roomAESKeyRef.current) {
+          showAlert(
+            'Kunci Enkripsi Belum Siap',
+            'Tidak dapat mengedit pesan sebelum kunci enkripsi end-to-end siap.'
+          );
+          return;
+        }
+        try {
+          payloadContent = encryptText(roomAESKeyRef.current, newContent);
+        } catch (err) {
+          console.error('[ChatScreen] Edit encryption failed:', err);
+          showAlert('Gagal Mengenkripsi', 'Edit dibatalkan demi keamanan end-to-end.');
+          return;
+        }
+      }
+
+      // Simpan snapshot sebelumnya agar bisa di-rollback bila server menolak edit
+      const previousMsg = getRoomMessages(roomId).find((m) => m.id === messageId);
 
       // Optimistic update
       setMessages((prev) =>
@@ -1709,20 +1918,30 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       );
 
       try {
-        let payloadContent = newContent;
-        if (roomAESKeyRef.current && isDirect) {
-          payloadContent = encryptText(roomAESKeyRef.current, newContent);
-        }
         await messagesApi.editMessage(messageId, payloadContent, roomId);
       } catch (err: any) {
         console.error('[ChatScreen] Edit message failed:', err);
+        if (previousMsg) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === messageId
+                ? {
+                    ...m,
+                    content: previousMsg.content,
+                    is_edited: previousMsg.is_edited,
+                    edited_at: previousMsg.edited_at,
+                  }
+                : m
+            )
+          );
+        }
         showAlert(
           'Gagal Mengedit Pesan',
           err?.message || 'Batas waktu edit (15 menit) telah lewat atau server bermasalah.'
         );
       }
     },
-    [roomId, isDirect]
+    [roomId, isDirect, getRoomMessages, setMessages]
   );
 
   // 9. Milestone 8.3: Forward Message Handlers
@@ -2157,7 +2376,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                 avatarUrl={avatarUrl}
                 size={38}
                 isGroup={isGroup}
-                isOnline={isDirect}
+                isOnline={isDirect && isPeerOnline}
               />
             </View>
 
@@ -2171,7 +2390,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                 )}
               </View>
               <View style={styles.headerStatusRow}>
-                {isDirect && <View style={styles.onlineDot} />}
+                {isDirect && isPeerOnline && <View style={styles.onlineDot} />}
 
                 {/* "Sedang mengetik" menggantikan subjudul selama ada yang mengetik (state-nya di komponen anak) */}
                 <ChatHeaderStatus roomId={roomId} isDirect={isDirect}>
@@ -2185,9 +2404,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                     </IconText>
                   ) : (
                     <IconText style={styles.headerSubtitle} numberOfLines={1}>
-                      {isDirect
-                        ? (roomAESKey ? '🔒 Terenkripsi E2EE' : 'Online')
-                        : `${memberCount > 0 ? `${memberCount} anggota` : 'Grup'}`}
+                      {headerSubtitleText}
                     </IconText>
                   )}
                 </ChatHeaderStatus>

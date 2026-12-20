@@ -59,12 +59,13 @@ import { showAlert } from './src/services/dialog';
 // Enable native screens for fluid 60fps stack transitions
 enableScreens(true);
 
-// Daftarkan global WebRTC LiveKit sekali saat startup (aman no-op jika modul native tidak tersedia).
+// Daftarkan global WebRTC LiveKit sekali saat startup dengan autoConfigureAudioSession=false
+// agar routing earpiece panggilan suara 1-on-1 (callAudioManager) tidak dibajak secara global di iOS.
 try {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { registerGlobals } = require('@livekit/react-native') as typeof import('@livekit/react-native');
   if (typeof registerGlobals === 'function') {
-    registerGlobals();
+    registerGlobals({ autoConfigureAudioSession: false });
   }
 } catch {
   // No-op di lingkungan tanpa native WebRTC (mis. Expo Go / unit test)
