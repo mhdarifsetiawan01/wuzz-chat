@@ -66,6 +66,10 @@ type Config struct {
 	PlayServiceAccountFile string
 	// PlayServiceAccountJSON: isi JSON service account satu baris (alternatif berkas; kontainer produksi tidak me-mount berkas).
 	PlayServiceAccountJSON string
+	// PlayTestPurchaseAllowlist adalah daftar putih username (atau user_id; "*" untuk staging) yang diizinkan menerima
+	// kredit dari pembelian uji Google Play (testPurchaseContext != nil; env PLAY_TEST_PURCHASE_ALLOWLIST, CSV, case-insensitive).
+	// Bawaan kosong (fail-closed): semua pembelian uji ditolak di produksi sebagai jaring pengaman lapis kedua selain Play Console.
+	PlayTestPurchaseAllowlist []string
 	// MemoryQuotaEnabled menyalakan kuota ringkasan AI per paket (env MEMORY_QUOTA_ENABLED=true). Default mati.
 	MemoryQuotaEnabled      bool
 	// GameEnabled menyalakan game harian Wuzz Grid (env GAME_ENABLED=true). Default mati: endpoint /api/game/* menolak.
@@ -208,6 +212,16 @@ func Load() (*Config, error) {
 		if name = strings.ToLower(strings.TrimSpace(name)); name != "" {
 			cfg.GoogleLinkFreezeExempt = append(cfg.GoogleLinkFreezeExempt, name)
 		}
+	}
+
+	seenPlayTest := map[string]bool{}
+	for _, raw := range strings.Split(os.Getenv("PLAY_TEST_PURCHASE_ALLOWLIST"), ",") {
+		name := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(raw), "@"))
+		if name == "" || seenPlayTest[name] {
+			continue
+		}
+		seenPlayTest[name] = true
+		cfg.PlayTestPurchaseAllowlist = append(cfg.PlayTestPurchaseAllowlist, name)
 	}
 
 	if raw := strings.TrimSpace(os.Getenv("GOOGLE_LINK_DEADLINE")); raw != "" {

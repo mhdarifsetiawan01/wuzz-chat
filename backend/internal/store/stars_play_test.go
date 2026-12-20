@@ -216,3 +216,183 @@ func TestStarsPlay_ConcurrentSameToken(t *testing.T) {
 		t.Fatalf("saldo %d, want 100", b)
 	}
 }
+
+func TestStarsPlay_ConcurrentVoidVsSpend(t *testing.T) {
+	f, tok := setupStars(t, "st_play_void_spend.db")
+	ctx := t.Context()
+
+	// Pembeli punya tepat 100 Star dari pembelian Play, lalu void berjalan bersamaan dengan PurchaseAccess (100 Star).
+	// Urutan kunci deterministik (star_escrows -> star_wallets FOR UPDATE) menjamin VoidPlayPurchaseDetailed tidak pernah
+	// gagal ErrInsufficientStars, dan invarian akuntansi (balance - debt) tetap konsisten 100%.
+	if _, err := f.stars.CreditPlayPurchase(ctx, playCredit(f.guest, "h-race", 100)); err != nil {
+		t.Fatal(err)
+	}
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	var voidErr, spendErr error
+	var voidRes store.VoidPlayResult
+	var spendRes *store.PurchaseResult
+
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		<-start
+		voidRes, voidErr = f.stars.VoidPlayPurchaseDetailed(ctx, "h-race", 7)
+	}()
+	go func() {
+		defer wg.Done()
+		<-start
+		spendRes, spendErr = f.stars.PurchaseAccess(ctx, tok, f.guest, 100, "idem-race-1")
+	}()
+	close(start)
+	wg.Wait()
+
+	isBusy := func(err error) bool {
+		return err != nil && f.ms.DriverName() == "sqlite" && strings.Contains(err.Error(), "SQLITE_BUSY")
+	}
+
+	if voidErr != nil && !isBusy(voidErr) {
+		t.Fatalf("VoidPlayPurchaseDetailed tidak boleh gagal ErrInsufficientStars/lainnya: %v", voidErr)
+	}
+	if errors.Is(voidErr, store.ErrInsufficientStars) {
+		t.Fatalf("race READ COMMITTED: VoidPlayPurchaseDetailed gagal ErrInsufficientStars")
+	}
+	if isBusy(voidErr) {
+		// Pada SQLite, salah satu bisa SQLITE_BUSY; ulangi void untuk verifikasi akhir.
+		var err error
+		voidRes, err = f.stars.VoidPlayPurchaseDetailed(ctx, "h-race", 7)
+		if err != nil {
+			t.Fatalf("retry void gagal: %v", err)
+		}
+	}
+	if !voidRes.Voided {
+		t.Fatalf("pembelian seharusnya berhasil di-void")
+	}
+
+	bal := f.assertInvariant(t, f.guest)
+	debt, err := f.stars.Debt(ctx, f.guest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spendErr == nil && spendRes != nil && spendRes.StarsPaid == 100 {
+		// Spend menang duluan -> saldo 0, utang 100, earning kreator menjadi disputed.
+		if bal != 0 || debt != 100 {
+			t.Fatalf("setelah spend lalu void: bal=%d debt=%d, want 0/100", bal, debt)
+		}
+	} else {
+		// Void menang duluan -> saldo 0, utang 0, spend gagal (insufficient_stars atau busy).
+		if bal != 0 || debt != 0 {
+			t.Fatalf("setelah void menang duluan: bal=%d debt=%d, want 0/0 (spendErr=%v)", bal, debt, spendErr)
+		}
+	}
+}
+
+func TestStarsPlay_ConcurrentDebtRepayment(t *testing.T) {
+	f, tok := setupStars(t, "st_play_debt_race.db")
+	ctx := t.Context()
+
+	// Buat utang tepat 100 Star (beli 100 -> belanjakan 100 -> void).
+	if _, err := f.stars.CreditPlayPurchase(ctx, playCredit(f.guest, "h-init", 100)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.stars.PurchaseAccess(ctx, tok, f.guest, 100, "idem-debt-init"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.stars.VoidPlayPurchase(ctx, "h-init", 7); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := f.stars.Debt(ctx, f.guest); d != 100 {
+		t.Fatalf("utang awal = %d, want 100", d)
+	}
+
+	// Dua kredit pembelian Play berbeda (masing-masing 100 Star) masuk bersamaan.
+	// Utang 100 hanya boleh dipotong tepat sekali (saldo akhir = 200 - 100 = 100, utang = 0).
+	hashes := []string{"h-repay-1", "h-repay-2"}
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	errs := make([]error, len(hashes))
+	for i, h := range hashes {
+		wg.Add(1)
+		go func(idx int, hash string) {
+			defer wg.Done()
+			<-start
+			_, errs[idx] = f.stars.CreditPlayPurchase(ctx, playCredit(f.guest, hash, 100))
+		}(i, h)
+	}
+	close(start)
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil && f.ms.DriverName() == "sqlite" && strings.Contains(err.Error(), "SQLITE_BUSY") {
+			// Pada SQLite, ulangi transaksi yang kena busy lock.
+			if _, rerr := f.stars.CreditPlayPurchase(ctx, playCredit(f.guest, hashes[i], 100)); rerr != nil {
+				t.Fatalf("retry kredit %s gagal: %v", hashes[i], rerr)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("kredit paralel %s gagal: %v", hashes[i], err)
+		}
+	}
+
+	bal := f.assertInvariant(t, f.guest)
+	debt, err := f.stars.Debt(ctx, f.guest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bal != 100 || debt != 0 {
+		t.Fatalf("hasil pelunasan paralel: balance=%d debt=%d, want 100/0", bal, debt)
+	}
+}
+
+func TestStarsPlay_DebtBlocksEscrowAndInstantPurchase(t *testing.T) {
+	f, tok := setupStars(t, "st_play_debt_escrow.db")
+	ctx := t.Context()
+
+	// Buat utang 100 Star: beli 100 -> masuk grup instan -> void.
+	if _, err := f.stars.CreditPlayPurchase(ctx, playCredit(f.guest, "h-esc-init", 100)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.stars.PurchaseAccess(ctx, tok, f.guest, 100, "idem-esc-init"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.stars.VoidPlayPurchase(ctx, "h-esc-init", 7); err != nil {
+		t.Fatal(err)
+	}
+
+	// Buat grup berbayar ber-escrow (require_approval=true) lalu beri saldo uji 200 ke f.guest.
+	gEsc, err := f.gs.CreateGroup("Grup Escrow Utang", "", "", f.creator, "", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.stars.SetGroupPaid(ctx, "default", f.creator, gEsc.ID, 50, true); err != nil {
+		t.Fatal(err)
+	}
+	permStore := store.NewGroupPermissionStore(f.ms.DB(), f.ms.DriverName())
+	reqApp := true
+	if _, err := permStore.Update(ctx, gEsc.ID, f.creator, store.GroupPermissionsPatch{RequireApproval: &reqApp}); err != nil {
+		t.Fatal(err)
+	}
+	linkEsc, err := f.inv.CreateOrReset(ctx, gEsc.ID, f.creator, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Saat saldo 0 DAN berutang, tetap mengembalikan ErrStarsDebt (bukan ErrInsufficientStars).
+	if _, err := f.stars.PurchaseAccess(ctx, linkEsc.Token, f.guest, 50, "idem-debt-zero-bal"); !errors.Is(err, store.ErrStarsDebt) {
+		t.Fatalf("escrow saldo 0 saat berutang: got %v, want ErrStarsDebt", err)
+	}
+	f.grant(t, f.guest, 200, "grant-debtor-200")
+
+	// Pembelian escrow wajib ditolak ErrStarsDebt, tanpa escrow aktif & tanpa potongan saldo.
+	if _, err := f.stars.PurchaseAccess(ctx, linkEsc.Token, f.guest, 50, "idem-debt-esc"); !errors.Is(err, store.ErrStarsDebt) {
+		t.Fatalf("escrow saat berutang: got %v, want ErrStarsDebt", err)
+	}
+	if esc, err := f.stars.ActiveEscrowForGroupBuyer(ctx, gEsc.ID, f.guest); err != nil || esc != nil {
+		t.Fatalf("tidak boleh ada escrow aktif: %+v %v", esc, err)
+	}
+	if bal := f.assertInvariant(t, f.guest); bal != 200 {
+		t.Fatalf("saldo tidak boleh terpotong: %d, want 200", bal)
+	}
+}

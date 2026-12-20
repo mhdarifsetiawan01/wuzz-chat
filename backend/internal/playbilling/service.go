@@ -14,10 +14,11 @@ import (
 
 // Galat verifikasi yang dipetakan handler ke kode HTTP.
 var (
-	ErrInvalidToken    = errors.New("token pembelian tidak valid")
-	ErrAccountMismatch = errors.New("pembelian tidak terikat ke akun ini")
-	ErrCancelled       = errors.New("pembelian dibatalkan")
-	ErrProductMismatch = errors.New("produk pembelian tidak cocok")
+	ErrInvalidToken           = errors.New("token pembelian tidak valid")
+	ErrAccountMismatch        = errors.New("pembelian tidak terikat ke akun ini")
+	ErrCancelled              = errors.New("pembelian dibatalkan")
+	ErrProductMismatch        = errors.New("produk pembelian tidak cocok")
+	ErrTestPurchaseNotAllowed = errors.New("pembelian uji Google Play tidak diizinkan untuk akun ini")
 )
 
 const (
@@ -51,10 +52,13 @@ type detailedVoidStore interface {
 
 // Service memverifikasi pembelian Star ke Google Play, mengkreditkan, dan menyapu konsumsi/voided.
 type Service struct {
-	api        API
-	store      Store
-	now        func() time.Time
-	onVoidKick func(groupID, userID string)
+	api           API
+	store         Store
+	now           func() time.Time
+	onVoidKick    func(groupID, userID string)
+	testAllowlist map[string]bool
+	testAllowAll  bool
+	lookupUser    func(ctx context.Context, userID string) (string, error)
 }
 
 func NewService(api API, st Store) *Service {
@@ -66,6 +70,49 @@ func (s *Service) SetClock(now func() time.Time) { s.now = now }
 
 // SetOnVoidKick mendaftarkan callback saat pembeli dikeluarkan otomatis akibat refund/voided Google Play.
 func (s *Service) SetOnVoidKick(fn func(groupID, userID string)) { s.onVoidKick = fn }
+
+// SetTestPurchaseAllowlist mengatur daftar putih username (atau userID, tidak peka huruf besar/kecil; "*" = semua
+// untuk staging) yang diizinkan menerima kredit pembelian uji Google Play (p.IsTest == true).
+// Bawaan kosong (fail-closed): semua pembelian uji ditolak.
+func (s *Service) SetTestPurchaseAllowlist(entries []string, lookupUser func(ctx context.Context, userID string) (string, error)) {
+	allow := make(map[string]bool, len(entries))
+	allowAll := false
+	for _, raw := range entries {
+		v := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(raw), "@"))
+		if v == "" {
+			continue
+		}
+		if v == "*" {
+			allowAll = true
+			continue
+		}
+		allow[v] = true
+	}
+	s.testAllowlist = allow
+	s.testAllowAll = allowAll
+	s.lookupUser = lookupUser
+}
+
+func (s *Service) isTestPurchaseAllowed(ctx context.Context, userID string) bool {
+	if s.testAllowAll {
+		return true
+	}
+	if len(s.testAllowlist) == 0 {
+		return false
+	}
+	if s.testAllowlist[strings.ToLower(strings.TrimSpace(userID))] {
+		return true
+	}
+	if s.lookupUser == nil {
+		return false
+	}
+	username, err := s.lookupUser(ctx, userID)
+	if err != nil {
+		return false
+	}
+	username = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(username), "@"))
+	return username != "" && s.testAllowlist[username]
+}
 
 // AccountHash adalah nilai obfuscatedAccountId yang wajib dipasang aplikasi saat membeli: SHA-256 heksadesimal dari ID
 // pengguna Wuzz (64 karakter, batas Google). Tidak membocorkan ID asli ke Google.
@@ -160,7 +207,7 @@ func (s *Service) VerifyAndCredit(ctx context.Context, userID, productID, token 
 			break
 		}
 	}
-	if item == nil || len(p.LineItems) != 1 {
+	if item == nil || len(p.LineItems) != 1 || item.Quantity < 1 || item.Quantity > 100 {
 		return nil, ErrProductMismatch
 	}
 	switch p.State {
@@ -175,6 +222,9 @@ func (s *Service) VerifyAndCredit(ctx context.Context, userID, productID, token 
 	}
 	if p.ObfuscatedAccountID == "" || p.ObfuscatedAccountID != AccountHash(userID) {
 		return nil, ErrAccountMismatch
+	}
+	if p.IsTest && !s.isTestPurchaseAllowed(ctx, userID) {
+		return nil, ErrTestPurchaseNotAllowed
 	}
 	res, err := s.store.CreditPlayPurchase(ctx, store.PlayCreditInput{
 		UserID: userID, TokenHash: hash, PurchaseToken: token, OrderID: p.OrderID, ProductID: productID,
@@ -217,8 +267,9 @@ func (s *Service) consume(ctx context.Context, productID, token, hash string) bo
 
 // SweepResult merangkum satu putaran sapuan.
 type SweepResult struct {
-	Consumed int
-	Voided   int
+	Consumed  int
+	Voided    int
+	Truncated bool // true bila daftar voided melebihi maxVoidedPages (kursor tidak dimajukan)
 }
 
 // Sweep mencoba ulang konsumsi yang tertunda lalu membalik pembelian yang dibatalkan Google sejak putaran terakhir.
@@ -277,7 +328,15 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 		if next == "" {
 			break
 		}
+		if page == maxVoidedPages-1 {
+			r.Truncated = true
+			break
+		}
 		pageToken = next
+	}
+	if r.Truncated {
+		log.Printf("⚠️ [PlayBilling] sapuan voided mencapai batas %d halaman; kursor tidak dimajukan agar sisa halaman tidak terlewat", maxVoidedPages)
+		return r, nil
 	}
 	return r, s.store.SetPlayVoidedCursor(ctx, end.Add(-voidedOverlap))
 }

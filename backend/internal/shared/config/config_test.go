@@ -214,6 +214,29 @@ func TestConfig_GoogleLinkFreezeExemptParsing(t *testing.T) {
 	}
 }
 
+func TestConfig_PlayTestPurchaseAllowlistParsing(t *testing.T) {
+	t.Setenv("PLAY_TEST_PURCHASE_ALLOWLIST", " @MhdArifSetiawan , ,Vanyzter ,mhdarifsetiawan")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	want := []string{"mhdarifsetiawan", "vanyzter"}
+	if len(cfg.PlayTestPurchaseAllowlist) != len(want) {
+		t.Fatalf("allowlist: want %v, got %v", want, cfg.PlayTestPurchaseAllowlist)
+	}
+	for i := range want {
+		if cfg.PlayTestPurchaseAllowlist[i] != want[i] {
+			t.Fatalf("allowlist: want %v, got %v", want, cfg.PlayTestPurchaseAllowlist)
+		}
+	}
+
+	t.Setenv("PLAY_TEST_PURCHASE_ALLOWLIST", "")
+	cfg, _ = Load()
+	if len(cfg.PlayTestPurchaseAllowlist) != 0 {
+		t.Fatalf("env kosong harus fail-closed (kosong), got %v", cfg.PlayTestPurchaseAllowlist)
+	}
+}
+
 func TestConfig_MemoryWorkerEnabledSwitch(t *testing.T) {
 	cases := map[string]bool{
 		"": false, "true": false, "TRUE": false, "1": false, "yes": false, "garbage": false, // aktif secara default

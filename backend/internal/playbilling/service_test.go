@@ -13,12 +13,13 @@ import (
 
 // fakeAPI meniru Google Play Developer API.
 type fakeAPI struct {
-	mu          sync.Mutex
-	purchases   map[string]*ProductPurchase
-	consumeErr  error
-	consumed    []string
-	voided      []VoidedPurchase
-	voidedCalls []time.Time
+	mu           sync.Mutex
+	purchases    map[string]*ProductPurchase
+	consumeErr   error
+	consumed     []string
+	voided       []VoidedPurchase
+	voidedCalls  []time.Time
+	listVoidedFn func(start, end time.Time, pageToken string) ([]VoidedPurchase, string, error)
 }
 
 func (f *fakeAPI) GetProductPurchase(_ context.Context, token string) (*ProductPurchase, error) {
@@ -48,10 +49,13 @@ func (f *fakeAPI) Consume(_ context.Context, productID, token string) error {
 	return nil
 }
 
-func (f *fakeAPI) ListVoided(_ context.Context, start, _ time.Time, _ string) ([]VoidedPurchase, string, error) {
+func (f *fakeAPI) ListVoided(_ context.Context, start, end time.Time, pageToken string) ([]VoidedPurchase, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.voidedCalls = append(f.voidedCalls, start)
+	if f.listVoidedFn != nil {
+		return f.listVoidedFn(start, end, pageToken)
+	}
 	return f.voided, "", nil
 }
 
@@ -202,5 +206,132 @@ func TestService_ConsumeRetryAndVoidedSweep(t *testing.T) {
 	// Token yang sudah dibalik tidak bisa dikreditkan lagi.
 	if _, err := svc.VerifyAndCredit(ctx, u, "star_500", "t1"); !errors.Is(err, ErrCancelled) {
 		t.Fatalf("token voided dikirim ulang: %v", err)
+	}
+}
+
+func TestService_TestPurchaseAllowlist(t *testing.T) {
+	svc, api, st := newTestService(t)
+	ctx := t.Context()
+	uAllowed := "usr-tester-1"
+	uOther := "usr-other-2"
+
+	addTestPurchase := func(tok, uid string) {
+		api.add(tok, "star_500", AccountHash(uid), StatePurchased)
+		api.mu.Lock()
+		api.purchases[tok].IsTest = true
+		api.mu.Unlock()
+	}
+
+	// 1. Bawaan (fail-closed): allowlist kosong menolak semua pembelian uji, tanpa kredit & tanpa konsumsi.
+	addTestPurchase("tok-test-default", uAllowed)
+	if _, err := svc.VerifyAndCredit(ctx, uAllowed, "star_500", "tok-test-default"); !errors.Is(err, ErrTestPurchaseNotAllowed) {
+		t.Fatalf("default harus menolak test purchase, got: %v", err)
+	}
+	if len(api.consumed) != 0 {
+		t.Fatalf("pembelian uji yang ditolak tidak boleh dikonsumsi, got %d", len(api.consumed))
+	}
+	if p, _ := st.PlayPurchaseByHash(ctx, TokenHash("tok-test-default")); p != nil {
+		t.Fatalf("pembelian uji yang ditolak tidak boleh dicatat: %+v", p)
+	}
+
+	// 2. Pembelian uang nyata (IsTest=false) tetap berjalan normal walau allowlist kosong.
+	api.add("tok-real-1", "star_50", AccountHash(uOther), StatePurchased)
+	if res, err := svc.VerifyAndCredit(ctx, uOther, "star_50", "tok-real-1"); err != nil || res.StarsAdded != 50 {
+		t.Fatalf("pembelian nyata harus tetap lolos: %+v %v", res, err)
+	}
+
+	// 3. Allowlist username: hanya akun terdaftar yang diizinkan (case-insensitive & strip @).
+	usernames := map[string]string{
+		uAllowed: "MhdArifSetiawan",
+		uOther:   "orang_biasa",
+	}
+	lookup := func(_ context.Context, uid string) (string, error) {
+		if name, ok := usernames[uid]; ok {
+			return name, nil
+		}
+		return "", errors.New("not found")
+	}
+	svc.SetTestPurchaseAllowlist([]string{"@mhdarifsetiawan"}, lookup)
+
+	// Akun lain dengan kartu uji tetap ditolak.
+	addTestPurchase("tok-test-other", uOther)
+	if _, err := svc.VerifyAndCredit(ctx, uOther, "star_500", "tok-test-other"); !errors.Is(err, ErrTestPurchaseNotAllowed) {
+		t.Fatalf("akun di luar allowlist harus ditolak, got: %v", err)
+	}
+
+	// Akun dalam allowlist berhasil dikreditkan & dikonsumsi.
+	res, err := svc.VerifyAndCredit(ctx, uAllowed, "star_500", "tok-test-default")
+	if err != nil || res.State != ResultCredited || res.StarsAdded != 500 || res.Balance != 500 {
+		t.Fatalf("akun dalam allowlist harus berhasil: %+v %v", res, err)
+	}
+	if p, _ := st.PlayPurchaseByHash(ctx, TokenHash("tok-test-default")); p == nil || !p.IsTest || !p.Consumed {
+		t.Fatalf("baris test purchase tidak sesuai: %+v", p)
+	}
+
+	// 4. Galat lookup gagal tertutup (fail-closed).
+	svc.SetTestPurchaseAllowlist([]string{"mhdarifsetiawan"}, func(context.Context, string) (string, error) {
+		return "", errors.New("db error")
+	})
+	addTestPurchase("tok-test-err", uAllowed)
+	if _, err := svc.VerifyAndCredit(ctx, uAllowed, "star_500", "tok-test-err"); !errors.Is(err, ErrTestPurchaseNotAllowed) {
+		t.Fatalf("lookup gagal harus fail-closed, got: %v", err)
+	}
+
+	// 5. Wildcard "*" mengizinkan semua (khusus staging).
+	svc.SetTestPurchaseAllowlist([]string{"*"}, nil)
+	if res, err := svc.VerifyAndCredit(ctx, uOther, "star_500", "tok-test-other"); err != nil || res.StarsAdded != 500 {
+		t.Fatalf("wildcard harus mengizinkan: %+v %v", res, err)
+	}
+}
+
+func TestService_SweepDoesNotAdvanceCursorWhenTruncated(t *testing.T) {
+	svc, api, st := newTestService(t)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	svc.SetClock(func() time.Time { return now })
+
+	prevCursor := now.Add(-2 * time.Hour)
+	if err := st.SetPlayVoidedCursor(ctx, prevCursor); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulasikan lebih dari maxVoidedPages halaman (selalu mengembalikan nextPageToken non-kosong).
+	pagesFetched := 0
+	api.listVoidedFn = func(_, _ time.Time, _ string) ([]VoidedPurchase, string, error) {
+		pagesFetched++
+		return nil, "next-page-token", nil
+	}
+
+	r, err := svc.Sweep(ctx)
+	if err != nil {
+		t.Fatalf("Sweep gagal: %v", err)
+	}
+	if pagesFetched != maxVoidedPages {
+		t.Fatalf("pagesFetched = %d, want %d", pagesFetched, maxVoidedPages)
+	}
+	if !r.Truncated {
+		t.Fatalf("SweepResult.Truncated = false, want true")
+	}
+	// Kursor TIDAK boleh maju ke end - overlap ketika halaman terpotong.
+	gotCursor, err := st.PlayVoidedCursor(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !gotCursor.Equal(prevCursor) {
+		t.Fatalf("kursor tidak boleh dimajukan saat terpotong: got %v, want %v", gotCursor, prevCursor)
+	}
+}
+
+func TestService_RejectsExcessiveQuantity(t *testing.T) {
+	svc, api, _ := newTestService(t)
+	ctx := t.Context()
+	u := "user-qty"
+	api.add("tok-big-qty", "star_500", AccountHash(u), StatePurchased)
+	api.mu.Lock()
+	api.purchases["tok-big-qty"].LineItems[0].Quantity = 101
+	api.mu.Unlock()
+
+	if _, err := svc.VerifyAndCredit(ctx, u, "star_500", "tok-big-qty"); !errors.Is(err, ErrProductMismatch) {
+		t.Fatalf("quantity > 100 harus ditolak ErrProductMismatch, got: %v", err)
 	}
 }

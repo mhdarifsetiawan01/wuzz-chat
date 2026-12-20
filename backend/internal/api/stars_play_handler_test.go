@@ -124,3 +124,40 @@ func TestStarsPlayHTTP_PackagesAndPurchase(t *testing.T) {
 		t.Fatalf("debtors: %d %s", rr.Code, rr.Body.String())
 	}
 }
+
+func TestStarsPlayHTTP_TestPurchaseAllowlist(t *testing.T) {
+	x, _, u, _ := setupStarsHTTP(t, true, true, false)
+	guest := u["tamu_sh"]
+	stub := &playAPIStub{purchases: map[string]*playbilling.ProductPurchase{
+		"tok-test": {
+			State: playbilling.StatePurchased, OrderID: "GPA.TEST.1",
+			ObfuscatedAccountID: playbilling.AccountHash(guest.UserID),
+			IsTest:              true,
+			LineItems:           []playbilling.LineItem{{ProductID: "star_100", Quantity: 1}},
+		},
+	}}
+	svc := playbilling.NewService(stub, x.stars.store)
+	x.stars.SetPlayBilling(svc)
+
+	// Default (allowlist kosong): 403 test_purchase_disabled.
+	rr := x.do(http.MethodPost, "/api/me/stars/purchases", guest, map[string]string{"product_id": "star_100", "purchase_token": "tok-test"}, nil)
+	var body map[string]any
+	_ = json.Unmarshal(rr.Body.Bytes(), &body)
+	if rr.Code != http.StatusForbidden || body["code"] != "test_purchase_disabled" {
+		t.Fatalf("default test purchase: want 403 test_purchase_disabled, got %d %s", rr.Code, rr.Body.String())
+	}
+
+	// Setelah username dimasukkan ke allowlist: 200 credited.
+	svc.SetTestPurchaseAllowlist([]string{"tamu_sh"}, func(_ context.Context, uid string) (string, error) {
+		if uid == guest.UserID {
+			return "tamu_sh", nil
+		}
+		return "", nil
+	})
+	rr = x.do(http.MethodPost, "/api/me/stars/purchases", guest, map[string]string{"product_id": "star_100", "purchase_token": "tok-test"}, nil)
+	body = nil
+	_ = json.Unmarshal(rr.Body.Bytes(), &body)
+	if rr.Code != http.StatusOK || body["state"] != "credited" || body["balance"].(float64) != 100 {
+		t.Fatalf("allowlisted test purchase: want 200 credited, got %d %s", rr.Code, rr.Body.String())
+	}
+}

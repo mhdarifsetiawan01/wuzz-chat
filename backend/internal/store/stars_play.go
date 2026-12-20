@@ -124,6 +124,55 @@ func (s *StarStore) debt(ctx context.Context, ex starQueryer, userID string) (in
 	return d, err
 }
 
+// ensureNoDebtTx menolak belanja baru di dalam transaksi bila pengguna masih memiliki star_debts > 0.
+// Dipanggil SETELAH applyLedger (yang sudah mengunci baris star_wallets) agar terserialisasi penuh terhadap
+// VoidPlayPurchaseDetailed tanpa membalik urutan kunci deterministik (star_wallets -> star_debts).
+func (s *StarStore) ensureNoDebtTx(ctx context.Context, tx *sql.Tx, userID string) error {
+	debt, err := s.debt(ctx, tx, userID)
+	if err != nil {
+		return err
+	}
+	if debt > 0 {
+		return ErrStarsDebt
+	}
+	return nil
+}
+
+// applySpendNoDebtTx memotong saldo via applyLedger lalu memastikan star_debts == 0 dalam satu transaksi
+// (1 round-trip star_debts pada jalur normal, menghemat ~171ms RTT Supabase dibanding cek ganda).
+// Bila saldo tidak cukup tetapi pengguna memang berutang, tetap mengembalikan ErrStarsDebt.
+func (s *StarStore) applySpendNoDebtTx(ctx context.Context, tx *sql.Tx, e ledgerInsert, now time.Time) (string, error) {
+	ledgerID, err := s.applyLedger(ctx, tx, e, now)
+	if err != nil {
+		if errors.Is(err, ErrInsufficientStars) {
+			if derr := s.ensureNoDebtTx(ctx, tx, e.userID); derr != nil {
+				return "", derr
+			}
+		}
+		return "", err
+	}
+	if err := s.ensureNoDebtTx(ctx, tx, e.userID); err != nil {
+		return "", err
+	}
+	return ledgerID, nil
+}
+
+// lockWalletForUpdate memastikan baris dompet tersedia lalu menguncinya (FOR UPDATE di Postgres) agar
+// pembacaan saldo + pemotongan berikutnya bersifat serial terhadap transaksi belanja/kredit bersamaan.
+func (s *StarStore) lockWalletForUpdate(ctx context.Context, tx *sql.Tx, tenantID, userID string, now time.Time) (int, error) {
+	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO star_wallets (tenant_id, user_id, balance, updated_at) VALUES (?, ?, 0, ?)
+		ON CONFLICT (tenant_id, user_id) DO NOTHING`), tenantID, userID, now); err != nil {
+		return 0, err
+	}
+	lockClause := ""
+	if s.driverName == "postgres" {
+		lockClause = " FOR UPDATE"
+	}
+	var b int
+	err := tx.QueryRowContext(ctx, s.q(`SELECT balance FROM star_wallets WHERE tenant_id = ? AND user_id = ?`+lockClause), tenantID, userID).Scan(&b)
+	return b, err
+}
+
 // Debt mengembalikan utang Star pengguna (0 bila tidak ada).
 func (s *StarStore) Debt(ctx context.Context, userID string) (int, error) {
 	return s.debt(ctx, s.db, userID)
@@ -181,23 +230,10 @@ func (s *StarStore) CreditPlayPurchase(ctx context.Context, in PlayCreditInput) 
 	if _, err := tx.ExecContext(ctx, s.q(`UPDATE play_purchases SET ledger_id = ? WHERE token_hash = ?`), ledgerID, in.TokenHash); err != nil {
 		return nil, err
 	}
-	// Utang dari pembalikan sebelumnya dilunasi lebih dulu dari kredit ini.
-	debt, err := s.debt(ctx, tx, in.UserID)
+	// Utang dari pembalikan sebelumnya dilunasi lebih dulu dari kredit ini (dengan lock baris star_debts FOR UPDATE).
+	debt, err := s.repayDebtWithActorTx(ctx, tx, in.UserID, in.Stars, "debt_repay:"+in.TokenHash, in.TokenHash, in.UserID, now)
 	if err != nil {
 		return nil, err
-	}
-	if debt > 0 {
-		pay := min(debt, in.Stars)
-		if _, err := s.applyLedger(ctx, tx, ledgerInsert{tenantID: starTenantDefault, userID: in.UserID, kind: StarKindDebtRepay,
-			idemKey: "debt_repay:" + in.TokenHash, refID: in.TokenHash, reason: "pelunasan Star dari pembelian yang dibatalkan",
-			createdBy: in.UserID, delta: -pay}, now); err != nil {
-			return nil, err
-		}
-		if _, err := tx.ExecContext(ctx, s.q(`UPDATE star_debts SET amount = amount - ?, updated_at = ? WHERE tenant_id = ? AND user_id = ?`),
-			pay, now, starTenantDefault, in.UserID); err != nil {
-			return nil, err
-		}
-		debt -= pay
 	}
 	b, err := s.balance(ctx, tx, starTenantDefault, in.UserID)
 	if err != nil {
@@ -261,10 +297,11 @@ type VoidKickInfo struct {
 
 // VoidPlayResult merangkum dampak 4-lapis dari pembalikan pembelian Google Play (voided).
 type VoidPlayResult struct {
-	Voided           bool
-	CancelledEscrows int
-	DisputedEarnings int
-	Kicked           []VoidKickInfo
+	Voided             bool
+	CancelledEscrows   int
+	DisputedEarnings   int
+	RevokedLiveTickets int
+	Kicked             []VoidKickInfo
 }
 
 // DisputedEarning adalah baris creator_earnings berstatus disputed untuk panel moderasi /admin/stars.
@@ -326,7 +363,41 @@ func (s *StarStore) VoidPlayPurchaseDetailed(ctx context.Context, tokenHash stri
 	}
 
 	out := VoidPlayResult{Voided: true}
-	bal, err := s.balance(ctx, tx, starTenantDefault, p.UserID)
+	lockClause := ""
+	if s.driverName == "postgres" {
+		lockClause = " FOR UPDATE"
+	}
+
+	// Urutan kunci deterministik anti-deadlock: play_purchases -> star_escrows -> star_wallets -> star_debts -> creator_earnings -> conversation_join_requests -> conversation_members.
+	// Kunci kandidat escrow 'held' lebih dulu SEBELUM mengunci star_wallets agar tidak terjadi AB-BA deadlock
+	// dengan Respond/Cancel/ExpireEscrow yang mengunci star_escrows -> star_wallets.
+	type heldRow struct {
+		id, groupID, joinReqID, itemType, itemID string
+		stars                                    int
+	}
+	rows, qerr := tx.QueryContext(ctx, s.q(`SELECT id, group_id, join_request_id, stars, COALESCE(item_type, 'group_access'), COALESCE(item_id, '')
+		FROM star_escrows WHERE tenant_id = ? AND buyer_id = ? AND status = ? ORDER BY created_at DESC, id ASC`+lockClause),
+		starTenantDefault, p.UserID, EscrowStatusHeld)
+	if qerr != nil {
+		return VoidPlayResult{}, qerr
+	}
+	var heldList []heldRow
+	for rows.Next() {
+		var r heldRow
+		if serr := rows.Scan(&r.id, &r.groupID, &r.joinReqID, &r.stars, &r.itemType, &r.itemID); serr != nil {
+			rows.Close()
+			return VoidPlayResult{}, serr
+		}
+		heldList = append(heldList, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return VoidPlayResult{}, err
+	}
+
+	// Kunci baris star_wallets (FOR UPDATE di Postgres) agar pembacaan bal dan pemotongan reversal bersifat serial
+	// terhadap belanja bersamaan dan tidak pernah gagal ErrInsufficientStars di bawah READ COMMITTED.
+	bal, err := s.lockWalletForUpdate(ctx, tx, starTenantDefault, p.UserID, now)
 	if err != nil {
 		return VoidPlayResult{}, err
 	}
@@ -335,29 +406,6 @@ func (s *StarStore) VoidPlayPurchaseDetailed(ctx context.Context, tokenHash stri
 
 	// Lapis 1: bila saldo tidak cukup, batalkan escrow 'held' milik pembeli (LIFO) agar Star-nya langsung ditarik balik.
 	if remaining > take {
-		type heldRow struct {
-			id, groupID, joinReqID, itemType, itemID string
-			stars                                    int
-		}
-		rows, qerr := tx.QueryContext(ctx, s.q(`SELECT id, group_id, join_request_id, stars, COALESCE(item_type, 'group_access'), COALESCE(item_id, '')
-			FROM star_escrows WHERE tenant_id = ? AND buyer_id = ? AND status = ? ORDER BY created_at DESC`),
-			starTenantDefault, p.UserID, EscrowStatusHeld)
-		if qerr != nil {
-			return VoidPlayResult{}, qerr
-		}
-		var heldList []heldRow
-		for rows.Next() {
-			var r heldRow
-			if serr := rows.Scan(&r.id, &r.groupID, &r.joinReqID, &r.stars, &r.itemType, &r.itemID); serr != nil {
-				rows.Close()
-				return VoidPlayResult{}, serr
-			}
-			heldList = append(heldList, r)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return VoidPlayResult{}, err
-		}
 		for _, hr := range heldList {
 			if remaining <= take {
 				break
@@ -412,21 +460,21 @@ func (s *StarStore) VoidPlayPurchaseDetailed(ctx context.Context, tokenHash stri
 		}
 
 		// Lapis 3 & 4: tandai creator_earnings 'pending' terbaru milik pembeli sebagai 'disputed' (LIFO hingga menutup short),
-		// dan keluarkan otomatis dari grup berbayar terkait bila auto_kick_on_void=true.
+		// cabut tiket Live terkait, dan keluarkan otomatis dari grup berbayar terkait bila auto_kick_on_void=true.
 		type earnRow struct {
-			id, groupID, itemType string
-			stars                 int
+			id, groupID, itemType, itemID string
+			stars                         int
 		}
-		erows, qerr := tx.QueryContext(ctx, s.q(`SELECT id, group_id, COALESCE(item_type, 'group_access'), stars
+		erows, qerr := tx.QueryContext(ctx, s.q(`SELECT id, group_id, COALESCE(item_type, 'group_access'), COALESCE(item_id, ''), stars
 			FROM creator_earnings WHERE tenant_id = ? AND buyer_id = ? AND status = ?
-			ORDER BY created_at DESC`), starTenantDefault, p.UserID, EarningPending)
+			ORDER BY created_at DESC`+lockClause), starTenantDefault, p.UserID, EarningPending)
 		if qerr != nil {
 			return VoidPlayResult{}, qerr
 		}
 		var earns []earnRow
 		for erows.Next() {
 			var er earnRow
-			if serr := erows.Scan(&er.id, &er.groupID, &er.itemType, &er.stars); serr != nil {
+			if serr := erows.Scan(&er.id, &er.groupID, &er.itemType, &er.itemID, &er.stars); serr != nil {
 				erows.Close()
 				return VoidPlayResult{}, serr
 			}
@@ -450,6 +498,16 @@ func (s *StarStore) VoidPlayPurchaseDetailed(ctx context.Context, tokenHash stri
 			if n, _ := ures.RowsAffected(); n == 1 {
 				out.DisputedEarnings++
 				covered += er.stars
+				if er.itemType == StarItemLiveTicket && er.itemID != "" {
+					tres, terr := tx.ExecContext(ctx, s.q(`DELETE FROM live_session_tickets WHERE live_id = ? AND user_id = ?`),
+						er.itemID, p.UserID)
+					if terr != nil {
+						return VoidPlayResult{}, terr
+					}
+					if tn, _ := tres.RowsAffected(); tn > 0 {
+						out.RevokedLiveTickets += int(tn)
+					}
+				}
 				if st.AutoKickOnVoid && er.itemType == StarItemGroupAccess && er.groupID != "" && !kickedGroups[er.groupID] {
 					kres, kerr := tx.ExecContext(ctx, s.q(`DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ? AND role = 'member'`),
 						er.groupID, p.UserID)

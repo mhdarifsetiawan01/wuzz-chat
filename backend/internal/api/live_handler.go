@@ -88,6 +88,8 @@ func mapLiveError(w http.ResponseWriter, err error) {
 		writeLiveErr(w, http.StatusNotFound, "live_gift_not_found", err.Error())
 	case errors.Is(err, store.ErrLiveGiftInvalid):
 		writeLiveErr(w, http.StatusBadRequest, "live_gift_invalid", err.Error())
+	case errors.Is(err, store.ErrLiveSelfGift):
+		writeLiveErr(w, http.StatusForbidden, "self_gift_forbidden", err.Error())
 	case errors.Is(err, store.ErrLiveStageFull):
 		writeLiveErr(w, http.StatusConflict, "live_stage_full", err.Error())
 	case errors.Is(err, store.ErrLiveStageDisabled):

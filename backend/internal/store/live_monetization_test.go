@@ -382,3 +382,77 @@ func isSQLiteBusyErr(driver string, err error) bool {
 	msg := err.Error()
 	return strings.Contains(msg, "SQLITE_BUSY") || strings.Contains(msg, "database is locked")
 }
+
+func TestLiveMonetization_AntiFraudSelfGiftAndVoidRevokesTicket(t *testing.T) {
+	f := setupLiveMonetize(t, "live_antifraud")
+	ctx := t.Context()
+
+	sess := f.createPaidLive(t, f.adminID, 50)
+
+	// 1. Self-gifting oleh Creator maupun Host wajib ditolak ErrLiveSelfGift.
+	f.grant(t, f.creatorID, 100, "g_af_cr")
+	f.grant(t, f.adminID, 100, "g_af_adm")
+	if _, err := f.live.SendGift(ctx, sess.ID, f.creatorID, "rose", 1, "gf_self_cr"); !errors.Is(err, store.ErrLiveSelfGift) {
+		t.Fatalf("self-gift creator: got %v, want ErrLiveSelfGift", err)
+	}
+	if _, err := f.live.SendGift(ctx, sess.ID, f.adminID, "rose", 1, "gf_self_host"); !errors.Is(err, store.ErrLiveSelfGift) {
+		t.Fatalf("self-gift host: got %v, want ErrLiveSelfGift", err)
+	}
+	if b := f.assertWalletInvariant(t, f.creatorID); b != 100 {
+		t.Fatalf("saldo creator tidak boleh berkurang: %d", b)
+	}
+
+	// 2. Penonton beli 50 Star lewat Play -> beli tiket Live 50 Star -> Play di-void:
+	//    earning menjadi disputed, tiket Live dicabut (HasTicket=false), dan StarsReceived.AmountMinor tidak menghitung disputed.
+	if _, err := f.stars.CreditPlayPurchase(ctx, playCredit(f.viewerID, "h-live-tk", 50)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.live.PurchaseTicket(ctx, sess.ID, f.viewerID, "tk_void_1"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := f.live.HasTicket(ctx, sess.ID, f.viewerID); err != nil || !ok {
+		t.Fatalf("HasTicket sebelum void: %v %v", ok, err)
+	}
+
+	vres, err := f.stars.VoidPlayPurchaseDetailed(ctx, "h-live-tk", 7)
+	if err != nil {
+		t.Fatalf("VoidPlayPurchaseDetailed gagal: %v", err)
+	}
+	if !vres.Voided || vres.DisputedEarnings != 1 || vres.RevokedLiveTickets != 1 {
+		t.Fatalf("hasil void tiket live: %+v, want Voided=true Disputed=1 RevokedTickets=1", vres)
+	}
+	if ok, err := f.live.HasTicket(ctx, sess.ID, f.viewerID); err != nil || ok {
+		t.Fatalf("HasTicket sesudah void harus false: %v %v", ok, err)
+	}
+
+	// 3. StarsReceived tidak boleh memasukkan nominal disputed ke AmountMinor.
+	recv, err := f.stars.StarsReceived(ctx, "default", f.creatorID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recv) != 1 || recv[0].DisputedStars != 50 || recv[0].AmountMinor != 0 || recv[0].AvailableStars != 0 {
+		t.Fatalf("StarsReceived dengan disputed: %+v, want DisputedStars=50 AmountMinor=0", recv)
+	}
+}
+
+func TestLiveMonetization_InputBoundsValidation(t *testing.T) {
+	f := setupLiveMonetize(t, "live_bounds")
+	ctx := t.Context()
+	sess := f.createPaidLive(t, f.adminID, 50)
+	longKey := strings.Repeat("k", 101)
+
+	if _, err := f.live.PurchaseTicket(ctx, sess.ID, f.viewerID, longKey); !errors.Is(err, store.ErrIdempotencyKeyMissing) {
+		t.Fatalf("ticket long idempotency key: got %v, want ErrIdempotencyKeyMissing", err)
+	}
+	if _, err := f.live.SendGift(ctx, sess.ID, f.viewerID, "rose", 1, longKey); !errors.Is(err, store.ErrIdempotencyKeyMissing) {
+		t.Fatalf("gift long idempotency key: got %v, want ErrIdempotencyKeyMissing", err)
+	}
+	if _, err := f.live.PurchasePausedSlot(ctx, f.creatorID, 1, longKey); !errors.Is(err, store.ErrIdempotencyKeyMissing) {
+		t.Fatalf("slot long idempotency key: got %v, want ErrIdempotencyKeyMissing", err)
+	}
+	if _, err := f.live.UpsertGift(ctx, store.LiveGift{
+		Code: "mega", Name: "Mega", IconKey: "star", AnimationTier: store.LiveGiftTierFullscreen, PriceStars: 100_001, IsActive: true,
+	}); !errors.Is(err, store.ErrLiveGiftInvalid) {
+		t.Fatalf("gift price > 100_000: got %v, want ErrLiveGiftInvalid", err)
+	}
+}

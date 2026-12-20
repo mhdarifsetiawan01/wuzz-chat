@@ -12,6 +12,7 @@ import (
 	"github.com/bms-del112/wuzz-chat/internal/auth"
 	"github.com/bms-del112/wuzz-chat/internal/group"
 	groupinfra "github.com/bms-del112/wuzz-chat/internal/group/infra"
+	"github.com/bms-del112/wuzz-chat/internal/playbilling"
 	"github.com/bms-del112/wuzz-chat/internal/store"
 )
 
@@ -179,5 +180,64 @@ func TestStarsHTTP_TestGrantsSwitch(t *testing.T) {
 	}
 	if rr := x.do(http.MethodGet, "/api/admin/stars/settings", u["staf_sh"], nil, nil); !strings.Contains(rr.Body.String(), `"test_grants":false`) {
 		t.Fatalf("flags: %s", rr.Body.String())
+	}
+}
+
+func TestStarsHTTP_GetGroupPaidBlocksNonAdminIDOR(t *testing.T) {
+	x, gs, u, gid := setupStarsHTTP(t, true, true, false)
+	kreator, tamu := u["kreator_sh"], u["tamu_sh"]
+
+	// Aktifkan grup privat berbayar milik kreator.
+	if err := x.stars.store.SetCreator(t.Context(), "default", u["staf_sh"].UserID, kreator.UserID, true, "mitra"); err != nil {
+		t.Fatal(err)
+	}
+	if rr := x.do(http.MethodPut, "/api/groups/"+gid+"/paid", kreator, map[string]any{"price_stars": 100, "enabled": true}, nil); rr.Code != http.StatusOK {
+		t.Fatalf("set paid: %d %s", rr.Code, rr.Body.String())
+	}
+
+	// 1. Non-anggota (tamu) ditolak 403 (tidak membocorkan price_stars/creator_id/active_escrow_count).
+	if rr := x.do(http.MethodGet, "/api/groups/"+gid+"/paid", tamu, nil, nil); rr.Code != http.StatusForbidden {
+		t.Fatalf("non-anggota GET /paid: want 403, got %d %s", rr.Code, rr.Body.String())
+	}
+
+	// 2. Anggota biasa (role=member) juga ditolak 403.
+	if err := gs.AddGroupMembers(gid, kreator.UserID, []string{tamu.UserID}); err != nil {
+		t.Fatal(err)
+	}
+	if rr := x.do(http.MethodGet, "/api/groups/"+gid+"/paid", tamu, nil, nil); rr.Code != http.StatusForbidden {
+		t.Fatalf("member biasa GET /paid: want 403, got %d %s", rr.Code, rr.Body.String())
+	}
+
+	// 3. Admin grup dan Creator diizinkan 200.
+	if err := gs.UpdateMemberRole(gid, kreator.UserID, tamu.UserID, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if rr := x.do(http.MethodGet, "/api/groups/"+gid+"/paid", tamu, nil, nil); rr.Code != http.StatusOK {
+		t.Fatalf("admin grup GET /paid: want 200, got %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := x.do(http.MethodGet, "/api/groups/"+gid+"/paid", kreator, nil, nil); rr.Code != http.StatusOK {
+		t.Fatalf("creator grup GET /paid: want 200, got %d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestStarsHTTP_TenantIsolationAndTestGrantIdemBound(t *testing.T) {
+	x, _, u, _ := setupStarsHTTP(t, true, true, true)
+	x.stars.SetPlayBilling(playbilling.NewService(&playAPIStub{}, x.stars.store))
+
+	nonDefaultAdmin := &auth.UserClaims{UserID: u["staf_sh"].UserID, TenantID: "tenant_lain", SystemRole: store.SystemRoleWuzzAdmin}
+	nonDefaultUser := &auth.UserClaims{UserID: u["tamu_sh"].UserID, TenantID: "tenant_lain"}
+
+	for _, path := range []string{"/api/admin/stars/settings", "/api/admin/stars/purchases", "/api/admin/stars/debtors"} {
+		if rr := x.do(http.MethodGet, path, nonDefaultAdmin, nil, nil); rr.Code != http.StatusNotFound {
+			t.Fatalf("non-default admin %s: want 404, got %d %s", path, rr.Code, rr.Body.String())
+		}
+	}
+	if rr := x.do(http.MethodGet, "/api/me/stars/packages", nonDefaultUser, nil, nil); rr.Code != http.StatusNotFound {
+		t.Fatalf("non-default /packages: want 404, got %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := x.do(http.MethodPost, "/api/admin/stars/users/tamu_sh/test-grant", u["staf_sh"],
+		map[string]any{"stars": 10, "reason": "uji"},
+		map[string]string{"Idempotency-Key": strings.Repeat("a", 101)}); rr.Code != http.StatusBadRequest {
+		t.Fatalf("test-grant idem > 100: want 400, got %d %s", rr.Code, rr.Body.String())
 	}
 }

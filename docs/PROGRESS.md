@@ -1,5 +1,18 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Audit & Hardening Anti-Fraud Mekanisme Star, Play Billing & Live Monetization (20 Desember 2026)
+
+- Menutup seluruh 8 temuan audit keamanan anti-fraud Star (100% backend Go di branch `dev`, belum dideploy ke VPS, tanpa perubahan mobile/frontend):
+  1. **Jaring Pengaman Kartu Uji Play (`PLAY_TEST_PURCHASE_ALLOWLIST`):** pembelian Google Play dengan `IsTest=true` bawaan ditolak (`403 test_purchase_disabled`, *fail-closed*) kecuali username/userID terdaftar di env allowlist (`config.go`, `playbilling/service.go`, `stars_handler.go`, `wire.go`).
+  2. **Anti-Race `VoidPlayPurchaseDetailed` (`stars_play.go`):** mengunci `star_escrows` → `star_wallets` (`lockWalletForUpdate`, `FOR UPDATE` di Postgres) secara deterministik agar void paralel tidak pernah gagal `ErrInsufficientStars` atau deadlock.
+  3. **Anti-Race Pelunasan `star_debts` (`stars_escrow.go`, `stars_play.go`):** menyatukan pelunasan utang lewat `repayDebtWithActorTx` (`FOR UPDATE` + `UPDATE ... WHERE amount >= ?`).
+  4. **Guard Kursor Voided Sweep (`playbilling/service.go`):** kursor tidak dimajukan bila sapuan mencapai batas `maxVoidedPages` dengan `nextPageToken != ""`.
+  5. **Anti-TOCTOU `star_debts` & Optimasi Round-Trip (`stars.go`, `stars_escrow.go`, `live_monetization.go`):** menyatukan pemotongan saldo + verifikasi `star_debts == 0` lewat `applySpendNoDebtTx` di dalam transaksi pada seluruh 5 jalur belanja Star (hemat ~171 ms RTT Supabase Seoul karena menghapus query ganda).
+  6. **Anti-Fraud Live & Disputed Earnings:** melarang *self-gifting* oleh Creator/Host (`403 self_gift_forbidden`), mencabut tiket Live (`live_session_tickets`) saat pembelian Play di-void, dan tidak menjumlahkan baris `disputed` ke `AmountMinor` di `StarsReceived`.
+  7. **Tutup IDOR `GET /api/groups/{id}/paid`:** dibatasi khusus `creator`/`admin` grup dalam 1 query `LEFT JOIN` (`RequireGroupPaidViewer`, hemat 1 round-trip DB).
+  8. **Batas Input & Isolasi Tenant:** `Idempotency-Key` `1..100` karakter di semua jalur Star/Live, batas atas `LiveGift.PriceStars ≤ 100.000` & `Play LineItem.Quantity ≤ 100`, serta `RequireStarsTenant` di gerbang atas `HandleAdmin` & `/api/me/stars/packages`.
+- **Verifikasi (*tes saja*):** `go vet ./...`, `go build ./...`, serta seluruh unit/concurrency test `store`, `playbilling`, `live`, `shared/config`, dan `api` (`TestStars|TestLive|TestOpenAPI|TestCreatorApplication` 17/17 PASS). Dokumen sinkron: `STARS_WALLET.md`, `GROUP_LIVE_STREAMING.md`, `OPERATIONS.md`, `docs/progress/BACKEND.md`.
+
 ### Keep Screen On Android Selama Sesi Live Streaming (16 Desember 2026)
 
 - Menambahkan mekanisme menjaga layar HP tetap menyala selama sesi *Exclusive Group Live Streaming* berlangsung (berlaku untuk Host/streamer, tamu panggung, maupun seluruh penonton) tanpa menambah library maupun izin Android baru (ikut di build APK/AAB berikutnya):

@@ -108,6 +108,9 @@ func (s *Service) SendGift(ctx context.Context, liveID, actorID, tenantID, giftC
 	if sess.Status != store.LiveStatusLive {
 		return nil, store.ErrLiveNotActive
 	}
+	if actorID == sess.CreatorID || actorID == sess.HostUserID {
+		return nil, store.ErrLiveSelfGift
+	}
 
 	role, err := s.groupStore.GetUserRoleInGroup(sess.GroupID, actorID)
 	if err != nil || strings.TrimSpace(role) == "" {

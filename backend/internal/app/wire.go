@@ -440,6 +440,16 @@ func New(cfg *config.Config) (*Application, error) {
 					if svc, err := newPlayBillingService(cfg, starStore); err != nil {
 						log.Printf("⚠️ Pembelian Star (STARS_PLAY_BILLING) tidak aktif: %v", err)
 					} else {
+						if len(cfg.PlayTestPurchaseAllowlist) > 0 {
+							svc.SetTestPurchaseAllowlist(cfg.PlayTestPurchaseAllowlist, func(_ context.Context, userID string) (string, error) {
+								u, err := userStore.GetUserByID(userID)
+								if err != nil || u == nil {
+									return "", fmt.Errorf("user %s tidak ditemukan: %v", userID, err)
+								}
+								return u.Username, nil
+							})
+							log.Printf("🧪 Daftar putih pembelian uji Play: %d entri diizinkan", len(cfg.PlayTestPurchaseAllowlist))
+						}
 						svc.SetOnVoidKick(func(groupID, userID string) {
 							if app.Hub != nil {
 								app.Hub.InvalidateRoomMembersCache(groupID)

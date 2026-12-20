@@ -54,7 +54,7 @@ type LiveSlotPurchaseResult struct {
 //   - Menolak pengguna yang masih memiliki star_debts > 0 dengan ErrStarsDebt.
 func (s *LiveStore) PurchaseTicket(ctx context.Context, liveID, userID, idemKey string) (*LiveTicketPurchaseResult, error) {
 	idemKey = strings.TrimSpace(idemKey)
-	if idemKey == "" {
+	if idemKey == "" || len(idemKey) > 100 {
 		return nil, ErrIdempotencyKeyMissing
 	}
 	ss := s.starHelper()
@@ -71,16 +71,7 @@ func (s *LiveStore) PurchaseTicket(ctx context.Context, liveID, userID, idemKey 
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// Cek utang Star (hasil voided Play Billing) sebelum belanja apapun.
-	debt, err := ss.debt(ctx, tx, userID)
-	if err != nil {
-		return nil, err
-	}
-	if debt > 0 {
-		return nil, ErrStarsDebt
-	}
-
-	// Muat sesi di dalam transaksi.
+	// Muat sesi di dalam transaksi (pengecekan star_debts dilakukan atomik lewat applySpendNoDebtTx).
 	row := tx.QueryRowContext(ctx, s.q(`SELECT `+liveSessionSelectCols+` FROM live_sessions WHERE id = ?`), liveID)
 	sess, err := scanLiveSession(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -120,8 +111,8 @@ func (s *LiveStore) PurchaseTicket(ctx context.Context, liveID, userID, idemKey 
 		return s.existingTicketResult(ctx, ss, liveID, userID)
 	}
 
-	// Potong saldo Star secara atomik lewat star_ledger + star_wallets.
-	ledgerID, err := ss.applyLedger(ctx, tx, ledgerInsert{
+	// Potong saldo Star secara atomik lewat star_ledger + star_wallets + cek star_debts == 0.
+	ledgerID, err := ss.applySpendNoDebtTx(ctx, tx, ledgerInsert{
 		tenantID:  starTenantDefault,
 		userID:    userID,
 		kind:      StarKindSpend,
@@ -242,7 +233,7 @@ func (s *LiveStore) replayTicketPurchase(ctx context.Context, ss *StarStore, key
 //   - Menolak pengguna dengan star_debts > 0 dengan ErrStarsDebt.
 func (s *LiveStore) SendGift(ctx context.Context, liveID, senderID, giftCodeOrID string, quantity int, idemKey string) (*LiveGiftSendResult, error) {
 	idemKey = strings.TrimSpace(idemKey)
-	if idemKey == "" {
+	if idemKey == "" || len(idemKey) > 100 {
 		return nil, ErrIdempotencyKeyMissing
 	}
 	giftCodeOrID = strings.TrimSpace(giftCodeOrID)
@@ -264,14 +255,6 @@ func (s *LiveStore) SendGift(ctx context.Context, liveID, senderID, giftCodeOrID
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	debt, err := ss.debt(ctx, tx, senderID)
-	if err != nil {
-		return nil, err
-	}
-	if debt > 0 {
-		return nil, ErrStarsDebt
-	}
-
 	row := tx.QueryRowContext(ctx, s.q(`SELECT `+liveSessionSelectCols+` FROM live_sessions WHERE id = ?`), liveID)
 	sess, err := scanLiveSession(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -285,6 +268,9 @@ func (s *LiveStore) SendGift(ctx context.Context, liveID, senderID, giftCodeOrID
 	}
 	if sess.Status != LiveStatusLive {
 		return nil, ErrLiveNotActive
+	}
+	if senderID == sess.CreatorID || senderID == sess.HostUserID {
+		return nil, ErrLiveSelfGift
 	}
 
 	// Lookup katalog Gift aktif berdasarkan code atau id.
@@ -310,7 +296,7 @@ func (s *LiveStore) SendGift(ctx context.Context, liveID, senderID, giftCodeOrID
 	}
 
 	now := s.now()
-	ledgerID, err := ss.applyLedger(ctx, tx, ledgerInsert{
+	ledgerID, err := ss.applySpendNoDebtTx(ctx, tx, ledgerInsert{
 		tenantID:  starTenantDefault,
 		userID:    senderID,
 		kind:      StarKindSpend,
@@ -437,7 +423,7 @@ func (s *LiveStore) replayGiftSend(ctx context.Context, ss *StarStore, key, send
 // tanpa baris creator_earnings).
 func (s *LiveStore) PurchasePausedSlot(ctx context.Context, creatorID string, quantity int, idemKey string) (*LiveSlotPurchaseResult, error) {
 	idemKey = strings.TrimSpace(idemKey)
-	if idemKey == "" {
+	if idemKey == "" || len(idemKey) > 100 {
 		return nil, ErrIdempotencyKeyMissing
 	}
 	if quantity == 0 {
@@ -465,16 +451,8 @@ func (s *LiveStore) PurchasePausedSlot(ctx context.Context, creatorID string, qu
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	debt, err := ss.debt(ctx, tx, creatorID)
-	if err != nil {
-		return nil, err
-	}
-	if debt > 0 {
-		return nil, ErrStarsDebt
-	}
-
 	now := s.now()
-	_, err = ss.applyLedger(ctx, tx, ledgerInsert{
+	_, err = ss.applySpendNoDebtTx(ctx, tx, ledgerInsert{
 		tenantID:  starTenantDefault,
 		userID:    creatorID,
 		kind:      StarKindSpend,

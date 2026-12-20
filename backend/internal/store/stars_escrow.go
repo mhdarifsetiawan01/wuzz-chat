@@ -138,8 +138,8 @@ func (s *StarStore) holdEscrowForGroup(ctx context.Context, g *inviteGroup, link
 		return &PurchaseResult{GroupID: g.id, Status: InviteStatusMember, Balance: b, AlreadyPaid: true}, nil
 	}
 
-	// 1. Potong dompet pembeli ke ledger escrow_hold.
-	ledgerID, err := s.applyLedger(ctx, tx, ledgerInsert{
+	// 1. Potong dompet pembeli ke ledger escrow_hold + pastikan star_debts == 0 secara atomik.
+	ledgerID, err := s.applySpendNoDebtTx(ctx, tx, ledgerInsert{
 		tenantID: starTenantDefault, userID: userID, kind: StarKindEscrowHold,
 		idemKey: key, groupID: g.id, itemType: StarItemGroupAccess, itemID: g.id,
 		reason: "Star ditahan sementara menunggu persetujuan admin grup", createdBy: userID, delta: -paid.PriceStars,
@@ -353,24 +353,47 @@ func (s *StarStore) releaseEscrowRowTx(ctx context.Context, tx *sql.Tx, eID, gro
 
 // repayDebtTx memotong saldo untuk melunasi star_debts (maksimal sebesar availableAmount) dalam transaksi yang sama.
 func (s *StarStore) repayDebtTx(ctx context.Context, tx *sql.Tx, userID string, availableAmount int, idemKey, refID string, now time.Time) error {
-	if availableAmount <= 0 {
-		return nil
+	_, err := s.repayDebtWithActorTx(ctx, tx, userID, availableAmount, idemKey, refID, "system", now)
+	return err
+}
+
+// repayDebtWithActorTx mengunci baris star_debts (FOR UPDATE di Postgres) lalu melunasi utang secara atomik
+// (guard amount >= pay) agar dua pelunasan paralel (mis. top-up ganda atau top-up + refund escrow) tidak pernah
+// memotong utang dua kali atau gagal melanggar CHECK (amount >= 0). Mengembalikan sisa utang setelah pelunasan.
+func (s *StarStore) repayDebtWithActorTx(ctx context.Context, tx *sql.Tx, userID string, availableAmount int, idemKey, refID, createdBy string, now time.Time) (int, error) {
+	lockClause := ""
+	if s.driverName == "postgres" {
+		lockClause = " FOR UPDATE"
 	}
-	debt, err := s.debt(ctx, tx, userID)
-	if err != nil || debt <= 0 {
-		return err
+	var debt int
+	err := tx.QueryRowContext(ctx, s.q(`SELECT amount FROM star_debts WHERE tenant_id = ? AND user_id = ?`+lockClause),
+		starTenantDefault, userID).Scan(&debt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if debt <= 0 || availableAmount <= 0 {
+		return debt, nil
 	}
 	pay := min(debt, availableAmount)
 	if _, err := s.applyLedger(ctx, tx, ledgerInsert{
 		tenantID: starTenantDefault, userID: userID, kind: StarKindDebtRepay,
 		idemKey: idemKey, refID: refID, reason: "pelunasan Star dari pembelian yang dibatalkan",
-		createdBy: "system", delta: -pay,
+		createdBy: createdBy, delta: -pay,
 	}, now); err != nil {
-		return err
+		return 0, err
 	}
-	_, err = tx.ExecContext(ctx, s.q(`UPDATE star_debts SET amount = amount - ?, updated_at = ? WHERE tenant_id = ? AND user_id = ?`),
-		pay, now, starTenantDefault, userID)
-	return err
+	res, err := tx.ExecContext(ctx, s.q(`UPDATE star_debts SET amount = amount - ?, updated_at = ?
+		WHERE tenant_id = ? AND user_id = ? AND amount >= ?`), pay, now, starTenantDefault, userID, pay)
+	if err != nil {
+		return 0, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return 0, errors.New("gagal memperbarui utang Star secara atomik")
+	}
+	return debt - pay, nil
 }
 
 // refundCreatorHeldEscrowsTx melepaskan semua escrow held pada seluruh grup milik creator (dipakai blokir darurat admin).

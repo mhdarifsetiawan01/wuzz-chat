@@ -173,6 +173,8 @@ func writeStarError(w http.ResponseWriter, err error) {
 		writeInviteJSON(w, http.StatusBadRequest, e{"error": "Produk pembelian tidak cocok", "code": "product_mismatch"})
 	case errors.Is(err, playbilling.ErrCancelled):
 		writeInviteJSON(w, http.StatusConflict, e{"error": "Pembelian ini sudah dibatalkan", "code": "purchase_cancelled"})
+	case errors.Is(err, playbilling.ErrTestPurchaseNotAllowed):
+		writeInviteJSON(w, http.StatusForbidden, e{"error": "Pembelian uji Google Play tidak diizinkan untuk akun ini", "code": "test_purchase_disabled"})
 	case isPlayAPIError(err):
 		writeInviteJSON(w, http.StatusBadGateway, e{"error": "Google Play sedang tidak bisa dihubungi. Coba lagi sebentar lagi.", "code": "play_unavailable"})
 	default:
@@ -234,6 +236,10 @@ func (h *StarsHandler) HandleMe(w http.ResponseWriter, r *http.Request) {
 	case "/api/me/stars/packages":
 		if h.play == nil {
 			http.NotFound(w, r)
+			return
+		}
+		if err := store.RequireStarsTenant(c.TenantID); err != nil {
+			writeStarError(w, err)
 			return
 		}
 		pkgs, err := h.play.Packages(r.Context())
@@ -352,6 +358,10 @@ func (h *StarsHandler) handlePlayPurchase(w http.ResponseWriter, r *http.Request
 func (h *StarsHandler) HandleGroupPaid(w http.ResponseWriter, r *http.Request, c *auth.UserClaims, groupID string) {
 	switch r.Method {
 	case http.MethodGet:
+		if err := h.store.RequireGroupPaidViewer(r.Context(), c.TenantID, c.UserID, groupID); err != nil {
+			writeStarError(w, err)
+			return
+		}
 		info, err := h.store.PaidGroup(r.Context(), groupID)
 		if err != nil {
 			writeStarError(w, err)
@@ -470,6 +480,10 @@ func (h *StarsHandler) HandleAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 	c, ok := h.claims(w, r)
 	if !ok {
+		return
+	}
+	if err := store.RequireStarsTenant(c.TenantID); err != nil {
+		writeStarError(w, err)
 		return
 	}
 	if !store.IsAdmin(c.SystemRole) {

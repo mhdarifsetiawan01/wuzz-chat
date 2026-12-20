@@ -500,7 +500,8 @@ func (s *StarStore) TestGrant(ctx context.Context, tenantID, actorID, userID str
 	if strings.TrimSpace(reason) == "" {
 		return 0, ErrStarReasonRequired
 	}
-	if strings.TrimSpace(idemKey) == "" {
+	idemKey = strings.TrimSpace(idemKey)
+	if idemKey == "" || len(idemKey) > 100 {
 		return 0, ErrIdempotencyKeyMissing
 	}
 	if _, err := s.invites.userTenant(ctx, userID); err != nil {
@@ -986,6 +987,35 @@ func (s *StarStore) PaidGroup(ctx context.Context, groupID string) (*PaidGroupIn
 	return &p, err
 }
 
+// RequireGroupPaidViewer memastikan pemanggil adalah creator atau admin grup utama di tenant default
+// sebelum boleh membaca pengaturan berbayar & jumlah escrow aktif grup (mencegah IDOR grup privat, 1 query JOIN).
+func (s *StarStore) RequireGroupPaidViewer(ctx context.Context, tenantID, actorID, groupID string) error {
+	if err := requireDefaultTenant(tenantID); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(groupID, "grp_") {
+		return ErrGroupNotFound
+	}
+	var gTenant, parentID, role string
+	err := s.db.QueryRowContext(ctx, s.q(`SELECT COALESCE(c.tenant_id, 'default'), COALESCE(c.parent_id, ''), COALESCE(m.role, '')
+		FROM conversations c
+		LEFT JOIN conversation_members m ON m.conversation_id = c.id AND m.user_id = ?
+		WHERE c.id = ? AND c.type = 'group'`), actorID, groupID).Scan(&gTenant, &parentID, &role)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && parentID != "") {
+		return ErrGroupNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if gTenant != starTenantDefault {
+		return ErrStarsTenant
+	}
+	if role != "creator" && role != "admin" {
+		return ErrUnauthorizedGroup
+	}
+	return nil
+}
+
 // IsPaidGroup dipakai GroupService untuk mengecek status berbayar; bila public_paid_groups_enabled=true,
 // grup berbayar diizinkan beralih ke publik (mengembalikan false untuk larangan ubah ke publik).
 func (s *StarStore) IsPaidGroup(ctx context.Context, groupID string) (bool, error) {
@@ -1139,14 +1169,9 @@ func (s *StarStore) purchaseOrEscrowGroup(ctx context.Context, g *inviteGroup, l
 	if paid.PriceStars != expectedPrice {
 		return nil, ErrPriceChanged
 	}
-	// Utang Star dari pembelian yang dibatalkan Google memblokir belanja sampai lunas (STARS_PLAY_BILLING.md K4).
-	if debt, err := s.debt(ctx, s.db, userID); err != nil {
-		return nil, err
-	} else if debt > 0 {
-		return nil, ErrStarsDebt
-	}
 
-	// Cek apakah grup memerlukan persetujuan admin (hanya jika bukan grup privat legacy tanpa baris?
+	// Cek apakah grup memerlukan persetujuan admin (pengecekan star_debts dilakukan atomik di dalam transaksi
+	// lewat applySpendNoDebtTx agar bebas TOCTOU dan hemat 1 round-trip DB).
 	// PERHATIAN: grup privat berbayar lama tanpa baris di group_permissions tetap langsung masuk kecuali
 	// pembuat grup menyalakan require_approval secara eksplisit — atau pakai aturan group_permissions!).
 	reqApproval, err := s.paidGroupRequiresApproval(ctx, g.id)
@@ -1207,7 +1232,7 @@ func (s *StarStore) purchaseInstantGroup(ctx context.Context, g *inviteGroup, pa
 		b, _ := s.balance(ctx, s.db, starTenantDefault, userID)
 		return &PurchaseResult{GroupID: g.id, Status: InviteStatusMember, Balance: b, AlreadyPaid: true}, nil
 	}
-	ledgerID, err := s.applyLedger(ctx, tx, ledgerInsert{tenantID: starTenantDefault, userID: userID, kind: StarKindSpend,
+	ledgerID, err := s.applySpendNoDebtTx(ctx, tx, ledgerInsert{tenantID: starTenantDefault, userID: userID, kind: StarKindSpend,
 		idemKey: key, groupID: g.id, itemType: StarItemGroupAccess, itemID: g.id, createdBy: userID, delta: -paid.PriceStars}, now)
 	if isUniqueViolation(err) {
 		_ = tx.Rollback()
@@ -1291,14 +1316,17 @@ func (s *StarStore) StarsReceived(ctx context.Context, tenantID, creatorID strin
 		}
 		g.Purchases++
 		g.Stars += stars
-		g.AmountMinor += amount
 		switch {
 		case status == EarningDisputed:
 			g.DisputedStars += stars
 		case status == EarningPending && availableAt.After(now):
 			g.PendingStars += stars
+			g.AmountMinor += amount
 		case status == EarningPending:
 			g.AvailableStars += stars
+			g.AmountMinor += amount
+		default:
+			g.AmountMinor += amount
 		}
 	}
 	out := make([]StarsReceivedGroup, 0, len(order))

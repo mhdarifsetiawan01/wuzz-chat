@@ -28,8 +28,9 @@
    - Sesi baru ditolak `409 paused_slot_limit_reached` bila jumlah sesi `paused` milik Creator mencapai batas.
    - Pembelian slot ekstra (`POST /api/lives/slots/purchase`, `item_type = 'live_paused_slot'`) memotong Star secara atomik dan menjadi **100% pendapatan platform** (tanpa baris `creator_earnings`).
 5. **Monetisasi Atomik & Anti-Fraud:**
-   - Seluruh pembelian tiket, Gift, dan slot wajib menyertakan header `Idempotency-Key`, mengecek `star_debts == 0` (`402 stars_debt`), memotong saldo lewat `UPDATE star_wallets ... WHERE balance + delta >= 0`, dan tidak pernah melakukan `UPDATE`/`DELETE` pada `star_ledger`.
-   - Pembelian tiket dikunci oleh `UNIQUE(live_id, user_id)` sebelum pemotongan saldo agar double-tap paralel tidak pernah memotong dua kali.
+   - Seluruh pembelian tiket, Gift, dan slot wajib menyertakan header `Idempotency-Key` (`1..100` karakter), mengecek `star_debts == 0` (`402 stars_debt`, diverifikasi ulang di dalam transaksi setelah lock dompet via `ensureNoDebtTx`), memotong saldo lewat `UPDATE star_wallets ... WHERE balance + delta >= 0`, dan tidak pernah melakukan `UPDATE`/`DELETE` pada `star_ledger`.
+   - Pembelian tiket dikunci oleh `UNIQUE(live_id, user_id)` sebelum pemotongan saldo agar double-tap paralel tidak pernah memotong dua kali; tiket Live otomatis dicabut bila pembelian Play terkait dibatalkan (*voided*).
+   - **Larangan Self-Gifting & Batas Harga Gift (20 Des 2026):** `CreatorID` maupun `HostUserID` sesi dilarang mengirim Gift ke sesi Live miliknya sendiri (`403 self_gift_forbidden`); harga katalog Gift dibatasi `1..100.000` Star (anti-overflow `INTEGER`).
 6. **Panggung (*Stage*), Moderasi & Live Chat Ephemeral:**
    - Promosi tamu panggung dikunci secara atomik terhadap `max_stage_guests` (default 3; `FOR UPDATE` di Postgres) dan menyinkronkan `UpdateParticipantPermissions(canPublish)` ke LiveKit.
    - Live chat (`TypeLiveChatMessage` lewat WS) bersifat **100% ephemeral** (tidak pernah masuk tabel `messages`), dibatasi maks 300 karakter & 5 pesan / 10 detik per user, serta menolak penonton `mute_chat` / `kick` / non-tiket.

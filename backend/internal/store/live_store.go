@@ -51,6 +51,7 @@ var (
 	ErrLiveSettingsInvalid  = errors.New("pengaturan live streaming tidak valid")
 	ErrLiveGiftInvalid      = errors.New("data gift live tidak valid")
 	ErrLiveGiftNotFound     = errors.New("gift live tidak ditemukan")
+	ErrLiveSelfGift         = errors.New("pembuat grup atau host tidak dapat mengirim gift ke sesi live miliknya sendiri")
 	ErrLiveForbidden        = errors.New("tidak memiliki izin untuk mengelola sesi live ini")
 	ErrLiveTicketRequired   = errors.New("tiket diperlukan untuk menonton sesi live berbayar ini")
 	ErrLiveBanned           = errors.New("anda telah dikeluarkan dari sesi live ini")
@@ -526,7 +527,7 @@ func (s *LiveStore) UpsertGift(ctx context.Context, g LiveGift) (*LiveGift, erro
 	g.Name = strings.TrimSpace(g.Name)
 	g.IconKey = strings.TrimSpace(g.IconKey)
 	g.AssetURL = strings.TrimSpace(g.AssetURL)
-	if g.Code == "" || len(g.Code) > 32 || g.Name == "" || len(g.Name) > 64 || g.IconKey == "" || g.PriceStars <= 0 {
+	if g.Code == "" || len(g.Code) > 32 || g.Name == "" || len(g.Name) > 64 || g.IconKey == "" || g.PriceStars <= 0 || g.PriceStars > 100_000 {
 		return nil, ErrLiveGiftInvalid
 	}
 	if g.AssetURL != "" {
