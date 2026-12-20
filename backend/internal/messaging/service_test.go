@@ -95,7 +95,7 @@ func (m *mockMessageRepo) UpdateMessageStatus(msgID, roomID, status string) erro
 	return nil
 }
 
-func (m *mockMessageRepo) ToggleReaction(msgID, emoji, userID string) (string, error) {
+func (m *mockMessageRepo) ToggleReaction(msgID, roomID, emoji, userID string) (string, error) {
 	return "added", nil
 }
 
@@ -312,10 +312,25 @@ func TestMessageService_ForwardMessage(t *testing.T) {
 	msgRepo := newMockMessageRepo()
 	convRepo := newMockConvRepo()
 	broadcaster := &mockBroadcaster{}
+	msgRepo.messages["msg-src"] = &messaging.Message{ID: "msg-src", RoomID: "room-src", FromID: "user-1", Content: "orig"}
+	msgRepo.messages["msg-victim"] = &messaging.Message{ID: "msg-victim", RoomID: "room-victim", FromID: "victim", Content: "rahasia"}
+	convRepo.allowedRooms["room-src"] = true
+	convRepo.allowedRooms["room-victim"] = false
+
 	svc := messaging.NewMessageService(msgRepo, convRepo, &mockUserLookup{nickname: "Alice"}, broadcaster)
 
-	// Gagal jika target rooms kosong
+	// Anti-IDOR: gagal jika user bukan anggota room ASAL pesan sumber!
 	_, err := svc.ForwardMessage(ctx, messaging.ForwardMessageInput{
+		SourceMessageID: "msg-victim",
+		SenderID:        "user-1",
+		TargetRoomIDs:   []string{"room-src"},
+	})
+	if !errors.Is(err, messaging.ErrForbidden) {
+		t.Fatalf("IDOR forward harus ditolak ErrForbidden, got: %v", err)
+	}
+
+	// Gagal jika target rooms kosong
+	_, err = svc.ForwardMessage(ctx, messaging.ForwardMessageInput{
 		SourceMessageID: "msg-src",
 		SenderID:        "user-1",
 		TargetRoomIDs:   []string{},
@@ -507,7 +522,7 @@ func TestMessageService_ToggleReactionAndHistory(t *testing.T) {
 	svc := messaging.NewMessageService(msgRepo, nil, nil, nil)
 
 	// Toggle reaction valid
-	action, err := svc.ToggleReaction(ctx, "msg-1", "👍", "user-1")
+	action, err := svc.ToggleReaction(ctx, "msg-1", "room-1", "👍", "user-1")
 	if err != nil || action != "added" {
 		t.Fatalf("unexpected toggle reaction error: %v", err)
 	}

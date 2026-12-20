@@ -87,7 +87,7 @@ func TestMultiDevice_CompleteUserFlow(t *testing.T) {
 	userBudi := resLogin1.User
 
 	// Inisialisasi E2EE Key di Device 1
-	masterKey := "base64_master_identity_key_abc123"
+	masterKey := generateTestP256JWK(t)
 	keyBody1, _ := json.Marshal(map[string]string{
 		"public_key": masterKey,
 		"device_id":  "dev_phone_1",

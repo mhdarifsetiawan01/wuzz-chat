@@ -91,9 +91,9 @@ type MessageStore interface {
 	// diubah (pemanggil sudah memeriksa keanggotaan room itu); roomID kosong = tidak ada yang diubah.
 	UpdateMessageStatus(msgID, roomID, status string) error
 
-	// ToggleReaction menambah atau menghapus reaksi emoji user terhadap pesan tertentu.
+	// ToggleReaction menambah atau menghapus reaksi emoji user terhadap pesan tertentu dalam roomID yang sah.
 	// Reaksi disimpan menggunakan userID (users.id UUID) agar tetap valid jika user mengganti display_name.
-	ToggleReaction(msgID, emoji, userID string) (string, error)
+	ToggleReaction(msgID, roomID, emoji, userID string) (string, error)
 
 	// MarkRoomMessagesAsRead menandai semua pesan yang belum dibaca dari lawan bicara menjadi 'read'.
 	// excludeUserID adalah users.id (UUID) pengirim yang tidak ikut ditandai 'read'.

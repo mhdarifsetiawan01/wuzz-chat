@@ -665,6 +665,15 @@ func (s *ForumService) InstantExpireSubGroupWithOutcome(ctx context.Context, use
 		return "", ErrForbidden
 	}
 
+	// Isolasi ketat: pastikan subID benar-benar subgrup milik groupID (tolak DM, grup induk, atau subgrup milik grup lain).
+	if strings.HasPrefix(subID, "dm_") {
+		return "", store.ErrGroupNotFound
+	}
+	subSummary, err := s.repo.GetGroupSummary(subID)
+	if err != nil || subSummary == nil || subSummary.ParentID == "" || subSummary.ParentID != groupID {
+		return "", store.ErrGroupNotFound
+	}
+
 	if err := s.repo.ExpireSubGroupNow(subID); err != nil {
 		return "", err
 	}

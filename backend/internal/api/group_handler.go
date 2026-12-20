@@ -249,7 +249,7 @@ func (h *GroupHandler) RouteGroupRequest(w http.ResponseWriter, r *http.Request)
 	if len(parts) == 4 && parts[1] == "subgroups" && parts[3] == "expire" {
 		subID := parts[2]
 		if r.Method == http.MethodPost {
-			h.handleInstantExpireSubGroup(w, claims.UserID, groupID, subID)
+			h.handleInstantExpireSubGroup(w, r, claims.UserID, groupID, subID)
 		} else {
 			http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 		}
@@ -984,11 +984,15 @@ func (h *GroupHandler) handleExtendSubGroup(w http.ResponseWriter, r *http.Reque
 }
 
 // handleInstantExpireSubGroup memproses penghentian paksa subgrup sebelum TTL berakhir.
-func (h *GroupHandler) handleInstantExpireSubGroup(w http.ResponseWriter, userID, groupID, subID string) {
-	outcome, err := h.forumSvc.InstantExpireSubGroupWithOutcome(context.Background(), userID, groupID, subID)
+func (h *GroupHandler) handleInstantExpireSubGroup(w http.ResponseWriter, r *http.Request, userID, groupID, subID string) {
+	outcome, err := h.forumSvc.InstantExpireSubGroupWithOutcome(r.Context(), userID, groupID, subID)
 	if err != nil {
 		if errors.Is(err, group.ErrForbidden) || errors.Is(err, store.ErrUnauthorizedGroup) {
 			writeGroupJSONError(w, http.StatusForbidden, "Akses ditolak: Hanya admin atau creator grup yang dapat melakukan instant expire")
+			return
+		}
+		if errors.Is(err, store.ErrGroupNotFound) {
+			writeGroupJSONError(w, http.StatusNotFound, "Subgrup tidak ditemukan pada grup ini")
 			return
 		}
 		writeGroupJSONError(w, http.StatusInternalServerError, "Gagal melakukan instant expire: "+err.Error())

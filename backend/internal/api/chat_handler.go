@@ -409,12 +409,16 @@ func (h *ChatHandler) DeleteMessage(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		errMsg := err.Error()
-		if strings.Contains(errMsg, "lebih dari 1 menit") || strings.Contains(errMsg, "hanya pengirim") {
-			writeChatError(w, http.StatusBadRequest, errMsg)
+		if errors.Is(err, messaging.ErrNotFound) || strings.Contains(errMsg, "tidak ditemukan") {
+			writeChatError(w, http.StatusNotFound, errMsg)
 			return
 		}
-		if strings.Contains(errMsg, "tidak ditemukan") {
-			writeChatError(w, http.StatusNotFound, errMsg)
+		if errors.Is(err, messaging.ErrForbidden) || strings.Contains(errMsg, "bukan anggota") {
+			writeChatError(w, http.StatusForbidden, errMsg)
+			return
+		}
+		if strings.Contains(errMsg, "lebih dari 1 menit") || strings.Contains(errMsg, "hanya pengirim") {
+			writeChatError(w, http.StatusBadRequest, errMsg)
 			return
 		}
 		writeChatError(w, http.StatusInternalServerError, "Gagal menghapus pesan: "+errMsg)
@@ -554,11 +558,11 @@ func (h *ChatHandler) ForwardMessage(w http.ResponseWriter, r *http.Request) {
 			writeChatError(w, http.StatusForbidden, errMsg)
 			return
 		}
-		if strings.Contains(errMsg, "tidak ditemukan") {
+		if errors.Is(err, messaging.ErrNotFound) || strings.Contains(errMsg, "tidak ditemukan") {
 			writeChatError(w, http.StatusNotFound, errMsg)
 			return
 		}
-		if strings.Contains(errMsg, "bukan anggota") {
+		if errors.Is(err, messaging.ErrForbidden) || strings.Contains(errMsg, "bukan anggota") {
 			writeChatError(w, http.StatusForbidden, errMsg)
 			return
 		}

@@ -100,6 +100,11 @@ func (s *SQLTransferStore) ConsumeTransferSession(sessionToken, targetUserID, ta
 		return "", fmt.Errorf("gagal membaca sesi transfer: %w", err)
 	}
 
+	// 1. Cek kepemilikan akun LEBIH DULU sebelum status used/expired (cegah state oracle lintas user).
+	if userID != targetUserID {
+		return "", ErrTransferUnauthorized
+	}
+
 	if isUsed {
 		return "", ErrTransferAlreadyUsed
 	}
@@ -108,20 +113,20 @@ func (s *SQLTransferStore) ConsumeTransferSession(sessionToken, targetUserID, ta
 		return "", ErrTransferExpired
 	}
 
-	if userID != targetUserID {
-		return "", ErrTransferUnauthorized
-	}
-
-	// 1. Mark transfer session as used
+	// 2. Tandai sesi transfer terpakai secara atomik (guard is_used = FALSE) dan langsung hapus encrypted_bundle dari DB.
 	var updateSessionQuery string
 	if s.driverName == "postgres" {
-		updateSessionQuery = `UPDATE device_transfer_sessions SET is_used = TRUE WHERE session_token = $1`
+		updateSessionQuery = `UPDATE device_transfer_sessions SET is_used = TRUE, encrypted_bundle = '' WHERE session_token = $1 AND user_id = $2 AND is_used = FALSE`
 	} else {
-		updateSessionQuery = `UPDATE device_transfer_sessions SET is_used = TRUE WHERE session_token = ?`
+		updateSessionQuery = `UPDATE device_transfer_sessions SET is_used = TRUE, encrypted_bundle = '' WHERE session_token = ? AND user_id = ? AND is_used = FALSE`
 	}
 
-	if _, err := tx.Exec(updateSessionQuery, sessionToken); err != nil {
+	res, err := tx.Exec(updateSessionQuery, sessionToken, targetUserID)
+	if err != nil {
 		return "", fmt.Errorf("gagal menandai sesi transfer: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return "", ErrTransferAlreadyUsed
 	}
 
 	// 2. Update active_device_id user ke perangkat baru jika targetDeviceID disertakan

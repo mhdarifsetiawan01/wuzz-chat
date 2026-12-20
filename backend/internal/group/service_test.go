@@ -513,6 +513,18 @@ func TestForumService_InstantExpireSubGroup(t *testing.T) {
 			}
 			return RoleAdmin, nil
 		},
+		getGroupDetailsFunc: func(conversationID, _ string) (*GroupDetails, error) {
+			switch conversationID {
+			case "sub_1":
+				return &GroupDetails{ID: "sub_1", ParentID: "grp_1", Title: "Forum 1"}, nil
+			case "sub_other":
+				return &GroupDetails{ID: "sub_other", ParentID: "grp_victim", Title: "Forum Orang Lain"}, nil
+			case "grp_victim":
+				return &GroupDetails{ID: "grp_victim", ParentID: "", Title: "Grup Privat Korban"}, nil
+			default:
+				return nil, store.ErrGroupNotFound
+			}
+		},
 	}
 	svc := NewForumService(repo, &mockUserRepo{}, memCreator, broadcaster, nil)
 	ctx := context.Background()
@@ -523,7 +535,17 @@ func TestForumService_InstantExpireSubGroup(t *testing.T) {
 		t.Fatalf("expected ErrForbidden for regular member, got: %v", err)
 	}
 
-	// 2. Admin sukses expire
+	// 1b. Admin coba eksfiltrasi DM, grup privat orang lain, atau subgrup milik grup lain -> HARUS ditolak & 0 memory job!
+	for _, badTarget := range []string{"dm_default_u1_u2", "grp_victim", "sub_other"} {
+		if err := svc.InstantExpireSubGroup(ctx, "admin_user", "grp_1", badTarget); !errors.Is(err, store.ErrGroupNotFound) {
+			t.Fatalf("target ilegal %s: want ErrGroupNotFound, got %v", badTarget, err)
+		}
+	}
+	if len(memCreator.createdJobs) != 0 {
+		t.Fatalf("target ilegal tidak boleh membuat memory job, got: %d", len(memCreator.createdJobs))
+	}
+
+	// 2. Admin sukses expire subgrup sah milik grp_1
 	err = svc.InstantExpireSubGroup(ctx, "admin_user", "grp_1", "sub_1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

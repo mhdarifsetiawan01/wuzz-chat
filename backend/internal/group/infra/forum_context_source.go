@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/bms-del112/wuzz-chat/internal/group"
 	"github.com/bms-del112/wuzz-chat/internal/memory"
@@ -35,11 +36,18 @@ func (s *ForumContextSource) GetMessages(ctx context.Context, contextID string, 
 		return nil, errors.New("message store belum diinisialisasi pada ForumContextSource")
 	}
 
+	if strings.HasPrefix(contextID, "dm_") {
+		return nil, memory.ErrUnauthorizedAccess
+	}
+
 	tenantID := tenantshared.MustFromContext(ctx).TenantID()
-	// Verifikasi kepemilikan tenant konteks percakapan jika groupRepo tersedia
-	if s.groupRepo != nil && tenantID != "" {
+	// Verifikasi fail-closed: contextID wajib subgrup forum valid dan cocok tenant-nya (tolak DM & grup induk).
+	if s.groupRepo != nil {
 		details, err := s.groupRepo.GetGroupSummary(contextID)
-		if err == nil && details != nil && details.TenantID != "" && details.TenantID != tenantID {
+		if err != nil || details == nil || details.ParentID == "" {
+			return nil, memory.ErrUnauthorizedAccess
+		}
+		if tenantID != "" && details.TenantID != "" && details.TenantID != tenantID {
 			return nil, memory.ErrUnauthorizedAccess
 		}
 	}
@@ -49,10 +57,10 @@ func (s *ForumContextSource) GetMessages(ctx context.Context, contextID string, 
 		return nil, fmt.Errorf("gagal mengambil pesan riwayat forum: %w", err)
 	}
 
-	// Filter pesan yang belum dihapus
+	// Filter pesan yang belum dihapus dan jaga pertahanan lapis kedua terhadap ciphertext E2EE.
 	validMsgs := make([]store.StoredMessage, 0, len(rawMsgs))
 	for _, m := range rawMsgs {
-		if !m.IsDeleted {
+		if !m.IsDeleted && !strings.HasPrefix(m.Content, "e2ee:") {
 			validMsgs = append(validMsgs, m)
 		}
 	}

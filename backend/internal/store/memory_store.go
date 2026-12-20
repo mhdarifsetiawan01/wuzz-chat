@@ -260,17 +260,30 @@ func (s *SQLMemoryStore) CreateJob(ctx context.Context, forumID, groupID string)
 		CreatedAt:      time.Now().UTC(),
 	}
 
+	if strings.HasPrefix(forumID, "dm_") {
+		return nil, fmt.Errorf("AI Memory tidak diizinkan untuk percakapan langsung (DM)")
+	}
+
 	tenantID := tenantshared.MustFromContext(ctx).TenantID()
-	if tenantID == "default" && forumID != "" {
-		var convTenant string
+	if forumID != "" {
+		var convTenant, convType, parentID string
+		var isE2EE bool
 		var checkConvQuery string
 		if s.driverName == "postgres" {
-			checkConvQuery = `SELECT COALESCE(tenant_id, 'default') FROM conversations WHERE id = $1`
+			checkConvQuery = `SELECT COALESCE(tenant_id, 'default'), COALESCE(type, ''), COALESCE(parent_id, ''), COALESCE(is_e2ee, FALSE) FROM conversations WHERE id = $1`
 		} else {
-			checkConvQuery = `SELECT COALESCE(tenant_id, 'default') FROM conversations WHERE id = ?`
+			checkConvQuery = `SELECT COALESCE(tenant_id, 'default'), COALESCE(type, ''), COALESCE(parent_id, ''), COALESCE(is_e2ee, 0) FROM conversations WHERE id = ?`
 		}
-		if err := s.db.QueryRowContext(ctx, checkConvQuery, forumID).Scan(&convTenant); err == nil && convTenant != "" {
-			tenantID = convTenant
+		if err := s.db.QueryRowContext(ctx, checkConvQuery, forumID).Scan(&convTenant, &convType, &parentID, &isE2EE); err == nil {
+			// Tolak DM, percakapan E2EE, grup induk, atau subgrup milik grup lain (anti-eksfiltrasi lintas ruang).
+			if convType != "group" || isE2EE || parentID == "" || (groupID != "" && parentID != groupID) {
+				return nil, fmt.Errorf("AI Memory hanya diizinkan untuk subgrup forum milik grup induk terkait")
+			}
+			if tenantID == "default" && convTenant != "" {
+				tenantID = convTenant
+			} else if convTenant != "" && convTenant != tenantID {
+				return nil, fmt.Errorf("isolasi tenant: subgrup bukan milik tenant ini")
+			}
 		}
 	}
 

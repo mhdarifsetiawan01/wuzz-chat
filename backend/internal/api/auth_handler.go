@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/ecdh"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log"
@@ -519,6 +521,43 @@ type UpdatePublicKeyRequest struct {
 	DeviceID  string `json:"device_id"`
 }
 
+// validateP256PublicKey memverifikasi bahwa public_key adalah JWK EC P-256 valid yang berada tepat di kurva NIST P-256
+// dan tidak membawa komponen kunci privat ("d"). Mencegah injeksi kunci rusak/off-curve ke klien lawan bicara.
+func validateP256PublicKey(raw string) error {
+	var jwk struct {
+		Kty string `json:"kty"`
+		Crv string `json:"crv"`
+		X   string `json:"x"`
+		Y   string `json:"y"`
+		D   string `json:"d"`
+	}
+	if err := json.Unmarshal([]byte(raw), &jwk); err != nil {
+		return errors.New("format public_key harus berupa JSON JWK yang valid")
+	}
+	if jwk.D != "" {
+		return errors.New("public_key tidak boleh memuat parameter kunci privat (d)")
+	}
+	if jwk.Kty != "EC" || jwk.Crv != "P-256" || jwk.X == "" || jwk.Y == "" {
+		return errors.New("public_key harus berupa kunci EC kurva P-256")
+	}
+	xb, err := base64.RawURLEncoding.DecodeString(jwk.X)
+	if err != nil || len(xb) != 32 {
+		return errors.New("koordinat x kunci publik P-256 tidak valid")
+	}
+	yb, err := base64.RawURLEncoding.DecodeString(jwk.Y)
+	if err != nil || len(yb) != 32 {
+		return errors.New("koordinat y kunci publik P-256 tidak valid")
+	}
+	uncompressed := make([]byte, 65)
+	uncompressed[0] = 0x04
+	copy(uncompressed[1:33], xb)
+	copy(uncompressed[33:65], yb)
+	if _, err := ecdh.P256().NewPublicKey(uncompressed); err != nil {
+		return errors.New("titik kunci publik tidak berada di kurva NIST P-256")
+	}
+	return nil
+}
+
 // UpdatePublicKey memperbarui kunci publik kriptografi E2EE milik user saat ini.
 func (h *AuthHandler) UpdatePublicKey(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut && r.Method != http.MethodPost {
@@ -533,7 +572,7 @@ func (h *AuthHandler) UpdatePublicKey(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req UpdatePublicKeyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
 		http.Error(w, `{"error":"Payload tidak valid"}`, http.StatusBadRequest)
 		return
 	}
@@ -546,6 +585,15 @@ func (h *AuthHandler) UpdatePublicKey(w http.ResponseWriter, r *http.Request) {
 	if len(req.PublicKey) > 4096 {
 		http.Error(w, `{"error":"public_key melebihi batas ukuran maksimum"}`, http.StatusBadRequest)
 		return
+	}
+	if err := validateP256PublicKey(req.PublicKey); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	if strings.TrimSpace(req.DeviceID) == "" && strings.TrimSpace(claims.DeviceID) != "" {
+		req.DeviceID = strings.TrimSpace(claims.DeviceID)
 	}
 
 	keyVersion, err := h.userStore.UpdatePublicKeyWithDevice(claims.UserID, req.PublicKey, req.DeviceID)
@@ -595,7 +643,7 @@ func (h *AuthHandler) ResetPublicKey(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req ResetPublicKeyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
 		http.Error(w, `{"error":"Payload tidak valid"}`, http.StatusBadRequest)
 		return
 	}
@@ -608,6 +656,15 @@ func (h *AuthHandler) ResetPublicKey(w http.ResponseWriter, r *http.Request) {
 	if len(req.PublicKey) > 4096 {
 		http.Error(w, `{"error":"public_key melebihi batas ukuran maksimum"}`, http.StatusBadRequest)
 		return
+	}
+	if err := validateP256PublicKey(req.PublicKey); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	if strings.TrimSpace(req.DeviceID) == "" && strings.TrimSpace(claims.DeviceID) != "" {
+		req.DeviceID = strings.TrimSpace(claims.DeviceID)
 	}
 
 	if req.Password == "" && strings.TrimSpace(req.GoogleIDToken) == "" {

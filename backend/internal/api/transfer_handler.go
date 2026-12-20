@@ -71,7 +71,7 @@ func (h *TransferHandler) CreateSession(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var req CreateTransferRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 72<<10)).Decode(&req); err != nil {
 		http.Error(w, `{"error":"Payload JSON tidak valid"}`, http.StatusBadRequest)
 		return
 	}
@@ -123,7 +123,7 @@ func (h *TransferHandler) ConsumeSession(w http.ResponseWriter, r *http.Request)
 	}
 
 	var req ConsumeTransferRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
 		http.Error(w, `{"error":"Payload JSON tidak valid"}`, http.StatusBadRequest)
 		return
 	}

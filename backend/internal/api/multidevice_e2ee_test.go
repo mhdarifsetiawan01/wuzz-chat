@@ -57,7 +57,7 @@ func TestMultiDevice_UpdatePublicKey_IdenticalKey_Returns200(t *testing.T) {
 		t.Fatalf("GenerateToken failed: %v", err)
 	}
 
-	masterPublicKey := "base64_master_key_shared_across_devices"
+	masterPublicKey := generateTestP256JWK(t)
 
 	// 1. Perangkat 1 (Laptop) mendaftarkan public key pertama kali
 	bodyDev1, _ := json.Marshal(map[string]string{
@@ -89,7 +89,7 @@ func TestMultiDevice_UpdatePublicKey_IdenticalKey_Returns200(t *testing.T) {
 
 	// 3. Perangkat 3 mencoba mengirim kunci BERBEDA -> Harus 409 Conflict
 	bodyDiff, _ := json.Marshal(map[string]string{
-		"public_key": "base64_different_conflicting_key_999",
+		"public_key": generateTestP256JWK(t),
 		"device_id":  "dev_other_003",
 	})
 	req3 := httptest.NewRequest(http.MethodPut, "/api/users/keys", bytes.NewReader(bodyDiff))

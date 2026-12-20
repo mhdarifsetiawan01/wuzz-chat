@@ -1753,12 +1753,18 @@ func (s *SQLGroupStore) ExpireSubGroupNow(subGroupID string) error {
 	past := time.Now().UTC().Add(-1 * time.Second)
 	var query string
 	if s.driverName == "postgres" {
-		query = `UPDATE conversations SET expires_at = $1 WHERE id = $2 AND parent_id IS NOT NULL AND parent_id != ''`
+		query = `UPDATE conversations SET expires_at = $1 WHERE id = $2 AND type = 'group' AND parent_id IS NOT NULL AND parent_id != '' AND COALESCE(is_e2ee, FALSE) = FALSE`
 	} else {
-		query = `UPDATE conversations SET expires_at = ? WHERE id = ? AND parent_id IS NOT NULL AND parent_id != ''`
+		query = `UPDATE conversations SET expires_at = ? WHERE id = ? AND type = 'group' AND parent_id IS NOT NULL AND parent_id != '' AND COALESCE(is_e2ee, 0) = 0`
 	}
-	_, err := s.db.ExecContext(ctx, query, past, subGroupID)
-	return err
+	res, err := s.db.ExecContext(ctx, query, past, subGroupID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrGroupNotFound
+	}
+	return nil
 }
 
 // isUniqueViolation mendeteksi pelanggaran UNIQUE untuk Postgres (23505) dan SQLite.

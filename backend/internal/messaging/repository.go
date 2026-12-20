@@ -25,8 +25,8 @@ type MessageRepository interface {
 	// UpdateMessageStatus memperbarui status tanda terima pesan (sent, delivered, read), dibatasi ke roomID.
 	UpdateMessageStatus(msgID, roomID, status string) error
 
-	// ToggleReaction menambah atau menghapus reaksi emoji user terhadap pesan tertentu.
-	ToggleReaction(msgID, emoji, userID string) (string, error)
+	// ToggleReaction menambah atau menghapus reaksi emoji user terhadap pesan tertentu dalam roomID yang sah.
+	ToggleReaction(msgID, roomID, emoji, userID string) (string, error)
 
 	// MarkRoomMessagesAsRead menandai semua pesan yang belum dibaca dari lawan bicara menjadi 'read'.
 	MarkRoomMessagesAsRead(roomID, excludeUserID string) error

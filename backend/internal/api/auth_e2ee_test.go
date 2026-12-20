@@ -2,6 +2,9 @@ package api_test
 
 import (
 	"bytes"
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +16,25 @@ import (
 	"github.com/bms-del112/wuzz-chat/internal/auth"
 	"github.com/bms-del112/wuzz-chat/internal/store"
 )
+
+func generateTestP256JWK(t *testing.T) string {
+	t.Helper()
+	priv, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("failed to generate P-256 key: %v", err)
+	}
+	raw := priv.PublicKey().Bytes() // 0x04 || X(32) || Y(32)
+	jwk, err := json.Marshal(map[string]string{
+		"kty": "EC",
+		"crv": "P-256",
+		"x":   base64.RawURLEncoding.EncodeToString(raw[1:33]),
+		"y":   base64.RawURLEncoding.EncodeToString(raw[33:65]),
+	})
+	if err != nil {
+		t.Fatalf("failed to marshal P-256 JWK: %v", err)
+	}
+	return string(jwk)
+}
 
 func TestAuthHandler_UpdateAndResetPublicKey(t *testing.T) {
 	tmpDB := filepath.Join(t.TempDir(), "test_api_auth_e2ee.db")
@@ -35,8 +57,8 @@ func TestAuthHandler_UpdateAndResetPublicKey(t *testing.T) {
 		t.Fatalf("failed to generate token: %v", err)
 	}
 
-	key1 := `{"kty":"EC","crv":"P-256","x":"key1-x","y":"key1-y"}`
-	key2 := `{"kty":"EC","crv":"P-256","x":"key2-x","y":"key2-y"}`
+	key1 := generateTestP256JWK(t)
+	key2 := generateTestP256JWK(t)
 
 	// 1. UpdatePublicKey first time from Device A
 	reqBody1, _ := json.Marshal(map[string]string{
@@ -199,7 +221,7 @@ func TestAuthHandler_ResetPublicKey_RevokesOtherSessionsAndKicksWebsocket(t *tes
 
 	// 3. Lakukan ResetPublicKey dari perangkat baru dengan password benar
 	reqBody, _ := json.Marshal(map[string]string{
-		"public_key": "pubkey_from_device_new",
+		"public_key": generateTestP256JWK(t),
 		"device_id":  "device_phone_new",
 		"password":   "password123",
 	})
@@ -240,5 +262,72 @@ func TestAuthHandler_ResetPublicKey_RevokesOtherSessionsAndKicksWebsocket(t *tes
 	}
 	if mockHub.kickedExcept != "device_phone_new" {
 		t.Errorf("expected kickedExcept 'device_phone_new', got: %s", mockHub.kickedExcept)
+	}
+}
+
+func TestAuthHandler_RejectsMalformedAndUnsafePublicKey(t *testing.T) {
+	tmpDB := filepath.Join(t.TempDir(), "test_api_auth_p256_validation.db")
+	sqlStore, err := store.NewSQLMessageStore("sqlite", tmpDB)
+	if err != nil {
+		t.Fatalf("failed to init SQLite store: %v", err)
+	}
+	defer sqlStore.Close()
+
+	userStore := store.NewSQLUserStore(sqlStore.DB(), sqlStore.DriverName())
+	authHandler := api.NewAuthHandler(userStore)
+
+	user, err := userStore.Register("user_p256_check", "P256 Check", "password123")
+	if err != nil {
+		t.Fatalf("failed to register user: %v", err)
+	}
+	token, err := auth.GenerateToken(user.ID, user.Username, user.DisplayName)
+	if err != nil {
+		t.Fatalf("failed to generate token: %v", err)
+	}
+
+	validJWK := generateTestP256JWK(t)
+	var validMap map[string]string
+	_ = json.Unmarshal([]byte(validJWK), &validMap)
+	withPrivateD, _ := json.Marshal(map[string]string{
+		"kty": "EC",
+		"crv": "P-256",
+		"x":   validMap["x"],
+		"y":   validMap["y"],
+		"d":   validMap["x"],
+	})
+
+	zero32 := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	offCurve, _ := json.Marshal(map[string]string{
+		"kty": "EC",
+		"crv": "P-256",
+		"x":   zero32,
+		"y":   zero32,
+	})
+
+	cases := []struct {
+		name string
+		key  string
+	}{
+		{"plain_string", "not-a-jwk"},
+		{"wrong_curve", `{"kty":"EC","crv":"P-384","x":"` + validMap["x"] + `","y":"` + validMap["y"] + `"}`},
+		{"leaked_private_d", string(withPrivateD)},
+		{"short_coords", `{"kty":"EC","crv":"P-256","x":"short","y":"short"}`},
+		{"off_curve_point", string(offCurve)},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			body, _ := json.Marshal(map[string]string{
+				"public_key": tc.key,
+				"device_id":  "dev_1",
+			})
+			req := httptest.NewRequest(http.MethodPut, "/api/users/public-key", bytes.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			auth.RequireJWT()(http.HandlerFunc(authHandler.UpdatePublicKey)).ServeHTTP(w, req)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("case %s: expected 400, got %d: %s", tc.name, w.Code, w.Body.String())
+			}
+		})
 	}
 }

@@ -102,4 +102,5 @@ type Message struct {
 	Since       string           `json:"since,omitempty"`        // Timestamp ISO8601 checkpoint untuk delta offline sync
 	Messages    []Message        `json:"messages,omitempty"`     // Kumpulan pesan untuk TypeHistory
 	Users       []RoomUser       `json:"users,omitempty"`        // Daftar user aktif di room
+	SkipPersist bool             `json:"-"`                      // Internal: pesan sudah disimpan di DB sebelum BroadcastRoom (cegah double-save)
 }

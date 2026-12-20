@@ -112,3 +112,12 @@ Kode error `code` (selain pesan `error`): `GOOGLE_NOT_CONFIGURED` (503), `GOOGLE
 ## 💻📱 5. Perilaku Antarmuka (Web & Mobile)
 1. **Layar Login**: Menangani respons error 409 `DEVICE_LIMIT_REACHED` dengan memunculkan modal/dialog konfirmasi override perangkat yang menampilkan nama-nama perangkat aktif.
 2. **Anti-Stale Navigation Guard**: Menggunakan `window.history.replaceState` untuk membersihkan parameter `?logout=1` agar menekan tombol Back tidak memicu auto-logout.
+
+---
+
+## 🔐 6. Hardening Kunci Publik E2EE & Transfer Perangkat (Batch B1, 20 Des 2026)
+
+- **Validasi Kriptografis Kunci Publik P-256 (`api/auth_handler.go`):** `PUT /api/users/public-key` & `POST /api/users/public-key/reset` (dan alias `/api/auth/public-key*`) memvalidasi JWK secara ketat (`kty="EC"`, `crv="P-256"`, `d=""`, koordinat `x`/`y` 32 byte *on-curve* via `ecdh.P256().NewPublicKey`), membatasi body request 8 KB, serta mengambil fallback `device_id` dari klaim JWT.
+- **Transaksi Atomik Kunci Publik (`store/user_store.go`):** `UpdatePublicKeyWithDevice` dan `ForceResetPublicKey` berjalan dalam transaksi database (`FOR UPDATE` di Postgres) untuk mencegah *race overwrite* antar perangkat dan menaikkan `key_version` saat kunci diganti pasca-logout.
+- **Anti-Oracle & Pembersihan Instan Transfer Kunci (`store/transfer_store.go`, `api/transfer_handler.go`):** `ConsumeTransferSession` memeriksa kepemilikan user **sebelum** status `is_used`/`expires_at` (menutup *state oracle* lintas akun), langsung mengosongkan kolom `encrypted_bundle = ''` secara atomik (`WHERE ... AND is_used = FALSE`, cek `RowsAffected == 1`), dan membatasi ukuran payload (`72 KB` di `/create`, `4 KB` di `/consume`).
+- **Rate Limiting (`app/router.go`):** `GET /api/auth/public-key` & `/api/users/public-key` (120 req/mnt per IP), `/api/users/transfer/create` (10/15 mnt per user), `/api/users/transfer/consume` (15/15 mnt per user).

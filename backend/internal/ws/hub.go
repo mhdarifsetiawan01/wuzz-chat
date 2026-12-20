@@ -57,7 +57,7 @@ type RealtimeMessageManager interface {
 	UpdateMessageStatus(msgID, roomID, status string) error
 	MarkRoomMessagesAsRead(roomID, excludeUserID string) error
 	MarkUserMessagesAsDelivered(userID string) ([]string, error)
-	ToggleReaction(msgID, emoji, userID string) (string, error)
+	ToggleReaction(msgID, roomID, emoji, userID string) (string, error)
 	GetRoomHistoryForUser(roomID, userID string, limit int) ([]store.StoredMessage, error)
 	GetRoomHistorySince(roomID, userID string, since time.Time, limit int) ([]store.StoredMessage, error)
 }
@@ -202,15 +202,15 @@ func (h *Hub) MarkUserMessagesAsDelivered(userID string) ([]string, error) {
 	return ms.MarkUserMessagesAsDelivered(userID)
 }
 
-// ToggleReaction menambah atau menghapus emoji reaksi pada pesan.
-func (h *Hub) ToggleReaction(msgID, emoji, userID string) (string, error) {
+// ToggleReaction menambah atau menghapus emoji reaksi pada pesan yang terikat ke roomID tertentu.
+func (h *Hub) ToggleReaction(msgID, roomID, emoji, userID string) (string, error) {
 	h.mu.RLock()
 	ms := h.messageStore
 	h.mu.RUnlock()
 	if ms == nil {
 		return "", nil
 	}
-	return ms.ToggleReaction(msgID, emoji, userID)
+	return ms.ToggleReaction(msgID, roomID, emoji, userID)
 }
 
 // GetRoomHistoryForUser mengambil riwayat pesan untuk user.
@@ -916,8 +916,8 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 	// 1. Broadcast ke client lokal yang terhubung di instance server ini
 	h.broadcastLocal(roomID, msg, senderID)
 
-	// 2. Simpan ke database jika tipe pesan chat biasa (hanya dilakukan oleh node pengirim asal)
-	if msg.Type == TypeMessage {
+	// 2. Simpan ke database jika tipe pesan chat biasa (kecuali sudah disimpan sebelumnya seperti ForwardMessage)
+	if msg.Type == TypeMessage && !msg.SkipPersist {
 		if msg.ID == "" {
 			msg.ID = uuid.New().String()
 		}

@@ -56,8 +56,8 @@ func (r *SQLMessagingRepository) UpdateMessageStatus(msgID, roomID, status strin
 	return r.msgStore.UpdateMessageStatus(msgID, roomID, status)
 }
 
-func (r *SQLMessagingRepository) ToggleReaction(msgID, emoji, userID string) (string, error) {
-	return r.msgStore.ToggleReaction(msgID, emoji, userID)
+func (r *SQLMessagingRepository) ToggleReaction(msgID, roomID, emoji, userID string) (string, error) {
+	return r.msgStore.ToggleReaction(msgID, roomID, emoji, userID)
 }
 
 func (r *SQLMessagingRepository) MarkRoomMessagesAsRead(roomID, excludeUserID string) error {

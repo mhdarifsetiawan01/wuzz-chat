@@ -1107,6 +1107,12 @@ func (s *SQLMessageStore) autoMigrate() error {
 	if err := s.seedDefaultTenant(); err != nil {
 		return fmt.Errorf("seeder default tenant gagal: %w", err)
 	}
+	// Backfill idempoten: pastikan seluruh percakapan direct (1-on-1 DM) lama juga bertanda is_e2ee = TRUE.
+	if s.driverName == "postgres" {
+		_, _ = s.db.Exec(`UPDATE conversations SET is_e2ee = TRUE WHERE type = 'direct' AND COALESCE(is_e2ee, FALSE) = FALSE`)
+	} else {
+		_, _ = s.db.Exec(`UPDATE conversations SET is_e2ee = 1 WHERE type = 'direct' AND COALESCE(is_e2ee, 0) = 0`)
+	}
 	// Backfill sekali jalan: mitra aktif lama ditandai kyc_verified=true (tidak menimpa perubahan admin sesudahnya).
 	s.backfillStarCommerceOnce()
 	// Seed sekali jalan katalog Gift bawaan Live Streaming (tidak menimpa perubahan/penonaktifan admin sesudahnya).
@@ -1254,23 +1260,28 @@ func (s *SQLMessageStore) UpdateMessageStatus(msgID, roomID, status string) erro
 	return err
 }
 
-// ToggleReaction menambah atau menghapus reaksi emoji user terhadap pesan tertentu.
-// Menggunakan userID (users.id UUID) sebagai identifier — bukan nickname —
-// sehingga reaksi tetap valid meskipun user mengganti display_name.
-func (s *SQLMessageStore) ToggleReaction(msgID, emoji, userID string) (string, error) {
-	if msgID == "" || emoji == "" || userID == "" {
-		return "[]", nil
+// ToggleReaction menambah atau menghapus reaksi emoji user terhadap pesan tertentu dalam roomID yang sah.
+// Menggunakan transaksi + row lock (FOR UPDATE di Postgres) + filter room_id untuk menutup IDOR lintas ruang dan race JSON.
+func (s *SQLMessageStore) ToggleReaction(msgID, roomID, emoji, userID string) (string, error) {
+	if msgID == "" || roomID == "" || emoji == "" || userID == "" {
+		return "[]", fmt.Errorf("parameter reaksi tidak valid")
 	}
 
-	// 1. Ambil reaksi saat ini
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "[]", err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// 1. Ambil reaksi saat ini (wajib cocok id DAN room_id)
 	var rawReactions sql.NullString
 	var queryGet string
 	if s.driverName == "postgres" {
-		queryGet = `SELECT reactions FROM messages WHERE id = $1`
+		queryGet = `SELECT reactions FROM messages WHERE id = $1 AND room_id = $2 FOR UPDATE`
 	} else {
-		queryGet = `SELECT reactions FROM messages WHERE id = ?`
+		queryGet = `SELECT reactions FROM messages WHERE id = ? AND room_id = ?`
 	}
-	if err := s.db.QueryRow(queryGet, msgID).Scan(&rawReactions); err != nil {
+	if err := tx.QueryRow(queryGet, msgID, roomID).Scan(&rawReactions); err != nil {
 		return "[]", err
 	}
 
@@ -1338,15 +1349,20 @@ func (s *SQLMessageStore) ToggleReaction(msgID, emoji, userID string) (string, e
 	bytes, _ := json.Marshal(updatedItems)
 	jsonStr := string(bytes)
 
-	// 3. Simpan kembali ke database
+	// 3. Simpan kembali ke database (wajib cocok id DAN room_id)
 	var queryUpdate string
 	if s.driverName == "postgres" {
-		queryUpdate = `UPDATE messages SET reactions = $1 WHERE id = $2`
+		queryUpdate = `UPDATE messages SET reactions = $1 WHERE id = $2 AND room_id = $3`
 	} else {
-		queryUpdate = `UPDATE messages SET reactions = ? WHERE id = ?`
+		queryUpdate = `UPDATE messages SET reactions = ? WHERE id = ? AND room_id = ?`
 	}
-	_, err := s.db.Exec(queryUpdate, jsonStr, msgID)
-	return jsonStr, err
+	if _, err := tx.Exec(queryUpdate, jsonStr, msgID, roomID); err != nil {
+		return "[]", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "[]", err
+	}
+	return jsonStr, nil
 }
 
 // MarkRoomMessagesAsRead menandai seluruh pesan di room tertentu yang bukan dikirim oleh excludeUserID sebagai 'read'.

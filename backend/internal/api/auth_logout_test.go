@@ -43,7 +43,7 @@ func TestAuthHandler_LogoutAndDeviceReleaseFlow(t *testing.T) {
 	}
 
 	// 2. Alice login di Device 1 (device_laptop) dan registrasi public key
-	key1 := `{"kty":"EC","crv":"P-256","x":"key1-x","y":"key1-y"}`
+	key1 := generateTestP256JWK(t)
 	reqBody1, _ := json.Marshal(map[string]string{
 		"public_key": key1,
 		"device_id":  "device_laptop",
@@ -66,7 +66,7 @@ func TestAuthHandler_LogoutAndDeviceReleaseFlow(t *testing.T) {
 	}
 
 	// 3. Sebelum logout, Device 2 (device_mobile) coba registrasi kunci -> HARUS 409 Conflict
-	key2 := `{"kty":"EC","crv":"P-256","x":"key2-x","y":"key2-y"}`
+	key2 := generateTestP256JWK(t)
 	reqBody2, _ := json.Marshal(map[string]string{
 		"public_key": key2,
 		"device_id":  "device_mobile",
@@ -127,12 +127,15 @@ func TestAuthHandler_LogoutAndDeviceReleaseFlow(t *testing.T) {
 		t.Fatalf("expected 200 for Device 2 after logout, got %d: %s", wDevice2.Code, wDevice2.Body.String())
 	}
 
-	// Verifikasi active_device_id di database sekarang beralih ke "device_mobile"
-	_, _, activeDevFinal, err := userStore.GetE2EEInfo(user.ID)
+	// Verifikasi active_device_id di database sekarang beralih ke "device_mobile" dan key_version naik jadi 2
+	_, keyVerFinal, activeDevFinal, err := userStore.GetE2EEInfo(user.ID)
 	if err != nil {
 		t.Fatalf("failed to get E2EE info final: %v", err)
 	}
 	if activeDevFinal != "device_mobile" {
 		t.Fatalf("expected active_device_id 'device_mobile', got: '%s'", activeDevFinal)
+	}
+	if keyVerFinal != 2 {
+		t.Fatalf("expected key_version 2 after replacing key on new device, got: %d", keyVerFinal)
 	}
 }

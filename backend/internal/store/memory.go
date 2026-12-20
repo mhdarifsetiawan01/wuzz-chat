@@ -111,11 +111,15 @@ func (s *MemoryMessageStore) UpdateMessageStatus(msgID, roomID, status string) e
 	return nil
 }
 
-func (s *MemoryMessageStore) ToggleReaction(msgID, emoji, userID string) (string, error) {
+func (s *MemoryMessageStore) ToggleReaction(msgID, roomID, emoji, userID string) (string, error) {
+	if msgID == "" || roomID == "" || emoji == "" || userID == "" {
+		return "[]", errors.New("parameter reaksi tidak valid")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for roomID, msgs := range s.messages {
+	msgs, ok := s.messages[roomID]
+	if ok {
 		for i, m := range msgs {
 			if m.ID == msgID {
 				var items []struct {
@@ -185,7 +189,7 @@ func (s *MemoryMessageStore) ToggleReaction(msgID, emoji, userID string) (string
 		}
 	}
 
-	return "[]", nil
+	return "[]", errors.New("pesan tidak ditemukan pada room ini")
 }
 
 func (s *MemoryMessageStore) MarkRoomMessagesAsRead(roomID, excludeUserID string) error {

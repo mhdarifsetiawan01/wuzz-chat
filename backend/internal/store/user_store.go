@@ -634,12 +634,24 @@ func (s *SQLUserStore) GetE2EEInfo(userID string) (string, int, string, error) {
 	return pubKey, keyVer, activeDev, nil
 }
 
-// UpdatePublicKeyWithDevice memperbarui public_key dan active_device_id secara aman.
-// Jika user sudah memiliki public_key dan active_device_id berbeda dari deviceID yang dikirim,
-// operasi ini menolak update dan mengembalikan ErrKeyConflict beserta key_version saat ini.
+// UpdatePublicKeyWithDevice memperbarui public_key dan active_device_id secara atomik (transaksi + FOR UPDATE di Postgres).
+// Jika user sudah memiliki public_key dan active_device_id aktif dengan kunci berbeda, menolak dengan ErrKeyConflict.
 func (s *SQLUserStore) UpdatePublicKeyWithDevice(userID, publicKey, deviceID string) (int, error) {
-	pubKey, keyVer, activeDev, err := s.GetE2EEInfo(userID)
+	tx, err := s.db.Begin()
 	if err != nil {
+		return 0, fmt.Errorf("gagal memulai transaksi update public key: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var pubKey, activeDev string
+	var keyVer int
+	var selectQuery string
+	if s.driverName == "postgres" {
+		selectQuery = `SELECT COALESCE(public_key, ''), COALESCE(key_version, 0), COALESCE(active_device_id, '') FROM users WHERE id = $1 FOR UPDATE`
+	} else {
+		selectQuery = `SELECT COALESCE(public_key, ''), COALESCE(key_version, 0), COALESCE(active_device_id, '') FROM users WHERE id = ?`
+	}
+	if err := tx.QueryRow(selectQuery, userID).Scan(&pubKey, &keyVer, &activeDev); err != nil {
 		return 0, err
 	}
 
@@ -648,18 +660,16 @@ func (s *SQLUserStore) UpdatePublicKeyWithDevice(userID, publicKey, deviceID str
 
 	// Jika sudah ada key terdaftar dan ada perangkat yang SEDANG AKTIF:
 	if pubKey != "" && activeDev != "" {
-		// Multi-Device & Trusted Device: Jika kunci yang dikirim IDENTIK dengan kunci di server
-		// (baik dari laptop, HP setelah QR transfer, atau reconnect HP yang sama):
-		// Izinkan langsung tanpa error dan tanpa menimpa active_device_id.
 		if strings.TrimSpace(pubKey) == trimmedKey {
 			return keyVer, nil
 		}
-		// Jika kunci yang dikirim BERBEDA dari kunci resmi di server dan masih ada perangkat aktif:
-		// DILARANG menimpa secara diam-diam! Wajib kembalikan ErrKeyConflict agar klien
-		// diarahkan ke transfer QR atau reset kunci resmi dengan verifikasi password.
 		return keyVer, ErrKeyConflict
 	}
 
+	if pubKey != "" && strings.TrimSpace(pubKey) != trimmedKey {
+		// Penggantian kunci pasca-logout: wajib naikkan key_version agar klien/lawan bicara mengetahui rotasi kunci.
+		keyVer++
+	}
 	if keyVer < 1 {
 		keyVer = 1
 	}
@@ -676,17 +686,31 @@ func (s *SQLUserStore) UpdatePublicKeyWithDevice(userID, publicKey, deviceID str
 		query = `UPDATE users SET public_key = ?, active_device_id = ?, key_version = ? WHERE id = ?`
 	}
 
-	_, err = s.db.Exec(query, trimmedKey, devToSave, keyVer, userID)
-	if err != nil {
+	if _, err := tx.Exec(query, trimmedKey, devToSave, keyVer, userID); err != nil {
 		return 0, fmt.Errorf("gagal update public key dengan device: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("gagal commit update public key: %w", err)
 	}
 	return keyVer, nil
 }
 
-// ForceResetPublicKey memaksa reset public_key ke device baru dan menaikkan key_version.
+// ForceResetPublicKey memaksa reset public_key ke device baru dan menaikkan key_version secara atomik.
 func (s *SQLUserStore) ForceResetPublicKey(userID, publicKey, deviceID string) (int, error) {
-	_, keyVer, _, err := s.GetE2EEInfo(userID)
+	tx, err := s.db.Begin()
 	if err != nil {
+		return 0, fmt.Errorf("gagal memulai transaksi reset public key: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var keyVer int
+	var selectQuery string
+	if s.driverName == "postgres" {
+		selectQuery = `SELECT COALESCE(key_version, 0) FROM users WHERE id = $1 FOR UPDATE`
+	} else {
+		selectQuery = `SELECT COALESCE(key_version, 0) FROM users WHERE id = ?`
+	}
+	if err := tx.QueryRow(selectQuery, userID).Scan(&keyVer); err != nil {
 		return 0, err
 	}
 
@@ -701,9 +725,11 @@ func (s *SQLUserStore) ForceResetPublicKey(userID, publicKey, deviceID string) (
 		query = `UPDATE users SET public_key = ?, active_device_id = ?, key_version = ? WHERE id = ?`
 	}
 
-	_, err = s.db.Exec(query, trimmedKey, trimmedDev, newKeyVer, userID)
-	if err != nil {
+	if _, err := tx.Exec(query, trimmedKey, trimmedDev, newKeyVer, userID); err != nil {
 		return 0, fmt.Errorf("gagal force reset public key: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("gagal commit force reset public key: %w", err)
 	}
 	return newKeyVer, nil
 }
@@ -869,15 +895,15 @@ func (s *SQLUserStore) GetOrCreateDirectConversationWithContext(ctx context.Cont
 		directRoomID = fmt.Sprintf("dm_%x", h)
 	}
 
-	// 3. Simpan percakapan baru dan daftarkan kedua user sebagai anggota
+	// 3. Simpan percakapan baru (DM 1-on-1 selalu is_e2ee = TRUE) dan daftarkan kedua user sebagai anggota
 	now := time.Now().UTC()
 	if s.driverName == "postgres" {
-		_, err = s.db.Exec(`INSERT INTO conversations (id, tenant_id, type, title, created_at, updated_at) VALUES ($1, $2, 'direct', '', $3, $3) ON CONFLICT (id) DO NOTHING`, directRoomID, tenantID, now)
+		_, err = s.db.Exec(`INSERT INTO conversations (id, tenant_id, type, title, is_e2ee, created_at, updated_at) VALUES ($1, $2, 'direct', '', TRUE, $3, $3) ON CONFLICT (id) DO NOTHING`, directRoomID, tenantID, now)
 		if err == nil {
 			_, _ = s.db.Exec(`INSERT INTO conversation_members (conversation_id, user_id, joined_at) VALUES ($1, $2, $3), ($1, $4, $3) ON CONFLICT DO NOTHING`, directRoomID, userA, now, userB)
 		}
 	} else {
-		_, err = s.db.Exec(`INSERT OR IGNORE INTO conversations (id, tenant_id, type, title, created_at, updated_at) VALUES (?, ?, 'direct', '', ?, ?)`, directRoomID, tenantID, now, now)
+		_, err = s.db.Exec(`INSERT OR IGNORE INTO conversations (id, tenant_id, type, title, is_e2ee, created_at, updated_at) VALUES (?, ?, 'direct', '', 1, ?, ?)`, directRoomID, tenantID, now, now)
 		if err == nil {
 			_, _ = s.db.Exec(`INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, joined_at) VALUES (?, ?, ?), (?, ?, ?)`, directRoomID, userA, now, directRoomID, userB, now)
 		}

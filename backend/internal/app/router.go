@@ -169,10 +169,11 @@ func (a *Application) setupRouter() http.Handler {
 		mux.HandleFunc("/api/auth/change-password", withCORS(func(w http.ResponseWriter, r *http.Request) {
 			auth.RequireJWT()(passwordAttemptLimit(http.HandlerFunc(a.AuthHandler.ChangePassword))).ServeHTTP(w, r)
 		}))
+		publicKeyReadLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(120, time.Minute), "Terlalu banyak permintaan kunci publik, coba lagi sebentar.", 60)
 		mux.HandleFunc("/api/auth/public-key", withCORS(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodGet || r.Method == http.MethodHead {
 				if a.ChatHandler != nil {
-					a.ChatHandler.GetUserPublicKey(w, r)
+					publicKeyReadLimit(http.HandlerFunc(a.ChatHandler.GetUserPublicKey)).ServeHTTP(w, r)
 					return
 				}
 			}
@@ -185,7 +186,7 @@ func (a *Application) setupRouter() http.Handler {
 		mux.HandleFunc("/api/users/public-key", withCORS(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodGet || r.Method == http.MethodHead {
 				if a.ChatHandler != nil {
-					a.ChatHandler.GetUserPublicKey(w, r)
+					publicKeyReadLimit(http.HandlerFunc(a.ChatHandler.GetUserPublicKey)).ServeHTTP(w, r)
 					return
 				}
 			}
@@ -213,11 +214,13 @@ func (a *Application) setupRouter() http.Handler {
 	// 5. E2EE DEVICE KEY TRANSFER (QR CODE)
 	// =========================================================================
 	if a.TransferHandler != nil {
+		transferCreateLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(10, 15*time.Minute), "Terlalu banyak pembuatan sesi transfer kunci, coba lagi nanti.", 900)
+		transferConsumeLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(15, 15*time.Minute), "Terlalu banyak percobaan klaim transfer kunci, coba lagi nanti.", 900)
 		mux.HandleFunc("/api/users/transfer/create", withCORS(func(w http.ResponseWriter, r *http.Request) {
-			auth.RequireJWT()(http.HandlerFunc(a.TransferHandler.CreateSession)).ServeHTTP(w, r)
+			auth.RequireJWT()(transferCreateLimit(http.HandlerFunc(a.TransferHandler.CreateSession))).ServeHTTP(w, r)
 		}))
 		mux.HandleFunc("/api/users/transfer/consume", withCORS(func(w http.ResponseWriter, r *http.Request) {
-			auth.RequireJWT()(http.HandlerFunc(a.TransferHandler.ConsumeSession)).ServeHTTP(w, r)
+			auth.RequireJWT()(transferConsumeLimit(http.HandlerFunc(a.TransferHandler.ConsumeSession))).ServeHTTP(w, r)
 		}))
 	}
 

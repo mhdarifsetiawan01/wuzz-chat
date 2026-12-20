@@ -519,9 +519,9 @@ func (c *Client) onReaction(msg Message) {
 		return
 	}
 
-	// Toggle reaksi di database / memory store
+	// Toggle reaksi di database / memory store (wajib terikat ke targetRoom yang sudah diotorisasi)
 	// Gunakan c.ID (UUID) agar reaksi tetap valid meskipun user mengganti display_name
-	reactionsJSON, err := c.hub.ToggleReaction(msg.Reaction.MessageID, msg.Reaction.Emoji, c.ID)
+	reactionsJSON, err := c.hub.ToggleReaction(msg.Reaction.MessageID, targetRoom, msg.Reaction.Emoji, c.ID)
 	if err != nil {
 		log.Printf("[Client %s] gagal toggle reaction: %v", c.ID, err)
 		return

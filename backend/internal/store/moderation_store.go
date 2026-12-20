@@ -347,13 +347,14 @@ func (s *SQLModerationStore) loadContent(ctx context.Context, tenantID string, r
 		var created time.Time
 		var e2ee sql.NullBool
 		var deleted sql.NullBool
-		err := s.db.QueryRowContext(ctx, s.rebind(`SELECT m.from_id, m.content, m.created_at, c.is_e2ee, m.is_deleted
+		var convType, roomID string
+		err := s.db.QueryRowContext(ctx, s.rebind(`SELECT m.from_id, m.content, m.created_at, c.is_e2ee, COALESCE(c.type, ''), m.room_id, m.is_deleted
 			FROM messages m JOIN conversations c ON c.id = m.room_id
-			WHERE m.id = ? AND c.tenant_id = ?`), r.TargetID, tenantID).Scan(&c.AuthorID, &c.Text, &created, &e2ee, &deleted)
+			WHERE m.id = ? AND c.tenant_id = ?`), r.TargetID, tenantID).Scan(&c.AuthorID, &c.Text, &created, &e2ee, &convType, &roomID, &deleted)
 		if err != nil {
 			return gone
 		}
-		if e2ee.Bool {
+		if e2ee.Bool || convType == "direct" || strings.HasPrefix(roomID, "dm_") || strings.HasPrefix(c.Text, "e2ee:") {
 			// Pesan terenkripsi ujung ke ujung: server hanya menyimpan sandi. Jangan tampilkan, jangan coba dekripsi.
 			return TargetContent{Available: false, AuthorID: c.AuthorID, Note: "Pesan terenkripsi ujung ke ujung: isinya tidak dapat diverifikasi server. Hanya bukti dari pelapor yang tersedia."}
 		}
@@ -585,16 +586,16 @@ func (s *SQLModerationStore) deleteContent(ctx context.Context, tx *sql.Tx, tena
 	case ReportTargetMessage:
 		// Hanya pesan non-E2EE (grup/forum). Pesan DM terenkripsi tidak bisa dimoderasi isinya; pakai tangguhkan akun.
 		var e2ee sql.NullBool
-		var roomID string
-		err := tx.QueryRowContext(ctx, s.rebind(`SELECT c.is_e2ee, m.room_id FROM messages m JOIN conversations c ON c.id = m.room_id WHERE m.id = ? AND c.tenant_id = ?`),
-			rep.TargetID, tenantID).Scan(&e2ee, &roomID)
+		var convType, roomID, content string
+		err := tx.QueryRowContext(ctx, s.rebind(`SELECT c.is_e2ee, COALESCE(c.type, ''), m.room_id, COALESCE(m.content, '') FROM messages m JOIN conversations c ON c.id = m.room_id WHERE m.id = ? AND c.tenant_id = ?`),
+			rep.TargetID, tenantID).Scan(&e2ee, &convType, &roomID, &content)
 		if errors.Is(err, sql.ErrNoRows) {
 			return true, nil, nil
 		}
 		if err != nil {
 			return false, nil, err
 		}
-		if e2ee.Bool {
+		if e2ee.Bool || convType == "direct" || strings.HasPrefix(roomID, "dm_") || strings.HasPrefix(content, "e2ee:") {
 			return false, nil, ErrModerationNotApplicable
 		}
 		if _, err := tx.ExecContext(ctx, s.rebind(`UPDATE messages SET content = '🚫 Pesan ini telah dihapus',

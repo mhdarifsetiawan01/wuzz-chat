@@ -327,8 +327,9 @@ func TestGoogleHTTP_ResetPublicKeyWithGoogleReauth(t *testing.T) {
 	e := setupGoogleHTTP(t, true)
 	token, _ := e.signup(t, "tok-a", "sub-a", "alice")
 
+	validKeyJSON, _ := json.Marshal(generateTestP256JWK(t))
 	body := func(extra string) string {
-		return `{"public_key":"{\"kty\":\"EC\"}","device_id":"dev-alice",` + extra + `}`
+		return `{"public_key":` + string(validKeyJSON) + `,"device_id":"dev-alice",` + extra + `}`
 	}
 	if w := post(t, e.h.ResetPublicKey, http.MethodPost, body(`"x":1`), token); w.Code != 400 {
 		t.Fatalf("tanpa bukti harus 400, dapat %d %s", w.Code, w.Body.String())

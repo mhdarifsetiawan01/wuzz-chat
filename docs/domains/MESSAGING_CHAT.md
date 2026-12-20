@@ -148,3 +148,14 @@ Tidak ada pesan error ke klien untuk pelanggaran #1 dan #2.
 
 - Backend: `backend/internal/ws/hub_typing_tenant_test.go` (isolasi tenant, `tenant_id` palsu, jalur anggota percakapan, non-anggota, rate limit).
 - Mobile: `mobile/scripts/test/typing-tracker.test.js` (kedaluwarsa, perpanjangan, padam saat pesan masuk, batas kirim, teks tampilan, kunci pengetik berbasis `from`, dan penyaringan event milik sendiri).
+
+---
+
+## 🛡️ 6. Hardening Keamanan Pesan, DM E2EE & AI Memory (Batch B1, 20 Des 2026)
+
+- **Anti-Exfiltrasi AI Memory 4-Lapis (`group/service.go`, `store/sql_group_store.go`, `store/memory_store.go`, `group/infra/forum_context_source.go`, `api/group_handler.go`):** `ExpireSubGroupNow`, `InstantExpireSubGroupWithOutcome`, `CreateJob`, dan `ForumContextSource.GetMessages` sama-sama menolak room `dm_*`, grup induk (`parent_id == ""`), room berbendera `is_e2ee`, maupun subgrup milik grup/tenant lain secara *fail-closed*, serta menyaring seluruh pesan berawalan `e2ee:` sebelum dikirim ke pipeline AI.
+- **Anti-IDOR Messaging & Eliminasi Double-Save (`messaging/service.go`, `api/chat_handler.go`, `ws/hub.go`, `store/sql.go`):**
+  - `ForwardMessage` memverifikasi keanggotaan pengirim di room sumber terlebih dahulu, meneruskan `TenantID`, dan menandai pesan siaran `SkipPersist = true` sehingga `BroadcastRoom` tidak menyimpan ulang pesan ke Postgres (hemat 1 RTT DB per target room).
+  - `DeleteMessage` menegakkan keanggotaan room untuk mode *for-me* maupun *for-everyone* serta memetakan `ErrNotFound` (`404`) & `ErrForbidden` (`403`) secara eksplisit di `ChatHandler`.
+  - `ToggleReaction` mensyaratkan kecocokan `id` dan `room_id` di dalam transaksi atomik (`FOR UPDATE` di Postgres).
+- **DM `is_e2ee = TRUE` & Pertahanan Moderasi (`store/user_store.go`, `store/sql.go`, `store/moderation_store.go`):** percakapan DM baru selalu dibuat dengan `is_e2ee = TRUE` + backfill idempoten di `autoMigrate`; moderasi menolak pembacaan maupun penghapusan pesan DM (`is_e2ee || type == 'direct' || dm_ || e2ee:`) sebagai pertahanan lapis kedua.

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	tenantshared "github.com/bms-del112/wuzz-chat/internal/shared/tenant"
 	"github.com/bms-del112/wuzz-chat/internal/store"
 	"github.com/bms-del112/wuzz-chat/internal/ws"
 )
@@ -111,11 +112,17 @@ func (s *MessageService) DeleteMessage(ctx context.Context, input DeleteMessageI
 		return nil, ErrMissingMessageID
 	}
 
-	// "Hapus untuk semua orang" mengosongkan media_url di database, jadi URL lama harus dicatat SEBELUM dihapus
-	// supaya berkasnya bisa dilepas sesudahnya. "Hapus untuk saya" tidak menyentuh berkas (penerima lain masih memakainya).
+	// Muat pesan asal lebih dulu untuk validasi keanggotaan (IDOR delete_for_me) sekaligus mencatat media_url lama.
 	oldMediaURL := ""
-	if input.DeleteForEveryone && s.releaser != nil {
-		if prev, perr := s.msgRepo.GetMessageByID(msgID); perr == nil && prev != nil {
+	prev, perr := s.msgRepo.GetMessageByID(msgID)
+	if perr == nil && prev != nil {
+		if s.convRepo != nil && prev.RoomID != "" {
+			isMember, merr := s.convRepo.IsUserInConversation(prev.RoomID, input.UserID)
+			if merr != nil || !isMember {
+				return nil, ErrForbidden
+			}
+		}
+		if input.DeleteForEveryone && s.releaser != nil {
 			oldMediaURL = prev.MediaURL
 		}
 	}
@@ -134,6 +141,7 @@ func (s *MessageService) DeleteMessage(ctx context.Context, input DeleteMessageI
 			ID:        updatedMsg.ID,
 			Type:      ws.TypeMessageDeleted,
 			Room:      updatedMsg.RoomID,
+			TenantID:  tenantshared.MustFromContext(ctx).TenantID(),
 			Content:   "🚫 Pesan ini telah dihapus",
 			IsDeleted: true,
 			Timestamp: time.Now().UTC(),
@@ -156,8 +164,18 @@ func (s *MessageService) ForwardMessage(ctx context.Context, input ForwardMessag
 		return nil, ErrTargetRoomsExceed
 	}
 
-	// Validasi bahwa user merupakan anggota sah dari setiap percakapan target
+	// Anti-IDOR: wajib memverifikasi pengirim adalah anggota sah percakapan ASAL pesan sumber!
 	if s.convRepo != nil {
+		srcMsg, err := s.msgRepo.GetMessageByID(msgID)
+		if err != nil || srcMsg == nil {
+			return nil, ErrNotFound
+		}
+		if srcMsg.RoomID != "" {
+			isMember, err := s.convRepo.IsUserInConversation(srcMsg.RoomID, input.SenderID)
+			if err != nil || !isMember {
+				return nil, ErrForbidden
+			}
+		}
 		for _, roomID := range input.TargetRoomIDs {
 			roomID = strings.TrimSpace(roomID)
 			if roomID == "" {
@@ -188,8 +206,9 @@ func (s *MessageService) ForwardMessage(ctx context.Context, input ForwardMessag
 		return nil, err
 	}
 
-	// Broadcast setiap pesan terusan ke room tujuan
+	// Broadcast setiap pesan terusan ke room tujuan (SkipPersist=true agar tidak double-save ke DB).
 	if s.broadcaster != nil {
+		tid := tenantshared.MustFromContext(ctx).TenantID()
 		for _, fm := range forwardedMsgs {
 			wsMsg := ws.Message{
 				ID:          fm.ID,
@@ -197,6 +216,7 @@ func (s *MessageService) ForwardMessage(ctx context.Context, input ForwardMessag
 				From:        fm.FromID,
 				Nickname:    fm.Nickname,
 				Room:        fm.RoomID,
+				TenantID:    tid,
 				Content:     fm.Content,
 				Status:      ws.StatusSent,
 				MediaURL:    fm.MediaURL,
@@ -206,6 +226,7 @@ func (s *MessageService) ForwardMessage(ctx context.Context, input ForwardMessag
 				MediaStatus: fm.MediaStatus,
 				IsForwarded: true,
 				Timestamp:   fm.Timestamp,
+				SkipPersist: true,
 			}
 			s.broadcaster.BroadcastRoom(fm.RoomID, wsMsg, input.SenderID)
 		}
@@ -422,10 +443,13 @@ func (s *MessageService) SaveIncomingMessage(ctx context.Context, msg Message) e
 	return s.msgRepo.SaveMessage(msg)
 }
 
-// ToggleReaction menambah atau menghapus reaksi emoji user terhadap pesan tertentu.
-func (s *MessageService) ToggleReaction(ctx context.Context, msgID, emoji, userID string) (string, error) {
+// ToggleReaction menambah atau menghapus reaksi emoji user terhadap pesan tertentu dalam roomID yang sah.
+func (s *MessageService) ToggleReaction(ctx context.Context, msgID, roomID, emoji, userID string) (string, error) {
 	if strings.TrimSpace(msgID) == "" {
 		return "", ErrMissingMessageID
+	}
+	if strings.TrimSpace(roomID) == "" {
+		return "", ErrMissingRoomID
 	}
 	if strings.TrimSpace(emoji) == "" {
 		return "", errors.New("emoji tidak boleh kosong")
@@ -433,7 +457,7 @@ func (s *MessageService) ToggleReaction(ctx context.Context, msgID, emoji, userI
 	if strings.TrimSpace(userID) == "" {
 		return "", ErrUnauthorized
 	}
-	return s.msgRepo.ToggleReaction(msgID, emoji, userID)
+	return s.msgRepo.ToggleReaction(msgID, roomID, emoji, userID)
 }
 
 // GetRoomHistory mengambil riwayat pesan dalam percakapan yang difilter sesuai batas waktu cleared_at milik user.

@@ -1,5 +1,14 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Audit Keamanan & Privasi Kritis Backend — Batch B1 (20 Desember 2026)
+
+- Menutup seluruh 4 klaster temuan kritis keamanan & privasi backend (100% backend Go di branch `dev`, kompatibel APK `1.47.1` tanpa rebuild, belum dideploy ke VPS):
+  1. **Anti-Exfiltrasi AI Memory 4-Lapis (`group/service.go`, `store/sql_group_store.go`, `store/memory_store.go`, `group/infra/forum_context_source.go`, `api/group_handler.go`):** menolak `dm_*`, grup induk tanpa `parent_id`, room `is_e2ee`, dan subgrup milik grup/tenant lain secara *fail-closed*, menyaring konten `e2ee:`, serta meneruskan `r.Context()` & HTTP `404`.
+  2. **Anti-IDOR Messaging & Eliminasi Double-Save (`messaging/service.go`, `api/chat_handler.go`, `ws/hub.go`, `ws/client.go`, `store/sql.go`):** verifikasi keanggotaan room sumber pada `ForwardMessage` + flag `SkipPersist` (hemat 1 RTT Supabase ±171 ms per target room), `ToggleReaction` terikat `room_id` dalam transaksi `FOR UPDATE`, serta cek keanggotaan + pemetaan `403`/`404` eksplisit pada `DeleteMessage`.
+  3. **DM `is_e2ee = TRUE` & Pertahanan Moderasi (`store/user_store.go`, `store/sql.go`, `store/moderation_store.go`):** DM baru selalu menyimpan `is_e2ee = TRUE` + backfill idempoten di `autoMigrate`; moderasi menolak baca/hapus pesan DM meskipun `is_e2ee = FALSE`.
+  4. **Validasi P-256 JWK, Atomic Key Update & Hardening Transfer Kunci (`api/auth_handler.go`, `store/user_store.go`, `store/transfer_store.go`, `api/transfer_handler.go`, `app/router.go`):** validasi *on-curve* P-256 (`d == ""`), transaksi `FOR UPDATE` + kenaikan `key_version`, penutupan *state oracle* & pembersihan instan `encrypted_bundle = ''` pada `ConsumeTransferSession`, batas payload, serta rate limit endpoint `public-key` & `transfer/*`.
+- **Verifikasi (*tes saja*, SQLite):** `go vet ./...`, `go build ./...`, dan seluruh unit/regression test B1 (`internal/group/...`, `internal/messaging/...`, `internal/ai/...`, `internal/memory/...`, `internal/ws`, `b1_security_test.go`, `auth_e2ee_test.go`, `chat_handler_forward_test.go`, `multi_device_*`, `transfer_handler_test.go`, `moderation*`) PASS 100%. Dokumen sinkron: `AUTH_SESSION.md`, `MESSAGING_CHAT.md`, `SECURITY_AND_PERFORMANCE.md`, `docs/progress/BACKEND.md`.
+
 ### Audit & Hardening Anti-Fraud Mekanisme Star, Play Billing & Live Monetization (20 Desember 2026)
 
 - Menutup seluruh 8 temuan audit keamanan anti-fraud Star (100% backend Go di branch `dev`, belum dideploy ke VPS, tanpa perubahan mobile/frontend):
