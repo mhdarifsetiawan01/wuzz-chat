@@ -898,14 +898,18 @@ func (s *SQLUserStore) GetOrCreateDirectConversationWithContext(ctx context.Cont
 	// 3. Simpan percakapan baru (DM 1-on-1 selalu is_e2ee = TRUE) dan daftarkan kedua user sebagai anggota
 	now := time.Now().UTC()
 	if s.driverName == "postgres" {
-		_, err = s.db.Exec(`INSERT INTO conversations (id, tenant_id, type, title, is_e2ee, created_at, updated_at) VALUES ($1, $2, 'direct', '', TRUE, $3, $3) ON CONFLICT (id) DO NOTHING`, directRoomID, tenantID, now)
-		if err == nil {
-			_, _ = s.db.Exec(`INSERT INTO conversation_members (conversation_id, user_id, joined_at) VALUES ($1, $2, $3), ($1, $4, $3) ON CONFLICT DO NOTHING`, directRoomID, userA, now, userB)
+		if _, err = s.db.Exec(`INSERT INTO conversations (id, tenant_id, type, title, is_e2ee, created_at, updated_at) VALUES ($1, $2, 'direct', '', TRUE, $3, $3) ON CONFLICT (id) DO NOTHING`, directRoomID, tenantID, now); err != nil {
+			return "", fmt.Errorf("gagal membuat percakapan langsung: %w", err)
+		}
+		if _, err = s.db.Exec(`INSERT INTO conversation_members (conversation_id, user_id, joined_at) VALUES ($1, $2, $3), ($1, $4, $3) ON CONFLICT DO NOTHING`, directRoomID, userA, now, userB); err != nil {
+			return "", fmt.Errorf("gagal menambahkan anggota percakapan langsung: %w", err)
 		}
 	} else {
-		_, err = s.db.Exec(`INSERT OR IGNORE INTO conversations (id, tenant_id, type, title, is_e2ee, created_at, updated_at) VALUES (?, ?, 'direct', '', 1, ?, ?)`, directRoomID, tenantID, now, now)
-		if err == nil {
-			_, _ = s.db.Exec(`INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, joined_at) VALUES (?, ?, ?), (?, ?, ?)`, directRoomID, userA, now, directRoomID, userB, now)
+		if _, err = s.db.Exec(`INSERT OR IGNORE INTO conversations (id, tenant_id, type, title, is_e2ee, created_at, updated_at) VALUES (?, ?, 'direct', '', 1, ?, ?)`, directRoomID, tenantID, now, now); err != nil {
+			return "", fmt.Errorf("gagal membuat percakapan langsung: %w", err)
+		}
+		if _, err = s.db.Exec(`INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, joined_at) VALUES (?, ?, ?), (?, ?, ?)`, directRoomID, userA, now, directRoomID, userB, now); err != nil {
+			return "", fmt.Errorf("gagal menambahkan anggota percakapan langsung: %w", err)
 		}
 	}
 
@@ -998,11 +1002,12 @@ func (s *SQLUserStore) GetUserConversationsWithContext(ctx context.Context, user
 	// puluhan ms dari server, sehingga kueri berurutan menumpuk menjadi hitungan detik.
 	var wg sync.WaitGroup
 	var lastMessages map[string]convLastMsg
+	var lastMsgErr error
 	var unreadCounts map[string]int
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		lastMessages = s.queryConversationLastMessages(userID)
+		lastMessages, lastMsgErr = s.queryConversationLastMessages(userID)
 	}()
 	go func() {
 		defer wg.Done()
@@ -1168,8 +1173,9 @@ func (s *SQLUserStore) GetUserConversationsWithContext(ctx context.Context, user
 	var items []ConversationItem
 	for _, rc := range rawConvs {
 		lm, hasMsg := lastMessages[rc.item.ID]
-		if rc.clearedAt.Valid && !hasMsg {
+		if rc.clearedAt.Valid && !hasMsg && lastMsgErr == nil {
 			// Percakapan telah di-clear oleh user dan belum ada pesan baru -> sembunyikan dari sidebar
+			// (hanya diterapkan jika query lastMessages berhasil, agar error SQL sementara tidak menyembunyikan chat)
 			continue
 		}
 
@@ -1214,10 +1220,12 @@ type convLastMsg struct {
 }
 
 // queryConversationLastMessages mengambil pesan terakhir semua percakapan user dalam 1 query (CTE + ROW_NUMBER).
-// Galat diabaikan: daftar obrolan tetap tampil tanpa cuplikan pesan.
-func (s *SQLUserStore) queryConversationLastMessages(userID string) map[string]convLastMsg {
+// Mengecualikan pesan yang dihapus untuk user sendiri (deleted_for_users).
+func (s *SQLUserStore) queryConversationLastMessages(userID string) (map[string]convLastMsg, error) {
 	out := make(map[string]convLastMsg)
 	var lastMsgQuery string
+	var msgRows *sql.Rows
+	var err error
 	if s.driverName == "postgres" {
 		lastMsgQuery = `
 			WITH RankedMessages AS (
@@ -1239,11 +1247,13 @@ func (s *SQLUserStore) queryConversationLastMessages(userID string) map[string]c
 				FROM messages m
 				JOIN conversation_members cm ON m.room_id = cm.conversation_id AND cm.user_id = $1
 				WHERE (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
+				  AND STRPOS(COALESCE(m.deleted_for_users, '[]'), '"' || $1 || '"') = 0
 			)
 			SELECT room_id, snippet, from_id, from_nickname, status, created_at
 			FROM RankedMessages
 			WHERE rn = 1
 		`
+		msgRows, err = s.db.Query(lastMsgQuery, userID)
 	} else {
 		lastMsgQuery = `
 			WITH RankedMessages AS (
@@ -1265,16 +1275,17 @@ func (s *SQLUserStore) queryConversationLastMessages(userID string) map[string]c
 				FROM messages m
 				JOIN conversation_members cm ON m.room_id = cm.conversation_id AND cm.user_id = ?
 				WHERE (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
+				  AND INSTR(COALESCE(m.deleted_for_users, '[]'), '"' || ? || '"') = 0
 			)
 			SELECT room_id, snippet, from_id, from_nickname, status, created_at
 			FROM RankedMessages
 			WHERE rn = 1
 		`
+		msgRows, err = s.db.Query(lastMsgQuery, userID, userID)
 	}
 
-	msgRows, err := s.db.Query(lastMsgQuery, userID)
 	if err != nil {
-		return out
+		return out, err
 	}
 	defer msgRows.Close()
 	for msgRows.Next() {
@@ -1284,14 +1295,16 @@ func (s *SQLUserStore) queryConversationLastMessages(userID string) map[string]c
 			out[roomID] = lm
 		}
 	}
-	return out
+	return out, nil
 }
 
 // queryConversationUnreadCounts menghitung pesan belum dibaca per percakapan dalam 1 query.
-// Galat diabaikan: hitungan belum dibaca dianggap 0.
+// Mengecualikan pesan terhapus (is_deleted / deleted_for_users) dan pesan sistem ('server').
 func (s *SQLUserStore) queryConversationUnreadCounts(userID string) map[string]int {
 	out := make(map[string]int)
 	var unreadQuery string
+	var unreadRows *sql.Rows
+	var err error
 	if s.driverName == "postgres" {
 		unreadQuery = `
 			SELECT 
@@ -1301,9 +1314,13 @@ func (s *SQLUserStore) queryConversationUnreadCounts(userID string) map[string]i
 			JOIN conversation_members cm ON m.room_id = cm.conversation_id AND cm.user_id = $1
 			WHERE (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
 			  AND m.from_id != $1
+			  AND m.from_id != 'server'
+			  AND COALESCE(m.is_deleted, FALSE) = FALSE
+			  AND STRPOS(COALESCE(m.deleted_for_users, '[]'), '"' || $1 || '"') = 0
 			  AND m.status != 'read'
 			GROUP BY m.room_id
 		`
+		unreadRows, err = s.db.Query(unreadQuery, userID)
 	} else {
 		unreadQuery = `
 			SELECT 
@@ -1313,17 +1330,13 @@ func (s *SQLUserStore) queryConversationUnreadCounts(userID string) map[string]i
 			JOIN conversation_members cm ON m.room_id = cm.conversation_id AND cm.user_id = ?
 			WHERE (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
 			  AND m.from_id != ?
+			  AND m.from_id != 'server'
+			  AND COALESCE(m.is_deleted, 0) = 0
+			  AND INSTR(COALESCE(m.deleted_for_users, '[]'), '"' || ? || '"') = 0
 			  AND m.status != 'read'
 			GROUP BY m.room_id
 		`
-	}
-
-	var unreadRows *sql.Rows
-	var err error
-	if s.driverName == "postgres" {
-		unreadRows, err = s.db.Query(unreadQuery, userID)
-	} else {
-		unreadRows, err = s.db.Query(unreadQuery, userID, userID)
+		unreadRows, err = s.db.Query(unreadQuery, userID, userID, userID)
 	}
 	if err != nil {
 		return out
@@ -1380,6 +1393,30 @@ func (s *SQLUserStore) GetConversationMemberUsernames(conversationID string) ([]
 	}
 
 	return names, nil
+}
+
+// GetConversationMemberIDs mengembalikan daftar unik user_id anggota percakapan dalam 1 query ringan
+// (menghindari N+1 lookup GetUserByUsernameOrDisplayName saat push notification).
+func (s *SQLUserStore) GetConversationMemberIDs(conversationID string) ([]string, error) {
+	var query string
+	if s.driverName == "postgres" {
+		query = `SELECT user_id FROM conversation_members WHERE conversation_id = $1`
+	} else {
+		query = `SELECT user_id FROM conversation_members WHERE conversation_id = ?`
+	}
+	rows, err := s.db.Query(query, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err == nil && id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
 }
 
 // IsUserInConversation memeriksa apakah user dengan userID tertentu adalah anggota sah dari conversationID.

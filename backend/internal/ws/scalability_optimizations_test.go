@@ -27,7 +27,10 @@ func TestHub_DirectMemberLookupO_M(t *testing.T) {
 	roomID := "room-scalability"
 	// c1 dan c2 adalah anggota room; c3 bukan anggota room
 	hub.roomMembersMu.Lock()
-	hub.roomMembersCache[roomID] = []string{"user-1", "user-2"}
+	hub.roomMembersCache[roomID] = cachedRoomMembers{
+		members:   []string{"user-1", "user-2"},
+		expiresAt: time.Now().Add(time.Minute),
+	}
 	hub.roomMembersMu.Unlock()
 
 	// c1 mengirim broadcast ke room

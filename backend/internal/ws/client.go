@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bms-del112/wuzz-chat/internal/store"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 )
@@ -39,9 +40,10 @@ type Client struct {
 	sendMu sync.Mutex
 	closed bool
 
-	// Rate Limiter per koneksi client (Anti-flood)
-	rateMu        sync.Mutex
-	msgTimestamps []time.Time
+	// Rate Limiter per koneksi client terpisah untuk pesan & typing (Anti-flood)
+	rateMu           sync.Mutex
+	msgTimestamps    []time.Time
+	typingTimestamps []time.Time
 }
 
 // NewClient membuat instance Client baru.
@@ -280,8 +282,11 @@ func (c *Client) onJoin(msg Message) {
 		}
 	}
 
-	// 2. Jika user membuka room percakapan tertentu, tandai pesan di room tersebut sebagai 'read' (centang 2 biru)
+	// 2. Jika user membuka room percakapan tertentu, kirim riwayat LEBIH DULU baru tandai 'read' & siarkan centang biru
 	if targetRoom != "" {
+		// Muat dan kirim riwayat pesan percakapan dari database (mendukung delta sync jika msg.Since ada)
+		c.hub.sendRoomHistory(c, targetRoom, msg.Since)
+
 		_ = c.hub.MarkRoomMessagesAsRead(targetRoom, userIdent)
 
 		c.hub.BroadcastRoom(targetRoom, Message{
@@ -291,9 +296,6 @@ func (c *Client) onJoin(msg Message) {
 			TenantID:  c.getTenantID(),
 			Timestamp: time.Now().UTC(),
 		}, c.ID)
-
-		// Muat dan kirim riwayat pesan percakapan dari database (mendukung delta sync jika msg.Since ada)
-		c.hub.sendRoomHistory(c, targetRoom, msg.Since)
 	}
 
 	log.Printf("[Client %s] join: nickname=%s room=%s", c.ID, c.Nickname, targetRoom)
@@ -347,8 +349,8 @@ func (c *Client) onMessage(msg Message) {
 	}
 	msg.Content = content
 
-	// Sanitasi Reply Target preview jika ada
-	if msg.ReplyTo != nil && len([]rune(msg.ReplyTo.Content)) > 500 {
+	// Sanitasi Reply Target preview jika ada (JANGAN potong ciphertext e2ee: karena akan merusak auth tag AES-GCM!)
+	if msg.ReplyTo != nil && !strings.HasPrefix(msg.ReplyTo.Content, "e2ee:") && len([]rune(msg.ReplyTo.Content)) > 500 {
 		msg.ReplyTo.Content = string([]rune(msg.ReplyTo.Content)[:500]) + "..."
 	}
 
@@ -357,9 +359,8 @@ func (c *Client) onMessage(msg Message) {
 	}
 
 	// Server-Side Idempotency Guard (DEC-015):
-	// Jika pesan dengan ID ini sudah pernah diproses dalam 2 menit terakhir (misal karena resend client reconnect),
-	// abaikan broadcast dan save DB, tetapi tetap kirim balik ACK / receipt agar client menghentikan pengiriman ulang.
-	if c.hub.IsDuplicateAndRecord(msg.ID, 2*time.Minute) {
+	// Cek cache dedup terlebih dulu (read-only); pencatatan hanya dilakukan setelah persistensi DB berhasil!
+	if c.hub.IsDuplicate(msg.ID, 2*time.Minute) {
 		log.Printf("[Client %s] Pesan duplikat terdeteksi (id: %s), melewati broadcast", c.ID, msg.ID)
 		if msg.RequestID != "" {
 			c.sendAck(msg.RequestID, "ok", "")
@@ -370,24 +371,27 @@ func (c *Client) onMessage(msg Message) {
 			Type:      TypeReceipt,
 			Room:      targetRoom,
 			Status:    StatusSent,
+			TenantID:  c.getTenantID(),
 			Timestamp: time.Now().UTC(),
 		})
 		return
 	}
 
-	// Cek apakah lawan bicara sedang online di Hub (dengan tenant yang cocok)
+	// Ambil daftar anggota percakapan SEBELUM mengunci h.mu.RLock() (mencegah stall global Hub saat SQL cache-miss).
+	members := c.hub.getRoomMembers(targetRoom)
+
+	// Cek apakah lawan bicara benar-benar sedang online di Hub (bandingkan peerC.ID != c.ID, bukan SessionKey!)
 	isPeerOnline := false
 	c.hub.mu.RLock()
 	if room, ok := c.hub.rooms[targetRoom]; ok {
-		for id, peerC := range room {
-			if id != c.ID && peerC.getTenantID() == c.getTenantID() {
+		for _, peerC := range room {
+			if peerC != nil && peerC.ID != c.ID && peerC.getTenantID() == c.getTenantID() {
 				isPeerOnline = true
 				break
 			}
 		}
 	}
 	if !isPeerOnline {
-		members := c.hub.getRoomMembers(targetRoom)
 		for _, name := range members {
 			if name != "" && !strings.EqualFold(name, c.Nickname) && name != c.ID {
 				if peerClient, found := c.hub.findClientLocked(name); found && peerClient.ID != c.ID && peerClient.getTenantID() == c.getTenantID() {
@@ -403,13 +407,76 @@ func (c *Client) onMessage(msg Message) {
 	if isPeerOnline {
 		initialStatus = StatusDelivered
 	}
+	if msg.Timestamp.IsZero() {
+		msg.Timestamp = time.Now().UTC()
+	}
 	msg.Status = initialStatus
 	msg.Room = targetRoom
 	msg.From = c.ID
 	msg.Nickname = c.Nickname
 	msg.TenantID = c.getTenantID()
 
-	// Broadcast ke semua anggota lain di room (dan perangkat lain milik user) dan simpan ke database
+	// Persistensi ke DB LEBIH DULU sebelum broadcast/ACK agar gagal DB tidak menghasilkan ACK palsu maupun pesan hilang!
+	var replyToID, replyToNickname, replyToContent string
+	if msg.ReplyTo != nil {
+		replyToID = msg.ReplyTo.ID
+		replyToNickname = msg.ReplyTo.Nickname
+		replyToContent = msg.ReplyTo.Content
+	}
+	mentionsJSON := "[]"
+	if len(msg.Mentions) > 0 {
+		if data, err := json.Marshal(msg.Mentions); err == nil {
+			mentionsJSON = string(data)
+		}
+	}
+	inserted, saveErr := c.hub.SaveMessageWithResult(store.StoredMessage{
+		ID:              msg.ID,
+		RoomID:          targetRoom,
+		FromID:          msg.From,
+		Nickname:        msg.Nickname,
+		ToID:            msg.To,
+		Content:         msg.Content,
+		Status:          string(msg.Status),
+		ReplyToID:       replyToID,
+		ReplyToNickname: replyToNickname,
+		ReplyToContent:  replyToContent,
+		Reactions:       "[]",
+		MediaURL:        msg.MediaURL,
+		MediaType:       msg.MediaType,
+		FileName:        msg.FileName,
+		FileSize:        msg.FileSize,
+		Mentions:        mentionsJSON,
+		IsForwarded:     msg.IsForwarded,
+		Timestamp:       msg.Timestamp,
+	})
+	if saveErr != nil {
+		log.Printf("[Client %s] gagal menyimpan pesan %s ke DB: %v", c.ID, msg.ID, saveErr)
+		c.sendError("Gagal menyimpan pesan, silakan coba lagi")
+		c.sendAck(msg.RequestID, "error", "Gagal menyimpan pesan")
+		return
+	}
+
+	c.hub.RecordDedup(msg.ID, 2*time.Minute)
+
+	if !inserted {
+		// Duplikat lintas-TTL (pesan sudah ada di DB): kembalikan ACK ok tanpa re-broadcast / re-push.
+		if msg.RequestID != "" {
+			c.sendAck(msg.RequestID, "ok", "")
+		}
+		c.SafeSend(Message{
+			ID:        msg.ID,
+			RequestID: msg.RequestID,
+			Type:      TypeReceipt,
+			Room:      targetRoom,
+			Status:    StatusSent,
+			TenantID:  c.getTenantID(),
+			Timestamp: time.Now().UTC(),
+		})
+		return
+	}
+
+	// Broadcast ke semua anggota lain di room (SkipPersist=true karena sudah disimpan di atas; push tetap berjalan)
+	msg.SkipPersist = true
 	c.hub.BroadcastRoom(targetRoom, msg, c.getSenderKey())
 
 	// Kirim balik konfirmasi receipt awal (sent atau delivered) ke sender
@@ -431,7 +498,8 @@ func (c *Client) onMessage(msg Message) {
 
 // onReceipt memproses update status tanda terima pesan (delivered / read).
 func (c *Client) onReceipt(msg Message) {
-	if msg.Status == "" {
+	// Validasi allowlist status receipt (hanya delivered atau read)
+	if msg.Status != StatusDelivered && msg.Status != StatusRead {
 		return
 	}
 	targetRoom := msg.Room
@@ -449,9 +517,14 @@ func (c *Client) onReceipt(msg Message) {
 	}
 
 	if msg.ID != "" {
-		// Update status single message di database / memory store
-		if err := c.hub.UpdateMessageStatus(msg.ID, targetRoom, string(msg.Status)); err != nil {
+		// Update status single message secara monotonik dan tolak self-receipt (from_id != c.ID)
+		updated, err := c.hub.UpdateMessageStatusForUser(msg.ID, targetRoom, c.ID, string(msg.Status))
+		if err != nil {
 			log.Printf("[Client %s] gagal update status message %s ke %s: %v", c.ID, msg.ID, msg.Status, err)
+			return
+		}
+		if !updated {
+			return
 		}
 	} else if msg.Status == StatusRead {
 		// Bulk update status read untuk seluruh pesan di room ini
@@ -469,8 +542,8 @@ func (c *Client) onReceipt(msg Message) {
 
 // onTyping mem-forward indikator typing ke anggota room.
 func (c *Client) onTyping(msg Message) {
-	// Rate Limiting Typing: Maksimal 3 event typing per 2 detik per koneksi (Anti-Flood)
-	if !c.allowRateLimit(3, 2*time.Second) {
+	// Rate Limiting Typing terpisah dari pesan: Maksimal 3 event typing per 2 detik per koneksi (Anti-Flood)
+	if !c.allowTypingRateLimit(3, 2*time.Second) {
 		return
 	}
 
@@ -653,6 +726,29 @@ func (c *Client) allowRateLimit(limit int, window time.Duration) bool {
 
 	recent = append(recent, now)
 	c.msgTimestamps = recent
+	return true
+}
+
+// allowTypingRateLimit memakai slice terpisah agar indikator mengetik tidak menghabiskan kuota kirim pesan.
+func (c *Client) allowTypingRateLimit(limit int, window time.Duration) bool {
+	c.rateMu.Lock()
+	defer c.rateMu.Unlock()
+
+	now := time.Now()
+	var recent []time.Time
+	for _, t := range c.typingTimestamps {
+		if now.Sub(t) <= window {
+			recent = append(recent, t)
+		}
+	}
+
+	if len(recent) >= limit {
+		c.typingTimestamps = recent
+		return false
+	}
+
+	recent = append(recent, now)
+	c.typingTimestamps = recent
 	return true
 }
 

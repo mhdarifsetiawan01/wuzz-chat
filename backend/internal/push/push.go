@@ -269,47 +269,65 @@ func (s *Service) NotifyOfflineRecipients(
 			}
 		}()
 
-		// 1. Dapatkan seluruh ID / Username anggota percakapan
-		memberUsernames, err := us.GetConversationMemberUsernames(roomID)
-		if err != nil {
-			log.Printf("⚠️ [Push] Error GetConversationMemberUsernames for room %s: %v", roomID, err)
-		}
-
-		// Fallback untuk direct conversation jika formatnya dm_userA_userB dan belum ada di relational table
-		if len(memberUsernames) == 0 && strings.HasPrefix(roomID, "dm_") {
-			rawParts := strings.TrimPrefix(roomID, "dm_")
-			parts := strings.Split(rawParts, "_")
-			for _, p := range parts {
-				if p != "" {
-					memberUsernames = append(memberUsernames, p)
-				}
-			}
-		}
-
-		if len(memberUsernames) == 0 {
-			return
-		}
-
-		// Buat lookup set untuk sender agar pengirim tidak menerima push notifikasi sendiri
-		senderMap := map[string]bool{
+		// Buat lookup set untuk pengirim dan penerima yang sedang aktif membuka room (onlineUserIDs)
+		skipMap := map[string]bool{
 			strings.ToLower(senderID):       true,
 			strings.ToLower(senderNickname): true,
 		}
-
-		// 2. Kumpulkan target user ID penerima (seluruh anggota percakapan selain pengirim)
-		var targetUserIDs []string
-		for _, memberName := range memberUsernames {
-			if memberName == "" || senderMap[strings.ToLower(memberName)] {
-				continue
+		for _, oid := range onlineUserIDs {
+			if oid = strings.ToLower(strings.TrimSpace(oid)); oid != "" {
+				skipMap[oid] = true
 			}
+		}
 
-			// Cari profil user untuk mendapatkan UUID jika memberName adalah username
-			if user, err := us.GetUserByUsernameOrDisplayName(memberName); err == nil && user != nil {
-				if !senderMap[strings.ToLower(user.ID)] {
-					targetUserIDs = append(targetUserIDs, user.ID)
+		// 1. Dapatkan daftar unik user_id anggota percakapan dalam 1 query ringan (tanpa N+1 lookup!).
+		var targetUserIDs []string
+		seenTargets := make(map[string]bool)
+		addTarget := func(uid string) {
+			uid = strings.TrimSpace(uid)
+			low := strings.ToLower(uid)
+			if uid == "" || skipMap[low] || seenTargets[low] {
+				return
+			}
+			seenTargets[low] = true
+			targetUserIDs = append(targetUserIDs, uid)
+		}
+
+		usedIDStore := false
+		if idStore, ok := us.(interface {
+			GetConversationMemberIDs(conversationID string) ([]string, error)
+		}); ok {
+			if ids, err := idStore.GetConversationMemberIDs(roomID); err == nil && len(ids) > 0 {
+				usedIDStore = true
+				for _, uid := range ids {
+					addTarget(uid)
 				}
-			} else {
-				targetUserIDs = append(targetUserIDs, memberName)
+			}
+		}
+
+		// Fallback hanya jika GetConversationMemberIDs tidak tersedia atau tidak menemukan anggota di tabel relasional
+		if !usedIDStore {
+			memberUsernames, err := us.GetConversationMemberUsernames(roomID)
+			if err != nil {
+				log.Printf("⚠️ [Push] Error GetConversationMemberUsernames for room %s: %v", roomID, err)
+			}
+			if len(memberUsernames) == 0 && strings.HasPrefix(roomID, "dm_") {
+				rawParts := strings.TrimPrefix(roomID, "dm_")
+				for _, p := range strings.Split(rawParts, "_") {
+					if p != "" {
+						memberUsernames = append(memberUsernames, p)
+					}
+				}
+			}
+			for _, memberName := range memberUsernames {
+				if memberName == "" || skipMap[strings.ToLower(memberName)] {
+					continue
+				}
+				if user, err := us.GetUserByUsernameOrDisplayName(memberName); err == nil && user != nil {
+					addTarget(user.ID)
+				} else {
+					addTarget(memberName)
+				}
 			}
 		}
 
@@ -323,9 +341,9 @@ func (s *Service) NotifyOfflineRecipients(
 			return
 		}
 
-		// 4. Susun pesan notifikasi yang ramah dan aman
+		// 4. Susun pesan notifikasi yang ramah dan aman (selalu masker DM dan konten E2EE)
 		bodyText := content
-		if strings.HasPrefix(content, "e2ee:v1:") {
+		if strings.HasPrefix(content, "e2ee:v1:") || strings.HasPrefix(roomID, "dm_") {
 			bodyText = "🔒 Pesan Baru (Terenkripsi)"
 		} else if mediaType != "" {
 			switch mediaType {

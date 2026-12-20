@@ -72,6 +72,16 @@ type ActiveCallState struct {
 	CreatedAt  time.Time
 }
 
+type cachedRoomMembers struct {
+	members   []string
+	expiresAt time.Time
+}
+
+const (
+	roomMembersCacheTTL = 5 * time.Minute
+	roomMembersCacheMax = 5000
+)
+
 // Hub adalah pusat kendali: menyimpan semua client aktif dan room,
 // serta bertanggung jawab merutingkan pesan dan broadcast ke room.
 type Hub struct {
@@ -79,7 +89,7 @@ type Hub struct {
 	clients          map[string]*Client            // sessionKey -> *Client
 	userClients      map[string]map[string]*Client // userID -> (deviceID -> *Client)
 	rooms            map[string]map[string]*Client // roomID -> (sessionKey -> *Client)
-	roomMembersCache map[string][]string           // roomID -> []memberIdentifiers (in-memory cache)
+	roomMembersCache map[string]cachedRoomMembers  // roomID -> cached memberIdentifiers (bounded + TTL)
 	roomMembersMu    sync.RWMutex                  // Mutex terisolasi untuk membership cache
 	dedupHistory     map[string]int64              // msgID -> unixTimestamp (idempotency deduplication cache)
 	dedupMu          sync.RWMutex                  // Mutex terisolasi untuk deduplication cache
@@ -135,7 +145,7 @@ func NewHub(cs store.ClientStore, ms RealtimeMessageManager) *Hub {
 		clients:          make(map[string]*Client),
 		userClients:      make(map[string]map[string]*Client),
 		rooms:            make(map[string]map[string]*Client),
-		roomMembersCache: make(map[string][]string),
+		roomMembersCache: make(map[string]cachedRoomMembers),
 		dedupHistory:     make(map[string]int64),
 		activeCalls:      make(map[string]*ActiveCallState),
 		maxActiveDevices: DefaultMaxActiveDevicesPerUser,
@@ -160,24 +170,53 @@ func (h *Hub) SetMessageStore(ms store.MessageStore) {
 
 // SaveMessage menyimpan pesan ke message manager.
 func (h *Hub) SaveMessage(msg store.StoredMessage) error {
+	_, err := h.SaveMessageWithResult(msg)
+	return err
+}
+
+// SaveMessageWithResult menyimpan pesan dan mengembalikan inserted=true jika baris baru tersimpan (bukan duplikat).
+func (h *Hub) SaveMessageWithResult(msg store.StoredMessage) (bool, error) {
 	h.mu.RLock()
 	ms := h.messageStore
 	h.mu.RUnlock()
 	if ms == nil {
-		return nil
+		return true, nil
 	}
-	return ms.Save(msg)
+	if saver, ok := ms.(interface {
+		SaveWithResult(store.StoredMessage) (bool, error)
+	}); ok {
+		return saver.SaveWithResult(msg)
+	}
+	if err := ms.Save(msg); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // UpdateMessageStatus memperbarui status tanda terima pesan.
 func (h *Hub) UpdateMessageStatus(msgID, roomID, status string) error {
+	_, err := h.UpdateMessageStatusForUser(msgID, roomID, "", status)
+	return err
+}
+
+// UpdateMessageStatusForUser memperbarui status tanda terima secara monotonik (dan opsional menolak self-receipt).
+// Mengembalikan updated=true hanya jika status pesan benar-benar berubah.
+func (h *Hub) UpdateMessageStatusForUser(msgID, roomID, actorID, status string) (bool, error) {
 	h.mu.RLock()
 	ms := h.messageStore
 	h.mu.RUnlock()
 	if ms == nil {
-		return nil
+		return true, nil
 	}
-	return ms.UpdateMessageStatus(msgID, roomID, status)
+	if updater, ok := ms.(interface {
+		UpdateMessageStatusForUser(msgID, roomID, actorID, status string) (bool, error)
+	}); ok {
+		return updater.UpdateMessageStatusForUser(msgID, roomID, actorID, status)
+	}
+	if err := ms.UpdateMessageStatus(msgID, roomID, status); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // MarkRoomMessagesAsRead menandai pesan di room sebagai read.
@@ -255,14 +294,26 @@ func (h *Hub) SetPushService(ps *push.Service) {
 			if msgID == "" || roomID == "" {
 				return
 			}
-			// Update status pesan menjadi 'delivered' di DB jika belum 'read'
-			if err := h.UpdateMessageStatus(msgID, roomID, string(StatusDelivered)); err == nil {
+			// Update status pesan menjadi 'delivered' di DB hanya jika belum 'delivered'/'read' (anti-regresi)
+			updated, err := h.UpdateMessageStatusForUser(msgID, roomID, recipientUserID, string(StatusDelivered))
+			if err == nil && updated {
+				// Tentukan tenant dari klien aktif di room (fallback default)
+				tenantID := "default"
+				h.mu.RLock()
+				if room, ok := h.rooms[roomID]; ok {
+					for _, rc := range room {
+						tenantID = rc.getTenantID()
+						break
+					}
+				}
+				h.mu.RUnlock()
 				// Broadcast status delivered ke room agar pengirim menerima centang 2 abu-abu
 				h.BroadcastRoom(roomID, Message{
 					ID:        msgID,
 					Type:      TypeReceipt,
 					Room:      roomID,
 					Status:    StatusDelivered,
+					TenantID:  tenantID,
 					Timestamp: time.Now().UTC(),
 				}, recipientUserID)
 			}
@@ -405,11 +456,13 @@ func (h *Hub) Register(c *Client) {
 		}
 	}
 
+	var evictedRooms []string
 	if kickClient != nil {
 		for rID, room := range h.rooms {
 			if room[kickClient.SessionKey] == kickClient || room[kickClient.ID] == kickClient {
 				delete(room, kickClient.SessionKey)
 				delete(room, kickClient.ID)
+				evictedRooms = append(evictedRooms, rID)
 				if len(room) == 0 {
 					delete(h.rooms, rID)
 				}
@@ -420,6 +473,10 @@ func (h *Hub) Register(c *Client) {
 	devs[devKey] = c
 	h.clients[c.SessionKey] = c
 	h.mu.Unlock()
+
+	for _, rID := range evictedRooms {
+		h.BroadcastRoomUsers(rID)
+	}
 
 	if kickClient != nil {
 		log.Printf("[Hub %s] pergantian/eviction sesi client %s (isSameDevice=%v | kickDevice=%s newDevice=%s)", h.nodeID[:8], c.ID, isSameDevice, kickClient.DeviceID, c.DeviceID)
@@ -441,12 +498,14 @@ func (h *Hub) Register(c *Client) {
 					time.Sleep(100 * time.Millisecond)
 					_ = old.conn.Close()
 				}
+				old.CloseSend()
 			} else {
 				// Reconnect dari perangkat yang sama (misal refresh browser / reconnect normal)
 				time.Sleep(50 * time.Millisecond)
 				if old.conn != nil {
 					_ = old.conn.Close()
 				}
+				old.CloseSend()
 			}
 		}(kickClient, isSameDevice)
 	}
@@ -513,27 +572,37 @@ func (h *Hub) Unregister(c *Client) {
 	}
 
 	h.mu.Lock()
-	_, exists := h.clients[cKey]
-	var remainingDevsCount int
-	if exists {
+	existing, exists := h.clients[cKey]
+	isSameInstance := exists && existing == c
+	if isSameInstance {
 		delete(h.clients, cKey)
-		c.CloseSend()
 	}
+	c.CloseSend()
 
+	var remainingDevsCount int
 	if devs, ok := h.userClients[c.ID]; ok {
-		delete(devs, devKey)
+		if devs[devKey] == c {
+			delete(devs, devKey)
+		}
 		remainingDevsCount = len(devs)
 		if remainingDevsCount == 0 {
 			delete(h.userClients, c.ID)
 		}
 	}
 
-	// Hapus client dari SEMUA room yang pernah diikutinya
+	// Hapus client dari SEMUA room yang pernah diikutinya (hanya jika pointer identik dengan c)
 	var affectedRooms []string
 	for rID, room := range h.rooms {
-		if room[cKey] == c || room[c.ID] == c {
+		removed := false
+		if room[cKey] == c {
 			delete(room, cKey)
+			removed = true
+		}
+		if room[c.ID] == c {
 			delete(room, c.ID)
+			removed = true
+		}
+		if removed {
 			affectedRooms = append(affectedRooms, rID)
 			if len(room) == 0 {
 				delete(h.rooms, rID)
@@ -542,7 +611,12 @@ func (h *Hub) Unregister(c *Client) {
 	}
 	h.mu.Unlock()
 
-	if !exists {
+	if !isSameInstance {
+		// Koneksi usang yang sudah tergantikan saat reconnect perangkat sama: perbarui room jika sempat tercatat,
+		// namun JANGAN hapus presence / koneksi baru yang masih aktif!
+		for _, rID := range affectedRooms {
+			h.BroadcastRoomUsers(rID)
+		}
 		return
 	}
 
@@ -682,11 +756,12 @@ func (h *Hub) getRoomMembers(roomID string) []string {
 	if roomID == "" {
 		return nil
 	}
+	now := time.Now()
 	h.roomMembersMu.RLock()
 	cached, ok := h.roomMembersCache[roomID]
 	h.roomMembersMu.RUnlock()
-	if ok {
-		return cached
+	if ok && now.Before(cached.expiresAt) {
+		return cached.members
 	}
 
 	if h.roomAuth == nil {
@@ -699,7 +774,20 @@ func (h *Hub) getRoomMembers(roomID string) []string {
 	}
 
 	h.roomMembersMu.Lock()
-	h.roomMembersCache[roomID] = members
+	if len(h.roomMembersCache) >= roomMembersCacheMax {
+		for k, v := range h.roomMembersCache {
+			if now.After(v.expiresAt) {
+				delete(h.roomMembersCache, k)
+			}
+		}
+		if len(h.roomMembersCache) >= roomMembersCacheMax {
+			h.roomMembersCache = make(map[string]cachedRoomMembers)
+		}
+	}
+	h.roomMembersCache[roomID] = cachedRoomMembers{
+		members:   members,
+		expiresAt: now.Add(roomMembersCacheTTL),
+	}
 	h.roomMembersMu.Unlock()
 
 	return members
@@ -753,6 +841,12 @@ func (h *Hub) broadcastLocal(roomID string, msg Message, senderKey string) {
 		msgTenant = "default"
 	}
 
+	// Ambil daftar anggota percakapan SEBELUM mengambil h.mu.RLock() agar SQL cache-miss tidak pernah menahan global lock Hub!
+	var memberIDs []string
+	if roomID != "" {
+		memberIDs = h.getRoomMembers(roomID)
+	}
+
 	h.mu.RLock()
 	targetMap := make(map[*Client]bool)
 
@@ -779,8 +873,7 @@ func (h *Hub) broadcastLocal(roomID string, msg Message, senderKey string) {
 	}
 
 	// 2. Klien lokal lain yang merupakan anggota percakapan ini (misal di halaman daftar chat / sidebar)
-	if roomID != "" {
-		memberIDs := h.getRoomMembers(roomID)
+	if len(memberIDs) > 0 {
 		for _, mID := range memberIDs {
 			clients := h.findClientsLocked(mID)
 			for _, client := range clients {
@@ -916,51 +1009,53 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 	// 1. Broadcast ke client lokal yang terhubung di instance server ini
 	h.broadcastLocal(roomID, msg, senderID)
 
-	// 2. Simpan ke database jika tipe pesan chat biasa (kecuali sudah disimpan sebelumnya seperti ForwardMessage)
-	if msg.Type == TypeMessage && !msg.SkipPersist {
-		if msg.ID == "" {
-			msg.ID = uuid.New().String()
-		}
-		if msg.Status == "" {
-			msg.Status = StatusSent
-		}
-
-		var replyToID, replyToNickname, replyToContent string
-		if msg.ReplyTo != nil {
-			replyToID = msg.ReplyTo.ID
-			replyToNickname = msg.ReplyTo.Nickname
-			replyToContent = msg.ReplyTo.Content
-		}
-
-		mentionsJSON := "[]"
-		if len(msg.Mentions) > 0 {
-			if data, err := json.Marshal(msg.Mentions); err == nil {
-				mentionsJSON = string(data)
+	// 2. Simpan ke database jika tipe pesan chat biasa (kecuali sudah disimpan sebelumnya seperti onMessage / ForwardMessage)
+	if msg.Type == TypeMessage {
+		if !msg.SkipPersist {
+			if msg.ID == "" {
+				msg.ID = uuid.New().String()
 			}
-		}
+			if msg.Status == "" {
+				msg.Status = StatusSent
+			}
 
-		err := h.SaveMessage(store.StoredMessage{
-			ID:              msg.ID,
-			RoomID:          roomID,
-			FromID:          msg.From,
-			Nickname:        msg.Nickname,
-			ToID:            msg.To,
-			Content:         msg.Content,
-			Status:          string(msg.Status),
-			ReplyToID:       replyToID,
-			ReplyToNickname: replyToNickname,
-			ReplyToContent:  replyToContent,
-			Reactions:       "[]",
-			MediaURL:        msg.MediaURL,
-			MediaType:       msg.MediaType,
-			FileName:        msg.FileName,
-			FileSize:        msg.FileSize,
-			Mentions:        mentionsJSON,
-			IsForwarded:     msg.IsForwarded,
-			Timestamp:       msg.Timestamp,
-		})
-		if err != nil {
-			log.Printf("[Hub %s] gagal menyimpan pesan ke database: %v", h.nodeID[:8], err)
+			var replyToID, replyToNickname, replyToContent string
+			if msg.ReplyTo != nil {
+				replyToID = msg.ReplyTo.ID
+				replyToNickname = msg.ReplyTo.Nickname
+				replyToContent = msg.ReplyTo.Content
+			}
+
+			mentionsJSON := "[]"
+			if len(msg.Mentions) > 0 {
+				if data, err := json.Marshal(msg.Mentions); err == nil {
+					mentionsJSON = string(data)
+				}
+			}
+
+			err := h.SaveMessage(store.StoredMessage{
+				ID:              msg.ID,
+				RoomID:          roomID,
+				FromID:          msg.From,
+				Nickname:        msg.Nickname,
+				ToID:            msg.To,
+				Content:         msg.Content,
+				Status:          string(msg.Status),
+				ReplyToID:       replyToID,
+				ReplyToNickname: replyToNickname,
+				ReplyToContent:  replyToContent,
+				Reactions:       "[]",
+				MediaURL:        msg.MediaURL,
+				MediaType:       msg.MediaType,
+				FileName:        msg.FileName,
+				FileSize:        msg.FileSize,
+				Mentions:        mentionsJSON,
+				IsForwarded:     msg.IsForwarded,
+				Timestamp:       msg.Timestamp,
+			})
+			if err != nil {
+				log.Printf("[Hub %s] gagal menyimpan pesan ke database: %v", h.nodeID[:8], err)
+			}
 		}
 
 		// Kirim Push Notification ke seluruh anggota percakapan yang sedang offline/tidak di room
@@ -1256,6 +1351,37 @@ func (h *Hub) count() int {
 // IsDuplicateAndRecord memeriksa apakah msgID sudah pernah diproses dalam rentang waktu ttl.
 // Jika pesan sudah pernah tercatat (duplikat), mengembalikan true.
 // Jika belum ada, mencatat msgID dengan timestamp sekarang dan mengembalikan false.
+// IsDuplicate memeriksa apakah msgID sudah ada di cache dedup (read-only, tanpa mencatat).
+func (h *Hub) IsDuplicate(msgID string, ttl time.Duration) bool {
+	if msgID == "" {
+		return false
+	}
+	cutoff := time.Now().UnixNano() - ttl.Nanoseconds()
+	h.dedupMu.RLock()
+	ts, exists := h.dedupHistory[msgID]
+	h.dedupMu.RUnlock()
+	return exists && ts >= cutoff
+}
+
+// RecordDedup mencatat msgID ke cache dedup setelah persistensi DB berhasil.
+func (h *Hub) RecordDedup(msgID string, ttl time.Duration) {
+	if msgID == "" {
+		return
+	}
+	now := time.Now().UnixNano()
+	cutoff := now - ttl.Nanoseconds()
+	h.dedupMu.Lock()
+	h.dedupHistory[msgID] = now
+	if len(h.dedupHistory) > 2000 {
+		for id, ts := range h.dedupHistory {
+			if ts < cutoff {
+				delete(h.dedupHistory, id)
+			}
+		}
+	}
+	h.dedupMu.Unlock()
+}
+
 func (h *Hub) IsDuplicateAndRecord(msgID string, ttl time.Duration) bool {
 	if msgID == "" {
 		return false

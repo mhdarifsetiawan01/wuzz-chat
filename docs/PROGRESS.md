@@ -1,5 +1,17 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Stabilitas Chat 1-on-1, Receipts, Ghost Socket & Push — Batch B3 (20 Desember 2026)
+
+- Menutup seluruh 7 klaster temuan kritis/tinggi stabilitas chat 1-on-1, WebSocket Hub, dan Push (100% backend Go di branch `dev`, kompatibel APK `1.47.1` tanpa rebuild, belum dideploy ke VPS):
+  1. **Scoped `MarkUserMessagesAsDelivered` (`store/sql.go`):** membatasi update `sent → delivered` khusus percakapan anggota (`conversation_members`).
+  2. **Perbaikan `isPeerOnline` (`ws/client.go`):** membandingkan `peerC.ID != c.ID` (bukan `SessionKey`), mencegah pesan ke peer offline ditandai `delivered`.
+  3. **Penutupan *Ghost Socket* (`ws/hub.go`):** `Unregister` memverifikasi pointer identity (`existing == c`, `devs[devKey] == c`) pada reconnect perangkat sama; `Register` menutup channel & menyiarkan `room_users` koneksi yang diganti.
+  4. **Persist-First & Anti-Duplikat (`ws/client.go`, `ws/hub.go`, `store/sql.go`, `store/memory.go`):** `onMessage` menyimpan ke DB terlebih dahulu (`SaveWithResult`, timeout 5 dtk + `RowsAffected()`) sebelum dedup/broadcast/ACK; gagal DB membalas `ACK error` agar retry aman.
+  5. **Anti-Stall Hub (`ws/hub.go`, `ws/client.go`):** `getRoomMembers` dipanggil di luar `h.mu.RLock()` dengan cache ber-TTL 5 menit (maks 5.000 entri).
+  6. **Optimasi & Privasi Push (`push/push.go`, `store/user_store.go`, `ws/hub.go`):** 1 query `GetConversationMemberIDs` (hapus N+1), hormati `onlineUserIDs`, masker body DM, dan propagasi `TenantID` + anti-regresi pada delivery callback.
+  7. **Receipt Monotonik, Conversations & Edit/Search (`ws/client.go`, `store/user_store.go`, `store/sql.go`, `messaging/service.go`, `api/chat_handler.go`):** tolak downgrade `read → delivered` & *self-receipt*, `sendRoomHistory` sebelum `MarkRoomMessagesAsRead`, tidak memotong `reply_to.content` `e2ee:`, pisah rate limit `typing`, kecualikan `deleted_for_users`/`is_deleted`/`server` di daftar chat & pencarian, serta hardening `EditMessage`.
+- **Verifikasi (*tes saja*, SQLite):** `go vet ./...`, `go build ./...`, `internal/ws/...`, `internal/push/...`, `internal/messaging/...`, `internal/store`, dan `internal/api` (`Chat|Forward`) PASS 100%. Dokumen sinkron: `MESSAGING_CHAT.md`, `SECURITY_AND_PERFORMANCE.md`, `docs/progress/BACKEND.md`.
+
 ### Audit Keamanan Media & Cloudflare R2 — Batch B2 (20 Desember 2026)
 
 - Menutup seluruh 5 klaster temuan keamanan & siklus hidup media backend (100% backend Go di branch `dev`, kompatibel APK `1.47.1` tanpa rebuild, belum dideploy ke VPS):

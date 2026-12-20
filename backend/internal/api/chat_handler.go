@@ -485,12 +485,16 @@ func (h *ChatHandler) EditMessage(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		errMsg := err.Error()
-		if strings.Contains(errMsg, "15 menit") || strings.Contains(errMsg, "hanya pengirim") || strings.Contains(errMsg, "tidak dapat diedit") || strings.Contains(errMsg, "tidak boleh kosong") {
-			writeChatError(w, http.StatusBadRequest, errMsg)
+		if errors.Is(err, messaging.ErrForbidden) || errors.Is(err, messaging.ErrTargetRoomExpired) {
+			writeChatError(w, http.StatusForbidden, errMsg)
 			return
 		}
-		if strings.Contains(errMsg, "tidak ditemukan") {
+		if errors.Is(err, messaging.ErrNotFound) || strings.Contains(errMsg, "tidak ditemukan") {
 			writeChatError(w, http.StatusNotFound, errMsg)
+			return
+		}
+		if strings.Contains(errMsg, "15 menit") || strings.Contains(errMsg, "hanya pengirim") || strings.Contains(errMsg, "tidak dapat diedit") || strings.Contains(errMsg, "tidak boleh kosong") || strings.Contains(errMsg, "terlalu panjang") {
+			writeChatError(w, http.StatusBadRequest, errMsg)
 			return
 		}
 		writeChatError(w, http.StatusInternalServerError, "Gagal mengedit pesan: "+errMsg)

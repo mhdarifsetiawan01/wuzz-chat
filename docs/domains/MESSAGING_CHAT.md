@@ -159,3 +159,15 @@ Tidak ada pesan error ke klien untuk pelanggaran #1 dan #2.
   - `DeleteMessage` menegakkan keanggotaan room untuk mode *for-me* maupun *for-everyone* serta memetakan `ErrNotFound` (`404`) & `ErrForbidden` (`403`) secara eksplisit di `ChatHandler`.
   - `ToggleReaction` mensyaratkan kecocokan `id` dan `room_id` di dalam transaksi atomik (`FOR UPDATE` di Postgres).
 - **DM `is_e2ee = TRUE` & Pertahanan Moderasi (`store/user_store.go`, `store/sql.go`, `store/moderation_store.go`):** percakapan DM baru selalu dibuat dengan `is_e2ee = TRUE` + backfill idempoten di `autoMigrate`; moderasi menolak pembacaan maupun penghapusan pesan DM (`is_e2ee || type == 'direct' || dm_ || e2ee:`) sebagai pertahanan lapis kedua.
+
+---
+
+## ⚙️ 7. Stabilitas Chat 1-on-1, Receipts, Ghost Socket & Push (Batch B3, 20 Des 2026)
+
+- **Persistensi DB Sebelum Broadcast/ACK (`ws/client.go`, `ws/hub.go`, `store/sql.go`, `store/memory.go`):** `onMessage` menyimpan pesan ke DB terlebih dahulu (`SaveWithResult`, timeout 5 detik + cek `RowsAffected()`) sebelum mencatat dedup, menyiarkan ke room, dan membalas `ACK ok`; jika DB gagal, klien mendapat `ACK error` dan retry aman dilakukan tanpa kehilangan pesan maupun duplikasi lintas-TTL.
+- **Akurasi Delivery & Anti-Regresi Receipt (`store/sql.go`, `ws/client.go`, `ws/hub.go`):**
+  - `MarkUserMessagesAsDelivered` dibatasi khusus percakapan anggota (`conversation_members`) sehingga tidak mengubah status pesan milik percakapan lain.
+  - `isPeerOnline` membandingkan `peerC.ID != c.ID` (bukan `SessionKey`), mencegah pesan ke lawan offline ditandai `delivered` oleh pengirim sendiri.
+  - `onReceipt` hanya menerima `delivered`/`read`, menolak *self-receipt* (`from_id != actorID`), dan mencegah regresi `read → delivered`; `sendRoomHistory` dikirim sebelum `MarkRoomMessagesAsRead`.
+- **Anti-Ghost Socket & Anti-Stall Hub (`ws/hub.go`):** `Unregister` memverifikasi identitas pointer (`existing == c` & `devs[devKey] == c`) agar koneksi lama yang putus terlambat saat reconnect perangkat sama tidak mengusir koneksi baru; `getRoomMembers` selalu dipanggil di luar `h.mu.RLock()` dengan cache ber-TTL 5 menit (maks 5.000 entri).
+- **Push, `GET /api/conversations` & Hardening Lainnya (`push/push.go`, `store/user_store.go`, `messaging/service.go`, `api/chat_handler.go`):** `NotifyOfflineRecipients` memakai 1 query `GetConversationMemberIDs` (menghapus N+1), menghormati `onlineUserIDs`, dan selalu memasker body DM; unread/last-message/search mengecualikan `deleted_for_users`/`is_deleted`/`server`; `reply_to.content` `e2ee:` tidak dipotong; rate limit `typing` dipisah dari pesan; `EditMessage` menegakkan batas 5.000 karakter, keanggotaan room, dan status forum belum kedaluwarsa.

@@ -81,6 +81,22 @@ func (s *MessageService) EditMessage(ctx context.Context, input EditMessageInput
 	if newContent == "" {
 		return nil, ErrEmptyContent
 	}
+	if len([]rune(newContent)) > 5000 {
+		return nil, errors.New("pesan terlalu panjang (maksimal 5.000 karakter)")
+	}
+
+	if s.convRepo != nil {
+		prev, perr := s.msgRepo.GetMessageByID(msgID)
+		if perr == nil && prev != nil && prev.RoomID != "" {
+			isMember, merr := s.convRepo.IsUserInConversation(prev.RoomID, input.UserID)
+			if merr != nil || !isMember {
+				return nil, ErrForbidden
+			}
+			if s.convRepo.IsConversationExpired(prev.RoomID) {
+				return nil, ErrTargetRoomExpired
+			}
+		}
+	}
 
 	updatedMsg, err := s.msgRepo.EditMessage(msgID, input.UserID, newContent)
 	if err != nil {
@@ -93,6 +109,7 @@ func (s *MessageService) EditMessage(ctx context.Context, input EditMessageInput
 			ID:         updatedMsg.ID,
 			Type:       ws.TypeMessageEdited,
 			Room:       updatedMsg.RoomID,
+			TenantID:   tenantshared.MustFromContext(ctx).TenantID(),
 			From:       updatedMsg.FromID,
 			Content:    updatedMsg.Content,
 			NewContent: updatedMsg.Content,

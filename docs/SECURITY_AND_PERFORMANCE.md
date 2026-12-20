@@ -593,3 +593,14 @@ Perbaikan backend murni (kompatibel 100% dengan APK `1.47.1` tanpa rebuild) menu
 - **Hardening Tambahan:** anti *path traversal* `LocalStorage.Delete` (`filepath.Abs` + `filepath.Rel`), blokir *self-ACK* pengirim di `POST /api/media/ack`, `json.Marshal` pada bulk delete `SupabaseStorage`, `MaxBytesReader` pada endpoint media JSON, dan penghapusan nama file mentah dari log server.
 
 **Verifikasi (*tes saja*, SQLite):** `go vet ./...`, `go build ./...`, `internal/storage/...` (`b2_storage_security_test.go`, `r2_storage_test.go`), `internal/store` (`b2_account_eraser_test.go`), `internal/api` (`b2_media_security_test.go`), dan `internal/app/...` PASS 100%.
+
+
+## Stabilitas Chat 1-on-1, Receipts & Optimasi Concurrency Hub — Batch B3 (20 Desember 2026)
+
+Perbaikan backend murni (kompatibel 100% dengan APK `1.47.1` tanpa rebuild) menutup bug kritis pengiriman pesan, receipt, ghost socket, dan bottleneck query Supabase:
+
+- **Persist-First & Anti-Ghost Socket (`ws/client.go`, `ws/hub.go`, `store/sql.go`):** `onMessage` menjalankan `SaveWithResult` (timeout 5 dtk + cek `RowsAffected()`) sebelum broadcast/ACK/dedup-record; `Unregister` mengecek pointer identity (`existing == c`, `devs[devKey] == c`) agar reconnect perangkat sama tidak meninggalkan ghost socket.
+- **Penghapusan Lock Stall & N+1 Push (`ws/hub.go`, `push/push.go`, `store/user_store.go`):** `getRoomMembers` dipanggil di luar `h.mu.RLock()` dengan cache ber-TTL 5 menit (maks 5.000 entri); `NotifyOfflineRecipients` memakai 1 query `GetConversationMemberIDs` (menghilangkan N+1 `GetUserByUsernameOrDisplayName`), menyaring `onlineUserIDs`, dan selalu memasker body DM.
+- **Scoped Delivery & Anti-Regresi Receipt (`store/sql.go`, `ws/client.go`, `ws/hub.go`):** `MarkUserMessagesAsDelivered` dibatasi ke `conversation_members`; `isPeerOnline` membandingkan `peerC.ID != c.ID`; receipt monotonik menolak `read → delivered` dan *self-receipt*; `GET /api/conversations` & `SearchMessages` mengecualikan `deleted_for_users`/`is_deleted`/`server`; `EditMessage` menegakkan batas 5.000 karakter, keanggotaan room, dan forum aktif.
+
+**Verifikasi (*tes saja*, SQLite):** `go vet ./...`, `go build ./...`, `internal/ws/...` (`b3_chat_stability_test.go`), `internal/push/...` (`b3_push_test.go`), `internal/messaging/...`, `internal/store` (`b3_store_stability_test.go`), dan `internal/api` (`Chat|Forward`) PASS 100%.

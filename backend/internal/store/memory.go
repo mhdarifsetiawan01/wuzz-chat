@@ -76,6 +76,11 @@ func NewMemoryMessageStore() *MemoryMessageStore {
 }
 
 func (s *MemoryMessageStore) Save(msg StoredMessage) error {
+	_, err := s.SaveWithResult(msg)
+	return err
+}
+
+func (s *MemoryMessageStore) SaveWithResult(msg StoredMessage) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if msg.Status == "" {
@@ -87,28 +92,49 @@ func (s *MemoryMessageStore) Save(msg StoredMessage) error {
 	if msg.Mentions == "" {
 		msg.Mentions = "[]"
 	}
+	if msg.ID != "" {
+		for _, existing := range s.messages[msg.RoomID] {
+			if existing.ID == msg.ID {
+				return false, nil
+			}
+		}
+	}
 	s.messages[msg.RoomID] = append(s.messages[msg.RoomID], msg)
-	return nil
+	return true, nil
 }
 
 func (s *MemoryMessageStore) UpdateMessageStatus(msgID, roomID, status string) error {
+	_, err := s.UpdateMessageStatusForUser(msgID, roomID, "", status)
+	return err
+}
+
+func (s *MemoryMessageStore) UpdateMessageStatusForUser(msgID, roomID, actorID, status string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if roomID == "" {
-		return nil
+	if msgID == "" || roomID == "" {
+		return false, nil
+	}
+	if status != "delivered" && status != "read" {
+		return false, nil
 	}
 	if msgs, ok := s.messages[roomID]; ok {
 		for i, m := range msgs {
 			if m.ID == msgID {
+				if actorID != "" && m.FromID == actorID {
+					return false, nil
+				}
 				if status == "delivered" && (m.Status == "read" || m.Status == "deleted") {
-					return nil
+					return false, nil
+				}
+				if status == "read" && m.Status == "deleted" {
+					return false, nil
 				}
 				s.messages[roomID][i].Status = status
-				return nil
+				return true, nil
 			}
 		}
 	}
-	return nil
+	return false, nil
 }
 
 func (s *MemoryMessageStore) ToggleReaction(msgID, roomID, emoji, userID string) (string, error) {

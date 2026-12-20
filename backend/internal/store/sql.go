@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -1174,8 +1175,15 @@ func (s *SQLMessageStore) DriverName() string {
 	return s.driverName
 }
 
-// Save menyimpan pesan ke database.
+// Save menyimpan pesan baru ke database (idempoten via ON CONFLICT / INSERT OR IGNORE).
 func (s *SQLMessageStore) Save(msg StoredMessage) error {
+	_, err := s.SaveWithResult(msg)
+	return err
+}
+
+// SaveWithResult menyimpan pesan dengan context timeout 5 detik dan mengembalikan inserted=true bila baris baru benar-benar tersimpan
+// (inserted=false menandakan duplikat idempoten yang sudah ada di DB).
+func (s *SQLMessageStore) SaveWithResult(msg StoredMessage) (bool, error) {
 	status := msg.Status
 	if status == "" {
 		status = "sent"
@@ -1207,7 +1215,11 @@ func (s *SQLMessageStore) Save(msg StoredMessage) error {
 		         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	}
 
-	_, err := s.db.Exec(
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	res, err := s.db.ExecContext(
+		ctx,
 		query,
 		msg.ID,
 		msg.RoomID,
@@ -1233,31 +1245,66 @@ func (s *SQLMessageStore) Save(msg StoredMessage) error {
 		msg.IsForwarded,
 		msg.Timestamp.UTC(),
 	)
+	if err != nil {
+		return false, err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return true, nil
+	}
+	return affected > 0, nil
+}
+
+// UpdateMessageStatus memperbarui status tanda terima pesan (sent < delivered < read) secara monotonik.
+func (s *SQLMessageStore) UpdateMessageStatus(msgID, roomID, status string) error {
+	_, err := s.UpdateMessageStatusForUser(msgID, roomID, "", status)
 	return err
 }
 
-// UpdateMessageStatus memperbarui status tanda terima pesan (sent, delivered, read).
-func (s *SQLMessageStore) UpdateMessageStatus(msgID, roomID, status string) error {
+// UpdateMessageStatusForUser memperbarui status tanda terima pesan secara monotonik (tidak pernah turun pangkat)
+// dengan filter opsional actorID (from_id != actorID agar pengirim tidak menandai pesannya sendiri).
+// Mengembalikan updated=true hanya jika baris benar-benar berubah.
+func (s *SQLMessageStore) UpdateMessageStatusForUser(msgID, roomID, actorID, status string) (bool, error) {
 	// Dibatasi ke room_id: keanggotaan diperiksa untuk room itu, jadi pesan di room lain tidak boleh ikut berubah.
-	if roomID == "" {
-		return nil
+	if msgID == "" || roomID == "" {
+		return false, nil
 	}
-	var query string
+	if status != "delivered" && status != "read" {
+		return false, nil
+	}
+
+	var guard string
 	if status == "delivered" {
+		// Tolak regresi read/deleted -> delivered; idempoten untuk sent/delivered -> delivered.
+		guard = `status NOT IN ('read', 'deleted')`
+	} else {
+		guard = `status NOT IN ('deleted')`
+	}
+
+	var query string
+	var args []any
+	if actorID != "" {
 		if s.driverName == "postgres" {
-			query = `UPDATE messages SET status = $1 WHERE id = $2 AND room_id = $3 AND status != 'read' AND status != 'deleted'`
+			query = `UPDATE messages SET status = $1 WHERE id = $2 AND room_id = $3 AND from_id != $4 AND ` + guard
 		} else {
-			query = `UPDATE messages SET status = ? WHERE id = ? AND room_id = ? AND status != 'read' AND status != 'deleted'`
+			query = `UPDATE messages SET status = ? WHERE id = ? AND room_id = ? AND from_id != ? AND ` + guard
 		}
+		args = []any{status, msgID, roomID, actorID}
 	} else {
 		if s.driverName == "postgres" {
-			query = `UPDATE messages SET status = $1 WHERE id = $2 AND room_id = $3`
+			query = `UPDATE messages SET status = $1 WHERE id = $2 AND room_id = $3 AND ` + guard
 		} else {
-			query = `UPDATE messages SET status = ? WHERE id = ? AND room_id = ?`
+			query = `UPDATE messages SET status = ? WHERE id = ? AND room_id = ? AND ` + guard
 		}
+		args = []any{status, msgID, roomID}
 	}
-	_, err := s.db.Exec(query, status, msgID, roomID)
-	return err
+
+	res, err := s.db.Exec(query, args...)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
 }
 
 // ToggleReaction menambah atau menghapus reaksi emoji user terhadap pesan tertentu dalam roomID yang sah.
@@ -1388,9 +1435,9 @@ func (s *SQLMessageStore) MarkRoomMessagesAsRead(roomID, excludeUserID string) e
 	return err
 }
 
-// MarkUserMessagesAsDelivered menandai seluruh pesan berstatus 'sent' dari pengirim lain menjadi 'delivered'.
+// MarkUserMessagesAsDelivered menandai pesan berstatus 'sent' dari pengirim lain menjadi 'delivered'
+// HANYA pada percakapan tempat userID terdaftar sebagai anggota (conversation_members).
 // Mengembalikan daftar room_id yang terpengaruh.
-// Menggunakan from_id (UUID) sebagai filter — tidak bergantung pada nickname.
 func (s *SQLMessageStore) MarkUserMessagesAsDelivered(userID string) ([]string, error) {
 	if userID == "" {
 		return nil, nil
@@ -1398,12 +1445,24 @@ func (s *SQLMessageStore) MarkUserMessagesAsDelivered(userID string) ([]string, 
 
 	var querySelect string
 	if s.driverName == "postgres" {
-		querySelect = `SELECT DISTINCT room_id FROM messages WHERE from_id != $1 AND status = 'sent'`
+		querySelect = `SELECT DISTINCT m.room_id
+		               FROM messages m
+		               JOIN conversation_members cm ON cm.conversation_id = m.room_id AND cm.user_id = $1
+		               WHERE m.from_id != $1 AND m.status = 'sent'`
 	} else {
-		querySelect = `SELECT DISTINCT room_id FROM messages WHERE from_id != ? AND status = 'sent'`
+		querySelect = `SELECT DISTINCT m.room_id
+		               FROM messages m
+		               JOIN conversation_members cm ON cm.conversation_id = m.room_id AND cm.user_id = ?
+		               WHERE m.from_id != ? AND m.status = 'sent'`
 	}
 
-	rows, err := s.db.Query(querySelect, userID)
+	var rows *sql.Rows
+	var err error
+	if s.driverName == "postgres" {
+		rows, err = s.db.Query(querySelect, userID)
+	} else {
+		rows, err = s.db.Query(querySelect, userID, userID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1423,11 +1482,16 @@ func (s *SQLMessageStore) MarkUserMessagesAsDelivered(userID string) ([]string, 
 
 	var queryUpdate string
 	if s.driverName == "postgres" {
-		queryUpdate = `UPDATE messages SET status = 'delivered' WHERE from_id != $1 AND status = 'sent'`
+		queryUpdate = `UPDATE messages SET status = 'delivered'
+		               WHERE from_id != $1 AND status = 'sent'
+		                 AND room_id IN (SELECT conversation_id FROM conversation_members WHERE user_id = $1)`
+		_, err = s.db.Exec(queryUpdate, userID)
 	} else {
-		queryUpdate = `UPDATE messages SET status = 'delivered' WHERE from_id != ? AND status = 'sent'`
+		queryUpdate = `UPDATE messages SET status = 'delivered'
+		               WHERE from_id != ? AND status = 'sent'
+		                 AND room_id IN (SELECT conversation_id FROM conversation_members WHERE user_id = ?)`
+		_, err = s.db.Exec(queryUpdate, userID, userID)
 	}
-	_, err = s.db.Exec(queryUpdate, userID)
 	return roomIDs, err
 }
 
@@ -2568,6 +2632,7 @@ func (s *SQLMessageStore) SearchMessages(roomID, userID, query string, limit int
 			LEFT JOIN conversation_members cm ON m.room_id = cm.conversation_id AND cm.user_id = $1
 			WHERE m.room_id = $2
 			  AND m.is_deleted = FALSE
+			  AND STRPOS(COALESCE(m.deleted_for_users, '[]'), '"' || $1 || '"') = 0
 			  AND m.content ILIKE $3
 			  AND (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
 			ORDER BY m.created_at DESC
@@ -2584,11 +2649,12 @@ func (s *SQLMessageStore) SearchMessages(roomID, userID, query string, limit int
 			LEFT JOIN conversation_members cm ON m.room_id = cm.conversation_id AND cm.user_id = ?
 			WHERE m.room_id = ?
 			  AND m.is_deleted = FALSE
+			  AND INSTR(COALESCE(m.deleted_for_users, '[]'), '"' || ? || '"') = 0
 			  AND m.content LIKE ?
 			  AND (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
 			ORDER BY m.created_at DESC
 			LIMIT ?;`
-			rows, err = s.db.Query(sqlQuery, userID, roomID, searchPattern, limit)
+			rows, err = s.db.Query(sqlQuery, userID, roomID, userID, searchPattern, limit)
 		}
 	} else {
 		if s.driverName == "postgres" {

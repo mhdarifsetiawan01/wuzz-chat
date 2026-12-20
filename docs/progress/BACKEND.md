@@ -1,6 +1,12 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
-### Audit Keamanan Media & Cloudflare R2 — Batch B2 (20 Des 2026, di `dev`, belum dideploy)
+### Stabilitas Chat 1-on-1, Receipts, Ghost Socket & Push — Batch B3 (20 Des 2026, di `dev`, belum dideploy)
+
+- **B3.1–B3.4 Stabilitas Inti WS & DB (`store/sql.go`, `store/memory.go`, `ws/hub.go`, `ws/client.go`)**: membatasi `MarkUserMessagesAsDelivered` ke `conversation_members`; memperbaiki `isPeerOnline` (`peerC.ID != c.ID`); menutup *ghost socket* saat reconnect perangkat sama lewat cek identitas pointer di `Unregister` + `CloseSend()`/`BroadcastRoomUsers` di `Register`; menegakkan persist-first (`SaveWithResult`, timeout 5 dtk + `RowsAffected()`) sebelum broadcast/ACK/dedup-record.
+- **B3.5–B3.7 Performa Hub, Push & Akurasi Query (`ws/hub.go`, `push/push.go`, `store/user_store.go`, `store/sql.go`, `messaging/service.go`, `api/chat_handler.go`)**: memindahkan `getRoomMembers` ke luar `h.mu.RLock()` + TTL 5 mnt / maks 5.000 entri; menambah `GetConversationMemberIDs` (hapus N+1 push), menghormati `onlineUserIDs`, masker body DM; receipt monotonik (tolak `read → delivered` & *self-receipt*); `sendRoomHistory` sebelum `MarkRoomMessagesAsRead`; jangan potong `reply_to.content` `e2ee:`; pisah rate limit `typing`; filter `deleted_for_users`/`is_deleted`/`server` di `GET /api/conversations` & `SearchMessages`; hardening `EditMessage`.
+- **Bukti (*tes saja*, SQLite; belum dideploy)**: `go vet ./...`, `go build ./...`, `internal/ws/...`, `internal/push/...`, `internal/messaging/...`, `internal/store` (`B3|Message|Conversation|SQL|Memory`), dan `internal/api` (`Chat|Forward`) PASS 100%.
+
+### Audit Keamanan Media & Cloudflare R2 — Batch B2 (20 Des 2026, di `main`, **dideploy pengguna 20 Des 2026 (`7b5c4f1`)**)
 
 - **B2.1 Anti-Bypass Kuota 5 GB R2 (`api/media_handler.go`, `storage/r2_storage.go`)**: mewajibkan `file_size > 0` untuk seluruh signed upload + selalu menandatangani `content-length` pada SigV4; mengarahkan `.mp4`/`.mov`/`.m4v` (dan `.webm` non-audio) ke prefix `video/` walau MIME `application/octet-stream`.
 - **B2.2 Anti-Penghapusan Media Terpakai (`store/media_release.go`, `storage/purge_worker.go`, `app/wire.go`)**: menambah `IsReferencedElsewhere` (1 query cek pesan aktif/forward lain, avatar user/grup, `feed_posts.media_urls`, & `OwnsURL`) sebelum hapus fisik di `PurgeOnce` & `MediaHandler`; `PurgeOnce` berjalan iteratif per batch dan fail-safe bila delete gagal tanpa queue.
