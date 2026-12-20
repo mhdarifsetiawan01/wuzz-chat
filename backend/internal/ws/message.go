@@ -77,9 +77,13 @@ type Message struct {
 	Type      MessageType      `json:"type"`
 	From      string           `json:"from,omitempty"`      // ClientID pengirim
 	To        string           `json:"to,omitempty"`        // ClientID tujuan (opsional jika unicast)
-	Room      string           `json:"room,omitempty"`      // Room ID / Conversation ID (persisten)
-	Nickname  string           `json:"nickname,omitempty"`  // Nickname pengirim
-	Content   string           `json:"content,omitempty"`   // Isi pesan
+	Room           string           `json:"room,omitempty"`            // Room ID / Conversation ID (persisten)
+	Nickname       string           `json:"nickname,omitempty"`        // Nickname pengirim
+	AvatarURL      string           `json:"avatar_url,omitempty"`      // URL foto profil pengirim (grup/sub-grup)
+	IsVerified     bool             `json:"is_verified,omitempty"`     // Status akun terverifikasi pengirim
+	SenderUsername string           `json:"sender_username,omitempty"` // Username pengirim (untuk buka profil dari bubble)
+	SenderRole     string           `json:"sender_role,omitempty"`     // Role pengirim di grup/sub-grup (creator, admin, member, atau role kustom)
+	Content        string           `json:"content,omitempty"`         // Isi pesan
 	TenantID  string           `json:"tenant_id,omitempty"` // Tenant ID pengirim / scope percakapan (Milestone 4)
 	Timestamp time.Time        `json:"timestamp,omitempty"` // Timestamp server
 	Status    MessageStatus    `json:"status,omitempty"`    // "pending", "sent", "delivered", "read"

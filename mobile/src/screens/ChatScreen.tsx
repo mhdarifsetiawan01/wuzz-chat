@@ -75,6 +75,7 @@ import { SystemMessageRow } from '../components/SystemMessageRow';
 import { ChatHeaderStatus } from '../components/ChatHeaderStatus';
 import { shouldSendTyping } from '../utils/typingTracker';
 import { isSystemMessage } from '../utils/systemMessage';
+import { getClusterPosition } from '../utils/groupBubble';
 import { showAlert } from '../services/dialog';
 
 export interface ChatScreenProps {
@@ -1728,6 +1729,41 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   );
 
   // 7. Handle Press Quote (Scroll to target message with highlight pulse)
+  // Peta info anggota grup/sub-grup (avatar, verified, role efektif termasuk warisan grup induk)
+  // untuk memperkaya tampilan bubble grup 0ms dan fallback bila backend belum kirim metadata pengirim.
+  const memberInfoMap = useMemo(() => {
+    const map = new Map<string, GroupMember>();
+    if (isDirect) return map;
+
+    const mergeMember = (m: GroupMember, isParentSource: boolean) => {
+      if (!m?.user_id) return;
+      const existing = map.get(m.user_id);
+      if (!existing) {
+        map.set(m.user_id, m);
+        return;
+      }
+      // Pertahankan role non-member (mis. creator/admin dari grup induk jika di sub-grup hanya 'member')
+      let resolvedRole = m.role || existing.role;
+      if (!isParentSource && m.role && m.role !== 'member') {
+        resolvedRole = m.role;
+      } else if (existing.role && existing.role !== 'member') {
+        resolvedRole = existing.role;
+      }
+      map.set(m.user_id, {
+        ...existing,
+        ...m,
+        avatar_url: m.avatar_url || existing.avatar_url,
+        is_verified: Boolean(m.is_verified || existing.is_verified),
+        role: resolvedRole,
+      });
+    };
+
+    parentGroupDetails?.members?.forEach((m) => mergeMember(m, true));
+    fetchedMentionMembers?.forEach((m) => mergeMember(m, false));
+    groupDetails?.members?.forEach((m) => mergeMember(m, false));
+    return map;
+  }, [isDirect, parentGroupDetails?.members, fetchedMentionMembers, groupDetails?.members]);
+
   // Ketuk @username: buka profil (bukan langsung chat) agar akun privat tetap lewat alur permintaan pertemanan
   const handlePressMention = useCallback(
     (mentionedUsername: string) => {
@@ -1737,6 +1773,21 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       onOpenUserProfile(member?.user_id || '', member ? undefined : mentionedUsername);
     },
     [onOpenUserProfile, groupDetails?.members]
+  );
+
+  // Ketuk foto profil atau nama pengirim di chat grup: buka layar profil user tersebut
+  const handlePressSender = useCallback(
+    (msg: Message) => {
+      if (!onOpenUserProfile) return;
+      const candidateId = msg.sender_id || msg.from || '';
+      const member = candidateId ? memberInfoMap.get(candidateId) : undefined;
+      const resolvedUserId = member?.user_id || candidateId;
+      const resolvedUsername = member?.username || msg.sender_username;
+      if (resolvedUserId || resolvedUsername) {
+        onOpenUserProfile(resolvedUserId, resolvedUserId ? undefined : resolvedUsername);
+      }
+    },
+    [onOpenUserProfile, memberInfoMap]
   );
 
   const handleRetryDecrypt = useCallback(
@@ -1815,6 +1866,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       // pesan pertama tiap hari; dihitung per item agar indeks data (scrollToIndex) tidak bergeser.
       const itemTs = item.timestamp || item.created_at;
       const olderMsg = invertedMessagesRef.current[index + 1];
+      const newerMsg = invertedMessagesRef.current[index - 1];
       const itemDay = dayKey(itemTs);
       const showDateSeparator =
         itemDay !== null && itemDay !== dayKey(olderMsg ? olderMsg.timestamp || olderMsg.created_at : null);
@@ -1824,14 +1876,43 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         item.from === currentUserId ||
         (Boolean(username) && item.from === username);
 
+      const isGroupChat = !isDirect;
+      const clusterPos = isGroupChat
+        ? getClusterPosition(olderMsg, item, newerMsg)
+        : { isFirstInCluster: true, isLastInCluster: true };
+
+      const senderId = item.sender_id || item.from || '';
+      const senderMember = isGroupChat && senderId ? memberInfoMap.get(senderId) : undefined;
+      const senderDisplayName = senderMember?.display_name || item.nickname || item.from;
+      const senderAvatarUrl = isGroupChat
+        ? senderMember?.avatar_url || item.avatar_url
+        : undefined;
+      const senderIsVerified = isGroupChat
+        ? Boolean(senderMember?.is_verified || item.is_verified)
+        : false;
+      let senderRole: string | undefined;
+      if (isGroupChat) {
+        if (senderMember?.role && senderMember.role !== 'member') {
+          senderRole = senderMember.role;
+        } else {
+          senderRole = item.sender_role || senderMember?.role;
+        }
+      }
+
       const bubble = isSystemMessage(item) ? (
         <SystemMessageRow text={item.content} />
       ) : (
         <MessageBubble
           message={item}
           isSelf={isSelf}
-          showSenderName={!isDirect && !isSelf}
-          senderName={item.nickname || item.from}
+          isGroupChat={isGroupChat}
+          isFirstInCluster={clusterPos.isFirstInCluster}
+          isLastInCluster={clusterPos.isLastInCluster}
+          showSenderName={isGroupChat && !isSelf}
+          senderName={senderDisplayName}
+          senderAvatarUrl={senderAvatarUrl}
+          senderIsVerified={senderIsVerified}
+          senderRole={senderRole}
           currentUserId={currentUserId}
           isHighlighted={item.id === highlightedMessageId}
           onMediaLoaded={handleMediaLoaded}
@@ -1839,6 +1920,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           onLongPress={handleBubbleLongPress}
           onPressQuote={handlePressQuote}
           onReact={handleReact}
+          onPressSender={isGroupChat ? handlePressSender : undefined}
           onPressPost={onOpenPost}
           onPressMention={handlePressMention}
           onRetryDecrypt={handleRetryDecrypt}
@@ -1858,12 +1940,14 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       currentUserId,
       username,
       isDirect,
+      memberInfoMap,
       highlightedMessageId,
       handleMediaLoaded,
       handleBubbleReply,
       handleBubbleLongPress,
       handlePressQuote,
       handleReact,
+      handlePressSender,
       onOpenPost,
       handleRetryDecrypt,
       handlePressMention,

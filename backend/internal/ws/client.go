@@ -28,6 +28,9 @@ type Client struct {
 	Username    string
 	DisplayName string
 	Nickname    string
+	AvatarURL   string
+	IsVerified  bool
+	profileMu   sync.RWMutex
 	DeviceID    string
 	SessionKey  string
 	RoomID      string
@@ -58,6 +61,25 @@ func NewClient(id, nickname string, conn *websocket.Conn, hub *Hub) *Client {
 		conn:     conn,
 		send:     make(chan Message, sendBufferSize),
 	}
+}
+
+// SetProfile memperbarui snapshot profil pengirim pada koneksi WebSocket aktif secara thread-safe.
+func (c *Client) SetProfile(displayName, avatarURL string, isVerified bool) {
+	c.profileMu.Lock()
+	defer c.profileMu.Unlock()
+	if displayName != "" {
+		c.DisplayName = displayName
+		c.Nickname = displayName
+	}
+	c.AvatarURL = avatarURL
+	c.IsVerified = isVerified
+}
+
+// GetProfile membaca snapshot profil pengirim pada koneksi WebSocket aktif secara thread-safe.
+func (c *Client) GetProfile() (nickname, avatarURL string, isVerified bool) {
+	c.profileMu.RLock()
+	defer c.profileMu.RUnlock()
+	return c.Nickname, c.AvatarURL, c.IsVerified
 }
 
 // getTenantID mengembalikan TenantID klien atau fallback ke "default".
@@ -416,10 +438,20 @@ func (c *Client) onMessage(msg Message) {
 	if msg.Timestamp.IsZero() {
 		msg.Timestamp = time.Now().UTC()
 	}
+	nick, avatarURL, isVerified := c.GetProfile()
+	if nick == "" {
+		nick = c.Nickname
+	}
 	msg.Status = initialStatus
 	msg.Room = targetRoom
 	msg.From = c.ID
-	msg.Nickname = c.Nickname
+	msg.Nickname = nick
+	msg.AvatarURL = avatarURL
+	msg.IsVerified = isVerified
+	msg.SenderUsername = c.Username
+	if !strings.HasPrefix(targetRoom, "dm_") {
+		msg.SenderRole = c.hub.getSenderRole(targetRoom, c.ID)
+	}
 	msg.TenantID = c.getTenantID()
 
 	// Persistensi ke DB LEBIH DULU sebelum broadcast/ACK agar gagal DB tidak menghasilkan ACK palsu maupun pesan hilang!

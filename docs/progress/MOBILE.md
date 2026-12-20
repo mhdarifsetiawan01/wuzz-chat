@@ -1,5 +1,11 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Redesign Tampilan Percakapan Grup Ala WhatsApp + Sentuhan WuzzChat (20 Des 2026, di `dev`, *tes saja*, butuh build baru)
+
+- `src/utils/groupBubble.ts` (baru) + `scripts/test/group-bubble.test.js` (baru): utilitas murni pengelompokan pesan beruntun `≤ 5 menit` lintas hari/pesan sistem (`getClusterPosition`) dan pemetaan pil badge role dinamis (`getGroupRoleBadge`: `creator` → `Pembuat`, `admin` → `Admin`, `member` disembunyikan, role kustom masa depan otomatis terformat kapital rapi).
+- `src/components/MessageBubble.tsx`, `src/screens/ChatScreen.tsx`, `src/components/Avatar.tsx`, `src/context/MessageContext.tsx`, `src/api/types.ts`: foto profil kiri-atas dengan ring aksen peran, spacer rata kiri pada pesan lanjutan beruntun, sudut bubble berklaster + jarak vertikal rapat, header nama berwarna + `VerifiedBadge` + pil role dinamis, ketuk foto/nama membuka `UserProfileScreen`, dukungan avatar `emoji:` & reset `hasImageError` saat `avatarUrl` berganti, serta penggabungan `parentGroupDetails`/`groupDetails` + metadata backend (`avatar_url`, `is_verified`, `sender_username`, `sender_role`). Chat 1-on-1 (DM) tidak diubah.
+- **Bukti (*tes saja*, belum diuji di HP fisik):** `npx tsc --noEmit` (0 error) & `npm run test:unit` (**56/56 berkas uji lulus**, termasuk `group-bubble.test.js`, `bubble-palette-contrast.test.js`, `theme-palettes.test.js`).
+
 ## Hardening Chat 1-on-1, Calling WebRTC, Media & E2EE Klien — Fase 2 Batch M1–M3 (20 Des 2026, di `dev`, sebagian terbukti di HP)
 
 - **Batch M1 (Chat 1-on-1 & Presence Real-Time)**:

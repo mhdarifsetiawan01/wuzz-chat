@@ -84,6 +84,15 @@ func (r *SQLMessagingRepository) GetRoomHistoryBefore(roomID, userID string, bef
 	return r.msgStore.GetRoomHistoryBefore(roomID, userID, before, limit)
 }
 
+func (r *SQLMessagingRepository) GetSenderEffectiveRole(roomID, userID string) (string, error) {
+	if resolver, ok := r.msgStore.(interface {
+		GetSenderEffectiveRole(roomID, userID string) (string, error)
+	}); ok {
+		return resolver.GetSenderEffectiveRole(roomID, userID)
+	}
+	return "", nil
+}
+
 func (r *SQLMessagingRepository) PinMessage(convID, msgID, userID string, durationHours int) (*messaging.PinnedMessage, error) {
 	return r.msgStore.PinMessage(convID, msgID, userID, durationHours)
 }

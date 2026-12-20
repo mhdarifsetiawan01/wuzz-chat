@@ -220,6 +220,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	client := NewClient(clientID, nickname, conn, h.hub)
 	client.Username = claims.Username
 	client.DisplayName = claims.DisplayName
+	if h.userStore != nil {
+		if u, err := h.userStore.GetUserByID(claims.UserID); err == nil && u != nil {
+			client.SetProfile(u.DisplayName, u.AvatarURL, u.IsVerified)
+			if u.Username != "" {
+				client.Username = u.Username
+			}
+		}
+	}
 	client.DeviceID = deviceID
 	if claims.TenantID != "" {
 		client.TenantID = claims.TenantID

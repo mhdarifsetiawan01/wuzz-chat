@@ -512,6 +512,12 @@ func (h *AuthHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if refresher, ok := h.hub.(interface {
+		UpdateClientProfile(userID, displayName, avatarURL string, isVerified bool)
+	}); ok && updatedUser != nil {
+		refresher.UpdateClientProfile(updatedUser.ID, updatedUser.DisplayName, updatedUser.AvatarURL, updatedUser.IsVerified)
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(updatedUser)
 }

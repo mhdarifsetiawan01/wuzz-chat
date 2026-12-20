@@ -1,9 +1,11 @@
 'use client'
 
-import { useEffect, useRef, useMemo } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import type { Message, PinnedMessage } from '@/lib/types'
+import { getClusterPosition } from '@/lib/groupBubble'
 import { MessageBubble } from './MessageBubble'
 import { PinnedMessageBanner } from './PinnedMessageBanner'
+import { ContactProfileModal } from './ContactProfileModal'
 
 interface ChatWindowProps {
   sourceMessageId?: string
@@ -59,6 +61,7 @@ export function ChatWindow({
   members,
 }: ChatWindowProps) {
   const bottomRef = useRef<HTMLDivElement>(null)
+  const [profileTarget, setProfileTarget] = useState<{ userId?: string; username?: string } | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
   // Auto-scroll ke bawah setiap ada pesan baru atau typing indicator (terisolasi hanya di container, tidak men-scroll window)
@@ -238,6 +241,9 @@ export function ChatWindow({
 
       {displayMessages.map((msg, idx) => {
         const isMsgPinned = Boolean(msg.id && pinnedMessages.some((p) => p.message_id === msg.id))
+        const clusterPos = !isDirectChat
+          ? getClusterPosition(displayMessages[idx - 1], msg, displayMessages[idx + 1])
+          : { isFirstInCluster: true, isLastInCluster: true }
         return (
           <MessageBubble
             key={msg.id || `${msg.timestamp ?? ''}-${idx}`}
@@ -245,6 +251,8 @@ export function ChatWindow({
             selfId={selfId}
             selfNickname={selfNickname}
             isDirectChat={isDirectChat}
+            isFirstInCluster={clusterPos.isFirstInCluster}
+            isLastInCluster={clusterPos.isLastInCluster}
             peerAvatarUrl={peerAvatarUrl}
             peerNickname={peerNickname}
             isPinned={isMsgPinned}
@@ -256,10 +264,28 @@ export function ChatWindow({
             onForwardMessage={onForwardMessage}
             onPinMessage={onPinMessage}
             onUnpinMessage={onUnpinMessage}
+            onSenderClick={
+              !isDirectChat
+                ? (uid, uname) => {
+                    if (uid || uname) {
+                      setProfileTarget({ userId: uid, username: uname })
+                    }
+                  }
+                : undefined
+            }
             members={members}
           />
         )
       })}
+
+      {profileTarget && (
+        <ContactProfileModal
+          isOpen={true}
+          onClose={() => setProfileTarget(null)}
+          userId={profileTarget.userId}
+          username={profileTarget.username}
+        />
+      )}
 
       {displayMessages.length === 0 && encryptedCount > 0 && (
         <div className="chat-empty" role="status" style={{ padding: 'var(--space-6) 0' }}>

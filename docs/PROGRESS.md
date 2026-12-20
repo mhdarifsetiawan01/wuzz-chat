@@ -1,5 +1,17 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Redesign Tampilan Percakapan Grup Ala WhatsApp + Sentuhan WuzzChat (Mobile, Web & Backend Enrichment) (20 Desember 2026)
+
+- Meredesain tampilan percakapan **Grup (`grp_`) & Sub-grup/Forum (`sub_`)** di Mobile & Web tanpa mengubah tampilan chat 1-on-1 (DM):
+  - **Backend (`store/store.go`, `store/sql.go`, `messaging/infra/sql_repository.go`, `ws/message.go`, `ws/client.go`, `ws/handler.go`, `ws/hub.go`, `api/auth_handler.go`, kedua salinan `openapi.yaml`):** menambah 4 field JSON opsional aditif (`avatar_url`, `is_verified`, `sender_username`, `sender_role`) lewat `LEFT JOIN` pada subquery luar riwayat (`GetRoomHistoryForUser`, `GetRoomHistorySince`, `GetRoomHistoryBefore`, maks 50–100 baris, 0 migrasi DB), pewarisan role grup induk untuk sub-grup, broadcast live WS (dengan cache role 1 menit & refresh instan `UpdateClientProfile` saat profil diubah), serta `sender_role` kosong khusus DM.
+  - **Mobile (`src/utils/groupBubble.ts`, `src/components/MessageBubble.tsx`, `src/components/Avatar.tsx`, `src/screens/ChatScreen.tsx`, `src/context/MessageContext.tsx`, `src/api/types.ts`):** foto profil kiri-atas `32dp` dengan ring peran WuzzChat (`Pembuat` amber, `Admin` Wuzz Azure, role kustom ungu, anggota netral), grouping pesan beruntun `≤ 5 menit` (spacer sejajar + jarak rapat + sudut bubble berklaster), header nama berwarna + `VerifiedBadge` + pil badge role dinamis (mendukung role kustom masa depan tanpa ubah UI), ketuk foto/nama membuka `UserProfileScreen`, dukungan avatar `emoji:` & reset galat gambar pada `Avatar.tsx`, serta fallback instan dari `groupDetails.members`/`parentGroupDetails.members`.
+  - **Web Frontend (`frontend/lib/groupBubble.ts`, `frontend/lib/types.ts`, `frontend/app/chat/ChatWindow.tsx`, `frontend/app/chat/MessageBubble.tsx`, `frontend/app/globals.css`):** menyelaraskan avatar foto asli + ring peran, header dalam bubble dengan `VerifiedBadge` + pil role dinamis, grouping beruntun `≤ 5 menit`, dan klik foto/nama membuka `ContactProfileModal` (responsif desktop & mobile web).
+- **Verifikasi (*tes saja*, di `dev`, belum dideploy VPS / belum diuji di HP fisik):**
+  - Backend: `go vet ./...`, `go build ./...`, `TestSQLMessageStore_GroupSenderMetadataEnrichment`, `TestOpenAPISpecCopiesInSync`, serta paket `store`, `ws`, `messaging`, `group` PASS 100%.
+  - Mobile: `npx tsc --noEmit` (0 error) & `npm run test:unit` (**56/56 berkas uji lulus**, termasuk `group-bubble.test.js` & `bubble-palette-contrast.test.js`).
+  - Web Frontend: `npx tsc --noEmit` (0 error) & `npm run build` (**20/20 rute Next.js** lulus).
+- Dokumen sinkron: `docs/domains/GROUP_FORUM.md`, `docs/progress/{BACKEND,MOBILE,FRONTEND}.md`, `docs/PROGRESS.md`, dan kedua salinan `openapi.yaml`.
+
 ### Hardening Keamanan & Stabilitas Klien Mobile + Web (Chat, Calling, Media & E2EE) — Fase 2 Batch M1–M3 (20 Desember 2026)
 
 - Menutup seluruh temuan klien Mobile & Web Frontend pasca-audit (3 batch: **M1 Chat 1-on-1 & Presence**, **M2 Voice Calling & LiveKit**, **M3 Media & E2EE Klien**, 0 perubahan backend sehingga VPS tetap memakai Fase 1 `1bfcb31`):

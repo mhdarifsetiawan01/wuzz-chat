@@ -22,7 +22,9 @@ import { CachedChatImage } from './CachedChatImage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Message } from '../api/types';
 import { AudioPlayerBubble } from './AudioPlayerBubble';
-import { getSenderNameColor } from './Avatar';
+import { Avatar, getSenderNameColor } from './Avatar';
+import { VerifiedBadge } from './VerifiedBadge';
+import { getGroupRoleBadge, GroupRoleVariant } from '../utils/groupBubble';
 import { mediaCache } from '../services/mediaCache';
 import { mediaDownloadFeedback } from '../utils/mediaDownloadFeedback';
 import { MediaViewerModal } from './MediaViewerModal';
@@ -51,8 +53,14 @@ import { showAlert } from '../services/dialog';
 export interface MessageBubbleProps {
   message: Message;
   isSelf: boolean;
+  isGroupChat?: boolean;
+  isFirstInCluster?: boolean;
+  isLastInCluster?: boolean;
   showSenderName?: boolean;
   senderName?: string;
+  senderAvatarUrl?: string;
+  senderIsVerified?: boolean;
+  senderRole?: string;
   currentUserId?: string;
   isHighlighted?: boolean;
   onMediaLoaded?: (message: Message) => void;
@@ -61,6 +69,8 @@ export interface MessageBubbleProps {
   onPressQuote?: (messageId: string) => void;
   onReact?: (messageId: string, emoji: string) => void;
   onPressMedia?: (message: Message, uri: string) => void;
+  /** Dipanggil saat foto profil atau nama pengirim di chat grup diketuk untuk membuka profil. */
+  onPressSender?: (message: Message) => void;
   /** Dipanggil saat kartu postingan feed yang dibagikan diketuk */
   /** Ketuk @username pada pesan: induk membuka profil (privasi ditegakkan di layar profil). */
   onPressMention?: (username: string) => void;
@@ -86,11 +96,50 @@ function getStatusIconColor(status?: Message['status']): string {
 
 const isLocalMediaUri = (uri?: string | null): boolean => Boolean(uri && /^(file|content):\/\//i.test(uri));
 
+function getGroupBubbleRadii(isSelf: boolean, isFirst: boolean, isLast: boolean) {
+  if (isSelf) {
+    return {
+      borderTopLeftRadius: 16,
+      borderBottomLeftRadius: 16,
+      borderTopRightRadius: isFirst ? 4 : 8,
+      borderBottomRightRadius: isLast ? 16 : 8,
+    };
+  }
+  return {
+    borderTopRightRadius: 16,
+    borderBottomRightRadius: 16,
+    borderTopLeftRadius: isFirst ? 4 : 8,
+    borderBottomLeftRadius: isLast ? 16 : 8,
+  };
+}
+
+function getRoleRingStyleKey(variant?: GroupRoleVariant): 'groupAvatarRingCreator' | 'groupAvatarRingAdmin' | 'groupAvatarRingCustom' | 'groupAvatarRingDefault' {
+  if (variant === 'creator') return 'groupAvatarRingCreator';
+  if (variant === 'admin') return 'groupAvatarRingAdmin';
+  if (variant === 'custom') return 'groupAvatarRingCustom';
+  return 'groupAvatarRingDefault';
+}
+
+function getRolePillStyleKeys(variant: GroupRoleVariant): {
+  pill: 'rolePillCreator' | 'rolePillAdmin' | 'rolePillCustom';
+  text: 'rolePillTextCreator' | 'rolePillTextAdmin' | 'rolePillTextCustom';
+} {
+  if (variant === 'creator') return { pill: 'rolePillCreator', text: 'rolePillTextCreator' };
+  if (variant === 'admin') return { pill: 'rolePillAdmin', text: 'rolePillTextAdmin' };
+  return { pill: 'rolePillCustom', text: 'rolePillTextCustom' };
+}
+
 const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   message,
   isSelf,
+  isGroupChat = false,
+  isFirstInCluster = true,
+  isLastInCluster = true,
   showSenderName,
   senderName,
+  senderAvatarUrl,
+  senderIsVerified,
+  senderRole,
   currentUserId,
   isHighlighted,
   onMediaLoaded,
@@ -99,6 +148,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   onPressQuote,
   onReact,
   onPressMedia,
+  onPressSender,
   onPressPost,
   onPressMention,
   onRetryDecrypt,
@@ -418,8 +468,96 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   const footerOverImage = (isImage || isVideo) && !isExpired && !hasCaption && !isDeleted;
   const footerColor = footerOverImage ? '#ffffff' : subColor;
 
+  const isGroupIncoming = isGroupChat && !isSelf;
+  const roleBadge = isGroupIncoming ? getGroupRoleBadge(senderRole) : null;
+  const groupSpacingStyle = isGroupChat
+    ? {
+        marginTop: isFirstInCluster ? 8 : 2,
+        marginBottom: isLastInCluster ? 3 : 1,
+      }
+    : null;
+  const groupRadiiStyle = isGroupChat
+    ? getGroupBubbleRadii(isSelf, isFirstInCluster, isLastInCluster)
+    : null;
+  const rolePillKeys = roleBadge ? getRolePillStyleKeys(roleBadge.variant) : null;
+
+  const renderSenderHeader = () => {
+    if (!showSenderName || isSelf || !senderName || isDeleted) return null;
+    if (isGroupChat) {
+      if (!isFirstInCluster) return null;
+      return (
+        <TouchableOpacity
+          onPress={() => onPressSender?.(message)}
+          disabled={!onPressSender}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel={`Lihat profil ${senderName}`}
+          style={[
+            styles.senderHeaderRow,
+            isImage || isVideo ? styles.senderHeaderRowMedia : null,
+          ]}
+        >
+          <View style={styles.senderIdentityWrap}>
+            <Text
+              style={[
+                styles.senderNameGroup,
+                { color: getSenderNameColor(senderName || message.from || 'User', scheme) },
+              ]}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
+              {senderName}
+            </Text>
+            {senderIsVerified ? <VerifiedBadge size={13} /> : null}
+          </View>
+          {roleBadge && rolePillKeys ? (
+            <View style={[styles.rolePill, styles[rolePillKeys.pill]]}>
+              <Text style={[styles.rolePillText, styles[rolePillKeys.text]]} numberOfLines={1}>
+                {roleBadge.label}
+              </Text>
+            </View>
+          ) : null}
+        </TouchableOpacity>
+      );
+    }
+    return (
+      <Text
+        style={[
+          styles.senderName,
+          { color: getSenderNameColor(senderName || message.from || 'User', scheme) },
+        ]}
+      >
+        {senderName}
+      </Text>
+    );
+  };
+
+  const renderGroupAvatar = () => {
+    if (!isGroupIncoming) return null;
+    if (!isFirstInCluster) {
+      return <View style={styles.groupAvatarSpacer} />;
+    }
+    return (
+      <TouchableOpacity
+        onPress={() => onPressSender?.(message)}
+        disabled={!onPressSender}
+        activeOpacity={0.75}
+        accessibilityRole="button"
+        accessibilityLabel={`Lihat profil ${senderName || 'pengirim'}`}
+        style={[styles.groupAvatarRing, styles[getRoleRingStyleKey(roleBadge?.variant)]]}
+      >
+        <Avatar
+          name={senderName || message.nickname || message.from || '?'}
+          avatarUrl={senderAvatarUrl}
+          size={30}
+          shape="circle"
+        />
+      </TouchableOpacity>
+    );
+  };
+
   return (
-    <View style={[styles.container, isSelf ? styles.selfContainer : styles.otherContainer]}>
+    <View style={[styles.container, isSelf ? styles.selfContainer : styles.otherContainer, groupSpacingStyle]}>
       {/* Swipe to reply reveal icon */}
       <Animated.View
         style={[
@@ -434,34 +572,29 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       </Animated.View>
 
       <Animated.View
-        style={{
-          transform: [{ translateX: panX }],
-          maxWidth: '85%',
-        }}
+        style={[
+          { transform: [{ translateX: panX }] },
+          isGroupIncoming ? styles.groupIncomingRow : styles.defaultBubbleWrap,
+        ]}
         {...panResponder.panHandlers}
       >
+        {renderGroupAvatar()}
+
+        <View style={isGroupIncoming ? styles.groupBubbleColumn : undefined}>
         <Pressable
           onLongPress={handleBubbleLongPress}
           delayLongPress={280}
           style={[
             styles.bubble,
             isSelf ? styles.selfBubble : styles.otherBubble,
+            groupRadiiStyle,
             isImage || isVideo ? styles.imageBubblePadding : null,
             isAudio ? styles.audioBubblePadding : null,
             isHighlighted ? [styles.highlightedBubble, isSelf ? styles.highlightedSelf : styles.highlightedOther] : null,
             isDeleted ? styles.deletedBubble : null,
           ]}
         >
-          {showSenderName && !isSelf && senderName && !isDeleted ? (
-            <Text
-              style={[
-                styles.senderName,
-                { color: getSenderNameColor(senderName || message.from || 'User', scheme) },
-              ]}
-            >
-              {senderName}
-            </Text>
-          ) : null}
+          {renderSenderHeader()}
 
           {/* Forwarded Message Header */}
           {message.is_forwarded && !isDeleted ? (
@@ -713,6 +846,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             })}
           </View>
         ) : null}
+        </View>
       </Animated.View>
 
       {/* Pemutar video layar penuh */}
@@ -1242,6 +1376,95 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     fontSize: 11,
     fontWeight: '600',
     color: colors.colorErrorText,
+  },
+  defaultBubbleWrap: {
+    maxWidth: '85%',
+  },
+  groupIncomingRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    maxWidth: '90%',
+  },
+  groupAvatarRing: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    padding: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+    marginTop: 1,
+    borderWidth: 1.5,
+  },
+  groupAvatarRingDefault: {
+    borderColor: colors.borderDefault,
+  },
+  groupAvatarRingAdmin: {
+    borderColor: colors.accentPrimary,
+  },
+  groupAvatarRingCreator: {
+    borderColor: colors.colorWarning,
+  },
+  groupAvatarRingCustom: {
+    borderColor: colors.colorPurple,
+  },
+  groupAvatarSpacer: {
+    width: 34,
+    marginRight: 8,
+  },
+  groupBubbleColumn: {
+    flexShrink: 1,
+  },
+  senderHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 4,
+  },
+  senderHeaderRowMedia: {
+    paddingHorizontal: 6,
+    paddingTop: 2,
+  },
+  senderIdentityWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 1,
+  },
+  senderNameGroup: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  rolePill: {
+    paddingHorizontal: 7,
+    paddingVertical: 1.5,
+    borderRadius: 999,
+    flexShrink: 0,
+  },
+  rolePillAdmin: {
+    backgroundColor: scheme === 'dark' ? 'rgba(48, 175, 255, 0.20)' : 'rgba(48, 175, 255, 0.14)',
+  },
+  rolePillCreator: {
+    backgroundColor: scheme === 'dark' ? 'rgba(251, 191, 36, 0.18)' : 'rgba(245, 158, 11, 0.14)',
+  },
+  rolePillCustom: {
+    backgroundColor: scheme === 'dark' ? 'rgba(192, 132, 252, 0.18)' : 'rgba(126, 34, 206, 0.12)',
+  },
+  rolePillText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    letterSpacing: 0.15,
+  },
+  rolePillTextAdmin: {
+    color: scheme === 'dark' ? '#7cc7ff' : '#0369a1',
+  },
+  rolePillTextCreator: {
+    color: scheme === 'dark' ? '#fbbf24' : '#b45309',
+  },
+  rolePillTextCustom: {
+    color: scheme === 'dark' ? '#d8b4fe' : '#7e22ce',
   },
 });
 };

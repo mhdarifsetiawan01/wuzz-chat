@@ -82,9 +82,16 @@ type cachedRoomMembers struct {
 	expiresAt time.Time
 }
 
+type cachedSenderRole struct {
+	role      string
+	expiresAt time.Time
+}
+
 const (
 	roomMembersCacheTTL = 5 * time.Minute
 	roomMembersCacheMax = 5000
+	senderRoleCacheTTL  = 1 * time.Minute
+	senderRoleCacheMax  = 5000
 )
 
 // Hub adalah pusat kendali: menyimpan semua client aktif dan room,
@@ -96,6 +103,8 @@ type Hub struct {
 	rooms            map[string]map[string]*Client // roomID -> (sessionKey -> *Client)
 	roomMembersCache map[string]cachedRoomMembers  // roomID -> cached memberIdentifiers (bounded + TTL)
 	roomMembersMu    sync.RWMutex                  // Mutex terisolasi untuk membership cache
+	senderRoleCache  map[string]cachedSenderRole   // "roomID|userID" -> cached group/sub-group role (bounded + TTL)
+	senderRoleMu     sync.RWMutex                  // Mutex terisolasi untuk sender role cache
 	dedupHistory     map[string]int64              // msgID -> unixTimestamp (idempotency deduplication cache)
 	dedupMu          sync.RWMutex                  // Mutex terisolasi untuk deduplication cache
 	activeCalls      map[string]*ActiveCallState   // roomID -> *ActiveCallState (race condition guard DEC-M34)
@@ -151,6 +160,7 @@ func NewHub(cs store.ClientStore, ms RealtimeMessageManager) *Hub {
 		userClients:      make(map[string]map[string]*Client),
 		rooms:            make(map[string]map[string]*Client),
 		roomMembersCache: make(map[string]cachedRoomMembers),
+		senderRoleCache:  make(map[string]cachedSenderRole),
 		dedupHistory:     make(map[string]int64),
 		activeCalls:      make(map[string]*ActiveCallState),
 		maxActiveDevices: DefaultMaxActiveDevicesPerUser,
@@ -834,7 +844,7 @@ func (h *Hub) getRoomMembers(roomID string) []string {
 	return members
 }
 
-// InvalidateRoomMembersCache menghapus cache keanggotaan percakapan (dipanggil saat ada member join/leave).
+// InvalidateRoomMembersCache menghapus cache keanggotaan percakapan (dipanggil saat ada member join/leave/role update).
 func (h *Hub) InvalidateRoomMembersCache(roomID string) {
 	if roomID == "" {
 		return
@@ -842,6 +852,83 @@ func (h *Hub) InvalidateRoomMembersCache(roomID string) {
 	h.roomMembersMu.Lock()
 	delete(h.roomMembersCache, roomID)
 	h.roomMembersMu.Unlock()
+
+	prefix := roomID + "|"
+	h.senderRoleMu.Lock()
+	for k := range h.senderRoleCache {
+		if strings.HasPrefix(k, prefix) {
+			delete(h.senderRoleCache, k)
+		}
+	}
+	h.senderRoleMu.Unlock()
+}
+
+// UpdateClientProfile memperbarui snapshot profil (displayName, avatarURL, isVerified) seluruh koneksi WS aktif user.
+func (h *Hub) UpdateClientProfile(userID, displayName, avatarURL string, isVerified bool) {
+	if userID == "" {
+		return
+	}
+	h.mu.RLock()
+	devs := h.userClients[userID]
+	targets := make([]*Client, 0, len(devs))
+	for _, c := range devs {
+		if c != nil {
+			targets = append(targets, c)
+		}
+	}
+	h.mu.RUnlock()
+	for _, c := range targets {
+		c.SetProfile(displayName, avatarURL, isVerified)
+	}
+}
+
+// getSenderRole mengambil role efektif pengirim di grup/sub-grup dengan cache TTL 1 menit (terbatas).
+func (h *Hub) getSenderRole(roomID, userID string) string {
+	if roomID == "" || userID == "" || strings.HasPrefix(roomID, "dm_") {
+		return ""
+	}
+	cacheKey := roomID + "|" + userID
+	now := time.Now()
+	h.senderRoleMu.RLock()
+	if cached, ok := h.senderRoleCache[cacheKey]; ok && now.Before(cached.expiresAt) {
+		h.senderRoleMu.RUnlock()
+		return cached.role
+	}
+	h.senderRoleMu.RUnlock()
+
+	h.mu.RLock()
+	ms := h.messageStore
+	h.mu.RUnlock()
+	resolver, ok := ms.(interface {
+		GetSenderEffectiveRole(roomID, userID string) (string, error)
+	})
+	if !ok || resolver == nil {
+		return ""
+	}
+	role, err := resolver.GetSenderEffectiveRole(roomID, userID)
+	if err != nil {
+		return ""
+	}
+	h.senderRoleMu.Lock()
+	if h.senderRoleCache == nil {
+		h.senderRoleCache = make(map[string]cachedSenderRole)
+	}
+	if len(h.senderRoleCache) >= senderRoleCacheMax {
+		for k, v := range h.senderRoleCache {
+			if !now.Before(v.expiresAt) {
+				delete(h.senderRoleCache, k)
+			}
+		}
+		if len(h.senderRoleCache) >= senderRoleCacheMax {
+			h.senderRoleCache = make(map[string]cachedSenderRole)
+		}
+	}
+	h.senderRoleCache[cacheKey] = cachedSenderRole{
+		role:      role,
+		expiresAt: now.Add(senderRoleCacheTTL),
+	}
+	h.senderRoleMu.Unlock()
+	return role
 }
 
 // findClientsLocked mencari semua client berdasarkan ID (UUID) atau sessionKey (wajib dipanggil saat h.mu terkunci).
@@ -1264,13 +1351,17 @@ func (h *Hub) sendRoomHistory(c *Client, roomID string, sinceStr ...string) {
 		}
 
 		msgs = append(msgs, Message{
-			ID:          m.ID,
-			Type:        msgType,
-			From:        m.FromID,
-			To:          m.ToID,
-			Room:        m.RoomID,
-			Nickname:    m.Nickname,
-			Content:     m.Content,
+			ID:             m.ID,
+			Type:           msgType,
+			From:           m.FromID,
+			To:             m.ToID,
+			Room:           m.RoomID,
+			Nickname:       m.Nickname,
+			AvatarURL:      m.AvatarURL,
+			IsVerified:     m.IsVerified,
+			SenderUsername: m.SenderUsername,
+			SenderRole:     m.SenderRole,
+			Content:        m.Content,
 			Status:      status,
 			ReplyTo:     replyTo,
 			Reactions:   reactions,

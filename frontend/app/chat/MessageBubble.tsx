@@ -13,12 +13,16 @@ import { useModalBackHandler } from '@/lib/useModalBackHandler'
 import { getAvatarStyle } from '@/lib/avatarColor'
 import { ReceiptIcon } from './ReceiptIcon'
 import { UserAvatar } from './UserAvatar'
+import { VerifiedBadge } from './VerifiedBadge'
+import { getGroupRoleBadge } from '@/lib/groupBubble'
 
 interface MessageBubbleProps {
   message: Message
   selfId: string
   selfNickname: string
   isDirectChat?: boolean
+  isFirstInCluster?: boolean
+  isLastInCluster?: boolean
   peerAvatarUrl?: string
   peerNickname?: string
   onReply?: (message: Message) => void
@@ -30,6 +34,7 @@ interface MessageBubbleProps {
   isPinned?: boolean
   onPinMessage?: (message: Message) => void
   onUnpinMessage?: (messageId: string) => void
+  onSenderClick?: (userId?: string, username?: string) => void
   members?: import('@/lib/types').GroupMember[]
 }
 
@@ -149,6 +154,8 @@ export function MessageBubble({
   selfId,
   selfNickname,
   isDirectChat = false,
+  isFirstInCluster = true,
+  isLastInCluster = true,
   peerAvatarUrl = '',
   peerNickname = '',
   onReply,
@@ -160,6 +167,7 @@ export function MessageBubble({
   isPinned = false,
   onPinMessage,
   onUnpinMessage,
+  onSenderClick,
   members,
 }: MessageBubbleProps) {
   const isSystem = message.type === 'system' || message.from === 'server'
@@ -356,6 +364,103 @@ export function MessageBubble({
   const rowClass = isSystem
     ? isSecurityNotice ? 'system security-notice' : 'system'
     : isSelf ? 'self' : 'peer'
+  const isGroupMessage = !isSystem && !isDirectChat
+  const groupMember = isGroupMessage && msgSenderId
+    ? members?.find((m) => m.user_id === msgSenderId)
+    : undefined
+  let resolvedSenderName = message.nickname || message.from || '?'
+  if (isGroupMessage) {
+    resolvedSenderName = groupMember?.display_name || message.nickname || message.from || '?'
+  } else if (isDirectChat) {
+    resolvedSenderName = peerNickname || message.nickname || '?'
+  }
+  const resolvedAvatarUrl = isDirectChat
+    ? peerAvatarUrl
+    : (groupMember?.avatar_url || message.avatar_url)
+  const resolvedIsVerified = isGroupMessage
+    ? Boolean(groupMember?.is_verified || message.is_verified)
+    : false
+  let resolvedRole: string | undefined
+  if (isGroupMessage) {
+    if (groupMember?.role && groupMember.role !== 'member') {
+      resolvedRole = groupMember.role
+    } else {
+      resolvedRole = message.sender_role || groupMember?.role
+    }
+  }
+  const roleBadge = isGroupMessage && !isSelf ? getGroupRoleBadge(resolvedRole) : null
+  const clusterClasses = isGroupMessage
+    ? ` group-chat ${isFirstInCluster ? 'cluster-head' : 'cluster-cont'} ${isLastInCluster ? 'cluster-tail' : 'cluster-mid'}`
+    : ''
+  const avatarRingClass = roleBadge
+    ? `avatar-ring-${roleBadge.variant}`
+    : 'avatar-ring-default'
+  const handleSenderProfileClick = () => {
+    if (!onSenderClick || !isGroupMessage || isSelf) return
+    onSenderClick(groupMember?.user_id || msgSenderId, groupMember?.username || message.sender_username)
+  }
+  const renderPeerAvatar = () => {
+    if (isSystem || isSelf) return null
+    if (isGroupMessage) {
+      if (!isFirstInCluster) {
+        return <div className="message-peer-avatar-spacer" aria-hidden="true" />
+      }
+      return (
+        <button
+          type="button"
+          className={`message-peer-avatar-btn ${avatarRingClass}`}
+          onClick={handleSenderProfileClick}
+          aria-label={`Lihat profil ${resolvedSenderName}`}
+          title={`Lihat profil ${resolvedSenderName}`}
+        >
+          <UserAvatar
+            avatarUrl={resolvedAvatarUrl}
+            name={resolvedSenderName}
+            id={msgSenderId}
+            size={30}
+            fontSize="0.75rem"
+            className="message-peer-avatar"
+          />
+        </button>
+      )
+    }
+    return (
+      <UserAvatar
+        avatarUrl={resolvedAvatarUrl}
+        name={resolvedSenderName}
+        id={message.from}
+        size={28}
+        fontSize="0.75rem"
+        className="message-peer-avatar"
+      />
+    )
+  }
+  const renderGroupSenderHeader = () => {
+    if (!isGroupMessage || isSelf || !isFirstInCluster || !resolvedSenderName) return null
+    return (
+      <button
+        type="button"
+        className="message-sender-header-btn"
+        onClick={handleSenderProfileClick}
+        aria-label={`Lihat profil ${resolvedSenderName}`}
+      >
+        <span className="message-sender-identity">
+          <span
+            className="message-sender-name"
+            style={{ color: getSenderColor(msgSenderId || resolvedSenderName) }}
+          >
+            {resolvedSenderName}
+          </span>
+          {resolvedIsVerified && <VerifiedBadge size={13} />}
+        </span>
+        {roleBadge && (
+          <span className={`message-role-pill role-pill-${roleBadge.variant}`}>
+            {roleBadge.label}
+          </span>
+        )}
+      </button>
+    )
+  }
   const time = formatTime(message.timestamp)
 
   // Tampilan jika pesan telah ditarik / dihapus (WhatsApp style)
@@ -363,26 +468,12 @@ export function MessageBubble({
     return (
       <div
         id={message.id ? `msg-${message.id}` : undefined}
-        className={`message-row ${rowClass}`}
+        className={`message-row ${rowClass}${clusterClasses}`}
         role="listitem"
       >
         <div className="message-row-inner">
-          {!isSystem && !isSelf && (
-            <UserAvatar
-              avatarUrl={isDirectChat ? peerAvatarUrl : message.avatar_url}
-              name={isDirectChat ? (peerNickname || message.nickname || '?') : (message.nickname || message.from || '?')}
-              id={message.from}
-              size={28}
-              fontSize="0.75rem"
-              className="message-peer-avatar"
-            />
-          )}
+          {renderPeerAvatar()}
           <div className="message-content-wrapper">
-            {!isSystem && !isSelf && !isDirectChat && message.nickname && (
-              <span className="message-sender" style={{ color: getSenderColor(message.from || message.nickname) }}>
-                {message.nickname}
-              </span>
-            )}
             <div className="message-bubble-wrapper">
               <div className="message-bubble deleted-bubble">
                 <div className="message-deleted-text">
@@ -479,28 +570,13 @@ export function MessageBubble({
   return (
     <div
       id={message.id ? `msg-${message.id}` : undefined}
-      className={`message-row ${rowClass}`}
+      className={`message-row ${rowClass}${clusterClasses}`}
       role="listitem"
     >
       <div className="message-row-inner">
-        {!isSystem && !isSelf && (
-          <UserAvatar
-            avatarUrl={isDirectChat ? peerAvatarUrl : message.avatar_url}
-            name={isDirectChat ? (peerNickname || message.nickname || '?') : (message.nickname || message.from || '?')}
-            id={message.from}
-            size={28}
-            fontSize="0.75rem"
-            className="message-peer-avatar"
-          />
-        )}
+        {renderPeerAvatar()}
 
         <div className="message-content-wrapper">
-          {!isSystem && !isSelf && !isDirectChat && message.nickname && (
-            <span className="message-sender" style={{ color: getSenderColor(message.from || message.nickname) }}>
-              {message.nickname}
-            </span>
-          )}
-          
           <div
             className="message-bubble-wrapper"
             onContextMenu={handleContextMenu}
@@ -509,6 +585,8 @@ export function MessageBubble({
             onTouchMove={handleTouchMove}
           >
         <div className={`message-bubble ${selfId && message.mentions?.includes(selfId) ? 'message-bubble-mentioned' : ''}`}>
+          {renderGroupSenderHeader()}
+
           {/* Label Disematkan / Pinned Indicator */}
           {isPinned && (
             <div className="message-pinned-badge" title="Pesan ini disematkan di percakapan">

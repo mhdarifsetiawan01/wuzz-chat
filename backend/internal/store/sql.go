@@ -1500,95 +1500,30 @@ func (s *SQLMessageStore) GetRoomHistory(roomID string, limit int) ([]StoredMess
 	return s.GetRoomHistoryForUser(roomID, "", limit)
 }
 
-// GetRoomHistoryForUser mengambil riwayat pesan dalam suatu room yang difilter berdasarkan cleared_at milik userID (jika ada).
-func (s *SQLMessageStore) GetRoomHistoryForUser(roomID, userID string, limit int) ([]StoredMessage, error) {
-	if limit <= 0 {
-		limit = 50
-	}
+const historyOuterSelect = `
+			SELECT sub.id, sub.room_id, sub.from_id, sub.from_nickname, sub.to_id, sub.content,
+			       COALESCE(sub.status, 'sent'), COALESCE(sub.reply_to_id, ''), COALESCE(sub.reply_to_nickname, ''), COALESCE(sub.reply_to_content, ''), COALESCE(sub.reactions, '[]'),
+			       COALESCE(sub.media_url, ''), COALESCE(sub.media_type, ''), COALESCE(sub.file_name, ''), COALESCE(sub.file_size, 0), COALESCE(sub.media_status, 'active'),
+			       COALESCE(sub.is_deleted, FALSE), COALESCE(sub.deleted_for_users, '[]'), COALESCE(sub.mentions, '[]'),
+			       COALESCE(sub.is_edited, FALSE), sub.edited_at, COALESCE(sub.is_forwarded, FALSE), sub.created_at,
+			       COALESCE(u.avatar_url, ''), COALESCE(u.is_verified, FALSE), COALESCE(u.username, ''),
+			       CASE
+			           WHEN COALESCE(conv.type, '') = 'direct' THEN ''
+			           WHEN COALESCE(sender_cm.role, '') NOT IN ('', 'member') THEN sender_cm.role
+			           WHEN COALESCE(parent_cm.role, '') <> '' THEN parent_cm.role
+			           ELSE COALESCE(sender_cm.role, '')
+			       END
+			FROM (`
 
-	var query string
-	var rows *sql.Rows
-	var err error
+const historyOuterJoins = `
+			) sub
+			LEFT JOIN users u ON sub.from_id = u.id
+			LEFT JOIN conversations conv ON conv.id = sub.room_id
+			LEFT JOIN conversation_members sender_cm ON sender_cm.conversation_id = sub.room_id AND sender_cm.user_id = sub.from_id
+			LEFT JOIN conversation_members parent_cm ON conv.parent_id IS NOT NULL AND conv.parent_id <> '' AND parent_cm.conversation_id = conv.parent_id AND parent_cm.user_id = sub.from_id
+			ORDER BY sub.created_at ASC;`
 
-	if userID != "" {
-		if s.driverName == "postgres" {
-			query = `
-			SELECT id, room_id, from_id, from_nickname, to_id, content, 
-			       COALESCE(status, 'sent'), COALESCE(reply_to_id, ''), COALESCE(reply_to_nickname, ''), COALESCE(reply_to_content, ''), COALESCE(reactions, '[]'),
-			       COALESCE(media_url, ''), COALESCE(media_type, ''), COALESCE(file_name, ''), COALESCE(file_size, 0), COALESCE(media_status, 'active'),
-			       COALESCE(is_deleted, FALSE), COALESCE(deleted_for_users, '[]'), COALESCE(mentions, '[]'),
-			       COALESCE(is_edited, FALSE), edited_at, COALESCE(is_forwarded, FALSE), created_at
-			FROM (
-				SELECT m.id, m.room_id, m.from_id, m.from_nickname, m.to_id, m.content, m.status, m.reply_to_id, m.reply_to_nickname, m.reply_to_content, m.reactions, m.media_url, m.media_type, m.file_name, m.file_size, m.media_status, m.is_deleted, m.deleted_for_users, m.mentions, m.is_edited, m.edited_at, m.is_forwarded, m.created_at
-				FROM messages m
-				LEFT JOIN conversation_members cm ON m.room_id = cm.conversation_id AND cm.user_id = $1
-				WHERE m.room_id = $2
-				  AND (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
-				ORDER BY m.created_at DESC
-				LIMIT $3
-			) sub
-			ORDER BY created_at ASC;`
-			rows, err = s.db.Query(query, userID, roomID, limit)
-		} else {
-			query = `
-			SELECT id, room_id, from_id, from_nickname, to_id, content, 
-			       COALESCE(status, 'sent'), COALESCE(reply_to_id, ''), COALESCE(reply_to_nickname, ''), COALESCE(reply_to_content, ''), COALESCE(reactions, '[]'),
-			       COALESCE(media_url, ''), COALESCE(media_type, ''), COALESCE(file_name, ''), COALESCE(file_size, 0), COALESCE(media_status, 'active'),
-			       COALESCE(is_deleted, FALSE), COALESCE(deleted_for_users, '[]'), COALESCE(mentions, '[]'),
-			       COALESCE(is_edited, FALSE), edited_at, COALESCE(is_forwarded, FALSE), created_at
-			FROM (
-				SELECT m.id, m.room_id, m.from_id, m.from_nickname, m.to_id, m.content, m.status, m.reply_to_id, m.reply_to_nickname, m.reply_to_content, m.reactions, m.media_url, m.media_type, m.file_name, m.file_size, m.media_status, m.is_deleted, m.deleted_for_users, m.mentions, m.is_edited, m.edited_at, m.is_forwarded, m.created_at
-				FROM messages m
-				LEFT JOIN conversation_members cm ON m.room_id = cm.conversation_id AND cm.user_id = ?
-				WHERE m.room_id = ?
-				  AND (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
-				ORDER BY m.created_at DESC
-				LIMIT ?
-			) sub
-			ORDER BY created_at ASC;`
-			rows, err = s.db.Query(query, userID, roomID, limit)
-		}
-	} else {
-		if s.driverName == "postgres" {
-			query = `
-			SELECT id, room_id, from_id, from_nickname, to_id, content, 
-			       COALESCE(status, 'sent'), COALESCE(reply_to_id, ''), COALESCE(reply_to_nickname, ''), COALESCE(reply_to_content, ''), COALESCE(reactions, '[]'),
-			       COALESCE(media_url, ''), COALESCE(media_type, ''), COALESCE(file_name, ''), COALESCE(file_size, 0), COALESCE(media_status, 'active'),
-			       COALESCE(is_deleted, FALSE), COALESCE(deleted_for_users, '[]'), COALESCE(mentions, '[]'),
-			       COALESCE(is_edited, FALSE), edited_at, COALESCE(is_forwarded, FALSE), created_at
-			FROM (
-				SELECT id, room_id, from_id, from_nickname, to_id, content, status, reply_to_id, reply_to_nickname, reply_to_content, reactions, media_url, media_type, file_name, file_size, media_status, is_deleted, deleted_for_users, mentions, is_edited, edited_at, is_forwarded, created_at
-				FROM messages
-				WHERE room_id = $1
-				ORDER BY created_at DESC
-				LIMIT $2
-			) sub
-			ORDER BY created_at ASC;`
-			rows, err = s.db.Query(query, roomID, limit)
-		} else {
-			query = `
-			SELECT id, room_id, from_id, from_nickname, to_id, content, 
-			       COALESCE(status, 'sent'), COALESCE(reply_to_id, ''), COALESCE(reply_to_nickname, ''), COALESCE(reply_to_content, ''), COALESCE(reactions, '[]'),
-			       COALESCE(media_url, ''), COALESCE(media_type, ''), COALESCE(file_name, ''), COALESCE(file_size, 0), COALESCE(media_status, 'active'),
-			       COALESCE(is_deleted, FALSE), COALESCE(deleted_for_users, '[]'), COALESCE(mentions, '[]'),
-			       COALESCE(is_edited, FALSE), edited_at, COALESCE(is_forwarded, FALSE), created_at
-			FROM (
-				SELECT id, room_id, from_id, from_nickname, to_id, content, status, reply_to_id, reply_to_nickname, reply_to_content, reactions, media_url, media_type, file_name, file_size, media_status, is_deleted, deleted_for_users, mentions, is_edited, edited_at, is_forwarded, created_at
-				FROM messages
-				WHERE room_id = ?
-				ORDER BY created_at DESC
-				LIMIT ?
-			) sub
-			ORDER BY created_at ASC;`
-			rows, err = s.db.Query(query, roomID, limit)
-		}
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("gagal query history: %w", err)
-	}
-	defer rows.Close()
-
+func scanHistoryRows(rows *sql.Rows, userID, label string) ([]StoredMessage, error) {
 	var history []StoredMessage
 	for rows.Next() {
 		var m StoredMessage
@@ -1623,8 +1558,12 @@ func (s *SQLMessageStore) GetRoomHistoryForUser(roomID, userID string, limit int
 			&m.EditedAt,
 			&m.IsForwarded,
 			&createdAt,
+			&m.AvatarURL,
+			&m.IsVerified,
+			&m.SenderUsername,
+			&m.SenderRole,
 		); err != nil {
-			return nil, fmt.Errorf("gagal scan baris history: %w", err)
+			return nil, fmt.Errorf("gagal scan baris %s: %w", label, err)
 		}
 
 		// Filter pesan jika user telah menghapus untuk diri sendiri (Delete for Me)
@@ -1664,8 +1603,112 @@ func (s *SQLMessageStore) GetRoomHistoryForUser(roomID, userID string, limit int
 	if history == nil {
 		history = []StoredMessage{}
 	}
-
 	return history, nil
+}
+
+// GetSenderEffectiveRole mengambil role pengirim di room grup/sub-grup (mewarisi role grup induk jika di sub-grup hanya 'member').
+// Mengembalikan "" untuk percakapan 1-on-1 (direct) atau jika bukan anggota.
+func (s *SQLMessageStore) GetSenderEffectiveRole(roomID, userID string) (string, error) {
+	if roomID == "" || userID == "" {
+		return "", nil
+	}
+	var query string
+	if s.driverName == "postgres" {
+		query = `
+			SELECT CASE
+				WHEN COALESCE(conv.type, '') = 'direct' THEN ''
+				WHEN COALESCE(sender_cm.role, '') NOT IN ('', 'member') THEN sender_cm.role
+				WHEN COALESCE(parent_cm.role, '') <> '' THEN parent_cm.role
+				ELSE COALESCE(sender_cm.role, '')
+			END
+			FROM conversations conv
+			LEFT JOIN conversation_members sender_cm ON sender_cm.conversation_id = conv.id AND sender_cm.user_id = $1
+			LEFT JOIN conversation_members parent_cm ON conv.parent_id IS NOT NULL AND conv.parent_id <> '' AND parent_cm.conversation_id = conv.parent_id AND parent_cm.user_id = $1
+			WHERE conv.id = $2;`
+	} else {
+		query = `
+			SELECT CASE
+				WHEN COALESCE(conv.type, '') = 'direct' THEN ''
+				WHEN COALESCE(sender_cm.role, '') NOT IN ('', 'member') THEN sender_cm.role
+				WHEN COALESCE(parent_cm.role, '') <> '' THEN parent_cm.role
+				ELSE COALESCE(sender_cm.role, '')
+			END
+			FROM conversations conv
+			LEFT JOIN conversation_members sender_cm ON sender_cm.conversation_id = conv.id AND sender_cm.user_id = ?
+			LEFT JOIN conversation_members parent_cm ON conv.parent_id IS NOT NULL AND conv.parent_id <> '' AND parent_cm.conversation_id = conv.parent_id AND parent_cm.user_id = ?
+			WHERE conv.id = ?;`
+	}
+	var role string
+	var err error
+	if s.driverName == "postgres" {
+		err = s.db.QueryRow(query, userID, roomID).Scan(&role)
+	} else {
+		err = s.db.QueryRow(query, userID, userID, roomID).Scan(&role)
+	}
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return role, err
+}
+
+// GetRoomHistoryForUser mengambil riwayat pesan dalam suatu room yang difilter berdasarkan cleared_at milik userID (jika ada).
+func (s *SQLMessageStore) GetRoomHistoryForUser(roomID, userID string, limit int) ([]StoredMessage, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+
+	var query string
+	var rows *sql.Rows
+	var err error
+
+	if userID != "" {
+		if s.driverName == "postgres" {
+			query = historyOuterSelect + `
+				SELECT m.id, m.room_id, m.from_id, m.from_nickname, m.to_id, m.content, m.status, m.reply_to_id, m.reply_to_nickname, m.reply_to_content, m.reactions, m.media_url, m.media_type, m.file_name, m.file_size, m.media_status, m.is_deleted, m.deleted_for_users, m.mentions, m.is_edited, m.edited_at, m.is_forwarded, m.created_at
+				FROM messages m
+				LEFT JOIN conversation_members cm ON m.room_id = cm.conversation_id AND cm.user_id = $1
+				WHERE m.room_id = $2
+				  AND (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
+				ORDER BY m.created_at DESC
+				LIMIT $3` + historyOuterJoins
+			rows, err = s.db.Query(query, userID, roomID, limit)
+		} else {
+			query = historyOuterSelect + `
+				SELECT m.id, m.room_id, m.from_id, m.from_nickname, m.to_id, m.content, m.status, m.reply_to_id, m.reply_to_nickname, m.reply_to_content, m.reactions, m.media_url, m.media_type, m.file_name, m.file_size, m.media_status, m.is_deleted, m.deleted_for_users, m.mentions, m.is_edited, m.edited_at, m.is_forwarded, m.created_at
+				FROM messages m
+				LEFT JOIN conversation_members cm ON m.room_id = cm.conversation_id AND cm.user_id = ?
+				WHERE m.room_id = ?
+				  AND (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
+				ORDER BY m.created_at DESC
+				LIMIT ?` + historyOuterJoins
+			rows, err = s.db.Query(query, userID, roomID, limit)
+		}
+	} else {
+		if s.driverName == "postgres" {
+			query = historyOuterSelect + `
+				SELECT id, room_id, from_id, from_nickname, to_id, content, status, reply_to_id, reply_to_nickname, reply_to_content, reactions, media_url, media_type, file_name, file_size, media_status, is_deleted, deleted_for_users, mentions, is_edited, edited_at, is_forwarded, created_at
+				FROM messages
+				WHERE room_id = $1
+				ORDER BY created_at DESC
+				LIMIT $2` + historyOuterJoins
+			rows, err = s.db.Query(query, roomID, limit)
+		} else {
+			query = historyOuterSelect + `
+				SELECT id, room_id, from_id, from_nickname, to_id, content, status, reply_to_id, reply_to_nickname, reply_to_content, reactions, media_url, media_type, file_name, file_size, media_status, is_deleted, deleted_for_users, mentions, is_edited, edited_at, is_forwarded, created_at
+				FROM messages
+				WHERE room_id = ?
+				ORDER BY created_at DESC
+				LIMIT ?` + historyOuterJoins
+			rows, err = s.db.Query(query, roomID, limit)
+		}
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("gagal query history: %w", err)
+	}
+	defer rows.Close()
+
+	return scanHistoryRows(rows, userID, "history")
 }
 
 // GetRoomHistorySince mengambil riwayat pesan dalam suatu room yang lebih baru dari timestamp since (delta sync).
@@ -1680,62 +1723,46 @@ func (s *SQLMessageStore) GetRoomHistorySince(roomID, userID string, since time.
 
 	if userID != "" {
 		if s.driverName == "postgres" {
-			query = `
-			SELECT m.id, m.room_id, m.from_id, m.from_nickname, m.to_id, m.content, 
-			       COALESCE(m.status, 'sent'), COALESCE(m.reply_to_id, ''), COALESCE(m.reply_to_nickname, ''), COALESCE(m.reply_to_content, ''), COALESCE(m.reactions, '[]'),
-			       COALESCE(m.media_url, ''), COALESCE(m.media_type, ''), COALESCE(m.file_name, ''), COALESCE(m.file_size, 0), COALESCE(m.media_status, 'active'),
-			       COALESCE(m.is_deleted, FALSE), COALESCE(m.deleted_for_users, '[]'), COALESCE(m.mentions, '[]'),
-			       COALESCE(m.is_edited, FALSE), m.edited_at, COALESCE(m.is_forwarded, FALSE), m.created_at
-			FROM messages m
-			LEFT JOIN conversation_members cm ON m.room_id = cm.conversation_id AND cm.user_id = $1
-			WHERE m.room_id = $2
-			  AND m.created_at > $3
-			  AND (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
-			ORDER BY m.created_at ASC
-			LIMIT $4;`
+			query = historyOuterSelect + `
+				SELECT m.id, m.room_id, m.from_id, m.from_nickname, m.to_id, m.content, m.status, m.reply_to_id, m.reply_to_nickname, m.reply_to_content, m.reactions, m.media_url, m.media_type, m.file_name, m.file_size, m.media_status, m.is_deleted, m.deleted_for_users, m.mentions, m.is_edited, m.edited_at, m.is_forwarded, m.created_at
+				FROM messages m
+				LEFT JOIN conversation_members cm ON m.room_id = cm.conversation_id AND cm.user_id = $1
+				WHERE m.room_id = $2
+				  AND m.created_at > $3
+				  AND (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
+				ORDER BY m.created_at ASC
+				LIMIT $4` + historyOuterJoins
 			rows, err = s.db.Query(query, userID, roomID, since, limit)
 		} else {
-			query = `
-			SELECT m.id, m.room_id, m.from_id, m.from_nickname, m.to_id, m.content, 
-			       COALESCE(m.status, 'sent'), COALESCE(m.reply_to_id, ''), COALESCE(m.reply_to_nickname, ''), COALESCE(m.reply_to_content, ''), COALESCE(m.reactions, '[]'),
-			       COALESCE(m.media_url, ''), COALESCE(m.media_type, ''), COALESCE(m.file_name, ''), COALESCE(m.file_size, 0), COALESCE(m.media_status, 'active'),
-			       COALESCE(m.is_deleted, FALSE), COALESCE(m.deleted_for_users, '[]'), COALESCE(m.mentions, '[]'),
-			       COALESCE(m.is_edited, FALSE), m.edited_at, COALESCE(m.is_forwarded, FALSE), m.created_at
-			FROM messages m
-			LEFT JOIN conversation_members cm ON m.room_id = cm.conversation_id AND cm.user_id = ?
-			WHERE m.room_id = ?
-			  AND m.created_at > ?
-			  AND (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
-			ORDER BY m.created_at ASC
-			LIMIT ?;`
+			query = historyOuterSelect + `
+				SELECT m.id, m.room_id, m.from_id, m.from_nickname, m.to_id, m.content, m.status, m.reply_to_id, m.reply_to_nickname, m.reply_to_content, m.reactions, m.media_url, m.media_type, m.file_name, m.file_size, m.media_status, m.is_deleted, m.deleted_for_users, m.mentions, m.is_edited, m.edited_at, m.is_forwarded, m.created_at
+				FROM messages m
+				LEFT JOIN conversation_members cm ON m.room_id = cm.conversation_id AND cm.user_id = ?
+				WHERE m.room_id = ?
+				  AND m.created_at > ?
+				  AND (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
+				ORDER BY m.created_at ASC
+				LIMIT ?` + historyOuterJoins
 			rows, err = s.db.Query(query, userID, roomID, since, limit)
 		}
 	} else {
 		if s.driverName == "postgres" {
-			query = `
-			SELECT id, room_id, from_id, from_nickname, to_id, content, 
-			       COALESCE(status, 'sent'), COALESCE(reply_to_id, ''), COALESCE(reply_to_nickname, ''), COALESCE(reply_to_content, ''), COALESCE(reactions, '[]'),
-			       COALESCE(media_url, ''), COALESCE(media_type, ''), COALESCE(file_name, ''), COALESCE(file_size, 0), COALESCE(media_status, 'active'),
-			       COALESCE(is_deleted, FALSE), COALESCE(deleted_for_users, '[]'), COALESCE(mentions, '[]'),
-			       COALESCE(is_edited, FALSE), edited_at, COALESCE(is_forwarded, FALSE), created_at
-			FROM messages
-			WHERE room_id = $1
-			  AND created_at > $2
-			ORDER BY created_at ASC
-			LIMIT $3;`
+			query = historyOuterSelect + `
+				SELECT id, room_id, from_id, from_nickname, to_id, content, status, reply_to_id, reply_to_nickname, reply_to_content, reactions, media_url, media_type, file_name, file_size, media_status, is_deleted, deleted_for_users, mentions, is_edited, edited_at, is_forwarded, created_at
+				FROM messages
+				WHERE room_id = $1
+				  AND created_at > $2
+				ORDER BY created_at ASC
+				LIMIT $3` + historyOuterJoins
 			rows, err = s.db.Query(query, roomID, since, limit)
 		} else {
-			query = `
-			SELECT id, room_id, from_id, from_nickname, to_id, content, 
-			       COALESCE(status, 'sent'), COALESCE(reply_to_id, ''), COALESCE(reply_to_nickname, ''), COALESCE(reply_to_content, ''), COALESCE(reactions, '[]'),
-			       COALESCE(media_url, ''), COALESCE(media_type, ''), COALESCE(file_name, ''), COALESCE(file_size, 0), COALESCE(media_status, 'active'),
-			       COALESCE(is_deleted, FALSE), COALESCE(deleted_for_users, '[]'), COALESCE(mentions, '[]'),
-			       COALESCE(is_edited, FALSE), edited_at, COALESCE(is_forwarded, FALSE), created_at
-			FROM messages
-			WHERE room_id = ?
-			  AND created_at > ?
-			ORDER BY created_at ASC
-			LIMIT ?;`
+			query = historyOuterSelect + `
+				SELECT id, room_id, from_id, from_nickname, to_id, content, status, reply_to_id, reply_to_nickname, reply_to_content, reactions, media_url, media_type, file_name, file_size, media_status, is_deleted, deleted_for_users, mentions, is_edited, edited_at, is_forwarded, created_at
+				FROM messages
+				WHERE room_id = ?
+				  AND created_at > ?
+				ORDER BY created_at ASC
+				LIMIT ?` + historyOuterJoins
 			rows, err = s.db.Query(query, roomID, since, limit)
 		}
 	}
@@ -1745,83 +1772,7 @@ func (s *SQLMessageStore) GetRoomHistorySince(roomID, userID string, since time.
 	}
 	defer rows.Close()
 
-	var history []StoredMessage
-	for rows.Next() {
-		var m StoredMessage
-		var createdAt time.Time
-		var status, replyToID, replyToNickname, replyToContent, reactions string
-		var mediaURL, mediaType, fileName, mediaStatus string
-		var fileSize int64
-		var isDeleted bool
-		var deletedForUsers, mentions string
-
-		if err := rows.Scan(
-			&m.ID,
-			&m.RoomID,
-			&m.FromID,
-			&m.Nickname,
-			&m.ToID,
-			&m.Content,
-			&status,
-			&replyToID,
-			&replyToNickname,
-			&replyToContent,
-			&reactions,
-			&mediaURL,
-			&mediaType,
-			&fileName,
-			&fileSize,
-			&mediaStatus,
-			&isDeleted,
-			&deletedForUsers,
-			&mentions,
-			&m.IsEdited,
-			&m.EditedAt,
-			&m.IsForwarded,
-			&createdAt,
-		); err != nil {
-			return nil, fmt.Errorf("gagal scan baris history since: %w", err)
-		}
-
-		// Filter pesan jika user telah menghapus untuk diri sendiri (Delete for Me)
-		if userID != "" && deletedForUsers != "" && deletedForUsers != "[]" {
-			var delUsers []string
-			if err := json.Unmarshal([]byte(deletedForUsers), &delUsers); err == nil {
-				skip := false
-				for _, u := range delUsers {
-					if u == userID {
-						skip = true
-						break
-					}
-				}
-				if skip {
-					continue
-				}
-			}
-		}
-
-		m.Status = status
-		m.ReplyToID = replyToID
-		m.ReplyToNickname = replyToNickname
-		m.ReplyToContent = replyToContent
-		m.Reactions = reactions
-		m.MediaURL = mediaURL
-		m.MediaType = mediaType
-		m.FileName = fileName
-		m.FileSize = fileSize
-		m.MediaStatus = mediaStatus
-		m.IsDeleted = isDeleted
-		m.DeletedForUsers = deletedForUsers
-		m.Mentions = mentions
-		m.Timestamp = createdAt.UTC()
-		history = append(history, m)
-	}
-
-	if history == nil {
-		history = []StoredMessage{}
-	}
-
-	return history, nil
+	return scanHistoryRows(rows, userID, "history since")
 }
 
 // GetRoomHistoryBefore mengambil riwayat pesan dalam suatu room yang dibuat sebelum timestamp before (reverse infinite scroll/pagination).
@@ -1836,13 +1787,7 @@ func (s *SQLMessageStore) GetRoomHistoryBefore(roomID, userID string, before tim
 
 	if userID != "" {
 		if s.driverName == "postgres" {
-			query = `
-			SELECT id, room_id, from_id, from_nickname, to_id, content, 
-			       COALESCE(status, 'sent'), COALESCE(reply_to_id, ''), COALESCE(reply_to_nickname, ''), COALESCE(reply_to_content, ''), COALESCE(reactions, '[]'),
-			       COALESCE(media_url, ''), COALESCE(media_type, ''), COALESCE(file_name, ''), COALESCE(file_size, 0), COALESCE(media_status, 'active'),
-			       COALESCE(is_deleted, FALSE), COALESCE(deleted_for_users, '[]'), COALESCE(mentions, '[]'),
-			       COALESCE(is_edited, FALSE), edited_at, COALESCE(is_forwarded, FALSE), created_at
-			FROM (
+			query = historyOuterSelect + `
 				SELECT m.id, m.room_id, m.from_id, m.from_nickname, m.to_id, m.content, m.status, m.reply_to_id, m.reply_to_nickname, m.reply_to_content, m.reactions, m.media_url, m.media_type, m.file_name, m.file_size, m.media_status, m.is_deleted, m.deleted_for_users, m.mentions, m.is_edited, m.edited_at, m.is_forwarded, m.created_at
 				FROM messages m
 				LEFT JOIN conversation_members cm ON m.room_id = cm.conversation_id AND cm.user_id = $1
@@ -1850,18 +1795,10 @@ func (s *SQLMessageStore) GetRoomHistoryBefore(roomID, userID string, before tim
 				  AND m.created_at < $3
 				  AND (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
 				ORDER BY m.created_at DESC
-				LIMIT $4
-			) sub
-			ORDER BY created_at ASC;`
+				LIMIT $4` + historyOuterJoins
 			rows, err = s.db.Query(query, userID, roomID, before, limit)
 		} else {
-			query = `
-			SELECT id, room_id, from_id, from_nickname, to_id, content, 
-			       COALESCE(status, 'sent'), COALESCE(reply_to_id, ''), COALESCE(reply_to_nickname, ''), COALESCE(reply_to_content, ''), COALESCE(reactions, '[]'),
-			       COALESCE(media_url, ''), COALESCE(media_type, ''), COALESCE(file_name, ''), COALESCE(file_size, 0), COALESCE(media_status, 'active'),
-			       COALESCE(is_deleted, FALSE), COALESCE(deleted_for_users, '[]'), COALESCE(mentions, '[]'),
-			       COALESCE(is_edited, FALSE), edited_at, COALESCE(is_forwarded, FALSE), created_at
-			FROM (
+			query = historyOuterSelect + `
 				SELECT m.id, m.room_id, m.from_id, m.from_nickname, m.to_id, m.content, m.status, m.reply_to_id, m.reply_to_nickname, m.reply_to_content, m.reactions, m.media_url, m.media_type, m.file_name, m.file_size, m.media_status, m.is_deleted, m.deleted_for_users, m.mentions, m.is_edited, m.edited_at, m.is_forwarded, m.created_at
 				FROM messages m
 				LEFT JOIN conversation_members cm ON m.room_id = cm.conversation_id AND cm.user_id = ?
@@ -1869,45 +1806,27 @@ func (s *SQLMessageStore) GetRoomHistoryBefore(roomID, userID string, before tim
 				  AND m.created_at < ?
 				  AND (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
 				ORDER BY m.created_at DESC
-				LIMIT ?
-			) sub
-			ORDER BY created_at ASC;`
+				LIMIT ?` + historyOuterJoins
 			rows, err = s.db.Query(query, userID, roomID, before, limit)
 		}
 	} else {
 		if s.driverName == "postgres" {
-			query = `
-			SELECT id, room_id, from_id, from_nickname, to_id, content, 
-			       COALESCE(status, 'sent'), COALESCE(reply_to_id, ''), COALESCE(reply_to_nickname, ''), COALESCE(reply_to_content, ''), COALESCE(reactions, '[]'),
-			       COALESCE(media_url, ''), COALESCE(media_type, ''), COALESCE(file_name, ''), COALESCE(file_size, 0), COALESCE(media_status, 'active'),
-			       COALESCE(is_deleted, FALSE), COALESCE(deleted_for_users, '[]'), COALESCE(mentions, '[]'),
-			       COALESCE(is_edited, FALSE), edited_at, COALESCE(is_forwarded, FALSE), created_at
-			FROM (
+			query = historyOuterSelect + `
 				SELECT id, room_id, from_id, from_nickname, to_id, content, status, reply_to_id, reply_to_nickname, reply_to_content, reactions, media_url, media_type, file_name, file_size, media_status, is_deleted, deleted_for_users, mentions, is_edited, edited_at, is_forwarded, created_at
 				FROM messages
 				WHERE room_id = $1
 				  AND created_at < $2
 				ORDER BY created_at DESC
-				LIMIT $3
-			) sub
-			ORDER BY created_at ASC;`
+				LIMIT $3` + historyOuterJoins
 			rows, err = s.db.Query(query, roomID, before, limit)
 		} else {
-			query = `
-			SELECT id, room_id, from_id, from_nickname, to_id, content, 
-			       COALESCE(status, 'sent'), COALESCE(reply_to_id, ''), COALESCE(reply_to_nickname, ''), COALESCE(reply_to_content, ''), COALESCE(reactions, '[]'),
-			       COALESCE(media_url, ''), COALESCE(media_type, ''), COALESCE(file_name, ''), COALESCE(file_size, 0), COALESCE(media_status, 'active'),
-			       COALESCE(is_deleted, FALSE), COALESCE(deleted_for_users, '[]'), COALESCE(mentions, '[]'),
-			       COALESCE(is_edited, FALSE), edited_at, COALESCE(is_forwarded, FALSE), created_at
-			FROM (
+			query = historyOuterSelect + `
 				SELECT id, room_id, from_id, from_nickname, to_id, content, status, reply_to_id, reply_to_nickname, reply_to_content, reactions, media_url, media_type, file_name, file_size, media_status, is_deleted, deleted_for_users, mentions, is_edited, edited_at, is_forwarded, created_at
 				FROM messages
 				WHERE room_id = ?
 				  AND created_at < ?
 				ORDER BY created_at DESC
-				LIMIT ?
-			) sub
-			ORDER BY created_at ASC;`
+				LIMIT ?` + historyOuterJoins
 			rows, err = s.db.Query(query, roomID, before, limit)
 		}
 	}
@@ -1917,82 +1836,7 @@ func (s *SQLMessageStore) GetRoomHistoryBefore(roomID, userID string, before tim
 	}
 	defer rows.Close()
 
-	var history []StoredMessage
-	for rows.Next() {
-		var m StoredMessage
-		var createdAt time.Time
-		var status, replyToID, replyToNickname, replyToContent, reactions string
-		var mediaURL, mediaType, fileName, mediaStatus string
-		var fileSize int64
-		var isDeleted bool
-		var deletedForUsers, mentions string
-
-		if err := rows.Scan(
-			&m.ID,
-			&m.RoomID,
-			&m.FromID,
-			&m.Nickname,
-			&m.ToID,
-			&m.Content,
-			&status,
-			&replyToID,
-			&replyToNickname,
-			&replyToContent,
-			&reactions,
-			&mediaURL,
-			&mediaType,
-			&fileName,
-			&fileSize,
-			&mediaStatus,
-			&isDeleted,
-			&deletedForUsers,
-			&mentions,
-			&m.IsEdited,
-			&m.EditedAt,
-			&m.IsForwarded,
-			&createdAt,
-		); err != nil {
-			return nil, fmt.Errorf("gagal scan baris history before: %w", err)
-		}
-
-		if userID != "" && deletedForUsers != "" && deletedForUsers != "[]" {
-			var delUsers []string
-			if err := json.Unmarshal([]byte(deletedForUsers), &delUsers); err == nil {
-				skip := false
-				for _, u := range delUsers {
-					if u == userID {
-						skip = true
-						break
-					}
-				}
-				if skip {
-					continue
-				}
-			}
-		}
-
-		m.Status = status
-		m.ReplyToID = replyToID
-		m.ReplyToNickname = replyToNickname
-		m.ReplyToContent = replyToContent
-		m.Reactions = reactions
-		m.MediaURL = mediaURL
-		m.MediaType = mediaType
-		m.FileName = fileName
-		m.FileSize = fileSize
-		m.MediaStatus = mediaStatus
-		m.IsDeleted = isDeleted
-		m.DeletedForUsers = deletedForUsers
-		m.Mentions = mentions
-		m.Timestamp = createdAt.UTC()
-		history = append(history, m)
-	}
-
-	if history == nil {
-		history = []StoredMessage{}
-	}
-
-	return history, nil
+	return scanHistoryRows(rows, userID, "history before")
 }
 
 // GetMessageByID mengambil record pesan tunggal berdasarkan ID.

@@ -74,11 +74,19 @@ export const Avatar: React.FC<AvatarProps> = ({
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const [hasImageError, setHasImageError] = React.useState(false);
+
+  React.useEffect(() => {
+    setHasImageError(false);
+  }, [avatarUrl]);
+
   const bgColor = isGroup ? colors.accentPrimary : getAvatarColor(name);
   const initials = getInitials(name);
   const fontSize = Math.floor(size * 0.38);
 
   const borderRadius = shape === 'circle' ? size / 2 : Math.round(size * 0.28);
+
+  const emojiGlyph =
+    avatarUrl && avatarUrl.startsWith('emoji:') ? avatarUrl.slice('emoji:'.length).trim() : '';
 
   const hasValidHttpUrl =
     !hasImageError &&
@@ -95,6 +103,20 @@ export const Avatar: React.FC<AvatarProps> = ({
           onError={() => setHasImageError(true)}
           style={[styles.image, { width: size, height: size, borderRadius }]}
         />
+      ) : emojiGlyph ? (
+        <View
+          style={[
+            styles.fallback,
+            {
+              width: size,
+              height: size,
+              borderRadius,
+              backgroundColor: colors.tintAccent10,
+            },
+          ]}
+        >
+          <IconText style={{ fontSize: Math.floor(size * 0.56) }}>{emojiGlyph}</IconText>
+        </View>
       ) : (
         <View
           style={[

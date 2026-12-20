@@ -52,6 +52,10 @@ Dokumen ini adalah spesifikasi definitif untuk domain **Obrolan Grup, Forum Topi
    - Kode: `store.InviteLinkStore` (`store/invite_links.go`), `group.InviteService`, `api/group_invite_handler.go`, rute `/api/invites/` di `app/router.go`; mobile `src/api/invites.ts`. Desain: `docs/plans/backlog/PRIVATE_GROUP_INVITES.md`.
 7. **Penyebutan Multi-User (@mentions)**:
    - Autocomplete popover `@username` dengan validasi fail-closed keanggotaan room di WebSocket Hub.
+11. **Tampilan Percakapan Grup & Sub-Grup (Avatar Pengirim, Grouping Beruntun & Role Dinamis, 20 Des 2026)**:
+    - Pesan masuk di grup (`grp_`) dan forum (`sub_`) menampilkan foto profil pengirim di kiri-atas pesan pertama rangkaian (gaya WhatsApp + ring aksen peran khas WuzzChat), nama pengirim berwarna kontras WCAG AA, lencana `VerifiedBadge`, serta pil badge peran data-driven dari `sender_role` (`creator` → `Pembuat`, `admin` → `Admin`, `member` disembunyikan, dan role kustom masa depan otomatis tampil kapitalisasi rapi).
+    - Pesan beruntun dari pengirim sama pada hari kalender yang sama dalam jendela `≤ 5 menit` dikelompokkan (*cluster*): foto profil dan header nama tidak diulang, bubble lanjutan sejajar rapi lewat spacer kiri, dan jarak vertikal merapat. Ketuk foto profil atau nama pengirim membuka profil user.
+    - Backend memperkaya `StoredMessage`/`ws.Message` dengan field aditif opsional `avatar_url`, `is_verified`, `sender_username`, dan `sender_role` (sub-grup mewarisi role grup induk bila role sub-grup hanya `member`; percakapan `direct` mengosongkan `sender_role`). Chat 1-on-1 (DM) tidak berubah.
 
 ---
 

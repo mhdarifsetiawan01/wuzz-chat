@@ -31,11 +31,15 @@ type ClientStore interface {
 
 // StoredMessage adalah representasi pesan yang tersimpan di database.
 type StoredMessage struct {
-	ID              string    `json:"id"`
-	RoomID          string    `json:"room_id"`
-	FromID          string    `json:"from_id"`
-	Nickname        string    `json:"nickname,omitempty"`
-	ToID            string    `json:"to_id"`
+	ID              string     `json:"id"`
+	RoomID          string     `json:"room_id"`
+	FromID          string     `json:"from_id"`
+	Nickname        string     `json:"nickname,omitempty"`
+	AvatarURL       string     `json:"avatar_url,omitempty"`
+	IsVerified      bool       `json:"is_verified,omitempty"`
+	SenderUsername  string     `json:"sender_username,omitempty"`
+	SenderRole      string     `json:"sender_role,omitempty"`
+	ToID            string     `json:"to_id"`
 	Content         string    `json:"content"`
 	Status          string    `json:"status,omitempty"` // "pending", "sent", "delivered", "read"
 	ReplyToID       string    `json:"reply_to_id,omitempty"`

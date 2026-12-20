@@ -144,6 +144,10 @@ export interface Message {
   content: string;
   from?: string;
   nickname?: string;
+  avatar_url?: string;
+  is_verified?: boolean;
+  sender_username?: string;
+  sender_role?: string;
   type?: 'text' | 'image' | 'video' | 'file' | 'audio' | 'system';
   created_at?: string;
   timestamp?: string;

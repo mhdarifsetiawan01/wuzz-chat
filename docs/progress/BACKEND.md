@@ -1,5 +1,11 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
+### Pengayaan Metadata Pengirim Pesan Grup (`avatar_url`, `is_verified`, `sender_username`, `sender_role`) (20 Des 2026, di `dev`, belum dideploy)
+
+- **History Queries (`store/store.go`, `store/sql.go`, `messaging/infra/sql_repository.go`)**: menambah 4 field JSON opsional aditif pada `StoredMessage` dan `LEFT JOIN users` / `conversations` / `conversation_members` (termasuk pewarisan role grup induk pada sub-grup `sub_`, kosong pada DM `direct`, 0 migrasi DB) pada subquery luar `GetRoomHistoryForUser`, `GetRoomHistorySince`, dan `GetRoomHistoryBefore` + helper `GetSenderEffectiveRole`.
+- **Live WebSocket & Sinkronisasi Profil (`ws/message.go`, `ws/client.go`, `ws/handler.go`, `ws/hub.go`, `api/auth_handler.go`)**: mengisi snapshot profil pengirim saat WS handshake, menyegarkan instan via `Hub.UpdateClientProfile` saat `PUT /api/auth/profile`, dan menyematkan `avatar_url`/`is_verified`/`sender_username`/`sender_role` (dengan cache TTL 1 menit terbatas & invalidasi saat anggota/role berubah) pada broadcast live WS + `sendRoomHistory`. Kedua salinan `openapi.yaml` disinkronkan.
+- **Bukti (*tes saja*, SQLite; belum dideploy VPS)**: `go vet ./...`, `go build ./...`, `TestSQLMessageStore_GroupSenderMetadataEnrichment`, `TestOpenAPISpecCopiesInSync`, serta paket `store`, `ws`, `messaging`, `group` PASS 100%.
+
 ### Keamanan & Stabilitas Calling WebRTC + Presence Real-Time — Batch B4 (20 Des 2026, di `dev`, belum dideploy)
 
 - **B4.1 FCM & Cold-Start SDP (`push/fcm.go`, `ws/hub.go`, `ws/client.go`)**: mencegah `INVALID_ARGUMENT` payload-size menghapus token FCM valid; cap keras 3.500 byte di `buildFCMData`; Android `ttl: "60s"` pada `call_incoming`/`call_cancelled`; menyimpan `OfferSDP` >3.500B di `ActiveCallState` (TTL 60 dtk) untuk pemulihan saat WS `onJoin`.

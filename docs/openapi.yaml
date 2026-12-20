@@ -5840,6 +5840,18 @@ components:
           type: string
         nickname:
           type: string
+        avatar_url:
+          type: string
+          description: Sender profile avatar URL (enriched via users join).
+        is_verified:
+          type: boolean
+          description: Whether the sender account is verified.
+        sender_username:
+          type: string
+          description: Sender username handle for profile lookup.
+        sender_role:
+          type: string
+          description: Effective sender role in group or sub-group (creator, admin, member, or custom role; empty in direct chats).
         to_id:
           type: string
         content:

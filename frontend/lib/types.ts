@@ -73,6 +73,9 @@ export interface Message {
   room?: string
   nickname?: string
   avatar_url?: string
+  is_verified?: boolean
+  sender_username?: string
+  sender_role?: string
   content?: string
   raw_content?: string
   timestamp?: string

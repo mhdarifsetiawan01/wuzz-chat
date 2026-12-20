@@ -4,6 +4,11 @@ Dokumen ini mencatat seluruh riwayat pengerjaan, status kapabilitas, dan rencana
 
 ---
 
+### Redesign Tampilan Percakapan Grup Ala WhatsApp + Sentuhan WuzzChat (20 Des 2026, di `dev`, *tes saja*, belum dideploy)
+
+- `lib/groupBubble.ts` (baru), `lib/types.ts`, `app/chat/ChatWindow.tsx`, `app/chat/MessageBubble.tsx`, `app/globals.css`: menyelaraskan tampilan grup/sub-grup dengan Mobile — foto profil asli di kiri-atas dengan ring aksen peran, header pengirim di dalam bubble (`nama` + `VerifiedBadge` + pil role dinamis `Pembuat`/`Admin`/role kustom masa depan), grouping pesan beruntun `≤ 5 menit` dengan spacer sejajar & sudut bubble berklaster, serta klik foto/nama membuka `ContactProfileModal` (responsif desktop & mobile web; 1-on-1 DM tidak diubah).
+- **Bukti (*tes saja*, belum dideploy Vercel):** `cd frontend && npx tsc --noEmit` (0 error) & `npm run build` (**20/20 rute Next.js** lulus).
+
 ### Hardening E2EE DM & Zero-Knowledge Key Transfer — Fase 2 Batch M3 (20 Des 2026, di `dev`, belum dideploy)
 
 - **Zero-Knowledge Key Transfer Split (`lib/crypto/keyTransfer.ts`, `app/chat/DeviceTransferModal.tsx`, `app/transfer/page.tsx`)**: memisahkan `sessionToken` (lookup server) dari `wrappingKey` (client-only di URL fragment `#k=<wrappingKey>` / kode manual `<token>.<k>`, dipertahankan di `sessionStorage` melintasi redirect `/login`; 100% kompatibel mundur dengan token tunggal 64-hex legacy & mobile).

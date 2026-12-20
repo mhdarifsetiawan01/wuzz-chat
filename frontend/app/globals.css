@@ -887,6 +887,180 @@ h4 { font-size: 1rem;   font-weight: 600; }
   padding: 0 var(--space-1);
 }
 
+/* Group Chat Redesign: WhatsApp-style clustering + WuzzChat signature ring & role pill */
+.message-row.group-chat .message-row-inner {
+  align-items: flex-start;
+}
+
+.message-row.group-chat.cluster-head {
+  margin-top: 6px;
+}
+
+.message-row.group-chat.cluster-cont {
+  margin-top: -6px;
+}
+
+.message-peer-avatar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 1px;
+  border-radius: var(--radius-full);
+  background: transparent;
+  border: 1.5px solid var(--border-default);
+  cursor: pointer;
+  flex-shrink: 0;
+  margin-top: 1px;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.message-peer-avatar-btn:hover {
+  transform: scale(1.05);
+}
+
+.message-peer-avatar-btn:focus-visible {
+  outline: 2px solid var(--accent-400);
+  outline-offset: 2px;
+}
+
+.message-peer-avatar-btn .message-peer-avatar {
+  margin-bottom: 0;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+}
+
+.message-peer-avatar-btn.avatar-ring-admin {
+  border-color: var(--accent-400);
+}
+
+.message-peer-avatar-btn.avatar-ring-creator {
+  border-color: var(--status-warning, #f59e0b);
+}
+
+.message-peer-avatar-btn.avatar-ring-custom {
+  border-color: #a855f7;
+}
+
+.message-peer-avatar-spacer {
+  width: 34px;
+  min-width: 34px;
+  flex-shrink: 0;
+}
+
+.message-sender-header-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin-bottom: 4px;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+
+.message-sender-header-btn:hover .message-sender-name {
+  text-decoration: underline;
+}
+
+.message-sender-header-btn:focus-visible {
+  outline: 2px solid var(--accent-400);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.message-sender-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.message-sender-name {
+  font-size: 0.78rem;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-role-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.015em;
+  flex-shrink: 0;
+}
+
+.message-role-pill.role-pill-admin {
+  background: rgba(48, 175, 255, 0.18);
+  color: #7cc7ff;
+}
+
+.message-role-pill.role-pill-creator {
+  background: rgba(251, 191, 36, 0.18);
+  color: #fbbf24;
+}
+
+.message-role-pill.role-pill-custom {
+  background: rgba(192, 132, 252, 0.18);
+  color: #d8b4fe;
+}
+
+.message-row.group-chat.peer.cluster-head .message-bubble {
+  border-top-left-radius: 4px;
+  border-top-right-radius: 16px;
+  border-bottom-right-radius: 16px;
+  border-bottom-left-radius: 16px;
+}
+
+.message-row.group-chat.peer.cluster-head.cluster-mid .message-bubble {
+  border-bottom-left-radius: 8px;
+}
+
+.message-row.group-chat.peer.cluster-cont .message-bubble {
+  border-top-left-radius: 8px;
+  border-top-right-radius: 16px;
+  border-bottom-right-radius: 16px;
+  border-bottom-left-radius: 16px;
+}
+
+.message-row.group-chat.peer.cluster-cont.cluster-mid .message-bubble {
+  border-bottom-left-radius: 8px;
+}
+
+.message-row.group-chat.self.cluster-head .message-bubble {
+  border-top-right-radius: 4px;
+  border-top-left-radius: 16px;
+  border-bottom-left-radius: 16px;
+  border-bottom-right-radius: 16px;
+}
+
+.message-row.group-chat.self.cluster-head.cluster-mid .message-bubble {
+  border-bottom-right-radius: 8px;
+}
+
+.message-row.group-chat.self.cluster-cont .message-bubble {
+  border-top-right-radius: 8px;
+  border-top-left-radius: 16px;
+  border-bottom-left-radius: 16px;
+  border-bottom-right-radius: 16px;
+}
+
+.message-row.group-chat.self.cluster-cont.cluster-mid .message-bubble {
+  border-bottom-right-radius: 8px;
+}
+
 .message-meta {
   font-size: 0.6875rem;
   color: var(--text-muted);
@@ -3489,6 +3663,9 @@ h4 { font-size: 1rem;   font-weight: 600; }
   .chat-layout { max-width: 100%; }
   .message-row { max-width: 93%; }
   .message-peer-avatar { width: 26px; height: 26px; min-width: 26px; font-size: 0.7rem; }
+  .message-peer-avatar-btn { width: 30px; height: 30px; min-width: 30px; }
+  .message-peer-avatar-btn .message-peer-avatar { width: 26px; height: 26px; min-width: 26px; }
+  .message-peer-avatar-spacer { width: 30px; min-width: 30px; }
   .landing-card { padding: var(--space-6); }
 }
 
