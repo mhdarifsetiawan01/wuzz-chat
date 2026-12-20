@@ -604,3 +604,14 @@ Perbaikan backend murni (kompatibel 100% dengan APK `1.47.1` tanpa rebuild) menu
 - **Scoped Delivery & Anti-Regresi Receipt (`store/sql.go`, `ws/client.go`, `ws/hub.go`):** `MarkUserMessagesAsDelivered` dibatasi ke `conversation_members`; `isPeerOnline` membandingkan `peerC.ID != c.ID`; receipt monotonik menolak `read → delivered` dan *self-receipt*; `GET /api/conversations` & `SearchMessages` mengecualikan `deleted_for_users`/`is_deleted`/`server`; `EditMessage` menegakkan batas 5.000 karakter, keanggotaan room, dan forum aktif.
 
 **Verifikasi (*tes saja*, SQLite):** `go vet ./...`, `go build ./...`, `internal/ws/...` (`b3_chat_stability_test.go`), `internal/push/...` (`b3_push_test.go`), `internal/messaging/...`, `internal/store` (`b3_store_stability_test.go`), dan `internal/api` (`Chat|Forward`) PASS 100%.
+
+
+## Keamanan & Stabilitas Calling WebRTC + Presence Real-Time — Batch B4 (20 Desember 2026)
+
+Batch terakhir Fase 1 backend murni (kompatibel 100% dengan APK `1.47.1` tanpa rebuild):
+
+- **FCM Anti-Hapus Token & Android TTL 60 dtk (`push/fcm.go`, `push/push.go`):** error `INVALID_ARGUMENT` ukuran payload tidak lagi menghapus token FCM valid; `buildFCMData` menegakkan batas 3.500 byte; Android `ttl: "60s"` pada `call_incoming`/`call_cancelled`; `NotifyIncomingCall`/`NotifyCallCancelled` memakai 1 query `GetConversationMemberIDs` (menghapus N+1 + duplikasi push), membersihkan `lastCallPushTime` usang, dan mengecualikan perangkat caller pada pembatalan.
+- **Anti-Group Call, Blokir Dua Arah & Rate Limit Signaling (`ws/client.go`, `connection/service.go`, `ws/hub.go`):** menolak `onCallSignaling` di room `grp_*`/`sub_*`, rate limit 30 sinyal/5 dtk, `PrivacyCallChecker` menolak `StatusBlocked` untuk akun publik & privat secara *fail-closed* dalam 1 query `FindConnection`, `Unregister` membatalkan panggilan `ringing` milik caller yang putus, `call_busy` menghapus `activeCalls`, `call_answer` tidak menghidupkan ulang panggilan yang dibatalkan, serta pemulihan `OfferSDP` >3.500B saat `onJoin` (TTL 60 dtk).
+- **Presence Real-Time Zero-DB (`ws/message.go`, `ws/hub.go`, `store/user_store.go`, `api/chat_handler.go`, `openapi.yaml`):** `Hub.IsUserOnline` + `peer_online` pada `GET /api/conversations` + event WS `presence` khusus room DM aktif pada tenant yang sama (**0 query DB**).
+
+**Verifikasi (*tes saja*, SQLite):** `go vet ./...`, `go build ./...`, `internal/push/...` (`b4_fcm_test.go`), `internal/connection/...` (`b4_call_privacy_test.go`), `internal/ws/...` (`b4_calling_presence_test.go`), `internal/api` (`OpenAPI|Chat|Connection`, `TestOpenAPISpecCopiesInSync` PASS), dan `yaml.safe_load` (127 paths) PASS 100%.

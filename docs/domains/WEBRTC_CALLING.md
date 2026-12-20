@@ -105,3 +105,12 @@ Syarat: dua HP via adb di WiFi yang sama, aplikasi terbuka dan login, orang kedu
    pakai `printf "%.0f"`; (c) `pkill -f nama-skrip` ikut mematikan shell yang perintahnya memuat nama itu: matikan lewat PID; (d) **jangan membunuh skrip di tengah panggilan** lalu langsung memulai uji baru: panggilan lama yang masih terbuka mengacaukan hasil;
    (e) tunggu panggilan sebelumnya benar-benar ditutup sebelum menelepon lagi; (f) regex jam `\d\d:\d\d` bisa menangkap jam pesan di layar, baca teks di sekitar nama lawan bicara; (g) naikkan `screen_off_timeout` sementara dan kembalikan.
 
+---
+
+## 🛡️ 6. Hardening Panggilan, FCM & Pemulihan SDP Cold-Start (Batch B4, 20 Des 2026)
+
+- **FCM Anti-Hapus Token Valid, Batas 3.5 KB & Android TTL 60 Detik (`push/fcm.go`):** error `INVALID_ARGUMENT` akibat ukuran payload (`>4096B`) tidak lagi mengembalikan `ErrSubscriptionExpired` (hanya 404/`UNREGISTERED`/token invalid yang menghapus token); `buildFCMData` memotong `sdp` / `encrypted_content` bila total data > 3.500 byte; push `call_incoming` dan `call_cancelled` menyertakan Android `ttl: "60s"`.
+- **Pemulihan SDP Cold-Start (`ws/hub.go`, `ws/client.go`):** `ActiveCallState` menyimpan `OfferSDP` sementara (TTL 60 detik) dan `onJoin` mengirim ulang `call_offer` ke penerima bila SDP > 3.500 byte sebelumnya terpotong di FCM.
+- **Proteksi 1-on-1, Blokir & Rate Limit Signaling (`ws/client.go`, `connection/service.go`):** `onCallSignaling` menolak grup/subgrup (`grp_*`/`sub_*`) dan dibatasi 30 sinyal/5 detik per koneksi; `PrivacyCallChecker.IsCallAllowed` memeriksa `StatusBlocked` dua arah pada **semua** akun (publik & privat) dalam 1 query `FindConnection` dan gagal-tertutup (*fail-closed*) saat error DB.
+- **Pembersihan `activeCalls` & Optimasi Push (`ws/hub.go`, `push/push.go`):** disconnect perangkat terakhir pemanggil saat `ringing` langsung menghapus `activeCalls`, menyiarkan `call_end`, dan mengirim `NotifyCallCancelled`; `call_busy` ikut membersihkan `activeCalls`; `call_answer` pada panggilan yang sudah dibatalkan ditolak dengan `call_end`; `NotifyIncomingCall`/`NotifyCallCancelled` memakai 1 query `GetConversationMemberIDs`, membersihkan `lastCallPushTime` usang, dan tidak mengirim push batal ke perangkat pemanggil sendiri.
+

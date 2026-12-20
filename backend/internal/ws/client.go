@@ -40,10 +40,11 @@ type Client struct {
 	sendMu sync.Mutex
 	closed bool
 
-	// Rate Limiter per koneksi client terpisah untuk pesan & typing (Anti-flood)
+	// Rate Limiter per koneksi client terpisah untuk pesan, typing, & signaling WebRTC (Anti-flood)
 	rateMu           sync.Mutex
 	msgTimestamps    []time.Time
 	typingTimestamps []time.Time
+	signalTimestamps []time.Time
 }
 
 // NewClient membuat instance Client baru.
@@ -296,6 +297,11 @@ func (c *Client) onJoin(msg Message) {
 			TenantID:  c.getTenantID(),
 			Timestamp: time.Now().UTC(),
 		}, c.ID)
+
+		// Pemulihan cold-start panggilan: jika ada offer aktif (<60 dtk) yang SDP-nya terpotong di FCM (>3500B), kirim ulang lewat WS.
+		if pendingOffer := c.hub.GetPendingStrippedOffer(targetRoom, c.ID, c.getTenantID()); pendingOffer != nil {
+			c.SafeSend(*pendingOffer)
+		}
 	}
 
 	log.Printf("[Client %s] join: nickname=%s room=%s", c.ID, c.Nickname, targetRoom)
@@ -617,11 +623,24 @@ func (c *Client) onReaction(msg Message) {
 // onCallSignaling memproses pesan sinyal WebRTC (offer, answer, candidate, reject, end, busy)
 // dan langsung mem-forward ke anggota room selain pengirim tanpa menyimpan ke database.
 func (c *Client) onCallSignaling(msg Message) {
+	// Rate limiting khusus signaling WebRTC (maks 30 sinyal per 5 detik untuk akomodasi burst trickle ICE tanpa DoS).
+	if !c.allowSignalRateLimit(30, 5*time.Second) {
+		return
+	}
+
 	targetRoom := msg.Room
 	if targetRoom == "" {
 		targetRoom = c.RoomID
 	}
 	if targetRoom == "" {
+		return
+	}
+
+	// Proteksi 1-on-1: panggilan suara WebRTC P2P tidak diizinkan pada grup/subgrup (grp_ / sub_).
+	if strings.HasPrefix(targetRoom, "grp_") || strings.HasPrefix(targetRoom, "sub_") {
+		if msg.Type == TypeCallOffer {
+			c.sendError("Panggilan suara hanya didukung pada obrolan 1-on-1")
+		}
 		return
 	}
 
@@ -749,6 +768,29 @@ func (c *Client) allowTypingRateLimit(limit int, window time.Duration) bool {
 
 	recent = append(recent, now)
 	c.typingTimestamps = recent
+	return true
+}
+
+// allowSignalRateLimit membatasi burst sinyal WebRTC per koneksi terpisah dari pesan/typing.
+func (c *Client) allowSignalRateLimit(limit int, window time.Duration) bool {
+	c.rateMu.Lock()
+	defer c.rateMu.Unlock()
+
+	now := time.Now()
+	var recent []time.Time
+	for _, t := range c.signalTimestamps {
+		if now.Sub(t) <= window {
+			recent = append(recent, t)
+		}
+	}
+
+	if len(recent) >= limit {
+		c.signalTimestamps = recent
+		return false
+	}
+
+	recent = append(recent, now)
+	c.signalTimestamps = recent
 	return true
 }
 

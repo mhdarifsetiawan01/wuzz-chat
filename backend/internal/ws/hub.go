@@ -62,14 +62,19 @@ type RealtimeMessageManager interface {
 	GetRoomHistorySince(roomID, userID string, since time.Time, limit int) ([]store.StoredMessage, error)
 }
 
-// ActiveCallState mencatat status panggilan WebRTC aktif di room untuk mencegah race condition multi-device (DEC-M34).
+// ActiveCallState mencatat status panggilan WebRTC aktif di room untuk mencegah race condition multi-device (DEC-M34)
+// serta menyimpan OfferSDP sementara (TTL 60 dtk) untuk pemulihan cold-start bila SDP > 3500 byte terpotong di FCM.
 type ActiveCallState struct {
-	CallID     string
-	RoomID     string
-	CallerID   string
-	Status     string // "ringing", "answered", "ended"
-	AnsweredBy string // sessionKey / sender client ID yang pertama kali menjawab
-	CreatedAt  time.Time
+	CallID         string
+	RoomID         string
+	CallerID       string
+	CallerNickname string
+	TenantID       string
+	OfferSDP       string
+	SDPStripped    bool
+	Status         string // "ringing", "answered", "ended"
+	AnsweredBy     string // sessionKey / sender client ID yang pertama kali menjawab
+	CreatedAt      time.Time
 }
 
 type cachedRoomMembers struct {
@@ -423,6 +428,7 @@ func (h *Hub) Register(c *Client) {
 
 	h.mu.Lock()
 	devs, ok := h.userClients[c.ID]
+	wasOffline := !ok || len(devs) == 0
 	if !ok {
 		devs = make(map[string]*Client)
 		h.userClients[c.ID] = devs
@@ -476,6 +482,9 @@ func (h *Hub) Register(c *Client) {
 
 	for _, rID := range evictedRooms {
 		h.BroadcastRoomUsers(rID)
+	}
+	if wasOffline {
+		h.broadcastPresence(c.ID, c.getTenantID(), true)
 	}
 
 	if kickClient != nil {
@@ -620,10 +629,42 @@ func (h *Hub) Unregister(c *Client) {
 		return
 	}
 
-	// Hanya hapus dari presence store jika seluruh perangkat user telah offline
+	// Hanya hapus dari presence store, siarkan offline, dan batalkan panggilan ringing milik caller jika seluruh perangkat offline
 	if remainingDevsCount == 0 {
 		if err := h.clientStore.Delete(c.ID); err != nil {
 			log.Printf("[Hub %s] gagal hapus client %s dari store: %v", h.nodeID[:8], c.ID, err)
+		}
+		h.broadcastPresence(c.ID, c.getTenantID(), false)
+
+		// Bersihkan activeCalls yang masih ringing bila pemanggil terputus agar HP penerima tidak terus berdering.
+		var orphanedCalls []*ActiveCallState
+		h.activeCallsMu.Lock()
+		for rID, call := range h.activeCalls {
+			if call != nil && call.Status == "ringing" && call.CallerID == c.ID {
+				orphanedCalls = append(orphanedCalls, call)
+				delete(h.activeCalls, rID)
+			}
+		}
+		h.activeCallsMu.Unlock()
+
+		for _, call := range orphanedCalls {
+			endMsg := Message{
+				ID:        call.CallID,
+				Type:      TypeCallEnd,
+				Room:      call.RoomID,
+				From:      c.ID,
+				Nickname:  c.Nickname,
+				TenantID:  c.getTenantID(),
+				Content:   "Pemanggil terputus",
+				Timestamp: time.Now().UTC(),
+			}
+			h.broadcastLocal(call.RoomID, endMsg, c.ID)
+			h.mu.RLock()
+			ps := h.pushService
+			h.mu.RUnlock()
+			if ps != nil {
+				ps.NotifyCallCancelled(call.CallID, call.RoomID, c.ID, nil)
+			}
 		}
 	}
 
@@ -934,6 +975,7 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 	}
 
 	// 0. Proteksi Race Condition WebRTC Call State (DEC-M34): Mencegah dua device menjawab bersamaan
+	var cancelPushCallerID string
 	if msg.Type == TypeCallOffer {
 		h.activeCallsMu.Lock()
 		if len(h.activeCalls) > 500 {
@@ -945,17 +987,38 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 			}
 		}
 		h.activeCalls[roomID] = &ActiveCallState{
-			CallID:    msg.ID,
-			RoomID:    roomID,
-			CallerID:  msg.From,
-			Status:    "ringing",
-			CreatedAt: time.Now(),
+			CallID:         msg.ID,
+			RoomID:         roomID,
+			CallerID:       msg.From,
+			CallerNickname: msg.Nickname,
+			TenantID:       msg.TenantID,
+			OfferSDP:       msg.SDP,
+			SDPStripped:    len(msg.SDP) > 3500,
+			Status:         "ringing",
+			CreatedAt:      time.Now(),
 		}
 		h.activeCallsMu.Unlock()
 	} else if msg.Type == TypeCallAnswer {
 		h.activeCallsMu.Lock()
 		call, exists := h.activeCalls[roomID]
-		if exists && call.Status == "answered" && call.AnsweredBy != "" && call.AnsweredBy != senderID {
+		if !exists {
+			// Panggilan sudah dibatalkan/berakhir sebelum jawaban tiba -> jangan hidupkan ulang sebagai "answered".
+			h.activeCallsMu.Unlock()
+			h.mu.RLock()
+			if c, ok := h.findClientLocked(senderID); ok && c != nil {
+				c.SafeSend(Message{
+					ID:        msg.ID,
+					Type:      TypeCallEnd,
+					Room:      roomID,
+					TenantID:  msg.TenantID,
+					Content:   "Panggilan sudah berakhir",
+					Timestamp: time.Now().UTC(),
+				})
+			}
+			h.mu.RUnlock()
+			return
+		}
+		if call.Status == "answered" && call.AnsweredBy != "" && call.AnsweredBy != senderID {
 			h.activeCallsMu.Unlock()
 			log.Printf("⚠️ [Hub %s] Race condition prevented: room %s call sudah dijawab oleh %s, menolak duplicate answer dari %s",
 				h.nodeID[:8], roomID, safePrefix(call.AnsweredBy, 8), safePrefix(senderID, 8))
@@ -974,20 +1037,11 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 			return
 		}
 
-		if exists {
-			call.Status = "answered"
-			if senderID != "" {
-				call.AnsweredBy = senderID
-			}
-		} else {
-			h.activeCalls[roomID] = &ActiveCallState{
-				CallID:     msg.ID,
-				RoomID:     roomID,
-				Status:     "answered",
-				AnsweredBy: senderID,
-				CreatedAt:  time.Now(),
-			}
+		call.Status = "answered"
+		if senderID != "" {
+			call.AnsweredBy = senderID
 		}
+		cancelPushCallerID = call.CallerID
 		h.activeCallsMu.Unlock()
 	} else if msg.Type == TypeCallReject {
 		h.activeCallsMu.Lock()
@@ -998,10 +1052,16 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 				h.nodeID[:8], roomID, safePrefix(call.AnsweredBy, 8), safePrefix(senderID, 8))
 			return
 		}
+		if exists {
+			cancelPushCallerID = call.CallerID
+		}
 		delete(h.activeCalls, roomID)
 		h.activeCallsMu.Unlock()
-	} else if msg.Type == TypeCallEnd {
+	} else if msg.Type == TypeCallEnd || msg.Type == TypeCallBusy {
 		h.activeCallsMu.Lock()
+		if call, exists := h.activeCalls[roomID]; exists {
+			cancelPushCallerID = call.CallerID
+		}
 		delete(h.activeCalls, roomID)
 		h.activeCallsMu.Unlock()
 	}
@@ -1098,7 +1158,11 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 		h.mu.RUnlock()
 
 		if ps != nil {
-			ps.NotifyCallCancelled(msg.ID, roomID, msg.From, onlineIDs)
+			notifySkipCaller := cancelPushCallerID
+			if notifySkipCaller == "" {
+				notifySkipCaller = msg.From
+			}
+			ps.NotifyCallCancelled(msg.ID, roomID, notifySkipCaller, onlineIDs)
 		}
 	}
 
@@ -1351,6 +1415,110 @@ func (h *Hub) count() int {
 // IsDuplicateAndRecord memeriksa apakah msgID sudah pernah diproses dalam rentang waktu ttl.
 // Jika pesan sudah pernah tercatat (duplikat), mengembalikan true.
 // Jika belum ada, mencatat msgID dengan timestamp sekarang dan mengembalikan false.
+// IsUserOnline memeriksa status online user secara O(1) dari RAM Hub (0 query database).
+func (h *Hub) IsUserOnline(userID, tenantID string) bool {
+	if userID == "" {
+		return false
+	}
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	devs, ok := h.userClients[userID]
+	if !ok || len(devs) == 0 {
+		return false
+	}
+	for _, c := range devs {
+		if c != nil && c.getTenantID() == tenantID {
+			return true
+		}
+	}
+	return false
+}
+
+// broadcastPresence menyiarkan status online/offline ringan ke room DM aktif yang melibatkan userID pada tenant yang sama (0 query DB).
+func (h *Hub) broadcastPresence(userID, tenantID string, online bool) {
+	if userID == "" {
+		return
+	}
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	status := MessageStatus("offline")
+	if online {
+		status = MessageStatus("online")
+	}
+
+	h.mu.RLock()
+	var targets []*Client
+	var targetRooms []string
+	for rID, room := range h.rooms {
+		if !strings.HasPrefix(rID, "dm_") || !strings.Contains(rID, userID) {
+			continue
+		}
+		for _, peer := range room {
+			if peer != nil && peer.ID != userID && peer.getTenantID() == tenantID {
+				targets = append(targets, peer)
+				targetRooms = append(targetRooms, rID)
+			}
+		}
+	}
+	h.mu.RUnlock()
+
+	now := time.Now().UTC()
+	for i, peer := range targets {
+		peer.SafeSend(Message{
+			Type:      TypePresence,
+			From:      userID,
+			Room:      targetRooms[i],
+			Status:    status,
+			TenantID:  tenantID,
+			Timestamp: now,
+		})
+	}
+}
+
+// GetPendingStrippedOffer mengembalikan SDP offer aktif (< 60 dtk) untuk pemulihan cold-start bila SDP > 3500 byte terpotong di FCM.
+func (h *Hub) GetPendingStrippedOffer(roomID, receiverID, tenantID string) *Message {
+	if roomID == "" || receiverID == "" {
+		return nil
+	}
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	h.activeCallsMu.RLock()
+	call, exists := h.activeCalls[roomID]
+	if !exists || call == nil || call.Status != "ringing" || !call.SDPStripped || call.OfferSDP == "" {
+		h.activeCallsMu.RUnlock()
+		return nil
+	}
+	if time.Since(call.CreatedAt) > 60*time.Second || call.CallerID == receiverID {
+		h.activeCallsMu.RUnlock()
+		return nil
+	}
+	callTenant := call.TenantID
+	if callTenant == "" {
+		callTenant = "default"
+	}
+	if callTenant != tenantID {
+		h.activeCallsMu.RUnlock()
+		return nil
+	}
+	msg := Message{
+		ID:        call.CallID,
+		Type:      TypeCallOffer,
+		Room:      roomID,
+		From:      call.CallerID,
+		Nickname:  call.CallerNickname,
+		SDP:       call.OfferSDP,
+		TenantID:  callTenant,
+		Timestamp: call.CreatedAt.UTC(),
+	}
+	h.activeCallsMu.RUnlock()
+	return &msg
+}
+
 // IsDuplicate memeriksa apakah msgID sudah ada di cache dedup (read-only, tanpa mencatat).
 func (h *Hub) IsDuplicate(msgID string, ttl time.Duration) bool {
 	if msgID == "" {

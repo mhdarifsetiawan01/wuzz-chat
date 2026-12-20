@@ -66,6 +66,7 @@ type ConversationItem struct {
 	PeerPublicKey  string    `json:"peer_public_key,omitempty"`
 	PeerAvatarURL  string    `json:"peer_avatar_url,omitempty"`
 	PeerIsVerified bool      `json:"peer_is_verified,omitempty"`
+	PeerOnline     bool      `json:"peer_online"`
 	LastMessage    string    `json:"last_message"`
 	LastSender     string    `json:"last_sender"`
 	LastSenderID   string     `json:"last_sender_id,omitempty"`

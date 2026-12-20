@@ -510,33 +510,54 @@ func NewPrivacyCallChecker(us store.UserStore, cs *ConnectionService) *PrivacyCa
 }
 
 // IsCallAllowed memeriksa apakah panggilan dari callerID ke seluruh anggota di roomID diizinkan.
-// Jika ada anggota target yang berstatus privat dan bukan teman dari pemanggil, panggilan ditolak (fail-closed).
+// Menolak panggilan jika salah satu pihak memblokir pihak lain (baik akun publik maupun privat),
+// jika target akun privat belum berteman, atau jika pemeriksaan DB gagal (fail-closed).
 func (p *PrivacyCallChecker) IsCallAllowed(ctx context.Context, tenantID, callerID, roomID string) (bool, string) {
 	if p.userStore == nil || p.connSvc == nil {
 		return true, ""
 	}
-
-	members, err := p.userStore.GetConversationMemberUsernames(roomID)
-	if err != nil || len(members) == 0 {
-		return true, ""
+	if strings.HasPrefix(roomID, "grp_") || strings.HasPrefix(roomID, "sub_") {
+		return false, "Panggilan suara hanya didukung pada obrolan 1-on-1"
 	}
 
-	for _, memberID := range members {
-		if memberID == "" || memberID == callerID {
+	var memberIDs []string
+	var err error
+	if idStore, ok := p.userStore.(interface {
+		GetConversationMemberIDs(conversationID string) ([]string, error)
+	}); ok {
+		memberIDs, err = idStore.GetConversationMemberIDs(roomID)
+	} else {
+		memberIDs, err = p.userStore.GetConversationMemberUsernames(roomID)
+	}
+	if err != nil {
+		return false, "Tidak dapat memverifikasi izin panggilan saat ini"
+	}
+	if len(memberIDs) == 0 {
+		return false, "Percakapan tidak ditemukan untuk panggilan"
+	}
+
+	seen := make(map[string]bool)
+	for _, memberID := range memberIDs {
+		if memberID == "" || memberID == callerID || seen[memberID] {
 			continue
 		}
+		seen[memberID] = true
 
 		targetUser, err := p.userStore.GetUserByID(memberID)
 		if err != nil || targetUser == nil {
 			continue
 		}
 
-		// Jika akun target privat, wajib berteman berstatus accepted
-		if targetUser.IsPrivateAccount {
-			isFriend, err := p.connSvc.IsFriend(ctx, tenantID, callerID, targetUser.ID)
-			if err != nil || !isFriend {
-				return false, "Panggilan ditolak: Akun target bersifat privat dan Anda belum berteman"
-			}
+		// 1 query FindConnection memverifikasi sekaligus status blokir dua arah DAN pertemanan!
+		conn, err := p.connSvc.repo.FindConnection(ctx, tenantID, callerID, targetUser.ID)
+		if err != nil {
+			return false, "Tidak dapat memverifikasi status koneksi panggilan"
+		}
+		if conn != nil && conn.Status == StatusBlocked {
+			return false, "Panggilan ditolak: Interaksi dengan pengguna ini diblokir"
+		}
+		if targetUser.IsPrivateAccount && (conn == nil || conn.Status != StatusAccepted) {
+			return false, "Panggilan ditolak: Akun target bersifat privat dan Anda belum berteman"
 		}
 	}
 

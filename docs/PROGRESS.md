@@ -1,5 +1,15 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Keamanan & Stabilitas Calling WebRTC + Presence Real-Time — Batch B4 (20 Desember 2026)
+
+- Menutup seluruh 5 klaster temuan panggilan WebRTC & presence backend (**Fase 1 Backend-Only 100% tuntas**, kompatibel APK `1.47.1` tanpa rebuild, di branch `dev`, belum dideploy ke VPS):
+  1. **FCM Anti-Hapus Token & Cold-Start Recovery (`push/fcm.go`, `ws/hub.go`, `ws/client.go`):** error `INVALID_ARGUMENT` ukuran payload tidak lagi menghapus token FCM valid; batas 3.500 byte di `buildFCMData`; Android `ttl: "60s"` untuk panggilan; pemulihan `OfferSDP` >3.500B lewat WS `onJoin` (TTL 60 dtk).
+  2. **Blokir Group Call & Rate Limit Signaling (`ws/client.go`):** tolak panggilan di `grp_*`/`sub_*` + rate limit 30 sinyal/5 detik per koneksi.
+  3. **Blokir Panggilan Akun Terblokir (`connection/service.go`):** `PrivacyCallChecker` menolak `StatusBlocked` dua arah pada akun publik & privat secara *fail-closed* (1 query `FindConnection`).
+  4. **Pembersihan `activeCalls` & Optimasi Push Panggilan (`ws/hub.go`, `push/push.go`):** caller disconnect membersihkan panggilan `ringing` + kirim `call_end`/`NotifyCallCancelled`; `call_busy` menghapus `activeCalls`; cegah `call_answer` menghidupkan ulang panggilan batal; 1 query `GetConversationMemberIDs` + bersihkan `lastCallPushTime` usang + skip caller pada push batal.
+  5. **Presence Real-Time Zero-DB (`ws/message.go`, `ws/hub.go`, `store/user_store.go`, `api/chat_handler.go`, `openapi.yaml`):** `Hub.IsUserOnline` + field aditif `peer_online` di `GET /api/conversations` + event WS `presence` untuk room DM aktif pada tenant yang sama (**0 query DB**).
+- **Verifikasi (*tes saja*, SQLite):** `go vet ./...`, `go build ./...`, `internal/push/...`, `internal/connection/...`, `internal/ws/...`, `internal/api` (`OpenAPI|Chat|Connection`), dan validasi YAML `openapi.yaml` (127 paths) PASS 100%. Dokumen sinkron: `WEBRTC_CALLING.md`, `MESSAGING_CHAT.md`, `SECURITY_AND_PERFORMANCE.md`, `docs/progress/BACKEND.md`, dan kedua salinan `openapi.yaml`.
+
 ### Stabilitas Chat 1-on-1, Receipts, Ghost Socket & Push — Batch B3 (20 Desember 2026)
 
 - Menutup seluruh 7 klaster temuan kritis/tinggi stabilitas chat 1-on-1, WebSocket Hub, dan Push (100% backend Go di branch `dev`, kompatibel APK `1.47.1` tanpa rebuild, belum dideploy ke VPS):

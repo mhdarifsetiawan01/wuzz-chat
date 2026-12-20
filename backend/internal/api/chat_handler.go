@@ -150,6 +150,18 @@ func (h *ChatHandler) GetConversations(w http.ResponseWriter, r *http.Request) {
 	if conversations == nil {
 		conversations = []messaging.Conversation{}
 	}
+	// Isi status online real-time lawan bicara DM secara O(1) dari RAM Hub (0 query database).
+	if h.hub != nil {
+		tenantID := claims.TenantID
+		if tenantID == "" {
+			tenantID = "default"
+		}
+		for i := range conversations {
+			if conversations[i].Type == "direct" && conversations[i].PeerID != "" {
+				conversations[i].PeerOnline = h.hub.IsUserOnline(conversations[i].PeerID, tenantID)
+			}
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(conversations)
 }

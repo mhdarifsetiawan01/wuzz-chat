@@ -21,6 +21,7 @@ const (
 	TypeMessageUnpinned MessageType = "message_unpinned" // sematan pesan dicabut dari room
 	TypeAck       MessageType = "ack"        // konfirmasi penerimaan paket transport level (request_id acknowledgment)
 	TypeJoinRequest MessageType = "join_request" // notifikasi permohonan izin bergabung subgrup / update status ke pemohon
+	TypePresence  MessageType = "presence"   // status online/offline real-time lawan bicara DM
 
 	// WebRTC Signaling Event Types (P2P Calling)
 	TypeCallOffer    MessageType = "call_offer"    // SDP offer dari pemanggil

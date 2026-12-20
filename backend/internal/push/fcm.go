@@ -217,6 +217,16 @@ const FCMNotifTextKey = "notif_text"
 // Teks notifikasi (Body) hanya ikut sebagai notif_text untuk push TANPA kunci encrypted_content, yaitu notifikasi
 // sistem (permohonan bergabung, status permohonan, memori). Push pesan chat selalu membawa encrypted_content
 // (juga saat kosong), jadi teks/cuplikan pesan tidak pernah dikirim polos lewat jalur ini.
+const fcmMaxDataBytes = 3500
+
+func fcmDataSizeBytes(data map[string]string) int {
+	b, err := json.Marshal(data)
+	if err != nil {
+		return 0
+	}
+	return len(b)
+}
+
 func buildFCMData(p NotificationPayload) map[string]string {
 	fcmData := make(map[string]string)
 	for k, v := range p.Data {
@@ -229,6 +239,19 @@ func buildFCMData(p NotificationPayload) map[string]string {
 		fcmData[FCMNotifTextKey] = p.Body
 	}
 	fcmData["timestamp"] = fmt.Sprintf("%d", p.Timestamp)
+
+	// Guard keras batas payload FCM (< 4096 bytes): pangkas field opsional besar agar FCM tidak menolak dengan INVALID_ARGUMENT.
+	if fcmDataSizeBytes(fcmData) > fcmMaxDataBytes {
+		if fcmData["sdp"] != "" {
+			fcmData["sdp"] = ""
+		}
+	}
+	if fcmDataSizeBytes(fcmData) > fcmMaxDataBytes {
+		if _, hasEnc := fcmData["encrypted_content"]; hasEnc {
+			fcmData["encrypted_content"] = ""
+			delete(fcmData, "sender_public_key")
+		}
+	}
 	return fcmData
 }
 
@@ -263,6 +286,7 @@ func (p *FCMv1PushProvider) Send(ctx context.Context, sub store.PushSubscription
 	// Susun FCM HTTP v1 Message Payload (Data-Only Silent Push untuk Background Decryption)
 	type fcmAndroidConfig struct {
 		Priority string `json:"priority"`
+		TTL      string `json:"ttl,omitempty"`
 	}
 
 	type fcmMessage struct {
@@ -275,13 +299,17 @@ func (p *FCMv1PushProvider) Send(ctx context.Context, sub store.PushSubscription
 		Message fcmMessage `json:"message"`
 	}
 
+	androidCfg := &fcmAndroidConfig{Priority: "HIGH"}
+	if fcmData["type"] == "call_incoming" || fcmData["type"] == "call_cancelled" {
+		// Panggilan masuk/batal hanya relevan selama 60 detik agar HP offline tidak berdering berjam-jam kemudian.
+		androidCfg.TTL = "60s"
+	}
+
 	reqBody := fcmPayloadWrapper{
 		Message: fcmMessage{
-			Token: deviceToken,
-			Data:  fcmData,
-			Android: &fcmAndroidConfig{
-				Priority: "HIGH",
-			},
+			Token:   deviceToken,
+			Data:    fcmData,
+			Android: androidCfg,
 		},
 	}
 
@@ -322,11 +350,17 @@ func (p *FCMv1PushProvider) Send(ctx context.Context, sub store.PushSubscription
 		respStr := string(respBytes)
 		log.Printf("⚠️ [Push:FCM] FCM HTTP error (Status %d) for token %s: %s", resp.StatusCode, safePrefix(deviceToken, 24), respStr)
 
-		// Jika token tidak terdaftar / invalid, tandai expired agar dihapus
+		// Hanya hapus token jika FCM secara spesifik menyatakan token tidak terdaftar / format token tidak valid.
+		// JANGAN hapus token valid pada INVALID_ARGUMENT akibat ukuran payload (> 4KB) atau parameter lain!
+		lowerResp := strings.ToLower(respStr)
+		isInvalidTokenArg := strings.Contains(respStr, "INVALID_ARGUMENT") &&
+			(strings.Contains(lowerResp, "registration token") ||
+				strings.Contains(lowerResp, "not a valid fcm") ||
+				strings.Contains(lowerResp, "invalid token"))
 		if resp.StatusCode == http.StatusNotFound ||
 			strings.Contains(respStr, "UNREGISTERED") ||
 			strings.Contains(respStr, "registration-token-not-registered") ||
-			strings.Contains(respStr, "INVALID_ARGUMENT") {
+			isInvalidTokenArg {
 			return ErrSubscriptionExpired
 		}
 

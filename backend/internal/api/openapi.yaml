@@ -5684,6 +5684,8 @@ components:
           type: string
         peer_is_verified:
           type: boolean
+        peer_online:
+          type: boolean
         last_message:
           type: string
         last_sender:

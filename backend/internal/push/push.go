@@ -606,7 +606,14 @@ func (s *Service) NotifyIncomingCall(
 	if s.lastCallPushTime == nil {
 		s.lastCallPushTime = make(map[string]time.Time)
 	}
-	// Anti-Spam: Debounce 5 detik per roomID
+	// Anti-Spam: Debounce 5 detik per roomID + bersihkan entri usang (> 1 menit) agar map tidak tumbuh tanpa batas
+	if len(s.lastCallPushTime) > 500 {
+		for rID, ts := range s.lastCallPushTime {
+			if now.Sub(ts) > time.Minute {
+				delete(s.lastCallPushTime, rID)
+			}
+		}
+	}
 	if lastTime, exists := s.lastCallPushTime[roomID]; exists && now.Sub(lastTime) < 5*time.Second {
 		s.mu.Unlock()
 		log.Printf("ℹ️ [Push] NotifyIncomingCall untuk room %s dilewati (cooldown aktif)", roomID)
@@ -627,40 +634,10 @@ func (s *Service) NotifyIncomingCall(
 			}
 		}()
 
-		// Dapatkan seluruh ID / Username anggota percakapan
-		memberUsernames, err := us.GetConversationMemberUsernames(roomID)
-		if err != nil {
-			log.Printf("⚠️ [Push] Error GetConversationMemberUsernames for call in room %s: %v", roomID, err)
-		}
-
-		// Fallback untuk direct conversation jika formatnya dm_userA_userB dan belum ada di relational table
-		if len(memberUsernames) == 0 && strings.HasPrefix(roomID, "dm_") {
-			rawParts := strings.TrimPrefix(roomID, "dm_")
-			parts := strings.Split(rawParts, "_")
-			for _, p := range parts {
-				if p != "" {
-					memberUsernames = append(memberUsernames, p)
-				}
-			}
-		}
-
-		if len(memberUsernames) == 0 {
-			return
-		}
-
 		// Lookup map untuk pengirim dan user yang sedang online
 		skipMap := map[string]bool{
 			strings.ToLower(callerID):       true,
 			strings.ToLower(callerNickname): true,
-		}
-		if callerUser, err := us.GetUserByID(callerID); err == nil && callerUser != nil {
-			skipMap[strings.ToLower(callerUser.ID)] = true
-			skipMap[strings.ToLower(callerUser.Username)] = true
-			skipMap[strings.ToLower(callerUser.DisplayName)] = true
-		} else if callerUser, err := us.GetUserByUsernameOrDisplayName(callerID); err == nil && callerUser != nil {
-			skipMap[strings.ToLower(callerUser.ID)] = true
-			skipMap[strings.ToLower(callerUser.Username)] = true
-			skipMap[strings.ToLower(callerUser.DisplayName)] = true
 		}
 		for _, oID := range onlineUserIDs {
 			if oID != "" {
@@ -669,17 +646,61 @@ func (s *Service) NotifyIncomingCall(
 		}
 
 		var targetUserIDs []string
-		for _, memberName := range memberUsernames {
-			if memberName == "" || skipMap[strings.ToLower(memberName)] {
-				continue
+		seenTargets := make(map[string]bool)
+		addTarget := func(uid string) {
+			uid = strings.TrimSpace(uid)
+			low := strings.ToLower(uid)
+			if uid == "" || skipMap[low] || seenTargets[low] {
+				return
 			}
+			seenTargets[low] = true
+			targetUserIDs = append(targetUserIDs, uid)
+		}
 
-			if user, err := us.GetUserByUsernameOrDisplayName(memberName); err == nil && user != nil {
-				if !skipMap[strings.ToLower(user.ID)] && !skipMap[strings.ToLower(user.Username)] {
-					targetUserIDs = append(targetUserIDs, user.ID)
+		// Utamakan 1 query GetConversationMemberIDs agar tidak terjadi N+1 lookup
+		usedIDStore := false
+		if idStore, ok := us.(interface {
+			GetConversationMemberIDs(conversationID string) ([]string, error)
+		}); ok {
+			if ids, err := idStore.GetConversationMemberIDs(roomID); err == nil && len(ids) > 0 {
+				usedIDStore = true
+				for _, uid := range ids {
+					addTarget(uid)
 				}
-			} else if !skipMap[strings.ToLower(memberName)] {
-				targetUserIDs = append(targetUserIDs, memberName)
+			}
+		}
+
+		if !usedIDStore {
+			memberUsernames, err := us.GetConversationMemberUsernames(roomID)
+			if err != nil {
+				log.Printf("⚠️ [Push] Error GetConversationMemberUsernames for call in room %s: %v", roomID, err)
+			}
+			if len(memberUsernames) == 0 && strings.HasPrefix(roomID, "dm_") {
+				rawParts := strings.TrimPrefix(roomID, "dm_")
+				for _, p := range strings.Split(rawParts, "_") {
+					if p != "" {
+						memberUsernames = append(memberUsernames, p)
+					}
+				}
+			}
+			if len(memberUsernames) > 0 {
+				if callerUser, err := us.GetUserByID(callerID); err == nil && callerUser != nil {
+					skipMap[strings.ToLower(callerUser.ID)] = true
+					skipMap[strings.ToLower(callerUser.Username)] = true
+					skipMap[strings.ToLower(callerUser.DisplayName)] = true
+				}
+			}
+			for _, memberName := range memberUsernames {
+				if memberName == "" || skipMap[strings.ToLower(memberName)] {
+					continue
+				}
+				if user, err := us.GetUserByUsernameOrDisplayName(memberName); err == nil && user != nil {
+					if !skipMap[strings.ToLower(user.ID)] && !skipMap[strings.ToLower(user.Username)] {
+						addTarget(user.ID)
+					}
+				} else {
+					addTarget(memberName)
+				}
 			}
 		}
 
@@ -781,35 +802,54 @@ func (s *Service) NotifyCallCancelled(
 			}
 		}()
 
-		memberUsernames, err := us.GetConversationMemberUsernames(roomID)
-		if err != nil {
-			log.Printf("⚠️ [Push] Error GetConversationMemberUsernames for call cancel in room %s: %v", roomID, err)
+		// Jangan kirim push call_cancelled ke perangkat pemanggil (callerID) sendiri.
+		skipCaller := strings.ToLower(strings.TrimSpace(callerID))
+		var targetUserIDs []string
+		seenTargets := make(map[string]bool)
+		addTarget := func(uid string) {
+			uid = strings.TrimSpace(uid)
+			low := strings.ToLower(uid)
+			if uid == "" || low == skipCaller || seenTargets[low] {
+				return
+			}
+			seenTargets[low] = true
+			targetUserIDs = append(targetUserIDs, uid)
 		}
 
-		if len(memberUsernames) == 0 && strings.HasPrefix(roomID, "dm_") {
-			rawParts := strings.TrimPrefix(roomID, "dm_")
-			parts := strings.Split(rawParts, "_")
-			for _, p := range parts {
-				if p != "" {
-					memberUsernames = append(memberUsernames, p)
+		usedIDStore := false
+		if idStore, ok := us.(interface {
+			GetConversationMemberIDs(conversationID string) ([]string, error)
+		}); ok {
+			if ids, err := idStore.GetConversationMemberIDs(roomID); err == nil && len(ids) > 0 {
+				usedIDStore = true
+				for _, uid := range ids {
+					addTarget(uid)
 				}
 			}
 		}
 
-		if len(memberUsernames) == 0 {
-			return
-		}
-
-		var targetUserIDs []string
-		for _, memberName := range memberUsernames {
-			if memberName == "" {
-				continue
+		if !usedIDStore {
+			memberUsernames, err := us.GetConversationMemberUsernames(roomID)
+			if err != nil {
+				log.Printf("⚠️ [Push] Error GetConversationMemberUsernames for call cancel in room %s: %v", roomID, err)
 			}
-
-			if user, err := us.GetUserByUsernameOrDisplayName(memberName); err == nil && user != nil {
-				targetUserIDs = append(targetUserIDs, user.ID)
-			} else {
-				targetUserIDs = append(targetUserIDs, memberName)
+			if len(memberUsernames) == 0 && strings.HasPrefix(roomID, "dm_") {
+				rawParts := strings.TrimPrefix(roomID, "dm_")
+				for _, p := range strings.Split(rawParts, "_") {
+					if p != "" {
+						memberUsernames = append(memberUsernames, p)
+					}
+				}
+			}
+			for _, memberName := range memberUsernames {
+				if memberName == "" {
+					continue
+				}
+				if user, err := us.GetUserByUsernameOrDisplayName(memberName); err == nil && user != nil {
+					addTarget(user.ID)
+				} else {
+					addTarget(memberName)
+				}
 			}
 		}
 
