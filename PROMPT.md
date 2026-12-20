@@ -94,16 +94,14 @@ Sebelum mengeksekusi tugas, AI **HANYA PERLU MEMBACA** dokumen primer yang relev
 
 ## 📌 5. Status Terakhir & Rencana Kerja Sesi Berikutnya (Session Handover)
 
-- **Terakhir diperbarui:** 20 Desember 2026
+- **Terakhir diperbarui:** 21 Desember 2026
 - **Posisi Git & Produksi:**
-  - **Audit #1 (Star Anti-Fraud — 8 temuan + `PLAY_TEST_PURCHASE_ALLOWLIST`)** & **Fase 1 Backend-Only (Batch B1–B4: AI Memory/IDOR/E2EE, Media & R2 Security, Chat 1-on-1/Receipts/Ghost Socket, Calling WebRTC/FCM/Presence Zero-DB)**: **100% SELESAI**, ter-merge ke `main`, pushed ke `origin/main` (`1bfcb31`), dan **terbukti live di VPS produksi** (0 startup error, `/health` 200, `/api/config` 200, `/api/openapi.yaml` 200).
-  - **Fase 2 Klien Mobile & Web (Batch M1 Chat 1-on-1 & Presence, Batch M2 Voice Calling & LiveKit Mutual Exclusion, Batch M3 Media & E2EE Klien + Zero-Knowledge Key Transfer `#k=`)**: **100% SELESAI** di branch `dev` (`mobile`: `tsc` 0 error, 55/55 unit test lulus; `frontend`: `tsc` 0 error, `npm run build` 20/20 rute lulus; sebagian besar jalur inti **terbukti langsung di HP fisik `RMX3506` ARM64** melawan live VPS).
-  - **Google Play Console (Approved):** rilis produksi **`81 (1.47.1)`** + deklarasi Foreground Service (`camera`/`microphone`) + deklarasi *Trader status* telah disetujui Google Play.
-
-### Status Rencana Audit Keamanan & Stabilitas Menyeluruh
-1. **Audit Anti-Fraud Mekanisme Star** — ✅ **SELESAI & LIVE DI VPS** (`d1c8ea5`; 8 temuan ditutup + `PLAY_TEST_PURCHASE_ALLOWLIST`).
-2. **Audit Bug Fatal Fitur Utama (Chat 1-on-1, Media, Voice Calling)** — ✅ **SELESAI** (Backend B2–B4 live di VPS `1bfcb31`; Mobile + Web M1–M3 di `dev`, siap rilis Internal Testing Play Console & Vercel).
-3. **Verifikasi Ulang Mekanisme Enkripsi (E2EE) Chat 1-on-1** — ✅ **SELESAI** (Backend B1 live di VPS; Mobile + Web M3 Zero-Knowledge split `#k=`, RAM crypto wipe, encrypted `reply_to`/edit, no DM link preview di `dev`).
+  - Branch `dev`, `main`, dan `origin/main` sinkron di **`ad382fa`** (Web Frontend + `/admin/roles` auto-deploy di Vercel; Backend Go **terbukti live di VPS produksi** — `GET /api/config` 200 dengan `config_version` & `group_role_labels`).
+  - **Audit Keamanan & Stabilitas Menyeluruh (#1 Star Anti-Fraud, #2 Chat 1-on-1/Media/Calling B1–B4 & M1–M3, #3 E2EE Zero-Knowledge `#k=`):** **100% SELESAI** & live di `origin/main` + VPS.
+  - **Redesign Percakapan Grup Ala WhatsApp + Sentuhan WuzzChat (`38f5a0f`) & Fondasi Server-Driven UI Config + Manajemen Label Role Grup `/admin/roles` (`ad382fa`):** **100% SELESAI**, **terbukti live** di VPS produksi (`/api/config` 200, default `creator` = `Creator`, `admin` = `Admin`, `member` tersembunyi) dan **terbukti di HP fisik `RMX3506` ARM64** (`app-arm64-v8a-release.apk`, foto profil pengirim kiri-atas + ring peran, grouping pesan beruntun ≤ 5 menit, ketuk foto/nama buka profil, perubahan label dari `/admin/roles` sinkron tanpa rebuild APK; DM 1-on-1 tidak diubah).
+  - **Verifikasi Otomatis Terakhir:** Backend `go vet`/`go build`/`go test` PASS (OpenAPI valid 129 paths, kedua salinan identik); Mobile `tsc` 0 error & **56/56 unit test lulus**; Web Frontend `tsc` 0 error & **21/21 rute Next.js** lulus.
+  - **Google Play Console (Produksi saat ini):** rilis **`81 (1.47.1)`** tayang (+ FGS `camera`/`microphone` & *Trader status* disetujui). Pengguna sedang menyiapkan build AAB baru untuk rilis Play Console berikutnya.
 
 ### Langkah Lanjutan Berikutnya
-- Promosi Fase 2 dari `dev` → `main` / `origin/main` (otomatis memperbarui Web Frontend di Vercel), lalu unggah AAB terbaru ke **Google Play Internal Testing** untuk uji silang 2 perangkat fisik dengan build APK yang sama (panggilan layar mati di kedua HP, panggilan ke-2 background, mutual exclusion Group Live, dan QR transfer `#k=`).
+1. **Rilis Mobile ke Google Play Console (sisi pengguna):** bangun AAB rilis baru (memuat seluruh Fase 2 M1–M3 + redesign percakapan grup + `appConfigStore` server-driven role labels) dan unggah ke Play Console agar diterima seluruh pengguna (uji silang 2 HP untuk panggilan layar mati di kedua perangkat, panggilan ke-2 background, mutual exclusion Group Live, dan QR transfer `#k=`).
+2. **Kandidat Task Sesi Berikutnya (pilih bersama pengguna):** perluasan `appConfigStore` (tema chat / tema grup / custom role per-grup), Fase 0 *Exclusive Group Live Streaming* (LiveKit Cloud), lanjutan audit OpenAPI, hardening Feed upload, atau login Google di web (`/admin`).
