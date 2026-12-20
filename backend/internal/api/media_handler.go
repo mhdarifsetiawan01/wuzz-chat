@@ -78,7 +78,17 @@ type MediaHandler struct {
 	autoDeleteOnDownload bool
 	// tickets (opsional): mencatat tiket signed upload yang diterbitkan untuk penyapu unggahan yatim.
 	tickets UploadTicketRecorder
+	// refChecker (opsional): mencegah penghapusan berkas yang masih dirujuk pesan/avatar/feed lain.
+	refChecker MediaRefChecker
 }
+
+// MediaRefChecker memeriksa apakah URL media masih dirujuk oleh entitas aktif lain.
+type MediaRefChecker interface {
+	IsReferencedElsewhere(ctx context.Context, mediaURL, excludeMsgID string) (bool, error)
+}
+
+// SetRefChecker memasang pemeriksa referensi sebelum penghapusan fisik media.
+func (h *MediaHandler) SetRefChecker(c MediaRefChecker) { h.refChecker = c }
 
 // UploadTicketRecorder mencatat tiket unggah (best-effort, tidak mengembalikan galat).
 type UploadTicketRecorder interface {
@@ -245,13 +255,13 @@ func (h *MediaHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 4. Validasi Ekstensi & Keamanan
+	// 4. Validasi Ekstensi & Keamanan MIME (anti eksekusi & Stored XSS)
 	ext := strings.ToLower(filepath.Ext(header.Filename))
-	if isBlockedUploadExt(ext) {
+	if isBlockedUploadExt(ext) || !isAllowedUploadMIME(finalMIME) || !isAllowedUploadMIME(detectedMIME) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{
-			"error": "Tipe file yang dapat dieksekusi (.exe, .sh, .bat, script) dilarang demi keamanan sistem.",
+			"error": "Tipe file atau MIME tidak diizinkan demi keamanan sistem.",
 		})
 		return
 	}
@@ -273,7 +283,7 @@ func (h *MediaHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	// 6. Eksekusi Upload ke Storage Driver
 	publicURL, err := h.storage.Upload(r.Context(), file, header.Filename, finalMIME)
 	if err != nil {
-		log.Printf("[MediaHandler] Gagal mengunggah file (%s): %v", header.Filename, err)
+		log.Printf("[MediaHandler] Gagal mengunggah file (ext=%s, mime=%s): %v", ext, finalMIME, err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_ = json.NewEncoder(w).Encode(map[string]string{
@@ -287,7 +297,7 @@ func (h *MediaHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	if claims, ok := auth.GetUserFromContext(r.Context()); ok && claims != nil && claims.Username != "" {
 		userTagLegacy = fmt.Sprintf("%s (%s)", claims.Username, claims.UserID)
 	}
-	log.Printf("⚠️ [LegacyUpload] User=%s mengunggah via relay VPS (1x Egress): %s (%d bytes) -> %s", userTagLegacy, header.Filename, header.Size, publicURL)
+	log.Printf("⚠️ [LegacyUpload] User=%s mengunggah via relay VPS (1x Egress): ext=%s (%d bytes, %s) -> %s", userTagLegacy, ext, header.Size, finalMIME, publicURL)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -322,7 +332,8 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// 2. Decode JSON body
+	// 2. Decode JSON body (batas 8 KB untuk metadata signed upload)
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	var req SignedUploadURLRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.FileName) == "" {
 		w.Header().Set("Content-Type", "application/json")
@@ -340,6 +351,14 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 		limitMB = h.maxVideoSizeMB
 	}
 	maxBytes := limitMB * 1024 * 1024
+	if req.FileSize <= 0 {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error": "Ukuran file wajib diisi (> 0) pada field 'file_size'",
+		})
+		return
+	}
 	if req.FileSize > maxBytes {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
@@ -348,22 +367,27 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 		})
 		return
 	}
-	if isVideo && req.FileSize <= 0 {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]string{
-			"error": "Ukuran video wajib diisi pada field 'file_size'",
-		})
-		return
-	}
 
-	// 4. Validasi Ekstensi Berbahaya
+	// 4. Validasi Ekstensi & MIME Berbahaya (anti eksekusi & Stored XSS pada origin R2)
 	ext := strings.ToLower(filepath.Ext(req.FileName))
 	if isBlockedUploadExt(ext) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{
-			"error": "Tipe file yang dapat dieksekusi (.exe, .sh, .bat, script) dilarang demi keamanan sistem.",
+			"error": "Tipe file yang dapat dieksekusi (.exe, .sh, .bat, .svg, script) dilarang demi keamanan sistem.",
+		})
+		return
+	}
+
+	req.MIMEType = strings.TrimSpace(req.MIMEType)
+	if req.MIMEType == "" {
+		req.MIMEType = "application/octet-stream"
+	}
+	if !isAllowedUploadMIME(req.MIMEType) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error": "Tipe MIME tidak diizinkan untuk unggah media.",
 		})
 		return
 	}
@@ -385,10 +409,6 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 			"error": "Video hanya boleh berformat MP4, MOV, M4V, atau WebM.",
 		})
 		return
-	}
-
-	if req.MIMEType == "" {
-		req.MIMEType = "application/octet-stream"
 	}
 
 	// 5. Mint signed upload URL dari storage provider (driver yang mendukung mengunci Content-Length)
@@ -414,7 +434,7 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 			return
 		}
 
-		log.Printf("[MediaHandler] Gagal membuat signed upload URL (%s): %v", req.FileName, err)
+		log.Printf("[MediaHandler] Gagal membuat signed upload URL (ext=%s, size=%d, mime=%s): %v", ext, req.FileSize, req.MIMEType, err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_ = json.NewEncoder(w).Encode(map[string]string{
@@ -459,8 +479,8 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 		h.tickets.Record(r.Context(), res.PublicURL, tenantID, ticketUser, r.URL.Query().Get("purpose"))
 	}
 
-	log.Printf("🎟️ [DirectUpload] Tiket signed upload diterbitkan untuk user=%s | file=%s (%d bytes, %s) | key=%s | provider=%s",
-		userTag, req.FileName, req.FileSize, req.MIMEType, res.ObjectKey, h.storage.DriverName())
+	log.Printf("🎟️ [DirectUpload] Tiket signed upload diterbitkan untuk user=%s | ext=%s (%d bytes, %s) | key=%s | provider=%s",
+		userTag, ext, req.FileSize, req.MIMEType, res.ObjectKey, h.storage.DriverName())
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -483,6 +503,7 @@ func (h *MediaHandler) AcknowledgeDownload(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	var req MediaAckRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.MessageID == "" {
 		w.Header().Set("Content-Type", "application/json")
@@ -532,6 +553,17 @@ func (h *MediaHandler) AcknowledgeDownload(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
+	// Cegah pengirim melakukan self-ACK yang dapat menandai/menghapus media sebelum penerima mengunduh.
+	if claims != nil && claims.UserID != "" && targetMsg != nil && targetMsg.FromID != "" && claims.UserID == targetMsg.FromID {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"status":       "ignored_sender",
+			"media_status": targetMsg.MediaStatus,
+		})
+		return
+	}
+
 	mediaURL, status, canDelete, err := h.msgStore.AcknowledgeMediaDownload(req.MessageID)
 	if err != nil {
 		log.Printf("[MediaHandler] Gagal memproses ACK download media (%s): %v", req.MessageID, err)
@@ -542,12 +574,25 @@ func (h *MediaHandler) AcknowledgeDownload(w http.ResponseWriter, r *http.Reques
 		canDelete = false
 	}
 
-	// Jika file sudah siap dihapus dan auto-delete aktif, hapus dari storage fisik
+	// Jika file sudah siap dihapus dan auto-delete aktif, pastikan tidak dirujuk entitas lain sebelum hapus fisik
 	if canDelete && h.autoDeleteOnDownload && mediaURL != "" && h.storage != nil {
-		if delErr := h.storage.Delete(r.Context(), mediaURL); delErr != nil {
-			log.Printf("⚠️ [MediaHandler] Gagal menghapus file fisik setelah download (%s): %v", mediaURL, delErr)
-		} else {
-			log.Printf("🗑️ [Store-and-Forward] File fisik berhasil dihapus dari storage setelah diunduh client: %s", mediaURL)
+		stillUsed := false
+		if h.refChecker != nil {
+			excludeID := req.MessageID
+			if targetMsg != nil && targetMsg.ID != "" {
+				excludeID = targetMsg.ID
+			}
+			used, refErr := h.refChecker.IsReferencedElsewhere(r.Context(), mediaURL, excludeID)
+			if refErr != nil || used {
+				stillUsed = true
+			}
+		}
+		if !stillUsed {
+			if delErr := h.storage.Delete(r.Context(), mediaURL); delErr != nil {
+				log.Printf("⚠️ [MediaHandler] Gagal menghapus file fisik setelah download (%s): %v", mediaURL, delErr)
+			} else {
+				log.Printf("🗑️ [Store-and-Forward] File fisik berhasil dihapus dari storage setelah diunduh client: %s", mediaURL)
+			}
 		}
 	}
 
@@ -564,7 +609,7 @@ func classifyMediaType(mimeType string, ext string) string {
 	lowerMIME := strings.ToLower(mimeType)
 	lowerExt := strings.ToLower(ext)
 
-	if strings.HasPrefix(lowerMIME, "image/") || lowerExt == ".jpg" || lowerExt == ".jpeg" || lowerExt == ".png" || lowerExt == ".webp" || lowerExt == ".gif" || lowerExt == ".svg" {
+	if strings.HasPrefix(lowerMIME, "image/") || lowerExt == ".jpg" || lowerExt == ".jpeg" || lowerExt == ".png" || lowerExt == ".webp" || lowerExt == ".gif" {
 		return "image"
 	}
 	if strings.HasPrefix(lowerMIME, "audio/") || lowerExt == ".mp3" || lowerExt == ".wav" || lowerExt == ".ogg" || lowerExt == ".webm" || lowerExt == ".m4a" || lowerExt == ".aac" {

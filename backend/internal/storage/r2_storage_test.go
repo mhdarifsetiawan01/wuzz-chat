@@ -77,11 +77,28 @@ func TestR2Storage_SignedUploadURL(t *testing.T) {
 		t.Fatalf("query presign tidak sesuai: %v", q)
 	}
 
-	// Tanpa ukuran: content-length tidak ikut ditandatangani.
-	res2, _ := s.CreateSignedUploadURL(context.Background(), "a.jpg", "image/jpeg")
-	u2, _ := url.Parse(res2.SignedURL)
-	if got := u2.Query().Get("X-Amz-SignedHeaders"); got != "content-type;host" {
-		t.Fatalf("signed headers tanpa ukuran = %q", got)
+	// Tanpa ukuran (size <= 0): wajib ditolak fail-closed (cegah bypass kuota 5 GB R2).
+	if _, err := s.CreateSignedUploadURL(context.Background(), "a.jpg", "image/jpeg"); err == nil {
+		t.Fatalf("expected CreateSignedUploadURL (size=0) to fail-closed")
+	}
+	if _, err := s.CreateSignedUploadURLSized(context.Background(), "a.jpg", "image/jpeg", -10); err == nil {
+		t.Fatalf("expected negative size to fail-closed")
+	}
+	// Ekstensi video dengan MIME application/octet-stream tetap wajib masuk prefix video/.
+	resOctetVid, err := s.CreateSignedUploadURLSized(context.Background(), "stealth.mp4", "application/octet-stream", 500)
+	if err != nil {
+		t.Fatalf("unexpected error for mp4 octet-stream: %v", err)
+	}
+	if !strings.HasPrefix(resOctetVid.ObjectKey, VideoKeyPrefix) {
+		t.Fatalf("expected video prefix for .mp4 octet-stream, got %s", resOctetVid.ObjectKey)
+	}
+	// Voice note .webm dengan audio/webm tidak diarahkan ke prefix video/.
+	resVoiceWebm, err := s.CreateSignedUploadURLSized(context.Background(), "voice.webm", "audio/webm", 500)
+	if err != nil {
+		t.Fatalf("unexpected error for audio/webm: %v", err)
+	}
+	if strings.HasPrefix(resVoiceWebm.ObjectKey, VideoKeyPrefix) {
+		t.Fatalf("audio/webm should not get video prefix, got %s", resVoiceWebm.ObjectKey)
 	}
 }
 

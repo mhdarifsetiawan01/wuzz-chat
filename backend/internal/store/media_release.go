@@ -73,6 +73,49 @@ func (r *MediaReleaser) stillReferenced(ctx context.Context, url string) (bool, 
 	return true, nil
 }
 
+// IsReferencedElsewhere melaporkan apakah url masih dirujuk oleh pesan aktif lain (selain excludeMsgID),
+// foto profil pengguna, avatar grup, atau postingan Feed.
+// Jika owns != nil dan !owns(url), mengembalikan (true, nil) agar URL eksternal/asing tidak pernah dihapus fisik.
+func (r *MediaReleaser) IsReferencedElsewhere(ctx context.Context, url, excludeMsgID string) (bool, error) {
+	if r == nil || r.db == nil {
+		return false, nil
+	}
+	url = strings.TrimSpace(url)
+	if url == "" {
+		return false, nil
+	}
+	if r.owns != nil && !r.owns(url) {
+		return true, nil
+	}
+	var q string
+	if r.driverName == "postgres" {
+		q = `SELECT 1 WHERE EXISTS (
+				SELECT 1 FROM messages
+				WHERE media_url = $1 AND id <> $2 AND COALESCE(is_deleted, FALSE) = FALSE AND COALESCE(media_status, 'active') <> 'expired'
+			)
+			OR EXISTS (SELECT 1 FROM users WHERE avatar_url = $3)
+			OR EXISTS (SELECT 1 FROM conversations WHERE avatar_url = $4)
+			OR EXISTS (SELECT 1 FROM feed_posts WHERE STRPOS(COALESCE(media_urls, ''), $5) > 0)`
+	} else {
+		q = `SELECT 1 WHERE EXISTS (
+				SELECT 1 FROM messages
+				WHERE media_url = ? AND id <> ? AND COALESCE(is_deleted, 0) = 0 AND COALESCE(media_status, 'active') <> 'expired'
+			)
+			OR EXISTS (SELECT 1 FROM users WHERE avatar_url = ?)
+			OR EXISTS (SELECT 1 FROM conversations WHERE avatar_url = ?)
+			OR EXISTS (SELECT 1 FROM feed_posts WHERE INSTR(COALESCE(media_urls, ''), ?) > 0)`
+	}
+	var one int
+	err := r.db.QueryRowContext(ctx, q, url, excludeMsgID, url, url, url).Scan(&one)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // Release mengantrekan URL yang tidak lagi dirujuk. Panggil SETELAH baris yang merujuknya dihapus/diubah.
 func (r *MediaReleaser) Release(ctx context.Context, urls ...string) {
 	if r == nil || r.db == nil || r.queue == nil || r.owns == nil {

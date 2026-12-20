@@ -1,5 +1,15 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Audit Keamanan Media & Cloudflare R2 — Batch B2 (20 Desember 2026)
+
+- Menutup seluruh 5 klaster temuan keamanan & siklus hidup media backend (100% backend Go di branch `dev`, kompatibel APK `1.47.1` tanpa rebuild, belum dideploy ke VPS):
+  1. **Anti-Bypass Kuota 5 GB R2 (`api/media_handler.go`, `storage/r2_storage.go`):** mewajibkan `file_size > 0` untuk seluruh signed upload + selalu menandatangani `content-length` pada SigV4, serta menegakkan awalan `video/` untuk `.mp4`/`.mov`/`.m4v` (dan `.webm` non-audio).
+  2. **Anti-Penghapusan Media Terpakai di `PurgeWorker` (`store/media_release.go`, `storage/purge_worker.go`, `app/wire.go`):** menambah `IsReferencedElsewhere` (1 query cek pesan forward aktif, avatar user/grup, `feed_posts.media_urls`, & `OwnsURL`) sebelum hapus fisik, loop batch, serta fail-safe bila delete gagal tanpa antrean.
+  3. **Anti-Path Traversal (`storage/local_storage.go`):** validasi containment `filepath.Abs` + `filepath.Rel` di `LocalStorage.Delete`.
+  4. **Anti-Stored XSS Origin R2 (`api/upload_security.go`, `api/media_handler.go`):** memblokir `.svg`/`.svgz`/`.xml` dkk. serta menegakkan allowlist MIME `isAllowedUploadMIME` berbasis `mime.ParseMediaType`.
+  5. **Hardening Siklus Media (`api/media_handler.go`, `store/account_eraser.go`, `storage/supabase_storage.go`):** blokir *self-ACK* pengirim di `/api/media/ack`, hapus log nama file mentah, filter `OwnsURL` + proteksi avatar grup & Feed di `SQLAccountEraser`, serta `json.Marshal` pada bulk delete `SupabaseStorage`.
+- **Verifikasi (*tes saja*, SQLite):** `go vet ./...`, `go build ./...`, `internal/storage/...`, `internal/store` (`Media|Account|Erase`), `internal/api` (`Media`), dan `internal/app/...` PASS 100%. Dokumen sinkron: `MEDIA_LIFECYCLE.md`, `SECURITY_AND_PERFORMANCE.md`, `docs/progress/BACKEND.md`.
+
 ### Audit Keamanan & Privasi Kritis Backend — Batch B1 (20 Desember 2026)
 
 - Menutup seluruh 4 klaster temuan kritis keamanan & privasi backend (100% backend Go di branch `dev`, kompatibel APK `1.47.1` tanpa rebuild, belum dideploy ke VPS):

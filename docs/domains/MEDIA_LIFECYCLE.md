@@ -62,3 +62,12 @@ Dokumen ini adalah spesifikasi definitif untuk domain **Pengelolaan Berkas, Foto
 - **Modal Lightbox**: Penampil gambar fullscreen interaktif dengan zoom dan download langsung.
 - **Document Card**: Kartu pratinjau dokumen dengan badge ekstensi berwarna (PDF, DOCX, ZIP) dan tombol unduh.
 - **Voice Note Bar**: Visualizer mikrofon dengan indikator timer dan tombol batal/kirim.
+
+---
+
+## 🛡️ 5. Hardening Keamanan Media & R2 (Batch B2, 20 Des 2026)
+
+- **Penutupan Bypass Kuota 5 GB R2 (`api/media_handler.go`, `storage/r2_storage.go`):** `POST /api/media/signed-upload-url` dan `R2Storage.CreateSignedUploadURLSized` wajib menerima `file_size > 0` (*fail-closed*) sehingga header `content-length` selalu terkunci pada tanda tangan SigV4; ekstensi `.mp4`/`.mov`/`.m4v` (dan `.webm` non-audio) selalu mendapat awalan `video/` meski MIME `application/octet-stream`.
+- **Anti-Stored XSS Origin R2 (`api/upload_security.go`, `api/media_handler.go`):** ekstensi `.svg`/`.svgz`/`.xml`/`.xsl`/`.xslt`/`.swf`/`.mht`/`.mhtml` diblokir dan `mime_type` divalidasi dengan daftar putih `isAllowedUploadMIME` berbasis `mime.ParseMediaType` (memblokir `text/html`, `image/svg+xml`, `application/xhtml+xml`, `*javascript*`, `*xml*`, serta injeksi CR/LF).
+- **Proteksi Referensi pada `PurgeWorker.PurgeOnce` (`store/media_release.go`, `storage/purge_worker.go`, `app/wire.go`):** sebelum menghapus fisik objek R2 dari pesan kedaluwarsa, worker memanggil `IsReferencedElsewhere` (1 query memeriksa pesan aktif/forward lain, `users.avatar_url`, `conversations.avatar_url`, `feed_posts.media_urls` via `STRPOS`/`INSTR`, dan `OwnsURL`); memproses batch iteratif; gagal hapus saat `queue == nil` tidak menandai `expired`.
+- **Proteksi Lainnya:** containment anti *path traversal* pada `LocalStorage.Delete`; penolakan *self-ACK* pengirim pada `POST /api/media/ack` (`ignored_sender`); penyaringan URL asing non-R2 (`OwnsURL`) serta proteksi `conversations.avatar_url` & `feed_posts.media_urls` pada `SQLAccountEraser`; `json.Marshal` pada bulk delete `SupabaseStorage`; serta pembersihan nama file mentah dari log server.

@@ -121,8 +121,11 @@ func (s *SupabaseStorage) Delete(ctx context.Context, fileKey string) error {
 
 	// 2. Fallback ke endpoint bulk delete resmi Supabase: DELETE /storage/v1/object/{bucket} dengan body {"prefixes": ["filename"]}
 	bulkURL := fmt.Sprintf("%s/storage/v1/object/%s", s.supabaseURL, s.bucket)
-	bodyData := fmt.Sprintf(`{"prefixes":["%s"]}`, key)
-	bulkReq, errBulk := http.NewRequestWithContext(ctx, http.MethodDelete, bulkURL, strings.NewReader(bodyData))
+	bodyBytesPayload, errMarshal := json.Marshal(map[string][]string{"prefixes": {key}})
+	if errMarshal != nil {
+		return fmt.Errorf("gagal menyusun payload bulk delete supabase: %w", errMarshal)
+	}
+	bulkReq, errBulk := http.NewRequestWithContext(ctx, http.MethodDelete, bulkURL, bytes.NewReader(bodyBytesPayload))
 	if errBulk != nil {
 		return fmt.Errorf("gagal membuat request bulk delete supabase: %w", errBulk)
 	}

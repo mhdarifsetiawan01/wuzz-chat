@@ -276,6 +276,9 @@ func New(cfg *config.Config) (*Application, error) {
 	)
 	if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok && mediaStorage != nil {
 		if o, ok := mediaStorage.(interface{ OwnsURL(string) bool }); ok {
+			if sqlEraser, ok := accountEraser.(*store.SQLAccountEraser); ok {
+				sqlEraser.SetMediaOwnershipCheck(o.OwnsURL)
+			}
 			mediaReleaser = store.NewMediaReleaser(sqlStore.DB(), sqlStore.DriverName(),
 				store.NewSQLMediaPurgeQueue(sqlStore.DB(), sqlStore.DriverName()), o.OwnsURL)
 			uploadTickets = store.NewUploadTicketStore(sqlStore.DB(), sqlStore.DriverName())
@@ -499,6 +502,11 @@ func New(cfg *config.Config) (*Application, error) {
 	if userStore != nil {
 		app.MediaHandler.SetUserStore(userStore)
 	}
+	if mediaReleaser != nil {
+		app.MediaHandler.SetRefChecker(mediaReleaser)
+	} else if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
+		app.MediaHandler.SetRefChecker(store.NewMediaReleaser(sqlStore.DB(), sqlStore.DriverName(), nil, nil))
+	}
 
 	app.LinkPreviewHandler = api.NewLinkPreviewHandler(messageBroker)
 	app.OpenAPIHandler = api.NewOpenAPIHandler()
@@ -608,6 +616,11 @@ func New(cfg *config.Config) (*Application, error) {
 		app.PurgeWorker = storage.NewPurgeWorker(mediaStorage, messageStore, cfg.MediaRetentionDays, cfg.PurgeWorkerInterval)
 		if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
 			app.PurgeWorker.SetQueue(store.NewSQLMediaPurgeQueue(sqlStore.DB(), sqlStore.DriverName()))
+			if mediaReleaser != nil {
+				app.PurgeWorker.SetRefChecker(mediaReleaser)
+			} else {
+				app.PurgeWorker.SetRefChecker(store.NewMediaReleaser(sqlStore.DB(), sqlStore.DriverName(), nil, nil))
+			}
 		}
 		if orphanSweeper != nil {
 			app.PurgeWorker.SetSweeper(orphanSweeper)

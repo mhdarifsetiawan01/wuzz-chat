@@ -8,6 +8,12 @@ import (
 	"github.com/bms-del112/wuzz-chat/internal/store"
 )
 
+// MediaRefChecker memeriksa apakah berkas media masih dirujuk oleh entitas aktif lain
+// (pesan forward aktif, avatar user/grup, atau postingan Feed) sebelum dihapus fisik dari storage.
+type MediaRefChecker interface {
+	IsReferencedElsewhere(ctx context.Context, mediaURL, excludeMsgID string) (bool, error)
+}
+
 // PurgeWorker menjalankan pembersihan berkala untuk file media yang sudah melampaui batas retensi (TTL).
 type PurgeWorker struct {
 	storage       MediaStorage
@@ -17,6 +23,7 @@ type PurgeWorker struct {
 	stopCh        chan struct{}
 	queue         store.MediaPurgeQueue
 	sweeper       OrphanSweeper
+	refChecker    MediaRefChecker
 }
 
 const (
@@ -38,6 +45,11 @@ func (w *PurgeWorker) SetSweeper(s OrphanSweeper) { w.sweeper = s }
 // SetQueue menyambungkan antrean penghapusan berkas yatim (mis. dari hapus akun). Panggil sebelum Start.
 func (w *PurgeWorker) SetQueue(q store.MediaPurgeQueue) {
 	w.queue = q
+}
+
+// SetRefChecker memasang pemeriksa referensi sebelum berkas fisik dihapus pada PurgeOnce.
+func (w *PurgeWorker) SetRefChecker(c MediaRefChecker) {
+	w.refChecker = c
 }
 
 // NewPurgeWorker membuat instance baru PurgeWorker.
@@ -145,53 +157,78 @@ func (w *PurgeWorker) DrainQueue(ctx context.Context) (done int) {
 	return done
 }
 
-// PurgeOnce mengeksekusi satu siklus pembersihan berkas media kedaluwarsa.
+// PurgeOnce mengeksekusi siklus pembersihan berkas media kedaluwarsa secara bertahap (maks queueMaxBatches).
 func (w *PurgeWorker) PurgeOnce(ctx context.Context) int {
 	if w.retentionDays <= 0 || w.msgStore == nil || w.storage == nil {
 		return 0
 	}
 
-	expiredMsgs, err := w.msgStore.GetExpiredMediaMessages(w.retentionDays)
-	if err != nil {
-		log.Printf("⚠️ [PurgeWorker] Gagal mengambil daftar media kedaluwarsa: %v", err)
-		return 0
-	}
-
-	if len(expiredMsgs) == 0 {
-		return 0
-	}
-
 	purgedCount := 0
-	for _, msg := range expiredMsgs {
-		if msg.MediaURL == "" {
-			continue
+	for batch := 0; batch < queueMaxBatches; batch++ {
+		expiredMsgs, err := w.msgStore.GetExpiredMediaMessages(w.retentionDays)
+		if err != nil {
+			log.Printf("⚠️ [PurgeWorker] Gagal mengambil daftar media kedaluwarsa: %v", err)
+			break
+		}
+		if len(expiredMsgs) == 0 {
+			break
 		}
 
-		// Hapus berkas fisik dari storage
-		if err := w.deleteWithThumbnail(ctx, msg.MediaURL); err != nil {
-			log.Printf("⚠️ [PurgeWorker] Gagal menghapus berkas fisik (%s): %v", msg.MediaURL, err)
-			if w.queue != nil {
-				// Jangan biarkan berkas yatim: serahkan ke antrean (dicoba ulang 1, 2, 4... jam, maks queueMaxAttempts).
-				if qerr := w.queue.Enqueue(ctx, msg.MediaURL); qerr != nil {
-					// Antrean pun gagal: biarkan status pesan apa adanya agar siklus berikutnya mencoba lagi.
-					log.Printf("⚠️ [PurgeWorker] Gagal memasukkan berkas ke antrean ulang (%s): %v", msg.MediaURL, qerr)
+		progressed := 0
+		for _, msg := range expiredMsgs {
+			if msg.MediaURL == "" {
+				continue
+			}
+
+			// Cek apakah media masih dirujuk oleh pesan forward aktif, avatar user/grup, atau postingan Feed.
+			skipPhysicalDelete := false
+			if w.refChecker != nil {
+				referenced, refErr := w.refChecker.IsReferencedElsewhere(ctx, msg.MediaURL, msg.ID)
+				if refErr != nil {
+					// Fail-closed: jika gagal cek referensi, jangan hapus file dan jangan tandai expired dulu.
+					log.Printf("⚠️ [PurgeWorker] Gagal memeriksa referensi media (%s), lewati siklus ini: %v", msg.ID, refErr)
 					continue
 				}
-				log.Printf("🔁 [PurgeWorker] Berkas dijadwalkan ulang lewat antrean: %s", msg.MediaURL)
+				skipPhysicalDelete = referenced
 			}
-		} else {
-			log.Printf("🗑️ [PurgeWorker] Berkas media kedaluwarsa berhasil dihapus dari storage: %s", msg.MediaURL)
+
+			if !skipPhysicalDelete {
+				// Hapus berkas fisik dari storage
+				if err := w.deleteWithThumbnail(ctx, msg.MediaURL); err != nil {
+					log.Printf("⚠️ [PurgeWorker] Gagal menghapus berkas fisik (%s): %v", msg.MediaURL, err)
+					if w.queue == nil {
+						// Tanpa antrean retry, jangan tandai expired agar siklus berikutnya mencoba ulang.
+						continue
+					}
+					// Jangan biarkan berkas yatim: serahkan ke antrean (dicoba ulang 1, 2, 4... jam, maks queueMaxAttempts).
+					if qerr := w.queue.Enqueue(ctx, msg.MediaURL); qerr != nil {
+						// Antrean pun gagal: biarkan status pesan apa adanya agar siklus berikutnya mencoba lagi.
+						log.Printf("⚠️ [PurgeWorker] Gagal memasukkan berkas ke antrean ulang (%s): %v", msg.MediaURL, qerr)
+						continue
+					}
+					log.Printf("🔁 [PurgeWorker] Berkas dijadwalkan ulang lewat antrean: %s", msg.MediaURL)
+				} else {
+					log.Printf("🗑️ [PurgeWorker] Berkas media kedaluwarsa berhasil dihapus dari storage: %s", msg.MediaURL)
+				}
+			}
+
+			// Update status di database menjadi 'expired'
+			if err := w.msgStore.MarkMediaExpired(msg.ID); err != nil {
+				log.Printf("⚠️ [PurgeWorker] Gagal memperbarui status pesan (%s) ke expired: %v", msg.ID, err)
+			} else {
+				purgedCount++
+				progressed++
+			}
 		}
 
-		// Update status di database menjadi 'expired'
-		if err := w.msgStore.MarkMediaExpired(msg.ID); err != nil {
-			log.Printf("⚠️ [PurgeWorker] Gagal memperbarui status pesan (%s) ke expired: %v", msg.ID, err)
-		} else {
-			purgedCount++
+		if progressed == 0 || len(expiredMsgs) < queueBatchSize {
+			break
 		}
 	}
 
-	log.Printf("✨ [PurgeWorker] Siklus purge selesai: %d berkas media kedaluwarsa diproses.", purgedCount)
+	if purgedCount > 0 {
+		log.Printf("✨ [PurgeWorker] Siklus purge selesai: %d berkas media kedaluwarsa diproses.", purgedCount)
+	}
 	return purgedCount
 }
 

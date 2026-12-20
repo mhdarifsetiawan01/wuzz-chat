@@ -84,26 +84,47 @@ func (l *LocalStorage) Upload(ctx context.Context, file io.Reader, filename stri
 	return publicURL, nil
 }
 
-// Delete menghapus file dari baseDir.
+// Delete menghapus file dari baseDir dengan proteksi anti path traversal.
 func (l *LocalStorage) Delete(ctx context.Context, fileKey string) error {
+	absBase, err := filepath.Abs(l.baseDir)
+	if err != nil {
+		return fmt.Errorf("gagal resolve baseDir: %w", err)
+	}
+	isInsideBase := func(target string) bool {
+		absTarget, aerr := filepath.Abs(target)
+		if aerr != nil {
+			return false
+		}
+		rel, rerr := filepath.Rel(absBase, absTarget)
+		return rerr == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+
 	cleaned := strings.TrimPrefix(fileKey, l.publicPath)
 	cleaned = strings.TrimPrefix(cleaned, "/")
 	if idx := strings.Index(cleaned, "?"); idx != -1 {
 		cleaned = cleaned[:idx]
 	}
 
-	// Coba hapus berdasarkan path relatif (misal "tenant_123/uuid.png")
-	targetPath := filepath.Join(l.baseDir, filepath.Clean(cleaned))
+	// Tolak path traversal eksplisit (../ atau path absolut yang keluar dari baseDir)
+	targetPath := filepath.Join(absBase, filepath.Clean(cleaned))
+	if !isInsideBase(targetPath) {
+		return fmt.Errorf("path file tidak valid atau di luar direktori storage")
+	}
 	if err := os.Remove(targetPath); err == nil {
 		return nil
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("gagal menghapus file lokal (%s): %w", targetPath, err)
 	}
 
 	// Fallback ke safeFilename di root baseDir untuk file flat / legacy
-	safeFilename := filepath.Base(fileKey)
-	if idx := strings.Index(safeFilename, "?"); idx != -1 {
-		safeFilename = safeFilename[:idx]
+	safeFilename := filepath.Base(cleaned)
+	if safeFilename == "" || safeFilename == "." || safeFilename == ".." {
+		return nil
 	}
-	targetPathFlat := filepath.Join(l.baseDir, safeFilename)
+	targetPathFlat := filepath.Join(absBase, safeFilename)
+	if !isInsideBase(targetPathFlat) {
+		return fmt.Errorf("path file tidak valid atau di luar direktori storage")
+	}
 	if err := os.Remove(targetPathFlat); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("gagal menghapus file lokal (%s): %w", targetPathFlat, err)
 	}

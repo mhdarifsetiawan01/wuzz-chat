@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,17 +14,61 @@ import (
 )
 
 // blockedUploadExts: ekstensi yang dapat dieksekusi / dirender sebagai konten aktif oleh browser atau OS.
-// Sengaja konservatif agar tidak mengganggu tipe file sah yang sudah dipakai klien lama.
+// Termasuk .svg/.svgz/.xml untuk mencegah Stored XSS pada origin publik R2.
 var blockedUploadExts = map[string]bool{
 	".exe": true, ".bat": true, ".cmd": true, ".sh": true, ".msi": true,
 	".php": true, ".py": true, ".pl": true, ".cgi": true, ".jsp": true,
 	".html": true, ".htm": true, ".xhtml": true, ".shtml": true,
+	".svg": true, ".svgz": true, ".xml": true, ".xsl": true, ".xslt": true,
+	".swf": true, ".mht": true, ".mhtml": true,
 	".js": true, ".mjs": true, ".jar": true, ".hta": true, ".vbs": true,
 	".ps1": true, ".scr": true, ".dll": true, ".com": true, ".lnk": true,
 }
 
 func isBlockedUploadExt(ext string) bool {
 	return blockedUploadExts[strings.ToLower(ext)]
+}
+
+// allowedUploadMIMEs: daftar putih tipe MIME aman untuk unggahan media & dokumen.
+// Secara ketat memblokir tipe aktif browser (text/html, image/svg+xml, application/xhtml+xml, *xml, *javascript*, dll.)
+// agar origin R2 tidak dapat dimanfaatkan untuk Stored XSS.
+var allowedUploadMIMEs = map[string]bool{
+	// Gambar (tanpa image/svg+xml)
+	"image/jpeg": true, "image/jpg": true, "image/png": true, "image/webp": true,
+	"image/gif": true, "image/heic": true, "image/heif": true, "image/bmp": true, "image/avif": true,
+	// Video
+	"video/mp4": true, "video/quicktime": true, "video/webm": true, "video/x-m4v": true,
+	"video/3gpp": true, "video/x-matroska": true, "video/avi": true, "video/x-msvideo": true,
+	// Audio / Voice Note
+	"audio/mp4": true, "audio/m4a": true, "audio/x-m4a": true, "audio/aac": true,
+	"audio/mpeg": true, "audio/mp3": true, "audio/ogg": true, "audio/webm": true,
+	"audio/wav": true, "audio/x-wav": true, "audio/3gpp": true, "audio/amr": true, "audio/flac": true,
+	// Dokumen & Arsip Aman
+	"application/pdf": true, "text/plain": true, "text/csv": true, "text/markdown": true,
+	"application/json": true, "application/rtf": true, "application/octet-stream": true,
+	"application/zip": true, "application/x-zip-compressed": true,
+	"application/x-rar-compressed": true, "application/vnd.rar": true,
+	"application/x-7z-compressed": true, "application/gzip": true,
+	"application/msword": true, "application/vnd.ms-excel": true, "application/vnd.ms-powerpoint": true,
+}
+
+func isAllowedUploadMIME(rawMIME string) bool {
+	if strings.ContainsAny(rawMIME, "\r\n") {
+		return false
+	}
+	mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(rawMIME))
+	if err != nil {
+		return false
+	}
+	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
+	if allowedUploadMIMEs[mediaType] {
+		return true
+	}
+	if strings.HasPrefix(mediaType, "application/vnd.openxmlformats-officedocument.") ||
+		strings.HasPrefix(mediaType, "application/vnd.oasis.opendocument.") {
+		return true
+	}
+	return false
 }
 
 // feedImageExts: satu-satunya ekstensi yang boleh untuk lampiran feed (purpose=feed).

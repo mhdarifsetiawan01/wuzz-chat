@@ -23,11 +23,18 @@ type AccountEraser interface {
 type SQLAccountEraser struct {
 	db         *sql.DB
 	driverName string
+	ownsMedia  func(url string) bool
 }
 
 // NewSQLAccountEraser membuat instance baru SQLAccountEraser.
 func NewSQLAccountEraser(db *sql.DB, driverName string) *SQLAccountEraser {
 	return &SQLAccountEraser{db: db, driverName: driverName}
+}
+
+// SetMediaOwnershipCheck memasang filter kepemilikan URL storage (mis. R2Storage.OwnsURL)
+// agar URL eksternal (seperti avatar OAuth Google) tidak pernah masuk media_purge_queue.
+func (s *SQLAccountEraser) SetMediaOwnershipCheck(fn func(url string) bool) {
+	s.ownsMedia = fn
 }
 
 // rebind mengubah placeholder `?` menjadi `$n` untuk PostgreSQL.
@@ -324,6 +331,9 @@ func (s *SQLAccountEraser) EraseUser(ctx context.Context, userID string) error {
 	// Media postingan feed tidak dicek karena tiap postingan mengunggah berkasnya sendiri, bukan memakai ulang.
 	urls := make([]string, 0, len(candidates))
 	for u := range candidates {
+		if s.ownsMedia != nil && !s.ownsMedia(u) {
+			continue
+		}
 		urls = append(urls, u)
 	}
 	const insertChunk = 200
@@ -352,6 +362,18 @@ func (s *SQLAccountEraser) EraseUser(ctx context.Context, userID string) error {
 			return err
 		}
 		if err := exec(`DELETE FROM media_purge_queue WHERE media_url IN (SELECT avatar_url FROM users WHERE avatar_url IS NOT NULL AND avatar_url <> '')`); err != nil {
+			return err
+		}
+		if err := exec(`DELETE FROM media_purge_queue WHERE media_url IN (SELECT avatar_url FROM conversations WHERE avatar_url IS NOT NULL AND avatar_url <> '')`); err != nil {
+			return err
+		}
+		var feedKeepQuery string
+		if s.driverName == "postgres" {
+			feedKeepQuery = `DELETE FROM media_purge_queue WHERE EXISTS (SELECT 1 FROM feed_posts WHERE STRPOS(COALESCE(media_urls, ''), media_purge_queue.media_url) > 0)`
+		} else {
+			feedKeepQuery = `DELETE FROM media_purge_queue WHERE EXISTS (SELECT 1 FROM feed_posts WHERE INSTR(COALESCE(media_urls, ''), media_purge_queue.media_url) > 0)`
+		}
+		if err := exec(feedKeepQuery); err != nil {
 			return err
 		}
 	}

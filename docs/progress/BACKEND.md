@@ -1,6 +1,15 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
-### Audit Keamanan & Privasi Kritis Backend — Batch B1 (20 Des 2026, di `dev`, belum dideploy)
+### Audit Keamanan Media & Cloudflare R2 — Batch B2 (20 Des 2026, di `dev`, belum dideploy)
+
+- **B2.1 Anti-Bypass Kuota 5 GB R2 (`api/media_handler.go`, `storage/r2_storage.go`)**: mewajibkan `file_size > 0` untuk seluruh signed upload + selalu menandatangani `content-length` pada SigV4; mengarahkan `.mp4`/`.mov`/`.m4v` (dan `.webm` non-audio) ke prefix `video/` walau MIME `application/octet-stream`.
+- **B2.2 Anti-Penghapusan Media Terpakai (`store/media_release.go`, `storage/purge_worker.go`, `app/wire.go`)**: menambah `IsReferencedElsewhere` (1 query cek pesan aktif/forward lain, avatar user/grup, `feed_posts.media_urls`, & `OwnsURL`) sebelum hapus fisik di `PurgeOnce` & `MediaHandler`; `PurgeOnce` berjalan iteratif per batch dan fail-safe bila delete gagal tanpa queue.
+- **B2.3 Anti-Path Traversal (`storage/local_storage.go`)**: validasi containment `filepath.Abs` + `filepath.Rel` di `LocalStorage.Delete`.
+- **B2.4 Anti-Stored XSS Origin R2 (`api/upload_security.go`, `api/media_handler.go`)**: blokir `.svg`/`.svgz`/`.xml`/`.xsl`/`.xslt`/`.swf`/`.mht`/`.mhtml` + allowlist MIME `isAllowedUploadMIME` berbasis `mime.ParseMediaType`.
+- **B2.5 Hardening Siklus Media (`api/media_handler.go`, `store/account_eraser.go`, `storage/supabase_storage.go`, `app/wire.go`)**: blokir *self-ACK* pengirim (`ignored_sender`), hapus nama file mentah dari log, filter `OwnsURL` + proteksi avatar grup & media Feed set-based di `SQLAccountEraser`, dan `json.Marshal` pada bulk delete `SupabaseStorage`.
+- **Bukti (*tes saja*, SQLite; belum dideploy)**: `go vet ./...`, `go build ./...`, `internal/storage/...`, `internal/store` (`Media|Account|Erase`), `internal/api` (`Media`), dan `internal/app/...` PASS 100%.
+
+### Audit Keamanan & Privasi Kritis Backend — Batch B1 (20 Des 2026, di `main`, **dideploy pengguna 20 Des 2026 (`a6d6567`)**)
 
 - **B1.1 Anti-Exfiltrasi AI Memory (`group/service.go`, `api/group_handler.go`, `store/sql_group_store.go`, `store/memory_store.go`, `group/infra/forum_context_source.go`)**: menolak `dm_*`, grup induk tanpa `parent_id`, room `is_e2ee`, dan subgrup milik grup/tenant lain secara *fail-closed* di 4 lapis; menyaring konten `e2ee:`; meneruskan `r.Context()` dan memetakan `ErrGroupNotFound` ke HTTP `404`.
 - **B1.2 Anti-IDOR Messaging & Eliminasi Double-Save (`messaging/service.go`, `api/chat_handler.go`, `ws/message.go`, `ws/hub.go`, `ws/client.go`, `store/sql.go`, `store/memory.go`)**: cek keanggotaan pengirim di room sumber pada `ForwardMessage` + flag internal `SkipPersist` agar `BroadcastRoom` tidak double-save ke DB (hemat 1 RTT Supabase/target); `ToggleReaction` terikat `room_id` dalam transaksi `FOR UPDATE`; `DeleteMessage` wajib anggota room untuk *for-me*/*for-everyone* + pemetaan `ErrNotFound`/`ErrForbidden` eksplisit di `ChatHandler`.

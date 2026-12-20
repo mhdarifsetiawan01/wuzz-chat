@@ -110,9 +110,12 @@ func (s *R2Storage) CreateSignedUploadURL(ctx context.Context, filename string, 
 	return s.CreateSignedUploadURLSized(ctx, filename, contentType, 0)
 }
 
-// CreateSignedUploadURLSized membuat URL PUT presigned. Bila size > 0, Content-Length ikut ditandatangani sehingga
-// R2 menolak unggahan yang ukurannya berbeda dari yang dideklarasikan (dan sudah divalidasi batasnya oleh handler).
+// CreateSignedUploadURLSized membuat URL PUT presigned dengan Content-Length yang selalu dikunci di tanda tangan SigV4.
+// Ukuran <= 0 ditolak (fail-closed) untuk menutup celah bypass kuota 5 GB pada R2.
 func (s *R2Storage) CreateSignedUploadURLSized(ctx context.Context, filename string, contentType string, size int64) (*SignedUploadResult, error) {
+	if size <= 0 {
+		return nil, fmt.Errorf("ukuran file wajib > 0 byte untuk signed upload R2")
+	}
 	ext := strings.ToLower(filepath.Ext(filename))
 	if ext == "" || len(ext) > 10 {
 		ext = ".bin"
@@ -126,13 +129,18 @@ func (s *R2Storage) CreateSignedUploadURLSized(ctx context.Context, filename str
 	}
 	// Video hidup di bawah awalan sendiri supaya aturan lifecycle R2 (jaring pengaman berkas yatim) bisa dibatasi ke
 	// "video/" tanpa menyentuh foto profil dan media Feed yang disimpan selama akun aktif.
-	if strings.HasPrefix(strings.ToLower(contentType), "video/") {
+	// Cek ekstensi video juga agar pengirim tidak bisa membypass prefix "video/" dengan MIME application/octet-stream.
+	// Khusus .webm dengan audio/* (voice note web) tidak diarahkan ke prefix video/.
+	lowerCT := strings.ToLower(contentType)
+	if strings.HasPrefix(lowerCT, "video/") ||
+		ext == ".mp4" || ext == ".mov" || ext == ".m4v" ||
+		(ext == ".webm" && !strings.HasPrefix(lowerCT, "audio/")) {
 		key = VideoKeyPrefix + key
 	}
 
-	headers := map[string]string{"content-type": contentType}
-	if size > 0 {
-		headers["content-length"] = strconv.FormatInt(size, 10)
+	headers := map[string]string{
+		"content-type":   contentType,
+		"content-length": strconv.FormatInt(size, 10),
 	}
 	signed := presignURL(presignParams{
 		Method:      http.MethodPut,
