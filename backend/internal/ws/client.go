@@ -43,11 +43,31 @@ type Client struct {
 	sendMu sync.Mutex
 	closed bool
 
-	// Rate Limiter per koneksi client terpisah untuk pesan, typing, & signaling WebRTC (Anti-flood)
+	// Rate Limiter per koneksi client terpisah untuk pesan, typing, signaling, join, receipt, reaction & global (Anti-flood)
 	rateMu           sync.Mutex
 	msgTimestamps    []time.Time
 	typingTimestamps []time.Time
 	signalTimestamps []time.Time
+	joinTimestamps   []time.Time
+	receiptTimestamps []time.Time
+	reactionTimestamps []time.Time
+	frameTimestamps  []time.Time
+}
+
+func allowWindow(timestamps *[]time.Time, limit int, window time.Duration) bool {
+	now := time.Now()
+	valid := (*timestamps)[:0]
+	for _, ts := range *timestamps {
+		if now.Sub(ts) <= window {
+			valid = append(valid, ts)
+		}
+	}
+	if len(valid) >= limit {
+		*timestamps = valid
+		return false
+	}
+	*timestamps = append(valid, now)
+	return true
 }
 
 // NewClient membuat instance Client baru.
@@ -161,6 +181,16 @@ func (c *Client) ReadPump() {
 			return
 		}
 
+		// Rate limit global inbound frame per koneksi (MED-13): cegah flood JSON/frame DB-heavy.
+		c.rateMu.Lock()
+		allowedFrame := allowWindow(&c.frameTimestamps, 120, 5*time.Second)
+		c.rateMu.Unlock()
+		if !allowedFrame {
+			log.Printf("[Client %s] global WS frame rate limit exceeded, closing connection", c.ID)
+			c.sendError("Terlalu banyak aktivitas dalam waktu singkat. Koneksi diputus sementara.")
+			return
+		}
+
 		var msg Message
 		if err := json.Unmarshal(rawBytes, &msg); err != nil {
 			log.Printf("[Client %s] invalid JSON: %v", c.ID, err)
@@ -266,6 +296,13 @@ func (c *Client) rejectFrozen() {
 
 // onJoin memproses event join ke room percakapan.
 func (c *Client) onJoin(msg Message) {
+	c.rateMu.Lock()
+	allowed := allowWindow(&c.joinTimestamps, 10, 5*time.Second)
+	c.rateMu.Unlock()
+	if !allowed {
+		c.sendError("Terlalu banyak permintaan join room, coba lagi sebentar.")
+		return
+	}
 	// Kunci anti-spoofing: Jangan izinkan client menimpa Nickname yang sudah sah dari JWT
 	if c.Nickname == "" && msg.Nickname != "" {
 		c.Nickname = strings.TrimSpace(msg.Nickname)
@@ -536,6 +573,12 @@ func (c *Client) onMessage(msg Message) {
 
 // onReceipt memproses update status tanda terima pesan (delivered / read).
 func (c *Client) onReceipt(msg Message) {
+	c.rateMu.Lock()
+	allowed := allowWindow(&c.receiptTimestamps, 25, 5*time.Second)
+	c.rateMu.Unlock()
+	if !allowed {
+		return
+	}
 	// Validasi allowlist status receipt (hanya delivered atau read)
 	if msg.Status != StatusDelivered && msg.Status != StatusRead {
 		return
@@ -606,6 +649,13 @@ func (c *Client) onTyping(msg Message) {
 
 // onReaction memproses penambahan atau penghapusan reaksi emoji pada suatu pesan.
 func (c *Client) onReaction(msg Message) {
+	c.rateMu.Lock()
+	allowed := allowWindow(&c.reactionTimestamps, 15, 5*time.Second)
+	c.rateMu.Unlock()
+	if !allowed {
+		c.sendError("Terlalu banyak reaksi dalam waktu singkat.")
+		return
+	}
 	if msg.Reaction == nil || msg.Reaction.MessageID == "" || msg.Reaction.Emoji == "" {
 		return
 	}

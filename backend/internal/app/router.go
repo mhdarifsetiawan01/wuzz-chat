@@ -131,9 +131,9 @@ func (a *Application) setupRouter() http.Handler {
 			auth.RequireJWT()(http.HandlerFunc(a.AuthHandler.Me)).ServeHTTP(w, r)
 		}))
 		mux.HandleFunc("/api/auth/refresh", withCORS(func(w http.ResponseWriter, r *http.Request) {
-			// Tanpa AuthLimiter: bucket itu milik login/register (per IP) dan berbagi NAT akan memblokir login. Endpoint ini
-			// murah (token segar → refreshed:false) dan wajib JWT sah.
-			auth.RequireJWT()(http.HandlerFunc(a.AuthHandler.Refresh)).ServeHTTP(w, r)
+			// Per-user rate limit (bukan AuthLimiter IP) agar NAT bersama tetap aman sambil mencegah spam/race refresh.
+			refreshLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(30, time.Minute), "Terlalu banyak permintaan pembaruan sesi, coba lagi sebentar lagi.", 60)
+			auth.RequireJWT()(refreshLimit(http.HandlerFunc(a.AuthHandler.Refresh))).ServeHTTP(w, r)
 		}))
 		mux.HandleFunc("/api/auth/logout", withCORS(func(w http.ResponseWriter, r *http.Request) {
 			auth.RequireJWT()(http.HandlerFunc(a.AuthHandler.Logout)).ServeHTTP(w, r)
@@ -203,11 +203,13 @@ func (a *Application) setupRouter() http.Handler {
 	// 4B. EXTERNAL B2B & JIT PROVISIONING GATEWAY (Milestone 3)
 	// =========================================================================
 	if a.ProvisioningHandler != nil {
+		b2bProvisionLimit := ratelimit.RateLimitMiddleware(ratelimit.NewIPRateLimiter(60, time.Minute))
+		b2bExchangeLimit := ratelimit.RateLimitMiddleware(ratelimit.NewIPRateLimiter(30, time.Minute))
 		mux.HandleFunc("/api/v1/auth/provision-token", withCORS(func(w http.ResponseWriter, r *http.Request) {
-			api.B2BAuthGuard(a.TenantService)(http.HandlerFunc(a.ProvisioningHandler.ProvisionToken)).ServeHTTP(w, r)
+			b2bProvisionLimit(api.B2BAuthGuard(a.TenantService)(http.HandlerFunc(a.ProvisioningHandler.ProvisionToken))).ServeHTTP(w, r)
 		}))
 		mux.HandleFunc("/api/v1/auth/exchange", withCORS(func(w http.ResponseWriter, r *http.Request) {
-			a.ProvisioningHandler.ExchangeToken(w, r)
+			b2bExchangeLimit(http.HandlerFunc(a.ProvisioningHandler.ExchangeToken)).ServeHTTP(w, r)
 		}))
 	}
 
@@ -229,11 +231,13 @@ func (a *Application) setupRouter() http.Handler {
 	// 6. CHAT & MESSAGING (Direct, Pin, Forward, Receipt)
 	// =========================================================================
 	if a.ChatHandler != nil {
+		userSearchLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(60, time.Minute), "Terlalu banyak permintaan pencarian pengguna, coba lagi sebentar lagi.", 60)
+		userProfileLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(120, time.Minute), "Terlalu banyak permintaan profil pengguna, coba lagi sebentar lagi.", 60)
 		mux.HandleFunc("/api/users/search", withCORS(func(w http.ResponseWriter, r *http.Request) {
-			auth.RequireJWT()(http.HandlerFunc(a.ChatHandler.SearchUsers)).ServeHTTP(w, r)
+			auth.RequireJWT()(userSearchLimit(http.HandlerFunc(a.ChatHandler.SearchUsers))).ServeHTTP(w, r)
 		}))
 		mux.HandleFunc("/api/users/profile", withCORS(func(w http.ResponseWriter, r *http.Request) {
-			auth.RequireJWT()(http.HandlerFunc(a.ChatHandler.GetUserProfile)).ServeHTTP(w, r)
+			auth.RequireJWT()(userProfileLimit(http.HandlerFunc(a.ChatHandler.GetUserProfile))).ServeHTTP(w, r)
 		}))
 		mux.HandleFunc("/api/conversations", withCORS(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodPost {

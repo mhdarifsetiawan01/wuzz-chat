@@ -13,6 +13,56 @@ import (
 	"time"
 )
 
+const maxRateLimitKeys = 10000
+
+var (
+	trustedProxyMu     sync.RWMutex
+	trustedProxyCIDRs  = parseTrustedCIDRs([]string{"127.0.0.1/32", "::1/128", "172.16.0.0/12", "10.0.0.0/8"})
+	trustedProxyHeader = "X-Real-IP"
+)
+
+func parseTrustedCIDRs(cidrs []string) []*net.IPNet {
+	nets := make([]*net.IPNet, 0, len(cidrs))
+	for _, raw := range cidrs {
+		c := strings.TrimSpace(raw)
+		if c == "" {
+			continue
+		}
+		if _, ipNet, err := net.ParseCIDR(c); err == nil {
+			nets = append(nets, ipNet)
+		}
+	}
+	return nets
+}
+
+// ConfigureTrustedProxies mengatur daftar CIDR reverse proxy tepercaya dan satu header IP kanonik
+// (mis. X-Real-IP untuk Nginx VPS) agar klien tidak dapat memalsukan CF-Connecting-IP/X-Forwarded-For.
+func ConfigureTrustedProxies(cidrs []string, header string) {
+	trustedProxyMu.Lock()
+	defer trustedProxyMu.Unlock()
+	if len(cidrs) > 0 {
+		trustedProxyCIDRs = parseTrustedCIDRs(cidrs)
+	} else {
+		trustedProxyCIDRs = nil
+	}
+	trustedProxyHeader = strings.TrimSpace(header)
+}
+
+func isFromTrustedProxy(remoteIP net.IP) bool {
+	if remoteIP == nil {
+		return false
+	}
+	trustedProxyMu.RLock()
+	nets := trustedProxyCIDRs
+	trustedProxyMu.RUnlock()
+	for _, n := range nets {
+		if n.Contains(remoteIP) {
+			return true
+		}
+	}
+	return false
+}
+
 // IPRateLimiter mengimplementasikan sliding window rate limiter berbasis alamat IP.
 type IPRateLimiter struct {
 	mu          sync.Mutex
@@ -70,43 +120,65 @@ func (rl *IPRateLimiter) Allow(ip string) bool {
 		return false
 	}
 
+	// Pastikan kapasitas map tetap terbatas untuk mencegah OOM akibat rotasi IP/key massal.
+	if _, exists := rl.requests[ip]; !exists && len(rl.requests) >= maxRateLimitKeys {
+		for k, timestamps := range rl.requests {
+			var valid []time.Time
+			for _, t := range timestamps {
+				if now.Sub(t) <= rl.window {
+					valid = append(valid, t)
+				}
+			}
+			if len(valid) == 0 {
+				delete(rl.requests, k)
+			} else {
+				rl.requests[k] = valid
+			}
+		}
+		rl.lastCleanup = now
+		if len(rl.requests) >= maxRateLimitKeys {
+			for k := range rl.requests {
+				delete(rl.requests, k)
+				break
+			}
+		}
+	}
+
 	recent = append(recent, now)
 	rl.requests[ip] = recent
 	return true
 }
 
-// GetClientIP mengekstrak IP client secara dinamis & multi-cloud (Cloudflare, Fly.io, Nginx, AWS, dsb).
+// GetClientIP mengekstrak IP client secara aman: hanya mempercayai TRUSTED_PROXY_HEADER
+// bila TCP RemoteAddr berada di dalam TRUSTED_PROXY_CIDRS (mencegah bypass via header spoofed).
 func GetClientIP(r *http.Request) string {
-	// 1. Cloudflare header
-	if cfIP := r.Header.Get("CF-Connecting-IP"); cfIP != "" {
-		return strings.TrimSpace(cfIP)
+	remoteHost := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		remoteHost = host
 	}
-	// 2. Fly.io client IP header
-	if flyIP := r.Header.Get("Fly-Client-IP"); flyIP != "" {
-		return strings.TrimSpace(flyIP)
-	}
-	// 3. Akamai / Fastly / CDN True-Client-IP
-	if trueIP := r.Header.Get("True-Client-IP"); trueIP != "" {
-		return strings.TrimSpace(trueIP)
-	}
-	// 4. Nginx / Reverse Proxy Real IP
-	if xri := r.Header.Get("X-Real-IP"); xri != "" {
-		return strings.TrimSpace(xri)
-	}
-	// 5. Standard X-Forwarded-For (ambil IP client paling awal)
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		ip := strings.TrimSpace(parts[0])
-		if ip != "" {
-			return ip
+	remoteIP := net.ParseIP(strings.TrimSpace(remoteHost))
+
+	trustedProxyMu.RLock()
+	headerName := trustedProxyHeader
+	trustedProxyMu.RUnlock()
+
+	if isFromTrustedProxy(remoteIP) && headerName != "" {
+		rawHeader := strings.TrimSpace(r.Header.Get(headerName))
+		if rawHeader != "" {
+			if strings.EqualFold(headerName, "X-Forwarded-For") {
+				parts := strings.Split(rawHeader, ",")
+				rawHeader = strings.TrimSpace(parts[0])
+			}
+			if parsed := net.ParseIP(rawHeader); parsed != nil {
+				return parsed.String()
+			}
 		}
 	}
-	// 6. Direct TCP Remote Address
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
+
+	if remoteIP != nil {
+		return remoteIP.String()
 	}
-	return ip
+	return strings.TrimSpace(remoteHost)
 }
 
 // RateLimitMiddleware membungkus handler dengan rate limiter HTTP 429 berbasis IP (Legacy/Simple).

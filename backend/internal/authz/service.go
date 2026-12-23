@@ -19,6 +19,7 @@ import (
 	sharederrors "github.com/bms-del112/wuzz-chat/internal/shared/errors"
 	tenantshared "github.com/bms-del112/wuzz-chat/internal/shared/tenant"
 	sharedvalidator "github.com/bms-del112/wuzz-chat/internal/shared/validator"
+	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -125,17 +126,23 @@ func (s *AuthService) Register(input RegisterInput) (*RegisterResult, error) {
 		return nil, err
 	}
 
-	// Generate JWT dengan tenant ID dan default systemRole 'user'
-	tokenStr, claims, err := auth.GenerateTokenDetailedWithTenantAndRole(userID, username, displayName, tenantID, "user")
+	// Pastikan setiap sesi memiliki device_id terlacak (cegah ghost session) dan ikat ke klaim JWT.
+	regDeviceID := strings.TrimSpace(input.DeviceID)
+	if regDeviceID == "" {
+		regDeviceID = "dev_" + uuid.NewString()
+	}
+
+	// Generate JWT dengan tenant ID, device_id, dan default systemRole 'user'
+	tokenStr, claims, err := auth.GenerateSessionTokenWithRole(userID, username, displayName, tenantID, regDeviceID, "user")
 	if err != nil {
 		return nil, err
 	}
 
 	// Simpan sesi
-	if claims != nil && strings.TrimSpace(input.DeviceID) != "" {
+	if claims != nil {
 		if err := s.repo.CreateSession(
 			claims.ID, userID,
-			strings.TrimSpace(input.DeviceID),
+			regDeviceID,
 			input.UserAgent, input.IP,
 			claims.ExpiresAt.Time,
 		); err != nil {
@@ -144,15 +151,13 @@ func (s *AuthService) Register(input RegisterInput) (*RegisterResult, error) {
 	}
 
 	// Daftarkan device
-	if strings.TrimSpace(input.DeviceID) != "" {
-		platform := resolvePlatform(input.Platform, input.UserAgent)
-		deviceName := parseDeviceName(input.UserAgent, platform)
-		if err := s.repo.UpsertDevice(
-			strings.TrimSpace(input.DeviceID), userID,
-			deviceName, platform,
-		); err != nil {
-			log.Printf("⚠️ [AuthService.Register] Gagal mendaftarkan device (user: %s, device: %s): %v", userID, input.DeviceID, err)
-		}
+	platform := resolvePlatform(input.Platform, input.UserAgent)
+	deviceName := parseDeviceName(input.UserAgent, platform)
+	if err := s.repo.UpsertDevice(
+		regDeviceID, userID,
+		deviceName, platform,
+	); err != nil {
+		log.Printf("⚠️ [AuthService.Register] Gagal mendaftarkan device (user: %s, device: %s): %v", userID, regDeviceID, err)
 	}
 
 	return &RegisterResult{
@@ -263,6 +268,7 @@ func (s *AuthService) finishLogin(ctx context.Context, tenantID, userID, usernam
 
 				if kickDeviceID != "" {
 					_ = s.repo.DeactivateDevice(kickDeviceID, userID)
+					_ = s.repo.RevokeDeviceSessions(kickDeviceID, userID)
 					// Tendang WS jika ada
 					if s.kicker != nil {
 						s.kicker.KickClientByDeviceID(userID, kickDeviceID, "SESSION_REPLACED: Akun Anda dibuka dari perangkat baru.")
@@ -270,6 +276,9 @@ func (s *AuthService) finishLogin(ctx context.Context, tenantID, userID, usernam
 				}
 			}
 		}
+	} else {
+		// Auto-generate device_id di server agar tidak ada ghost session tanpa kuota/pencabutan.
+		reqDeviceID = "dev_" + uuid.NewString()
 	}
 
 	systemRole := "user"
@@ -277,8 +286,8 @@ func (s *AuthService) finishLogin(ctx context.Context, tenantID, userID, usernam
 		systemRole = p.SystemRole
 	}
 
-	// Generate JWT dengan tenant ID dan system_role
-	tokenStr, claims, err := auth.GenerateTokenDetailedWithTenantAndRole(userID, username, displayName, tenantID, systemRole)
+	// Generate JWT dengan tenant ID, device_id, dan system_role
+	tokenStr, claims, err := auth.GenerateSessionTokenWithRole(userID, username, displayName, tenantID, reqDeviceID, systemRole)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -440,6 +449,10 @@ func (s *AuthService) ChangePassword(input ChangePasswordInput) error {
 		_ = s.repo.RevokeToken(input.CurrentJTI, exp)
 	}
 	_ = s.repo.RevokeAllSessions(input.UserID, "")
+	_ = s.repo.RevokeAllUserTokens(input.UserID)
+	if s.kicker != nil {
+		s.kicker.KickClientByUserID(input.UserID, "", "PASSWORD_CHANGED: Password akun Anda telah diubah. Silakan login ulang.")
+	}
 
 	return nil
 }
@@ -697,15 +710,17 @@ func (s *AuthService) RefreshToken(input RefreshInput) (*RefreshResult, error) {
 		return nil, ErrSessionExpired
 	}
 
+	// Cabut sesi lama secara atomik TERLEBIH DAHULU (mencegah kloning sesi lewat refresh konkuren).
+	if err := s.repo.RevokeSession(old.ID, old.UserID); err != nil {
+		return nil, ErrSessionExpired
+	}
+
 	tokenStr, claims, err := auth.GenerateRefreshedToken(old)
 	if err != nil {
 		return nil, err
 	}
 	if err := s.repo.CreateSession(claims.ID, old.UserID, deviceID, input.UserAgent, input.IP, claims.ExpiresAt.Time); err != nil {
 		return nil, err
-	}
-	if err := s.repo.RevokeSession(old.ID, old.UserID); err != nil {
-		log.Printf("⚠️ [AuthService.RefreshToken] Gagal mencabut record sesi lama %s: %v", old.ID, err)
 	}
 
 	return &RefreshResult{Refreshed: true, Token: tokenStr, JTI: claims.ID, ExpiresAt: claims.ExpiresAt.Time}, nil

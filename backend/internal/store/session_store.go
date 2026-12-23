@@ -158,9 +158,9 @@ func (s *SQLSessionStore) RevokeSession(sessionID, userID string) error {
 
 	var query string
 	if s.driverName == "postgres" {
-		query = `UPDATE sessions SET is_revoked = TRUE WHERE id = $1 AND user_id = $2`
+		query = `UPDATE sessions SET is_revoked = TRUE WHERE id = $1 AND user_id = $2 AND is_revoked = FALSE`
 	} else {
-		query = `UPDATE sessions SET is_revoked = 1 WHERE id = ? AND user_id = ?`
+		query = `UPDATE sessions SET is_revoked = 1 WHERE id = ? AND user_id = ? AND is_revoked = 0`
 	}
 
 	res, err := s.db.Exec(query, sessionID, userID)

@@ -1,5 +1,14 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
+### Security Hardening Wave 2 (P1) — `HIGH-07`..`HIGH-09` & `MED-03`, `08`..`19`, `23` (23 Des 2026, di `dev`, *tes saja*, belum dideploy)
+
+- **W2-A (`shared/config/config.go`, `shared/ratelimit/ratelimit.go`, `app/{wire,router}.go`, `api/{auth,provisioning}_handler.go`, `ws/handler.go`, `tenant/service.go`):** `TRUSTED_PROXY_CIDRS` + `TRUSTED_PROXY_HEADER=X-Real-IP`, bounded `IPRateLimiter` (`10000`), rate limit provisioning/users/refresh, dummy bcrypt `ValidateAPIKey`, dan redaksi error 500 provisioning.
+- **W2-B (`store/session_store.go`, `authz/{repository,service}.go`, `authz/infra/sql_repository.go`):** `RevokeSession` atomik (`is_revoked = FALSE/0`), `ChangePassword` revokasi penuh + kick WS, `ConfirmOverride` revokasi sesi perangkat evicted, auto-generate `dev_<uuid>`, dan `RefreshToken` atomik single-claim.
+- **W2-C (`api/link_preview.go`, `ai/{provider,service}.go`):** URL `<= 2048`, cache + rate limit sebelum DNS `isSafeHost`, hostname YouTube eksak, oEmbed `64 KB` + `safeAssetURL`; Gemini header `x-goog-api-key` + `redactAPIKey` + `2 MB` cap, delimiter prompt acak per-request, dan batas output terstruktur.
+- **W2-D (`live/{service,stage_service}.go`, `store/{sql,stars_play}.go`, `ws/{hub,live_events,client}.go`, `playbilling/{client,service}.go`, `app/wire.go`):** `JoinLive` cek `!IsMutedByHost`, `ManageStage accept` re-verifikasi role/ban/tiket, `PauseLive` cek kuota slot paused, unique partial index `uq_live_sessions_group_live`, `BroadcastRoomFiltered` (tetap `Room: groupID`), rate limit frame WS, perbaikan `ListVoided` `token` + guard duplicate `nextPageToken`, dan callback `SetOnLiveTicketVoided` → `EvictViewerFromLive`.
+- **W2-E (`api/{media,transfer}_handler.go`):** per-user quota mutex + `ThumbSize`, transfer CSPRNG 32-byte server-side + regex validasi, uniform `404`, dan binding `claims.DeviceID` (`<= 128`).
+- **Bukti (*tes saja*, SQLite):** `go vet ./...`, `go build ./...`, 7 berkas uji regresi baru + suite `ratelimit`/`tenant`/`authz`/`ai`/`live`/`ws`/`playbilling`/`store`/`api`/`app` PASS 100%, `security-scan.sh` **`PASS=8 WARN=3 FAIL=0`** (`?key=` → `[PASS]`).
+
 ### Security Hardening Wave 1 (P0) — `CRIT-01` & `HIGH-01`..`HIGH-06` (23 Des 2026, di `dev`, *tes saja*, belum dideploy)
 
 - **W1-A JWT Fail-Closed (`shared/config/config.go`, `auth/jwt.go`, `auth/middleware.go`, `app/wire.go`):** startup menolak `JWT_SECRET` kosong, `< 32` byte, atau cocok SHA-256 placeholder lama (guard `testing.Testing()` khusus unit test); `ValidateToken` mem-pin `HS256`, `WithExpirationRequired()`, dan `WithIssuer("wuzz-chat")`; menambah `ExtractRequestToken` & `CheckClaimsRevocation`.

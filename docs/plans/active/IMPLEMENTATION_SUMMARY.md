@@ -1,3 +1,3 @@
-# Implementation Summary
+# Implementation Summary — Standby
 
-Status: **Standby** — Tidak ada rencana aktif. Rencana terakhir diarsipkan di `docs/plans/archived/23-12-2026-security-wave1/`.
+Tidak ada ringkasan aktif. Lihat arsip terakhir di [`docs/plans/archived/23-12-2026-security-wave2/IMPLEMENTATION_SUMMARY.md`](../archived/23-12-2026-security-wave2/IMPLEMENTATION_SUMMARY.md).

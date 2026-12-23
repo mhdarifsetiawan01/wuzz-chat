@@ -10,6 +10,7 @@ import (
 
 	"github.com/bms-del112/wuzz-chat/internal/auth"
 	"github.com/bms-del112/wuzz-chat/internal/shared/cors"
+	"github.com/bms-del112/wuzz-chat/internal/shared/ratelimit"
 	"github.com/bms-del112/wuzz-chat/internal/store"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
@@ -261,14 +262,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func getClientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		return strings.TrimSpace(parts[0])
-	}
-	if xri := r.Header.Get("X-Real-IP"); xri != "" {
-		return strings.TrimSpace(xri)
-	}
-	return r.RemoteAddr
+	return ratelimit.GetClientIP(r)
 }
 
 func parseDeviceName(ua string) string {

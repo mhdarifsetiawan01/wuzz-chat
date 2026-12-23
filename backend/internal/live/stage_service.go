@@ -249,6 +249,27 @@ func (s *Service) ManageStage(ctx context.Context, liveID, actorID, targetUserID
 		if existing == nil || existing.State != store.LiveStageInvited {
 			return nil, store.ErrLiveForbidden
 		}
+		// Verifikasi ulang kelayakan (keanggotaan grup, tidak di-kick, tiket live berbayar) saat menerima undangan (MED-08).
+		targetRole, rErr := s.groupStore.GetUserRoleInGroup(sess.GroupID, targetUserID)
+		if rErr != nil || strings.TrimSpace(targetRole) == "" {
+			return nil, store.ErrLiveForbidden
+		}
+		banType, bErr := s.liveStore.GetBanType(ctx, liveID, targetUserID)
+		if bErr != nil {
+			return nil, bErr
+		}
+		if banType == store.LiveBanKick {
+			return nil, store.ErrLiveBanned
+		}
+		if sess.IsPaid && targetUserID != sess.CreatorID {
+			hasTicket, tErr := s.liveStore.HasTicket(ctx, liveID, targetUserID)
+			if tErr != nil {
+				return nil, tErr
+			}
+			if !hasTicket {
+				return nil, store.ErrLiveTicketRequired
+			}
+		}
 		return s.promoteToStage(ctx, sess, targetUserID)
 	}
 

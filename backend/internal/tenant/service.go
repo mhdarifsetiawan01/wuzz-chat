@@ -222,13 +222,18 @@ func (s *tenantService) CreateAPIKey(ctx context.Context, tenantID, name string)
 	return apiKey, rawSecret, nil
 }
 
+// dummyAPIKeyHash dipakai agar jalur app_id tidak ditemukan/nonaktif tetap menjalankan bcrypt (anti timing side-channel).
+var dummyAPIKeyHash, _ = bcrypt.GenerateFromPassword([]byte("wuzz-dummy-constant-time-secret"), bcrypt.DefaultCost)
+
 // ValidateAPIKey memvalidasi kredensial API dan mengembalikan Tenant yang bersangkutan jika sah.
 func (s *tenantService) ValidateAPIKey(ctx context.Context, appID, rawSecret string) (*Tenant, error) {
 	key, err := s.repo.GetAPIKeyByAppID(ctx, appID)
 	if err != nil {
+		_ = bcrypt.CompareHashAndPassword(dummyAPIKeyHash, []byte(rawSecret))
 		return nil, err
 	}
 	if !key.IsActive {
+		_ = bcrypt.CompareHashAndPassword(dummyAPIKeyHash, []byte(rawSecret))
 		return nil, ErrAPIKeyInactive
 	}
 

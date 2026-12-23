@@ -65,14 +65,35 @@ func BroadcastLivePayloadEvent(hub *Hub, groupID, tenantID string, evType Messag
 	if strings.TrimSpace(tenantID) == "" {
 		tenantID = store.LiveTenantDefault
 	}
-	hub.BroadcastRoom(groupID, Message{
+	msg := Message{
 		ID:        "lvmsg_" + uuid.NewString(),
 		Type:      evType,
 		Room:      groupID,
 		TenantID:  tenantID,
 		Content:   string(payload),
 		Timestamp: time.Now().UTC(),
-	}, "")
+	}
+	// Saring penerima untuk event live chat/gift/stage agar viewer tanpa tiket atau ter-kick tidak menerimanya (MED-09).
+	if evType == TypeLiveChatMessage || evType == TypeLiveGiftSent || evType == TypeLiveStageUpdated {
+		if filter := hub.getLiveEventAccessFilter(); filter != nil {
+			liveID, _ := data["live_id"].(string)
+			if liveID != "" {
+				cache := make(map[string]bool)
+				hub.BroadcastRoomFiltered(groupID, msg, "", func(userID string) bool {
+					if allowed, ok := cache[userID]; ok {
+						return allowed
+					}
+					ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+					allowed := filter(ctx, liveID, userID)
+					cancel()
+					cache[userID] = allowed
+					return allowed
+				})
+				return
+			}
+		}
+	}
+	hub.BroadcastRoom(groupID, msg, "")
 }
 
 func safeLiveChatErrorMessage(err error) (string, bool) {

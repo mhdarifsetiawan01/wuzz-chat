@@ -296,12 +296,19 @@ type VoidKickInfo struct {
 }
 
 // VoidPlayResult merangkum dampak 4-lapis dari pembalikan pembelian Google Play (voided).
+// RevokedLiveTicket menyimpan tuple tiket live yang dicabut saat pembelian Google Play pembeli dibatalkan.
+type RevokedLiveTicket struct {
+	LiveID string
+	UserID string
+}
+
 type VoidPlayResult struct {
-	Voided             bool
-	CancelledEscrows   int
-	DisputedEarnings   int
-	RevokedLiveTickets int
-	Kicked             []VoidKickInfo
+	Voided                 bool
+	CancelledEscrows       int
+	DisputedEarnings       int
+	RevokedLiveTickets     int
+	RevokedLiveTicketsList []RevokedLiveTicket
+	Kicked                 []VoidKickInfo
 }
 
 // DisputedEarning adalah baris creator_earnings berstatus disputed untuk panel moderasi /admin/stars.
@@ -506,6 +513,10 @@ func (s *StarStore) VoidPlayPurchaseDetailed(ctx context.Context, tokenHash stri
 					}
 					if tn, _ := tres.RowsAffected(); tn > 0 {
 						out.RevokedLiveTickets += int(tn)
+						out.RevokedLiveTicketsList = append(out.RevokedLiveTicketsList, RevokedLiveTicket{
+							LiveID: er.itemID,
+							UserID: p.UserID,
+						})
 					}
 				}
 				if st.AutoKickOnVoid && er.itemType == StarItemGroupAccess && er.groupID != "" && !kickedGroups[er.groupID] {

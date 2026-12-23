@@ -90,24 +90,35 @@ func ParseStructuredOutput(rawText string) (*MemoryGenerationOutput, error) {
 		return nil, fmt.Errorf("%w: %v (raw: %s)", ErrInvalidJSONOutput, err, cleaned)
 	}
 
-	// 3. Validasi Kontrak Wajib (Section 6)
-	output.Summary.Content = strings.TrimSpace(output.Summary.Content)
+	// 3. Validasi Kontrak Wajib & batas panjang defensif (MED-17)
+	output.Summary.Content = truncateAIRunes(strings.TrimSpace(output.Summary.Content), 4000)
 	if output.Summary.Content == "" {
 		return nil, ErrSummaryMissing
 	}
 	output.Summary.Confidence = normalizeConfidence(output.Summary.Confidence)
 
-	// Validasi & Batasi Keputusan (Maksimal 10 keputusan)
+	// Validasi & Batasi Keputusan (Maksimal 10 keputusan, maks 3 bukti unik/keputusan)
 	if len(output.Decisions) > 10 {
 		output.Decisions = output.Decisions[:10]
 	}
 	for i := range output.Decisions {
 		output.Decisions[i].Position = i + 1
-		output.Decisions[i].Text = strings.TrimSpace(output.Decisions[i].Text)
+		output.Decisions[i].Text = truncateAIRunes(strings.TrimSpace(output.Decisions[i].Text), 500)
 		output.Decisions[i].Confidence = normalizeConfidence(output.Decisions[i].Confidence)
-		if output.Decisions[i].EvidenceMessageIDs == nil {
-			output.Decisions[i].EvidenceMessageIDs = []string{}
+		seenEv := make(map[string]bool, 3)
+		cleanEv := make([]string, 0, 3)
+		for _, id := range output.Decisions[i].EvidenceMessageIDs {
+			id = strings.TrimSpace(id)
+			if id == "" || seenEv[id] {
+				continue
+			}
+			seenEv[id] = true
+			cleanEv = append(cleanEv, id)
+			if len(cleanEv) >= 3 {
+				break
+			}
 		}
+		output.Decisions[i].EvidenceMessageIDs = cleanEv
 	}
 
 	// Validasi Journey Lite
@@ -118,9 +129,9 @@ func ParseStructuredOutput(rawText string) (*MemoryGenerationOutput, error) {
 			output.JourneyLite.SkipReason = "instant_consensus"
 		}
 	} else if output.JourneyLite.Content != nil {
-		output.JourneyLite.Content.Initially = strings.TrimSpace(output.JourneyLite.Content.Initially)
-		output.JourneyLite.Content.Then = strings.TrimSpace(output.JourneyLite.Content.Then)
-		output.JourneyLite.Content.Finally = strings.TrimSpace(output.JourneyLite.Content.Finally)
+		output.JourneyLite.Content.Initially = truncateAIRunes(strings.TrimSpace(output.JourneyLite.Content.Initially), 1500)
+		output.JourneyLite.Content.Then = truncateAIRunes(strings.TrimSpace(output.JourneyLite.Content.Then), 1500)
+		output.JourneyLite.Content.Finally = truncateAIRunes(strings.TrimSpace(output.JourneyLite.Content.Finally), 1500)
 
 		// Jika ada field konten yang kosong, fallback ke skipped
 		if output.JourneyLite.Content.Initially == "" || output.JourneyLite.Content.Finally == "" {
@@ -295,8 +306,23 @@ type geminiResponse struct {
 	} `json:"error,omitempty"`
 }
 
+func truncateAIRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max])
+}
+
+func redactAPIKey(msg, secret string) string {
+	if secret == "" {
+		return msg
+	}
+	return strings.ReplaceAll(msg, secret, "[REDACTED]")
+}
+
 func (g *GeminiProvider) GenerateMemory(ctx context.Context, input MemoryGenerationInput) (*MemoryGenerationOutput, error) {
-	url := fmt.Sprintf("%s/%s:generateContent?key=%s", getGeminiBaseURL(), g.model, g.apiKey)
+	url := fmt.Sprintf("%s/%s:generateContent", getGeminiBaseURL(), g.model)
 
 	userPrompt := BuildUserPrompt(input)
 
@@ -321,29 +347,31 @@ func (g *GeminiProvider) GenerateMemory(ctx context.Context, input MemoryGenerat
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return nil, fmt.Errorf("gagal membuat http request: %w", err)
+		return nil, fmt.Errorf("gagal membuat http request: %s", redactAPIKey(err.Error(), g.apiKey))
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("x-goog-api-key", g.apiKey)
 
 	resp, err := g.httpClient.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("gagal memanggil Gemini API: %w", err)
+		return nil, fmt.Errorf("gagal memanggil Gemini API: %s", redactAPIKey(err.Error(), g.apiKey))
 	}
 	defer resp.Body.Close()
 
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
 		return nil, fmt.Errorf("gagal membaca respons Gemini: %w", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
+		safeBody := redactAPIKey(string(respBytes), g.apiKey)
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
-			return nil, fmt.Errorf("%w (status %d): %s", ErrAIRateLimited, resp.StatusCode, string(respBytes))
+			return nil, fmt.Errorf("%w (status %d): %s", ErrAIRateLimited, resp.StatusCode, safeBody)
 		}
 		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			return nil, fmt.Errorf("%w (status %d): %s", ErrAIBadAuth, resp.StatusCode, string(respBytes))
+			return nil, fmt.Errorf("%w (status %d): %s", ErrAIBadAuth, resp.StatusCode, safeBody)
 		}
-		return nil, fmt.Errorf("Gemini API error (status %d): %s", resp.StatusCode, string(respBytes))
+		return nil, fmt.Errorf("Gemini API error (status %d): %s", resp.StatusCode, safeBody)
 	}
 
 	var gResp geminiResponse
@@ -444,23 +472,24 @@ func (g *GroqProvider) GenerateMemory(ctx context.Context, input MemoryGeneratio
 
 	resp, err := g.httpClient.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("gagal memanggil Groq API: %w", err)
+		return nil, fmt.Errorf("gagal memanggil Groq API: %s", redactAPIKey(err.Error(), g.apiKey))
 	}
 	defer resp.Body.Close()
 
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
 		return nil, fmt.Errorf("gagal membaca respons Groq: %w", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
+		safeBody := redactAPIKey(string(respBytes), g.apiKey)
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
-			return nil, fmt.Errorf("%w (status %d): %s", ErrAIRateLimited, resp.StatusCode, string(respBytes))
+			return nil, fmt.Errorf("%w (status %d): %s", ErrAIRateLimited, resp.StatusCode, safeBody)
 		}
 		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			return nil, fmt.Errorf("%w (status %d): %s", ErrAIBadAuth, resp.StatusCode, string(respBytes))
+			return nil, fmt.Errorf("%w (status %d): %s", ErrAIBadAuth, resp.StatusCode, safeBody)
 		}
-		return nil, fmt.Errorf("Groq API error (status %d): %s", resp.StatusCode, string(respBytes))
+		return nil, fmt.Errorf("Groq API error (status %d): %s", resp.StatusCode, safeBody)
 	}
 
 	var gResp groqResponse

@@ -89,8 +89,13 @@ func (f *liveMonetizeFixture) assertWalletInvariant(t *testing.T, userID string)
 
 func (f *liveMonetizeFixture) createPaidLive(t *testing.T, hostID string, price int) *store.LiveSession {
 	t.Helper()
+	return f.createPaidLiveInGroup(t, f.groupID, hostID, price)
+}
+
+func (f *liveMonetizeFixture) createPaidLiveInGroup(t *testing.T, groupID, hostID string, price int) *store.LiveSession {
+	t.Helper()
 	sess, err := f.live.CreateSession(t.Context(), store.LiveSession{
-		GroupID:            f.groupID,
+		GroupID:            groupID,
 		CreatorID:          f.creatorID,
 		HostUserID:         hostID,
 		Title:              "Kelas Live Premium",
@@ -116,7 +121,11 @@ func TestLiveMonetization_TicketGiftAndPausedSlot(t *testing.T) {
 
 	// Sesi dijalankan oleh Admin sebagai Host, tetapi Creator pemilik grup adalah f.creatorID.
 	sess := f.createPaidLive(t, f.adminID, 50)
-	sess2 := f.createPaidLive(t, f.adminID, 40)
+	grp2, err := f.gs.CreateGroup("Grup Monetisasi Live 2", "", "", f.creatorID, "", false, []string{f.adminID, f.viewerID})
+	if err != nil {
+		t.Fatalf("create group 2: %v", err)
+	}
+	sess2 := f.createPaidLiveInGroup(t, grp2.ID, f.adminID, 40)
 
 	// 1. Tanpa Idempotency-Key ditolak
 	if _, err := f.live.PurchaseTicket(ctx, sess.ID, f.viewerID, ""); !errors.Is(err, store.ErrIdempotencyKeyMissing) {
@@ -134,7 +143,7 @@ func TestLiveMonetization_TicketGiftAndPausedSlot(t *testing.T) {
 
 	// 3. Penonton punya star_debts > 0 ditolak ErrStarsDebt
 	f.grant(t, f.viewerID, 200, "g_more")
-	_, err := f.ms.DB().ExecContext(ctx, qFor(f.ms.DriverName(), `INSERT INTO star_debts (tenant_id, user_id, amount, updated_at) VALUES ('default', ?, 15, ?)`), f.viewerID, f.clock)
+	_, err = f.ms.DB().ExecContext(ctx, qFor(f.ms.DriverName(), `INSERT INTO star_debts (tenant_id, user_id, amount, updated_at) VALUES ('default', ?, 15, ?)`), f.viewerID, f.clock)
 	if err != nil {
 		t.Fatalf("insert star_debts: %v", err)
 	}
@@ -420,6 +429,9 @@ func TestLiveMonetization_AntiFraudSelfGiftAndVoidRevokesTicket(t *testing.T) {
 	}
 	if !vres.Voided || vres.DisputedEarnings != 1 || vres.RevokedLiveTickets != 1 {
 		t.Fatalf("hasil void tiket live: %+v, want Voided=true Disputed=1 RevokedTickets=1", vres)
+	}
+	if len(vres.RevokedLiveTicketsList) != 1 || vres.RevokedLiveTicketsList[0].LiveID != sess.ID || vres.RevokedLiveTicketsList[0].UserID != f.viewerID {
+		t.Fatalf("RevokedLiveTicketsList salah: %+v, want live=%s user=%s", vres.RevokedLiveTicketsList, sess.ID, f.viewerID)
 	}
 	if ok, err := f.live.HasTicket(ctx, sess.ID, f.viewerID); err != nil || ok {
 		t.Fatalf("HasTicket sesudah void harus false: %v %v", ok, err)

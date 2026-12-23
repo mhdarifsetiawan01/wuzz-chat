@@ -4,6 +4,12 @@ Dokumen ini mencatat seluruh riwayat pengerjaan, status kapabilitas, dan rencana
 
 ---
 
+### Security Hardening Wave 2 (P1) — `MED-19` & `MED-23` (23 Des 2026, di `dev`, *tes saja*, belum dideploy)
+
+- `lib/safeRedirect.ts` (baru), `app/login/page.tsx`, `app/register/page.tsx`: validasi parameter redirect pasca-login/register dengan `getSafeRedirect` (hanya path relatif aman, mencegah open redirect `//` atau skema eksternal).
+- `public/sw.js`: validasi exact origin pada event `notificationclick` sebelum `clients.openWindow`/`focus`.
+- **Bukti (*tes saja*, belum dideploy Vercel):** `npx tsc --noEmit && npm run build` (**22/22 rute Next.js**), `node --check public/sw.js`, dan `security-scan.sh` (**`PASS=8 WARN=3 FAIL=0`**) PASS.
+
 ### Security Hardening Wave 1 (P0) — `HIGH-10`, `HIGH-11` & `MED-22` (23 Des 2026, di `dev`, *tes saja*, belum dideploy)
 
 - `app/chat/MessageBubble.tsx`: mengganti cek `startsWith` lemah dengan `new URL(raw, window.location.origin)` (exact origin + `http:`/`https:` + `/uploads/`) sebelum menyertakan header `Authorization: Bearer`, dan allowlist skema `http:`/`https:`/`blob:` pada fallback & `<a href>`.

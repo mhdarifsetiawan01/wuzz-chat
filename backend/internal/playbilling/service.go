@@ -52,13 +52,14 @@ type detailedVoidStore interface {
 
 // Service memverifikasi pembelian Star ke Google Play, mengkreditkan, dan menyapu konsumsi/voided.
 type Service struct {
-	api           API
-	store         Store
-	now           func() time.Time
-	onVoidKick    func(groupID, userID string)
-	testAllowlist map[string]bool
-	testAllowAll  bool
-	lookupUser    func(ctx context.Context, userID string) (string, error)
+	api                API
+	store              Store
+	now                func() time.Time
+	onVoidKick         func(groupID, userID string)
+	onLiveTicketVoided func(liveID, userID string)
+	testAllowlist      map[string]bool
+	testAllowAll       bool
+	lookupUser         func(ctx context.Context, userID string) (string, error)
 }
 
 func NewService(api API, st Store) *Service {
@@ -70,6 +71,9 @@ func (s *Service) SetClock(now func() time.Time) { s.now = now }
 
 // SetOnVoidKick mendaftarkan callback saat pembeli dikeluarkan otomatis akibat refund/voided Google Play.
 func (s *Service) SetOnVoidKick(fn func(groupID, userID string)) { s.onVoidKick = fn }
+
+// SetOnLiveTicketVoided mendaftarkan callback untuk mengeluarkan penonton dari ruang LiveKit aktif saat tiket di-void.
+func (s *Service) SetOnLiveTicketVoided(fn func(liveID, userID string)) { s.onLiveTicketVoided = fn }
 
 // SetTestPurchaseAllowlist mengatur daftar putih username (atau userID, tidak peka huruf besar/kecil; "*" = semua
 // untuk staging) yang diizinkan menerima kredit pembelian uji Google Play (p.IsTest == true).
@@ -296,6 +300,7 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 	}
 	end := now
 	pageToken := ""
+	seenTokens := make(map[string]bool)
 	for page := 0; page < maxVoidedPages; page++ {
 		items, next, err := s.api.ListVoided(ctx, start, end, pageToken)
 		if err != nil {
@@ -315,6 +320,11 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 						s.onVoidKick(k.GroupID, k.UserID)
 					}
 				}
+				if s.onLiveTicketVoided != nil {
+					for _, lt := range vres.RevokedLiveTicketsList {
+						s.onLiveTicketVoided(lt.LiveID, lt.UserID)
+					}
+				}
 				continue
 			}
 			changed, err := s.store.VoidPlayPurchase(ctx, TokenHash(v.PurchaseToken), v.Reason)
@@ -328,10 +338,11 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 		if next == "" {
 			break
 		}
-		if page == maxVoidedPages-1 {
+		if seenTokens[next] || page == maxVoidedPages-1 {
 			r.Truncated = true
 			break
 		}
+		seenTokens[next] = true
 		pageToken = next
 	}
 	if r.Truncated {

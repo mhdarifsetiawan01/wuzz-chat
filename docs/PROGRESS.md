@@ -1,5 +1,12 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Security Hardening Wave 2 (P1) — Proxy Trust, Auth Lifecycle, AI/Link SSRF, Live/Billing & Transfer (23 Desember 2026, di `dev`, *tes saja*, belum dideploy)
+
+- Menutup seluruh paket Wave 2 (`W2-A` s.d. `W2-E`, kompatibel penuh dengan APK `1.47.1 / build 81` & `1.48.0 / build 82`, tanpa ubah `mobile/`):
+  - **Backend (`shared/config/config.go`, `shared/ratelimit/ratelimit.go`, `app/{wire,router}.go`, `api/{auth,provisioning,link_preview,media,transfer}_handler.go`, `tenant/service.go`, `store/{session_store,sql,stars_play}.go`, `authz/{repository,service}.go`, `authz/infra/sql_repository.go`, `ai/{provider,service}.go`, `live/{service,stage_service}.go`, `ws/{handler,hub,live_events,client}.go`, `playbilling/{client,service}.go`):** trusted-proxy `X-Real-IP` + `TRUSTED_PROXY_CIDRS` & bounded `IPRateLimiter` (`10000`), rate limit B2B/directory/refresh, dummy bcrypt `ValidateAPIKey`, redaksi error 500 provisioning; `RevokeSession` atomik, revokasi penuh `ChangePassword` & `ConfirmOverride`, auto-generate `dev_<uuid>`, dan `RefreshToken` atomik single-claim; pre-DNS cache/rate-limit Link Preview, hostname YouTube eksak, oEmbed `64 KB` + `safeAssetURL`; Gemini header `x-goog-api-key` + delimiter acak `<discussion_data_<hex>>` + batas output terstruktur; Live mute/stage/paused-slot + partial unique index `uq_live_sessions_group_live` + filter WS server-side `BroadcastRoomFiltered` (tetap `Room: groupID`) + rate limit frame WS + perbaikan `ListVoided` `token` & callback `EvictViewerFromLive`; serta mutex per-user kuota upload + `ThumbSize`, token transfer CSPRNG 32-byte, uniform `404`, dan binding `claims.DeviceID`.
+  - **Frontend (`lib/safeRedirect.ts`, `app/{login,register}/page.tsx`, `public/sw.js`):** helper `getSafeRedirect` mencegah open redirect & guard origin pada `notificationclick` Service Worker.
+- **Verifikasi (*tes saja*, belum dideploy VPS):** `go vet ./...`, `go build ./...`, 7 berkas uji regresi baru + suite `ratelimit`/`tenant`/`authz`/`ai`/`live`/`ws`/`playbilling`/`store`/`api`/`app` PASS 100%; Frontend `npx tsc --noEmit && npm run build` (**22/22 rute**) + `node --check public/sw.js` PASS; `security-scan.sh` **`PASS=8 WARN=3 FAIL=0`** (cek `?key=` → `[PASS]`).
+
 ### Security Hardening Wave 1 (P0) — `CRIT-01` & Temuan `HIGH` Backend + Web (23 Desember 2026, di `dev`, *tes saja*, belum dideploy)
 
 - Menutup seluruh paket Wave 1 (`W1-A` s.d. `W1-F`, kompatibel penuh dengan APK Play Store `1.47.1 / build 81`, tanpa ubah `mobile/`):

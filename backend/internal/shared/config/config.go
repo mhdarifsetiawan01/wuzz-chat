@@ -32,6 +32,10 @@ type Config struct {
 	Port               string
 	CORSAllowedOrigins string
 	JWTSecret          string
+	// TrustedProxyCIDRs & TrustedProxyHeader menentukan reverse proxy mana yang boleh menyuplai IP klien
+	// (default cocok dengan Nginx VPS: X-Real-IP dari loopback/bridge Docker).
+	TrustedProxyCIDRs  []string
+	TrustedProxyHeader string
 	// RequirePasswordForGoogleLink (env REQUIRE_PASSWORD_FOR_GOOGLE_LINK=true): mengaktifkan mode ketat Opsi 4B
 	// untuk POST /api/auth/me/google (wajib password saat ini pada akun ber-password). Default false agar
 	// kompatibel mundur dengan APK Play Store 1.47.1 (Opsi 4A).
@@ -150,6 +154,8 @@ func Load() (*Config, error) {
 		Port:                         getEnv("PORT", "8080"),
 		CORSAllowedOrigins:           getEnv("CORS_ALLOWED_ORIGINS", "*"),
 		JWTSecret:                    strings.TrimSpace(os.Getenv("JWT_SECRET")),
+		TrustedProxyCIDRs:            splitCSV(getEnv("TRUSTED_PROXY_CIDRS", "127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8")),
+		TrustedProxyHeader:           getEnv("TRUSTED_PROXY_HEADER", "X-Real-IP"),
 		RequirePasswordForGoogleLink: isTrueEnv(os.Getenv("REQUIRE_PASSWORD_FOR_GOOGLE_LINK")),
 
 		UploadDir:          getEnv("UPLOAD_DIR", "./uploads"),

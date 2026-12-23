@@ -850,6 +850,7 @@ func (s *SQLMessageStore) autoMigrate() error {
 		`CREATE INDEX IF NOT EXISTS idx_live_sessions_host_started ON live_sessions(host_user_id, started_at DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_live_sessions_status_paused ON live_sessions(status, paused_at);`,
 		`CREATE INDEX IF NOT EXISTS idx_live_sessions_media_room ON live_sessions(media_room_name);`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_live_sessions_group_live ON live_sessions(group_id) WHERE status = 'live' AND ended_at IS NULL;`,
 		`CREATE TABLE IF NOT EXISTS live_session_tickets (
 			id VARCHAR(64) PRIMARY KEY,
 			live_id VARCHAR(64) NOT NULL,

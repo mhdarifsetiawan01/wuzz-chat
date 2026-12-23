@@ -442,8 +442,16 @@ func (s *Service) JoinLive(ctx context.Context, liveID, actorID, tenantID string
 		return nil, store.ErrLiveViewerLimit
 	}
 
-	onStage, _ := s.liveStore.IsUserOnStage(ctx, liveID, actorID)
-	canPublish := isHost || onStage
+	// Fail-closed: periksa status panggung penuh termasuk IsMutedByHost agar tamu yang di-mute
+	// tidak dapat memperoleh ulang token publish via JoinLive (MED-08).
+	canPublish := isHost
+	if !isHost {
+		participant, pErr := s.liveStore.GetStageParticipant(ctx, liveID, actorID)
+		if pErr != nil {
+			return nil, pErr
+		}
+		canPublish = participant != nil && participant.State == store.LiveStageOnStage && !participant.IsMutedByHost
+	}
 
 	tok, err := s.provider.IssueToken(ctx, TokenRequest{
 		RoomName:     sess.MediaRoomName,
@@ -465,6 +473,46 @@ func (s *Service) JoinLive(ctx context.Context, liveID, actorID, tenantID string
 	}, nil
 }
 
+// CanReceiveLiveEvents menentukan apakah userID berhak menerima event live ephemeral
+// (live_chat_message, live_gift_sent, live_stage_updated) — dipakai Hub filter sisi server (MED-09).
+func (s *Service) CanReceiveLiveEvents(ctx context.Context, liveID, userID string) bool {
+	if s == nil || s.liveStore == nil || liveID == "" || userID == "" {
+		return false
+	}
+	sess, err := s.liveStore.GetSession(ctx, liveID)
+	if err != nil || sess == nil {
+		return false
+	}
+	if userID == sess.HostUserID || userID == sess.CreatorID {
+		return true
+	}
+	banType, err := s.liveStore.GetBanType(ctx, liveID, userID)
+	if err != nil || banType == store.LiveBanKick {
+		return false
+	}
+	if sess.IsPaid {
+		hasTicket, err := s.liveStore.HasTicket(ctx, liveID, userID)
+		if err != nil || !hasTicket {
+			return false
+		}
+	}
+	return true
+}
+
+// EvictViewerFromLive mengeluarkan peserta dari ruang LiveKit aktif (mis. saat tiket dibatalkan/void).
+func (s *Service) EvictViewerFromLive(ctx context.Context, liveID, userID string) {
+	if s == nil || s.liveStore == nil || s.provider == nil || !s.provider.Configured() || liveID == "" || userID == "" {
+		return
+	}
+	sess, err := s.liveStore.GetSession(ctx, liveID)
+	if err != nil || sess == nil || sess.MediaRoomName == "" || sess.Status != store.LiveStatusLive {
+		return
+	}
+	if err := s.provider.RemoveParticipant(ctx, sess.MediaRoomName, userID); err != nil {
+		log.Printf("⚠️ [Live] gagal RemoveParticipant saat tiket void (%s/%s): %v", liveID, userID, err)
+	}
+}
+
 // PauseLive menjeda sesi (ended_at tetap NULL) dan menghapus media room agar 0% beban server.
 func (s *Service) PauseLive(ctx context.Context, liveID, actorID string) (*store.LiveSession, error) {
 	sess, err := s.liveStore.GetSession(ctx, liveID)
@@ -473,6 +521,24 @@ func (s *Service) PauseLive(ctx context.Context, liveID, actorID string) (*store
 	}
 	if actorID != sess.HostUserID && actorID != sess.CreatorID {
 		return nil, store.ErrLiveForbidden
+	}
+	// Tegakkan kuota slot paused agar host tidak bisa mengakumulasi sesi paused melampaui batas (MED-10).
+	if sess.Status == store.LiveStatusLive {
+		cfg, cfgErr := s.liveStore.GetSettings(ctx)
+		if cfgErr != nil {
+			return nil, cfgErr
+		}
+		pausedCount, pErr := s.liveStore.CountPausedByCreator(ctx, sess.CreatorID)
+		if pErr != nil {
+			return nil, pErr
+		}
+		extraSlots, eErr := s.liveStore.GetCreatorExtraPausedSlots(ctx, sess.CreatorID)
+		if eErr != nil {
+			return nil, eErr
+		}
+		if pausedCount >= cfg.FreePausedSlotLimit+extraSlots {
+			return nil, store.ErrLivePausedSlotLimit
+		}
 	}
 	return s.pauseInternal(ctx, sess, "host_paused")
 }

@@ -6,12 +6,13 @@ import Link from 'next/link'
 import { useAuth } from '@/lib/auth-context'
 import { apiRequest } from '@/lib/api'
 import { getOrCreateDeviceId } from '@/lib/crypto/keyStore'
+import { getSafeRedirect as sanitizeRedirect } from '@/lib/safeRedirect'
 
-// Hanya terima path internal (cegah open redirect), default ke /chat
+// Hanya terima path internal same-origin (cegah open redirect), default ke /chat
 function getSafeRedirect(): string {
   if (typeof window === 'undefined') return '/chat'
-  const target = new URLSearchParams(window.location.search).get('redirect') || ''
-  return target.startsWith('/') && !target.startsWith('//') ? target : '/chat'
+  const target = new URLSearchParams(window.location.search).get('redirect')
+  return sanitizeRedirect(target, '/chat')
 }
 
 export default function RegisterPage() {

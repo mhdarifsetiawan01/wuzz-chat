@@ -240,6 +240,13 @@ func (r *SQLAuthRepository) RevokeAllSessions(userID, exceptJTI string) error {
 	return r.sessionStore.RevokeAllOtherSessions(userID, exceptJTI)
 }
 
+func (r *SQLAuthRepository) RevokeDeviceSessions(deviceID, userID string) error {
+	if r.sessionStore == nil {
+		return nil
+	}
+	return r.sessionStore.RevokeDeviceSessions(deviceID, userID)
+}
+
 // --- Token Revocation ---
 
 func (r *SQLAuthRepository) RevokeToken(jti string, expiresAt time.Time) error {
@@ -247,6 +254,13 @@ func (r *SQLAuthRepository) RevokeToken(jti string, expiresAt time.Time) error {
 		return nil
 	}
 	return r.tokenStore.RevokeToken(jti, "", expiresAt)
+}
+
+func (r *SQLAuthRepository) RevokeAllUserTokens(userID string) error {
+	if r.tokenStore == nil {
+		return nil
+	}
+	return r.tokenStore.RevokeAllUserTokens(userID)
 }
 
 func (r *SQLAuthRepository) IsTokenRevoked(jti string) (bool, error) {

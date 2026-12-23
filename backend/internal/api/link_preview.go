@@ -103,20 +103,18 @@ func (h *LinkPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 1. Validasi skema URL
+	// 1. Validasi panjang & skema URL
+	if len(rawURL) > 2048 {
+		http.Error(w, "URL is too long", http.StatusBadRequest)
+		return
+	}
 	parsedURL, err := url.Parse(rawURL)
-	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") {
+	if err != nil || parsedURL.Hostname() == "" || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") {
 		http.Error(w, "Invalid URL scheme (only http and https allowed)", http.StatusBadRequest)
 		return
 	}
 
-	// 2. Proteksi SSRF (Server-Side Request Forgery)
-	if err := isSafeHost(parsedURL.Hostname()); err != nil {
-		http.Error(w, "URL host is not permitted: "+err.Error(), http.StatusForbidden)
-		return
-	}
-
-	// 3. Cek Cache (Redis / In-Memory)
+	// 2. Cek Cache (Redis / In-Memory) SEBELUM DNS lookup agar cache hit tidak membebani resolver
 	cacheKey := "wuzz:preview:" + hashMD5(rawURL)
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
@@ -133,7 +131,7 @@ func (h *LinkPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 4. Rate limit per user hanya untuk request yang benar-benar men-scrape (cache MISS)
+	// 3. Rate limit per user SEBELUM DNS lookup pada cache MISS (cegah probing DNS internal tanpa batas)
 	limitKey := ratelimit.GetClientIP(r)
 	if claims, ok := auth.GetUserFromContext(r.Context()); ok && claims != nil && claims.UserID != "" {
 		limitKey = claims.UserID
@@ -144,10 +142,16 @@ func (h *LinkPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 4. Proteksi SSRF (tanpa membocorkan detail error DNS internal ke klien)
+	if err := isSafeHost(parsedURL.Hostname()); err != nil {
+		http.Error(w, "URL host is not permitted", http.StatusForbidden)
+		return
+	}
+
 	// 5. Scrape metadata dari URL
-	preview, err := h.fetchAndExtract(rawURL)
+	preview, err := h.fetchAndExtract(ctx, rawURL)
 	if err != nil {
-		http.Error(w, "Failed to scrape link preview: "+err.Error(), http.StatusBadGateway)
+		http.Error(w, "Failed to scrape link preview", http.StatusBadGateway)
 		return
 	}
 
@@ -163,7 +167,7 @@ func (h *LinkPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // fetchAndExtract mengambil metadata OpenGraph / oEmbed dari URL.
-func (h *LinkPreviewHandler) fetchAndExtract(targetURL string) (*LinkPreview, error) {
+func (h *LinkPreviewHandler) fetchAndExtract(ctx context.Context, targetURL string) (*LinkPreview, error) {
 	parsed, err := url.Parse(targetURL)
 	if err != nil {
 		return nil, err
@@ -171,14 +175,14 @@ func (h *LinkPreviewHandler) fetchAndExtract(targetURL string) (*LinkPreview, er
 
 	hostLower := strings.ToLower(parsed.Hostname())
 
-	// Dukungan YouTube oEmbed resmi (100% cepat & reliable tanpa terblokir bot-check)
-	if strings.Contains(hostLower, "youtube.com") || strings.Contains(hostLower, "youtu.be") {
-		if ytPreview, ytErr := h.fetchYouTubeOEmbed(targetURL); ytErr == nil && ytPreview != nil {
+	// Dukungan YouTube oEmbed resmi (pencocokan hostname eksak, bukan strings.Contains)
+	if hostLower == "youtube.com" || strings.HasSuffix(hostLower, ".youtube.com") || hostLower == "youtu.be" {
+		if ytPreview, ytErr := h.fetchYouTubeOEmbed(ctx, targetURL); ytErr == nil && ytPreview != nil {
 			return ytPreview, nil
 		}
 	}
 
-	req, err := http.NewRequest("GET", targetURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -329,9 +333,9 @@ type youTubeOEmbedResponse struct {
 	ProviderName string `json:"provider_name"`
 }
 
-func (h *LinkPreviewHandler) fetchYouTubeOEmbed(targetURL string) (*LinkPreview, error) {
+func (h *LinkPreviewHandler) fetchYouTubeOEmbed(ctx context.Context, targetURL string) (*LinkPreview, error) {
 	oembedURL := fmt.Sprintf("https://www.youtube.com/oembed?url=%s&format=json", url.QueryEscape(targetURL))
-	req, err := http.NewRequest("GET", oembedURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, oembedURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -348,7 +352,7 @@ func (h *LinkPreviewHandler) fetchYouTubeOEmbed(targetURL string) (*LinkPreview,
 	}
 
 	var yt youTubeOEmbedResponse
-	if err := json.NewDecoder(resp.Body).Decode(&yt); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&yt); err != nil {
 		return nil, err
 	}
 
@@ -368,10 +372,10 @@ func (h *LinkPreviewHandler) fetchYouTubeOEmbed(targetURL string) (*LinkPreview,
 
 	return &LinkPreview{
 		URL:         targetURL,
-		Title:       yt.Title,
-		Description: desc,
-		Image:       yt.ThumbnailURL,
-		SiteName:    siteName,
+		Title:       truncateRunes(yt.Title, 200),
+		Description: truncateRunes(desc, 300),
+		Image:       safeAssetURL(yt.ThumbnailURL),
+		SiteName:    truncateRunes(siteName, 100),
 		Favicon:     "https://www.youtube.com/favicon.ico",
 	}, nil
 }

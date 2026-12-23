@@ -88,8 +88,8 @@ func TestTransferHandler_Lifecycle(t *testing.T) {
 
 	auth.RequireJWT()(http.HandlerFunc(handler.ConsumeSession)).ServeHTTP(wAttacker, reqAttacker)
 
-	if wAttacker.Code != http.StatusForbidden {
-		t.Fatalf("Ekspektasi 403 Forbidden untuk user lain, dapat: %d, body: %s", wAttacker.Code, wAttacker.Body.String())
+	if wAttacker.Code != http.StatusNotFound {
+		t.Fatalf("Ekspektasi uniform 404 NotFound untuk user lain (anti-oracle), dapat: %d, body: %s", wAttacker.Code, wAttacker.Body.String())
 	}
 
 	// 3. Test User A consume di device baru -> 200 OK & active_device_id switched

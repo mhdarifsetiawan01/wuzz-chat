@@ -14,6 +14,7 @@ import (
 	"github.com/bms-del112/wuzz-chat/internal/auth"
 	"github.com/bms-del112/wuzz-chat/internal/authz"
 	authzinfra "github.com/bms-del112/wuzz-chat/internal/authz/infra"
+	"github.com/bms-del112/wuzz-chat/internal/shared/ratelimit"
 	tenantshared "github.com/bms-del112/wuzz-chat/internal/shared/tenant"
 	"github.com/bms-del112/wuzz-chat/internal/store"
 )
@@ -205,26 +206,7 @@ func (h *AuthHandler) newAuthResponse(r *http.Request, token string, user *store
 }
 
 func getClientIP(r *http.Request) string {
-	if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
-		return cfIP
-	}
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		if len(parts) > 0 {
-			ip := strings.TrimSpace(parts[0])
-			if ip != "" {
-				return ip
-			}
-		}
-	}
-	if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
-		return xri
-	}
-	host := r.RemoteAddr
-	if idx := strings.LastIndex(host, ":"); idx != -1 {
-		return host[:idx]
-	}
-	return host
+	return ratelimit.GetClientIP(r)
 }
 
 // parseDeviceName membaca User-Agent string dan mengembalikan nama ramah untuk perangkat.

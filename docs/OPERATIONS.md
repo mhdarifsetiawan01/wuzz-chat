@@ -42,6 +42,8 @@ File env ada di `~/wuzz-chat/backend/.env` di VPS (bukan di root home). Terapkan
 | `MEDIA_RETENTION_DAYS` | 1 | Hanya `PurgeWorker` yang menghapus berkas; ACK unduhan tidak menghapus |
 | `JWT_SECRET` | **Wajib disetel, minimal 32 byte** (non-placeholder) | Sejak Security Hardening Wave 1 (`CRIT-01`, 23 Des 2026), backend bersifat *fail-closed* saat startup dan menolak boot jika kosong, `< 32` byte, atau memakai placeholder lama. |
 | `REQUIRE_PASSWORD_FOR_GOOGLE_LINK` | `false` (default, Opsi 4A) | Sakelar naik ke **Opsi 4B** (`HIGH-04`): bila `true`, `POST /api/auth/me/google` mewajibkan password saat ini untuk akun ber-password. Nyalakan hanya setelah APK mobile baru mengirim field `password`. |
+| `TRUSTED_PROXY_CIDRS` | `127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8` (default) | Daftar CIDR reverse proxy tepercaya (selaras bridge Docker + Nginx VPS) yang diizinkan memasok IP klien pada rate limiter (`HIGH-08`). |
+| `TRUSTED_PROXY_HEADER` | `X-Real-IP` (default) | Header IP klien yang dibaca dari proxy tepercaya (selaras `proxy_set_header X-Real-IP $remote_addr` di Nginx VPS). Header lain seperti `CF-Connecting-IP`/`True-Client-IP` diabaikan agar tidak bisa di-spoof. |
 | `MODERATION_NOTIFY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | bot moderasi ke chat pribadi pemilik | Pesan hanya metadata + tautan. Pindah ke grup = ganti chat id + `docker compose up -d` |
 | `REPORT_EVIDENCE_RETENTION_DAYS` | 90 | Worker tiap 6 jam; bukti yang ditahan tidak dihapus |
 | `DATABASE_URL`, `REDIS_URL` | Postgres Supabase (Seoul, pooler), Upstash Redis | Setiap putaran ke DB ±171 ms; lantai API = 2 putaran |

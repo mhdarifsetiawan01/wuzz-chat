@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -88,7 +89,7 @@ func TestLinkPreviewHandler_ScrapeMock(t *testing.T) {
 	handler.SetClient(mockServer.Client())
 
 	// Uji fetch dan ekstrak langsung
-	preview, err := handler.fetchAndExtract(mockServer.URL)
+	preview, err := handler.fetchAndExtract(context.Background(), mockServer.URL)
 	if err != nil {
 		t.Fatalf("fetchAndExtract failed: %v", err)
 	}

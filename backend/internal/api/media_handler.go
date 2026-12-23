@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bms-del112/wuzz-chat/internal/auth"
@@ -93,6 +94,30 @@ type MediaHandler struct {
 	quotaStore UploadQuotaReader
 	// rolePolicy (opsional): resolusi effective system role untuk pengecualian kuota wuzz_admin.
 	rolePolicy *authz.RolePolicy
+	// quotaLocks menyerialisasi cek+reservasi kuota harian per user agar request konkuren tidak race TOCTOU (MED-15).
+	quotaMu    sync.Mutex
+	quotaLocks map[string]*sync.Mutex
+}
+
+func (h *MediaHandler) lockUserQuota(userID string) func() {
+	if userID == "" {
+		return func() {}
+	}
+	h.quotaMu.Lock()
+	if h.quotaLocks == nil {
+		h.quotaLocks = make(map[string]*sync.Mutex)
+	}
+	if len(h.quotaLocks) > 5000 {
+		h.quotaLocks = make(map[string]*sync.Mutex)
+	}
+	mu, ok := h.quotaLocks[userID]
+	if !ok {
+		mu = &sync.Mutex{}
+		h.quotaLocks[userID] = mu
+	}
+	h.quotaMu.Unlock()
+	mu.Lock()
+	return mu.Unlock
 }
 
 // UploadSettingsProvider membaca kebijakan upload dinamis terkini (biasanya dari RAM cache).
@@ -394,7 +419,12 @@ func (h *MediaHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 4a. Kuota upload harian dinamis per user (24 jam terakhir)
+	// 4a. Kuota upload harian dinamis per user (24 jam terakhir) — diserialisasi per user (anti-TOCTOU)
+	var unlockQuota func()
+	if claims, ok := auth.GetUserFromContext(r.Context()); ok && claims != nil && claims.UserID != "" {
+		unlockQuota = h.lockUserQuota(claims.UserID)
+		defer unlockQuota()
+	}
 	if !h.checkDailyUploadQuota(w, r, settings, header.Size) {
 		return
 	}
@@ -544,8 +574,16 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// 4a. Kuota upload harian dinamis per user (24 jam terakhir)
-	if !h.checkDailyUploadQuota(w, r, settings, req.FileSize) {
+	// 4a. Kuota upload harian dinamis per user (24 jam terakhir) — hitung juga ukuran thumbnail video (MED-15)
+	quotaBytes := req.FileSize
+	if isVideo && req.ThumbSize > 0 {
+		quotaBytes += req.ThumbSize
+	}
+	if claims, ok := auth.GetUserFromContext(r.Context()); ok && claims != nil && claims.UserID != "" {
+		unlockQuota := h.lockUserQuota(claims.UserID)
+		defer unlockQuota()
+	}
+	if !h.checkDailyUploadQuota(w, r, settings, quotaBytes) {
 		return
 	}
 
@@ -633,7 +671,7 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 		if t, ok := tenantshared.FromContext(r.Context()); ok {
 			tenantID = t.TenantID()
 		}
-		h.recordTicket(r.Context(), res.PublicURL, tenantID, ticketUser, r.URL.Query().Get("purpose"), req.FileSize)
+		h.recordTicket(r.Context(), res.PublicURL, tenantID, ticketUser, r.URL.Query().Get("purpose"), quotaBytes)
 	}
 
 	log.Printf("🎟️ [DirectUpload] Tiket signed upload diterbitkan untuk user=%s | ext=%s (%d bytes, %s) | key=%s | provider=%s",

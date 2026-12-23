@@ -177,8 +177,8 @@ func TestMultiDevice_ConsumeTransfer_NegativeCases(t *testing.T) {
 	wBob := httptest.NewRecorder()
 	auth.RequireJWT()(http.HandlerFunc(transferHandler.ConsumeSession)).ServeHTTP(wBob, reqBob)
 
-	if wBob.Code != http.StatusForbidden {
-		t.Fatalf("Expected 403 Forbidden for wrong user consume, got %d: %s", wBob.Code, wBob.Body.String())
+	if wBob.Code != http.StatusNotFound {
+		t.Fatalf("Expected uniform 404 NotFound for wrong user consume (anti-oracle), got %d: %s", wBob.Code, wBob.Body.String())
 	}
 
 	// 3. Consume pertama oleh Alice -> 200 OK

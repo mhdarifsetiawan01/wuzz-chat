@@ -51,6 +51,7 @@ Seluruh kapabilitas, format payload REST API, katalog event WebSocket, standar e
 - REST API: Sertakan header `Authorization: Bearer <jwt_token>`.
 - WebSocket: Sertakan query parameter `?token=<jwt_token>` pada URL koneksi (`/ws?token=...`).
 - **Hardening Wave 1 (23 Des 2026):** header `Authorization` dan query `?token=` yang hadir bersamaan namun berbeda ditolak `401`; `/ws` memverifikasi status revokasi JWT secara *fail-closed* (`401`/`503`), menolak `device_id` tak cocok (`403 DEVICE_MISMATCH`) atau milik user lain (`403 DEVICE_OWNERSHIP_CONFLICT`); `DELETE /api/auth/sessions/{id}` mengembalikan `404` bila sesi bukan milik pemanggil; `POST /api/notifications/subscribe` menolak URL Web Push di luar allowlist `https://` (`400`); dan `ResetPublicKey`/`DeleteAccount` mewajibkan `password` (menolak `google_id_token`, `401`) bagi akun yang memiliki password.
+- **Hardening Wave 2 (23 Des 2026):** IP klien rate limiter hanya membaca `TRUSTED_PROXY_HEADER` (`X-Real-IP`) dari `TRUSTED_PROXY_CIDRS`; rate limit aktif pada `/api/v1/auth/provision-token`, `/api/v1/auth/exchange`, `/api/users/search`, `/api/users/profile`, dan `/api/auth/refresh`; `ChangePassword` merevokasi seluruh token user + kick WS; `Login` dengan `ConfirmOverride` merevokasi sesi perangkat ter-evict; `device_id` kosong otomatis di-generate `dev_<uuid>`; `RefreshToken` bersifat atomik single-claim; WebSocket menegakkan rate limit per koneksi (`onJoin` 10/5s, `onReceipt` 25/5s, `onReaction` 15/5s, global `ReadPump` 120/5s) dan memfilter event live (`live_chat_message`/`live_gift_sent`/`live_stage_updated`) sisi server tanpa mengubah `Room: groupID`.
 
 ### 1.3 Multi-Session & Kuota Perangkat (Level 2 Multi-Device)
 - Backend mengizinkan hingga **2 perangkat aktif bersamaan** per akun secara default (`DefaultMaxActiveDevicesPerUser = 2`, misal HP + Laptop).
@@ -1194,7 +1195,8 @@ Dijalankan oleh perangkat baru (setelah scan QR code) untuk mengambil bundle ter
   2. Backend **TIDAK mencabut** sesi perangkat lama di database, sehingga token JWT kedua perangkat tetap valid.
   3. Perangkat kedua mendaftarkan kunci publik yang identik ke server tanpa memicu 409 Conflict (key-matching).
   4. Jika pengguna ingin mengeluarkan perangkat secara eksplisit, dapat menggunakan fitur Remote Logout di tab Perangkat (`DELETE /api/auth/devices/:id`).
-- **Error Codes**: `404 Not Found`, `410 Gone` (`SESSION_EXPIRED` atau `SESSION_ALREADY_USED`), `403 Forbidden`.
+- **Error Codes**: `404 Not Found` (respons seragam untuk `ErrTransferNotFound` maupun `ErrTransferUnauthorized`, anti state oracle — Wave 2), `410 Gone` (`SESSION_EXPIRED` atau `SESSION_ALREADY_USED`).
+- **Hardening Wave 2 (23 Des 2026):** `session_token` divalidasi dengan `^[A-Za-z0-9._-]+$` (bila tidak disertakan saat `create`, server membuat token CSPRNG 32-byte); `device_id` dibatasi `<= 128` karakter dan diikat ke `claims.DeviceID`.
 
 ---
 

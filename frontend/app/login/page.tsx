@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { useAuth } from '@/lib/auth-context'
 import { apiRequest } from '@/lib/api'
 import { getOrCreateDeviceId } from '@/lib/crypto/keyStore'
+import { getSafeRedirect } from '@/lib/safeRedirect'
 import { DeviceLimitModal, ActiveDeviceItem } from './DeviceLimitModal'
 
 function LoginContent() {
@@ -14,7 +15,7 @@ function LoginContent() {
   const isExpired = searchParams.get('expired') === '1'
   const isLogout = searchParams.get('logout') === '1'
   const redirectRoom = searchParams.get('room') || ''
-  const redirectUrl = searchParams.get('redirect') || ''
+  const redirectUrl = getSafeRedirect(searchParams.get('redirect'), '')
 
   const { user, isLoading: isAuthLoading, login, localLogout } = useAuth()
   const [username, setUsername] = useState('')

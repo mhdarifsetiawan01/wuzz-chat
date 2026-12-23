@@ -110,7 +110,7 @@ func TestE2E_Tahap4_SSRFAndDNSRebindingProtection(t *testing.T) {
 		testHandler.SetClient(mockTarget.Client())
 
 		// Manual fetch & cache simulation
-		preview, err := testHandler.fetchAndExtract(mockTarget.URL)
+		preview, err := testHandler.fetchAndExtract(context.Background(), mockTarget.URL)
 		if err != nil {
 			t.Fatalf("fetchAndExtract failed: %v", err)
 		}

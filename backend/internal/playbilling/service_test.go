@@ -3,6 +3,7 @@ package playbilling
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -295,11 +296,11 @@ func TestService_SweepDoesNotAdvanceCursorWhenTruncated(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Simulasikan lebih dari maxVoidedPages halaman (selalu mengembalikan nextPageToken non-kosong).
+	// Simulasikan lebih dari maxVoidedPages halaman (token unik tiap halaman agar tidak terhenti deteksi duplikat).
 	pagesFetched := 0
 	api.listVoidedFn = func(_, _ time.Time, _ string) ([]VoidedPurchase, string, error) {
 		pagesFetched++
-		return nil, "next-page-token", nil
+		return nil, fmt.Sprintf("next-page-token-%d", pagesFetched), nil
 	}
 
 	r, err := svc.Sweep(ctx)

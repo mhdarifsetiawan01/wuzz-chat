@@ -3,9 +3,11 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 
+	"github.com/bms-del112/wuzz-chat/internal/shared/ratelimit"
 	"github.com/bms-del112/wuzz-chat/internal/tenant"
 )
 
@@ -66,8 +68,9 @@ func (h *ProvisioningHandler) ProvisionToken(w http.ResponseWriter, r *http.Requ
 
 	tokenStr, expiresIn, user, err := h.tenantSvc.ProvisionUserAndToken(r.Context(), req.ExternalUserID, req.DisplayName, req.AvatarURL)
 	if err != nil {
+		log.Printf("[Provisioning] ❌ ProvisionUserAndToken gagal: %v", err)
 		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Gagal memproses provisioning pengguna"})
 		return
 	}
 
@@ -135,11 +138,7 @@ func (h *ProvisioningHandler) ExchangeToken(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	ip := r.RemoteAddr
-	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-		parts := strings.Split(forwarded, ",")
-		ip = strings.TrimSpace(parts[0])
-	}
+	ip := ratelimit.GetClientIP(r)
 
 	jwtToken, user, _, err := h.tenantSvc.ExchangeToken(r.Context(), req.ExchangeToken, req.DeviceID, req.Platform, r.UserAgent(), ip)
 	if err != nil {
@@ -150,8 +149,9 @@ func (h *ProvisioningHandler) ExchangeToken(w http.ResponseWriter, r *http.Reque
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 			return
 		}
+		log.Printf("[Provisioning] ❌ ExchangeToken gagal: %v", err)
 		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Gagal menukar token autentikasi"})
 		return
 	}
 

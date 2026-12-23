@@ -137,6 +137,7 @@ func New(cfg *config.Config) (*Application, error) {
 				log.Printf("⚠️ [Test] JWT_SECRET tidak memenuhi syarat produksi: %v", err)
 			}
 		}
+		ratelimit.ConfigureTrustedProxies(cfg.TrustedProxyCIDRs, cfg.TrustedProxyHeader)
 	}
 
 	app := &Application{
@@ -482,6 +483,15 @@ func New(cfg *config.Config) (*Application, error) {
 								app.Hub.BroadcastGroupSystemEvent(groupID, "group_member_removed", "Anggota dikeluarkan otomatis karena pembayaran Star dibatalkan.")
 							}
 						})
+						svc.SetOnLiveTicketVoided(func(liveID, userID string) {
+							if liveSvc != nil {
+								go func() {
+									ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+									defer cancel()
+									liveSvc.EvictViewerFromLive(ctx, liveID, userID)
+								}()
+							}
+						})
 						app.StarsHandler.SetPlayBilling(svc)
 						app.PlayBillingWorker = worker.NewPlayBillingWorker(svc, time.Hour)
 						playOn = true
@@ -760,6 +770,7 @@ func New(cfg *config.Config) (*Application, error) {
 			}
 			return res.GroupID, res.SenderName, res.Content, nil
 		})
+		hub.SetLiveEventAccessFilter(liveSvc.CanReceiveLiveEvents)
 	}
 
 	if suspension != nil {

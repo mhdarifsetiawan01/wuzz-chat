@@ -385,7 +385,15 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
   const rawUrl = (event.notification.data && (event.notification.data.deep_link || event.notification.data.url)) || '/chat';
-  const urlToOpen = new URL(rawUrl, self.location.origin).href;
+  let urlToOpen = new URL('/chat', self.location.origin).href;
+  try {
+    const parsed = new URL(rawUrl, self.location.origin);
+    if (parsed.origin === self.location.origin) {
+      urlToOpen = parsed.href;
+    }
+  } catch {
+    urlToOpen = new URL('/chat', self.location.origin).href;
+  }
 
   event.waitUntil(
     (async () => {

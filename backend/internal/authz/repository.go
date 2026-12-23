@@ -78,10 +78,16 @@ type AuthRepository interface {
 	// RevokeAllSessions mencabut semua sesi user kecuali exceptJTI (digunakan saat ganti password).
 	RevokeAllSessions(userID, exceptJTI string) error
 
+	// RevokeDeviceSessions mencabut semua sesi aktif yang terikat pada deviceID tertentu milik user.
+	RevokeDeviceSessions(deviceID, userID string) error
+
 	// --- Token Revocation ---
 
 	// RevokeToken menambahkan JTI ke blacklist token.
 	RevokeToken(jti string, expiresAt time.Time) error
+
+	// RevokeAllUserTokens mencabut seluruh token yang diterbitkan sebelum saat ini untuk userID.
+	RevokeAllUserTokens(userID string) error
 
 	// IsTokenRevoked memeriksa apakah JTI ada di blacklist.
 	IsTokenRevoked(jti string) (bool, error)

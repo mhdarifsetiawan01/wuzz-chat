@@ -1,3 +1,3 @@
-# Task Checklist
+# Task Checklist — Standby
 
-Status: **Standby** — Tidak ada rencana aktif. Rencana terakhir diarsipkan di `docs/plans/archived/23-12-2026-security-wave1/`.
+Tidak ada daftar tugas aktif. Arsip terakhir: [`docs/plans/archived/23-12-2026-security-wave2/TASK_CHECKLIST.md`](../archived/23-12-2026-security-wave2/TASK_CHECKLIST.md).

@@ -152,7 +152,7 @@ func TestClient_ConsumeAndListVoided(t *testing.T) {
 				http.Error(w, "type", http.StatusBadRequest)
 				return
 			}
-			if q.Get("pageSelection.token") == "hal2" {
+			if q.Get("token") == "hal2" {
 				_, _ = w.Write([]byte(`{"voidedPurchases":[{"purchaseToken":"v2","orderId":"GPA.2","voidedTimeMillis":"1763100000000","voidedReason":7}]}`))
 				return
 			}

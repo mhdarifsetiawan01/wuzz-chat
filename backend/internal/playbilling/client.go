@@ -179,10 +179,9 @@ func (c *Client) Consume(ctx context.Context, productID, token string) error {
 func (c *Client) ListVoided(ctx context.Context, start, end time.Time, pageToken string) ([]VoidedPurchase, string, error) {
 	q := url.Values{}
 	q.Set("type", "0")
-	// Dokumen Google tidak konsisten: tabel parameter memakai "pageSelection.token", contoh URL memakai "token".
-	// Dipakai nama dari tabel skema; pastikan saat uji nyata (STARS_PLAY_BILLING.md bagian 2).
+	// Google Play Developer API v3 purchases.voidedpurchases.list memakai query param "token".
 	if pageToken != "" {
-		q.Set("pageSelection.token", pageToken)
+		q.Set("token", pageToken)
 	} else {
 		q.Set("startTime", strconv.FormatInt(start.UnixMilli(), 10))
 		q.Set("endTime", strconv.FormatInt(end.UnixMilli(), 10))

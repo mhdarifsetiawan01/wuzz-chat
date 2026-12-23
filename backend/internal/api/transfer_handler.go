@@ -1,10 +1,13 @@
 package api
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -57,6 +60,16 @@ type ConsumeTransferRequest struct {
 	DeviceID     string `json:"device_id"`
 }
 
+var validTransferTokenRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+func generateServerTransferToken() (string, error) {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
+}
+
 // CreateSession membuat sesi transfer key baru (dijalankan oleh device lama/aktif).
 func (h *TransferHandler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -79,8 +92,15 @@ func (h *TransferHandler) CreateSession(w http.ResponseWriter, r *http.Request) 
 	req.SessionToken = strings.TrimSpace(req.SessionToken)
 	req.EncryptedBundle = strings.TrimSpace(req.EncryptedBundle)
 
-	if len(req.SessionToken) < 16 || len(req.SessionToken) > 128 {
-		http.Error(w, `{"error":"session_token tidak valid (panjang minimal 16 dan maksimal 128 karakter)"}`, http.StatusBadRequest)
+	if req.SessionToken == "" {
+		tok, gErr := generateServerTransferToken()
+		if gErr != nil {
+			http.Error(w, `{"error":"Gagal membuat token transfer"}`, http.StatusInternalServerError)
+			return
+		}
+		req.SessionToken = tok
+	} else if len(req.SessionToken) < 16 || len(req.SessionToken) > 128 || !validTransferTokenRe.MatchString(req.SessionToken) {
+		http.Error(w, `{"error":"session_token tidak valid (panjang 16-128 karakter alfanumerik)"}`, http.StatusBadRequest)
 		return
 	}
 
@@ -104,8 +124,9 @@ func (h *TransferHandler) CreateSession(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
-		"status":     "success",
-		"expires_in": 300,
+		"status":        "success",
+		"session_token": req.SessionToken,
+		"expires_in":    300,
 	})
 }
 
@@ -135,12 +156,29 @@ func (h *TransferHandler) ConsumeSession(w http.ResponseWriter, r *http.Request)
 		http.Error(w, `{"error":"session_token wajib diisi"}`, http.StatusBadRequest)
 		return
 	}
+	if len(req.DeviceID) > 128 {
+		http.Error(w, `{"error":"device_id melebihi batas panjang"}`, http.StatusBadRequest)
+		return
+	}
+	if claims.DeviceID != "" {
+		if req.DeviceID != "" && req.DeviceID != claims.DeviceID {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"error": "Identitas perangkat tidak cocok dengan sesi autentikasi Anda.",
+				"code":  "DEVICE_MISMATCH",
+			})
+			return
+		}
+		req.DeviceID = claims.DeviceID
+	}
 
 	bundle, err := h.transferStore.ConsumeTransferSession(req.SessionToken, claims.UserID, req.DeviceID)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
-		case errors.Is(err, store.ErrTransferNotFound):
+		case errors.Is(err, store.ErrTransferNotFound), errors.Is(err, store.ErrTransferUnauthorized):
+			// Respons seragam 404 menutup oracle keberadaan token lintas akun (MED-18).
 			w.WriteHeader(http.StatusNotFound)
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Sesi transfer tidak ditemukan atau token salah."})
 		case errors.Is(err, store.ErrTransferAlreadyUsed):
@@ -155,9 +193,6 @@ func (h *TransferHandler) ConsumeSession(w http.ResponseWriter, r *http.Request)
 				"error": "Sesi transfer telah kedaluwarsa. Silakan buat QR code baru di perangkat lama.",
 				"code":  "SESSION_EXPIRED",
 			})
-		case errors.Is(err, store.ErrTransferUnauthorized):
-			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Sesi transfer ini bukan milik akun Anda."})
 		default:
 			w.WriteHeader(http.StatusInternalServerError)
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Terjadi kesalahan sistem saat memproses transfer."})

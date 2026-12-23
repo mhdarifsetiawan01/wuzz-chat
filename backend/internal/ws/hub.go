@@ -127,6 +127,8 @@ type Hub struct {
 
 	// liveChatValidator memvalidasi pesan live_chat_message ephemeral (membership, mute/kick, tiket, rate-limit).
 	liveChatValidator LiveChatValidator
+	// liveEventAccessFilter menyaring penerima event live sensitif (chat/gift/stage) agar non-tiket/kick tidak bocor (MED-09).
+	liveEventAccessFilter func(ctx context.Context, liveID, userID string) bool
 }
 
 // SetLiveChatValidator memasang validator untuk pesan live chat ephemeral (TypeLiveChatMessage).
@@ -140,6 +142,19 @@ func (h *Hub) getLiveChatValidator() LiveChatValidator {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return h.liveChatValidator
+}
+
+// SetLiveEventAccessFilter memasang filter penerima sisi server untuk event live chat/gift/stage.
+func (h *Hub) SetLiveEventAccessFilter(fn func(ctx context.Context, liveID, userID string) bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.liveEventAccessFilter = fn
+}
+
+func (h *Hub) getLiveEventAccessFilter() func(ctx context.Context, liveID, userID string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.liveEventAccessFilter
 }
 
 // SetSuspensionGate memasang pemeriksa penangguhan: true berarti akun ditangguhkan moderator dan koneksinya diputus.
@@ -964,6 +979,10 @@ func (h *Hub) findClientLocked(identifier string) (*Client, bool) {
 // broadcastLocal mengirimkan pesan hanya ke klien yang terhubung secara fisik di instance Hub ini.
 // senderKey dapat berupa SessionKey pengirim (spesifik perangkat) atau ID pengirim.
 func (h *Hub) broadcastLocal(roomID string, msg Message, senderKey string) {
+	h.broadcastLocalFiltered(roomID, msg, senderKey, nil)
+}
+
+func (h *Hub) broadcastLocalFiltered(roomID string, msg Message, senderKey string, allow func(userID string) bool) {
 	msgTenant := msg.TenantID
 	if msgTenant == "" {
 		msgTenant = "default"
@@ -1023,12 +1042,24 @@ func (h *Hub) broadcastLocal(roomID string, msg Message, senderKey string) {
 	}
 	h.mu.RUnlock()
 
-	// Kirim pesan ke semua penerima lokal
+	// Kirim pesan ke semua penerima lokal (terfilter bila allow disediakan)
 	for target := range targetMap {
+		if allow != nil && !allow(target.ID) {
+			continue
+		}
 		if !target.SafeSend(msg) {
 			log.Printf("[Hub %s] buffer penuh atau koneksi tertutup untuk client %s di room %s, pesan di-drop", h.nodeID[:8], target.ID, roomID)
 		}
 	}
+}
+
+// BroadcastRoomFiltered mengirimkan event ephemeral ke anggota room lokal yang lolos filter penerima
+// (tetap memakai Room=groupID agar 100% kompatibel dengan APK lama).
+func (h *Hub) BroadcastRoomFiltered(roomID string, msg Message, senderID string, allow func(userID string) bool) {
+	if msg.TenantID == "" {
+		msg.TenantID = "default"
+	}
+	h.broadcastLocalFiltered(roomID, msg, senderID, allow)
 }
 
 // BroadcastRoom mengirimkan pesan ke seluruh anggota room lokal dan mem-publish ke Redis cluster broker.
