@@ -1,6 +1,6 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
-## Security Hardening Wave 3 (P2) — `MED-25`, `LOW-10`, `LOW-12` (23 Des 2026, di `dev`, *tes saja*, siap rilis APK berikutnya)
+## Security Hardening Wave 3 (P2) — `MED-25`, `LOW-10`, `LOW-12` (23 Des 2026, di `main` `7833b8a`, *tes saja*, siap rilis APK berikutnya)
 
 - **`src/utils/linkUtils.ts` + 7 layar/komponen (`UpdateBanner`, `ForceUpdateModal`, `AgeConsentCheckbox`, `AccountSuspendedScreen`, `UserProfileScreen`, `GoogleOnboardingScreen`, `SettingsScreen`)**: menambah `isOfficialUpdateUrl`, `safeOpenOfficialUpdateUrl`, dan `safeOpenMailto`, serta memigrasikan seluruh `Linking.openURL` mentah (`security-scan.sh` kini `[PASS]`).
 - **`src/utils/deepLink.ts` *(baru)* + `App.tsx`**: parser deep-link ketat memvalidasi scheme `wuzzchat:`/`https://chat.wuzzhub.id`, username regex, roomId regex, dan short code.

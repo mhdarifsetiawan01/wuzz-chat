@@ -4,20 +4,20 @@ Dokumen ini mencatat seluruh riwayat pengerjaan, status kapabilitas, dan rencana
 
 ---
 
-### Security Hardening Wave 3 (P2) — `MED-20`, `MED-21` parsial, `LOW-13` parsial, `INFO-05`, `INFO-06` (23 Des 2026, di `dev`, *tes saja*, belum dideploy)
+### Security Hardening Wave 3 (P2) — `MED-20`, `MED-21` parsial, `LOW-13` parsial, `INFO-05`, `INFO-06` (23 Des 2026, di `main` `7833b8a`)
 
 - `next.config.ts`: menambahkan `Strict-Transport-Security` dan `Content-Security-Policy` kompatibel Next.js/Google OAuth/R2/WS serta menghapus header usang `X-XSS-Protection`.
 - `lib/crypto/keyStore.ts` & `lib/auth-context.tsx`: ekspor & panggil `clearIdentityCacheStorage()` saat `logout()` untuk membersihkan `/__e2ee_identity`; ganti fallback `Math.random()` pada `getOrCreateDeviceId()` dengan `crypto.getRandomValues`.
 - `lib/crypto/keyTransfer.ts`: verifikasi kecocokan pasangan kunci publik/privat P-256 (`kty`, `crv`, `d`, `x`, `y`) pasca dekripsi QR transfer.
 - **Bukti (*tes saja*, belum dideploy Vercel):** `npx tsc --noEmit && npm run build` (**22/22 rute Next.js**), `security-scan.sh` **`PASS=10 WARN=1 FAIL=0`**.
 
-### Security Hardening Wave 2 (P1) — `MED-19` & `MED-23` (23 Des 2026, di `dev`, *tes saja*, belum dideploy)
+### Security Hardening Wave 2 (P1) — `MED-19` & `MED-23` (23 Des 2026, di `main` `1ac77e1`)
 
 - `lib/safeRedirect.ts` (baru), `app/login/page.tsx`, `app/register/page.tsx`: validasi parameter redirect pasca-login/register dengan `getSafeRedirect` (hanya path relatif aman, mencegah open redirect `//` atau skema eksternal).
 - `public/sw.js`: validasi exact origin pada event `notificationclick` sebelum `clients.openWindow`/`focus`.
 - **Bukti (*tes saja*, belum dideploy Vercel):** `npx tsc --noEmit && npm run build` (**22/22 rute Next.js**), `node --check public/sw.js`, dan `security-scan.sh` (**`PASS=8 WARN=3 FAIL=0`**) PASS.
 
-### Security Hardening Wave 1 (P0) — `HIGH-10`, `HIGH-11` & `MED-22` (23 Des 2026, di `dev`, *tes saja*, belum dideploy)
+### Security Hardening Wave 1 (P0) — `HIGH-10`, `HIGH-11` & `MED-22` (23 Des 2026, di `main` `9e2674b`)
 
 - `app/chat/MessageBubble.tsx`: mengganti cek `startsWith` lemah dengan `new URL(raw, window.location.origin)` (exact origin + `http:`/`https:` + `/uploads/`) sebelum menyertakan header `Authorization: Bearer`, dan allowlist skema `http:`/`https:`/`blob:` pada fallback & `<a href>`.
 - `server.js`: menghapus pencetakan `req.url` (mencegah kebocoran JWT `?token=` ke stdout), menormalisasi `pathname` + menolak `..`/`%2e%2e` (`400`), dan menambahkan guard `!res.headersSent && !res.writableEnded` pada `proxy.on('error')`.
