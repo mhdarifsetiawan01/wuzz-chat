@@ -667,21 +667,8 @@ func requestLoggerMiddleware(next http.Handler) http.Handler {
 
 		duration := time.Since(start)
 
-		// Ambil client IP canonical
-		ip := r.Header.Get("CF-Connecting-IP")
-		if ip == "" {
-			if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-				if parts := strings.Split(xff, ","); len(parts) > 0 {
-					ip = strings.TrimSpace(parts[0])
-				}
-			}
-		}
-		if ip == "" {
-			ip = r.Header.Get("X-Real-IP")
-		}
-		if ip == "" {
-			ip = r.RemoteAddr
-		}
+		// Ambil client IP canonical melalui trusted-proxy guard bersama.
+		ip := ratelimit.GetClientIP(r)
 
 		ua := r.UserAgent()
 		if len(ua) > 60 {

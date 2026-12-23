@@ -8,6 +8,7 @@
 - **W2-D (`live/{service,stage_service}.go`, `store/{sql,stars_play}.go`, `ws/{hub,live_events,client}.go`, `playbilling/{client,service}.go`, `app/wire.go`):** `JoinLive` cek `!IsMutedByHost`, `ManageStage accept` re-verifikasi role/ban/tiket, `PauseLive` cek kuota slot paused, unique partial index `uq_live_sessions_group_live`, `BroadcastRoomFiltered` (tetap `Room: groupID`), rate limit frame WS, perbaikan `ListVoided` `token` + guard duplicate `nextPageToken`, dan callback `SetOnLiveTicketVoided` → `EvictViewerFromLive`.
 - **W2-E (`api/{media,transfer}_handler.go`):** per-user quota mutex + `ThumbSize`, transfer CSPRNG 32-byte server-side + regex validasi, uniform `404`, dan binding `claims.DeviceID` (`<= 128`).
 - **Bukti (*tes saja*, SQLite):** `go vet ./...`, `go build ./...`, 7 berkas uji regresi baru + suite `ratelimit`/`tenant`/`authz`/`ai`/`live`/`ws`/`playbilling`/`store`/`api`/`app` PASS 100%, `security-scan.sh` **`PASS=8 WARN=3 FAIL=0`** (`?key=` → `[PASS]`).
+- **Tindak lanjut kecil (`app/router.go`, `app/router_logger_test.go`):** `requestLoggerMiddleware` kini memakai `ratelimit.GetClientIP(r)` (anti-spoof log akses HTTP).
 
 ### Security Hardening Wave 1 (P0) — `CRIT-01` & `HIGH-01`..`HIGH-06` (23 Des 2026, di `dev`, *tes saja*, belum dideploy)
 
