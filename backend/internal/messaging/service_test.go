@@ -42,6 +42,20 @@ func (m *mockMessageRepo) GetMessageByID(msgID string) (*messaging.Message, erro
 	return msg, nil
 }
 
+func (m *mockMessageRepo) DeleteMessageAsModerator(msgID, replacementText string) (*messaging.Message, error) {
+	if m.deleteErr != nil {
+		return nil, m.deleteErr
+	}
+	msg, ok := m.messages[msgID]
+	if !ok {
+		return nil, errors.New("pesan tidak ditemukan")
+	}
+	msg.IsDeleted = true
+	msg.Content = replacementText
+	msg.MediaURL = ""
+	return msg, nil
+}
+
 func (m *mockMessageRepo) DeleteMessage(msgID, userID string, deleteForEveryone bool) (*messaging.Message, error) {
 	if m.deleteErr != nil {
 		return nil, m.deleteErr
@@ -608,5 +622,94 @@ func TestMessageService_DeleteMessage_ReleasesMedia(t *testing.T) {
 	}
 	if len(rel.urls) != 1 {
 		t.Fatalf("penghapusan gagal tidak boleh melepas: %v", rel.urls)
+	}
+}
+
+type fakeGroupDeleteAuth struct {
+	allow func(roomID, actorID, senderID string) bool
+}
+
+func (f *fakeGroupDeleteAuth) CanModerateDeleteMessage(_ context.Context, roomID, actorID, senderID string) (bool, error) {
+	if f.allow == nil {
+		return false, nil
+	}
+	return f.allow(roomID, actorID, senderID), nil
+}
+
+func TestMessageService_DeleteMessageAsModerator(t *testing.T) {
+	msgRepo := newMockMessageRepo()
+	convRepo := newMockConvRepo()
+	convRepo.allowedRooms["grp_1"] = true
+	convRepo.allowedRooms["sub_1"] = true
+	convRepo.allowedRooms["dm_1"] = true
+
+	broadcaster := &mockBroadcaster{}
+	svc := messaging.NewMessageService(msgRepo, convRepo, nil, broadcaster)
+	rel := &recordingReleaser{}
+	svc.SetMediaReleaser(rel)
+	svc.SetGroupDeleteAuthorizer(&fakeGroupDeleteAuth{
+		allow: func(roomID, actorID, senderID string) bool {
+			if actorID == "creator-1" && senderID != "creator-1" {
+				return true
+			}
+			return actorID == "admin-1" && senderID == "member-1"
+		},
+	})
+
+	ctx := context.Background()
+
+	// 1. Admin menghapus pesan lama member di grp_ -> sukses, teks "dihapus oleh Admin", media R2 dilepas
+	msgRepo.messages["m-grp"] = &messaging.Message{
+		ID: "m-grp", RoomID: "grp_1", FromID: "member-1",
+		Content: "spam", MediaURL: "https://media.wuzzhub.id/spam.jpg",
+		Timestamp: time.Now().Add(-2 * time.Hour),
+	}
+	del, err := svc.DeleteMessage(ctx, messaging.DeleteMessageInput{
+		MessageID: "m-grp", UserID: "admin-1", DeleteForEveryone: true,
+	})
+	if err != nil || !del.IsDeleted || del.Content != "🚫 Pesan ini dihapus oleh Admin" {
+		t.Fatalf("admin delete member msg gagal: del=%+v err=%v", del, err)
+	}
+	if len(rel.urls) != 1 || rel.urls[0] != "https://media.wuzzhub.id/spam.jpg" {
+		t.Fatalf("media R2 wajib dilepas saat moderator delete, got=%v", rel.urls)
+	}
+
+	// 2. Creator menghapus pesan admin di sub_ -> sukses
+	msgRepo.messages["m-sub"] = &messaging.Message{
+		ID: "m-sub", RoomID: "sub_1", FromID: "admin-1", Content: "keliru",
+	}
+	if _, err := svc.DeleteMessage(ctx, messaging.DeleteMessageInput{
+		MessageID: "m-sub", UserID: "creator-1", DeleteForEveryone: true,
+	}); err != nil {
+		t.Fatalf("creator delete admin msg di sub_ gagal: %v", err)
+	}
+
+	// 3. Admin mencoba hapus pesan creator -> ditolak ErrForbidden
+	msgRepo.messages["m-creator"] = &messaging.Message{
+		ID: "m-creator", RoomID: "grp_1", FromID: "creator-1", Content: "pengumuman",
+	}
+	if _, err := svc.DeleteMessage(ctx, messaging.DeleteMessageInput{
+		MessageID: "m-creator", UserID: "admin-1", DeleteForEveryone: true,
+	}); !errors.Is(err, messaging.ErrForbidden) {
+		t.Fatalf("admin hapus pesan creator harus ErrForbidden, got=%v", err)
+	}
+
+	// 4. Pesan sistem & DM tidak boleh dihapus oleh pihak lain
+	msgRepo.messages["m-sys"] = &messaging.Message{
+		ID: "m-sys", RoomID: "grp_1", FromID: "system", Content: "bergabung",
+	}
+	if _, err := svc.DeleteMessage(ctx, messaging.DeleteMessageInput{
+		MessageID: "m-sys", UserID: "creator-1", DeleteForEveryone: true,
+	}); !errors.Is(err, messaging.ErrForbidden) {
+		t.Fatalf("hapus pesan sistem harus ErrForbidden, got=%v", err)
+	}
+	msgRepo.messages["m-dm"] = &messaging.Message{
+		ID: "m-dm", RoomID: "dm_1", FromID: "member-1", Content: "privat",
+	}
+	msgRepo.deleteErr = errors.New("hanya pengirim yang dapat menghapus pesan untuk semua orang")
+	if _, err := svc.DeleteMessage(ctx, messaging.DeleteMessageInput{
+		MessageID: "m-dm", UserID: "admin-1", DeleteForEveryone: true,
+	}); err == nil {
+		t.Fatalf("hapus pesan DM orang lain harus ditolak, got=nil")
 	}
 }

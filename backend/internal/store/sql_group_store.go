@@ -270,7 +270,7 @@ func (s *SQLGroupStore) GetGroupDetails(conversationID, currentUserID string) (*
 				COALESCE(c.group_username, ''), COALESCE(c.parent_id, ''),
 				c.created_by, c.created_at, c.updated_at,
 				COALESCE(c.status, 'active'), c.expires_at, COALESCE(c.ai_summary, ''),
-				gp.require_approval, pg.enabled
+				gp.require_approval, gp.member_permissions, pg.enabled
 			FROM conversations c
 			LEFT JOIN group_permissions gp ON gp.group_id = c.id
 			LEFT JOIN paid_groups pg ON pg.group_id = c.id
@@ -283,7 +283,7 @@ func (s *SQLGroupStore) GetGroupDetails(conversationID, currentUserID string) (*
 				COALESCE(c.group_username, ''), COALESCE(c.parent_id, ''),
 				c.created_by, c.created_at, c.updated_at,
 				COALESCE(c.status, 'active'), c.expires_at, COALESCE(c.ai_summary, ''),
-				gp.require_approval, pg.enabled
+				gp.require_approval, gp.member_permissions, pg.enabled
 			FROM conversations c
 			LEFT JOIN group_permissions gp ON gp.group_id = c.id
 			LEFT JOIN paid_groups pg ON pg.group_id = c.id
@@ -293,10 +293,11 @@ func (s *SQLGroupStore) GetGroupDetails(conversationID, currentUserID string) (*
 
 	var g GroupDetails
 	var reqApp, paidEnabled sql.NullBool
+	var memPermsRaw sql.NullString
 	err := s.db.QueryRowContext(ctx, convQuery, conversationID).Scan(
 		&g.ID, &g.TenantID, &g.Title, &g.Description, &g.AvatarURL, &g.IsPublic,
 		&g.GroupUsername, &g.ParentID, &g.CreatedBy, &g.CreatedAt, &g.UpdatedAt,
-		&g.Status, &g.ExpiresAt, &g.AISummary, &reqApp, &paidEnabled,
+		&g.Status, &g.ExpiresAt, &g.AISummary, &reqApp, &memPermsRaw, &paidEnabled,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrGroupNotFound
@@ -311,6 +312,8 @@ func (s *SQLGroupStore) GetGroupDetails(conversationID, currentUserID string) (*
 		} else if paidEnabled.Valid && paidEnabled.Bool {
 			g.RequireApproval = false
 		}
+		mp := decodeMemberPerms(memPermsRaw.String)
+		g.MemberPermissions = &mp
 	}
 
 	// Strict Tenant Isolation Gate: Pemanggil (jika user ada) WAJIB berasal dari tenant yang sama dengan grup
@@ -355,6 +358,34 @@ func (s *SQLGroupStore) GetGroupDetails(conversationID, currentUserID string) (*
 	}
 	_ = s.db.QueryRowContext(ctx, countQuery, conversationID).Scan(&g.MemberCount)
 
+	// Muat status bisu pemanggil dari grup induk (berlaku untuk grp_ maupun sub_)
+	if currentUserID != "" {
+		muteGroupID := conversationID
+		if g.ParentID != "" {
+			muteGroupID = g.ParentID
+		}
+		if strings.HasPrefix(muteGroupID, "grp_") {
+			var muteQ string
+			if s.driverName == "postgres" {
+				muteQ = `SELECT COALESCE(role, 'member'), muted_until, COALESCE(mute_reason, '') FROM conversation_members WHERE conversation_id = $1 AND user_id = $2`
+			} else {
+				muteQ = `SELECT COALESCE(role, 'member'), muted_until, COALESCE(mute_reason, '') FROM conversation_members WHERE conversation_id = ? AND user_id = ?`
+			}
+			var parentRole string
+			var mu sql.NullTime
+			var mr string
+			if err := s.db.QueryRowContext(ctx, muteQ, muteGroupID, currentUserID).Scan(&parentRole, &mu, &mr); err == nil {
+				if parentRole != "creator" && mu.Valid && mu.Time.UTC().After(time.Now().UTC()) {
+					t := mu.Time.UTC()
+					g.MyMutedUntil = &t
+					g.MyIsMuted = true
+					g.MyIsMutedPerm = IsPermanentMute(&t)
+					g.MyMuteReason = mr
+				}
+			}
+		}
+	}
+
 	return &g, nil
 }
 
@@ -373,7 +404,9 @@ func (s *SQLGroupStore) GetGroupMembers(conversationID string) ([]GroupMemberIte
 				COALESCE(u.avatar_url, '') AS avatar_url, 
 				COALESCE(cm.role, 'member') AS role,
 				COALESCE(u.is_verified, false) AS is_verified,
-				cm.joined_at
+				cm.joined_at,
+				cm.muted_until,
+				COALESCE(cm.mute_reason, '') AS mute_reason
 			FROM conversation_members cm
 			JOIN users u ON cm.user_id = u.id
 			WHERE cm.conversation_id = $1
@@ -394,7 +427,9 @@ func (s *SQLGroupStore) GetGroupMembers(conversationID string) ([]GroupMemberIte
 				COALESCE(u.avatar_url, '') AS avatar_url, 
 				COALESCE(cm.role, 'member') AS role,
 				COALESCE(u.is_verified, false) AS is_verified,
-				cm.joined_at
+				cm.joined_at,
+				cm.muted_until,
+				COALESCE(cm.mute_reason, '') AS mute_reason
 			FROM conversation_members cm
 			JOIN users u ON cm.user_id = u.id
 			WHERE cm.conversation_id = ?
@@ -414,14 +449,24 @@ func (s *SQLGroupStore) GetGroupMembers(conversationID string) ([]GroupMemberIte
 	}
 	defer rows.Close()
 
+	now := time.Now().UTC()
 	var members []GroupMemberItem
 	for rows.Next() {
 		var m GroupMemberItem
+		var mu sql.NullTime
+		var mr string
 		if err := rows.Scan(
 			&m.UserID, &m.Username, &m.DisplayName, &m.AvatarURL,
-			&m.Role, &m.IsVerified, &m.JoinedAt,
+			&m.Role, &m.IsVerified, &m.JoinedAt, &mu, &mr,
 		); err != nil {
 			continue
+		}
+		if m.Role != "creator" && mu.Valid && mu.Time.UTC().After(now) {
+			t := mu.Time.UTC()
+			m.MutedUntil = &t
+			m.IsMuted = true
+			m.IsMutedPermanent = IsPermanentMute(&t)
+			m.MuteReason = mr
 		}
 		members = append(members, m)
 	}

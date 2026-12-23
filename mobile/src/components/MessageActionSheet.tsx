@@ -36,6 +36,8 @@ export interface MessageActionSheetProps {
   onTogglePin?: (message: Message) => void;
   /** Dilaporkan ke moderator (hanya muncul pada pesan orang lain). */
   onReport?: (message: Message) => void;
+  /** True bila Creator/Admin grup berhak menghapus pesan anggota lain untuk semua orang. */
+  canModerateDelete?: boolean;
   onDelete: (messageId: string, type: 'for_me' | 'for_everyone') => void;
 }
 
@@ -51,6 +53,7 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
   onForward,
   onTogglePin,
   onReport,
+  canModerateDelete = false,
   onDelete,
 }) => {
   const styles = useThemedStyles(makeStyles);
@@ -138,10 +141,12 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
               <Text style={styles.deleteConfirmSubtitle}>
                 {isSender
                   ? 'Pilih apakah Anda ingin menghapus pesan untuk diri sendiri atau menarik untuk semua orang.'
+                  : canModerateDelete
+                  ? 'Anda dapat menghapus pesan ini untuk semua anggota grup sebagai Admin, atau hanya untuk diri sendiri.'
                   : 'Hapus pesan ini dari perangkat Anda?'}
               </Text>
 
-              {/* 1. Hapus untuk Semua Orang (Khusus Pengirim) */}
+              {/* 1. Hapus untuk Semua Orang (Khusus Pengirim atau Moderator Grup) */}
               {isSender ? (
                 <TouchableOpacity
                   style={[
@@ -173,6 +178,24 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
                           Batas waktu penarikan (1 menit) telah berakhir
                         </Text>
                       )}
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              ) : canModerateDelete ? (
+                <TouchableOpacity
+                  style={[styles.deleteOptionBtn, styles.deleteForEveryoneBtn]}
+                  onPress={() => handleTriggerDelete('for_everyone')}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.deleteOptionContent}>
+                    <IconText style={styles.deleteOptionIcon}>🗑️</IconText>
+                    <View style={styles.deleteOptionTextWrap}>
+                      <Text style={styles.deleteForEveryoneText}>
+                        Hapus untuk Semua (Admin)
+                      </Text>
+                      <Text style={styles.deleteCountdownText}>
+                        Pesan akan dihapus bagi seluruh anggota grup
+                      </Text>
                     </View>
                   </View>
                 </TouchableOpacity>

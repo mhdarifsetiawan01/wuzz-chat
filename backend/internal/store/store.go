@@ -82,6 +82,7 @@ type MessageStore interface {
 	// DeleteMessage menghapus pesan (untuk saya saja atau untuk semua orang).
 	// Ownership check HANYA menggunakan userID (users.id UUID) — bukan display_name/nickname.
 	DeleteMessage(msgID, userID string, deleteForEveryone bool) (*StoredMessage, error)
+	DeleteMessageAsModerator(msgID, replacementText string) (*StoredMessage, error)
 
 	// EditMessage mengedit isi pesan yang sudah terkirim dalam batas window 15 menit.
 	// Ownership check HANYA menggunakan userID (users.id UUID) — hanya pengirim yang dapat mengedit.

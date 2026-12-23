@@ -26,7 +26,14 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as Crypto from 'expo-crypto';
-import { normalizeReactions, Conversation, FeedPost, ConversationItem, GroupDetails, GroupMember, Message, PinnedMessage, ConnectionStatusResponse } from '../api/types';
+import { normalizeReactions, Conversation, FeedPost, ConversationItem, GroupDetails, GroupMember, MemberMuteStatus, MemberPermissions, Message, PinnedMessage, ConnectionStatusResponse } from '../api/types';
+import {
+  DEFAULT_MEMBER_PERMISSIONS,
+  canModerateDeleteGroupMessage,
+  formatMuteRemaining,
+  formatSlowModeLabel,
+  isMemberCurrentlyMuted,
+} from '../utils/groupModeration';
 import { getUserPublicKey } from '../api/users';
 import { groupsApi } from '../api/groups';
 import { mediaApi } from '../api/media';
@@ -511,6 +518,127 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   );
 
   // Fail-Closed: a forum topic is locked if expired
+  const [groupMemberPerms, setGroupMemberPerms] = useState<MemberPermissions>(DEFAULT_MEMBER_PERMISSIONS);
+  const [myMuteStatus, setMyMuteStatus] = useState<MemberMuteStatus | null>(null);
+  const [canAdminDeleteMessages, setCanAdminDeleteMessages] = useState(false);
+  const [slowModeRemainingSec, setSlowModeRemainingSec] = useState(0);
+
+  const effectiveParentGroupId = useMemo(() => {
+    if (isParentGroup) return roomId;
+    if (isSubGroup) return parentGroupDetails?.id || groupDetails?.parent_id || conversation.parent_id || '';
+    return '';
+  }, [isParentGroup, isSubGroup, roomId, parentGroupDetails?.id, groupDetails?.parent_id, conversation.parent_id]);
+
+  const effectiveGroupRole = useMemo(() => {
+    if (isDirect) return undefined;
+    if (isSubGroup) {
+      return parentGroupDetails?.my_role || groupDetails?.my_role;
+    }
+    return groupDetails?.my_role;
+  }, [isDirect, isSubGroup, parentGroupDetails?.my_role, groupDetails?.my_role]);
+
+  const isOrdinaryGroupMember = !isDirect && effectiveGroupRole !== 'creator' && effectiveGroupRole !== 'admin';
+
+  const refreshGroupModerationState = useCallback(async () => {
+    if (!effectiveParentGroupId || !effectiveParentGroupId.startsWith('grp_')) return;
+    try {
+      const res = await groupsApi.getGroupPermissions(effectiveParentGroupId);
+      if (res?.permissions?.member_permissions) {
+        setGroupMemberPerms({ ...DEFAULT_MEMBER_PERMISSIONS, ...res.permissions.member_permissions });
+      }
+      if (res?.my_mute) {
+        setMyMuteStatus(res.my_mute);
+      }
+      if (res?.my_role === 'creator') {
+        setCanAdminDeleteMessages(true);
+      } else if (res?.my_role === 'admin' && res?.my_effective_admin_permissions) {
+        setCanAdminDeleteMessages(Boolean(res.my_effective_admin_permissions.delete_messages));
+      } else {
+        setCanAdminDeleteMessages(false);
+      }
+    } catch {
+      // Abaikan error jaringan sementara; server tetap menegakkan fail-closed
+    }
+  }, [effectiveParentGroupId]);
+
+  useEffect(() => {
+    setGroupMemberPerms(DEFAULT_MEMBER_PERMISSIONS);
+    setMyMuteStatus(null);
+    setCanAdminDeleteMessages(false);
+    setSlowModeRemainingSec(0);
+    if (effectiveParentGroupId) {
+      refreshGroupModerationState();
+    }
+  }, [roomId, effectiveParentGroupId, refreshGroupModerationState]);
+
+  useEffect(() => {
+    if (!effectiveParentGroupId) return;
+    const unsubPerms = websocketClient.on('group_permissions_updated', (data: any) => {
+      if (data?.room !== effectiveParentGroupId) return;
+      const mp = data?.metadata?.permissions?.member_permissions;
+      if (mp) {
+        setGroupMemberPerms({ ...DEFAULT_MEMBER_PERMISSIONS, ...mp });
+      } else {
+        refreshGroupModerationState();
+      }
+    });
+    const unsubMuted = websocketClient.on('group_member_muted', (data: any) => {
+      if (data?.room !== effectiveParentGroupId) return;
+      if (data?.to === currentUserId || data?.metadata?.user_id === currentUserId) {
+        if (data?.metadata) {
+          setMyMuteStatus(data.metadata as MemberMuteStatus);
+        } else {
+          refreshGroupModerationState();
+        }
+      }
+    });
+    const unsubUnmuted = websocketClient.on('group_member_unmuted', (data: any) => {
+      if (data?.room !== effectiveParentGroupId) return;
+      if (data?.to === currentUserId || data?.metadata?.user_id === currentUserId) {
+        setMyMuteStatus({
+          user_id: currentUserId || '',
+          group_id: effectiveParentGroupId,
+          is_muted: false,
+          is_permanent: false,
+        });
+      }
+    });
+    return () => {
+      unsubPerms();
+      unsubMuted();
+      unsubUnmuted();
+    };
+  }, [effectiveParentGroupId, currentUserId, refreshGroupModerationState]);
+
+  useEffect(() => {
+    if (slowModeRemainingSec <= 0) return;
+    const t = setInterval(() => {
+      setSlowModeRemainingSec((s) => (s > 1 ? s - 1 : 0));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [slowModeRemainingSec]);
+
+  const isCurrentUserMuted = useMemo(() => {
+    if (isDirect || effectiveGroupRole === 'creator') return false;
+    const mutedUntil = myMuteStatus ? myMuteStatus.muted_until : groupDetails?.my_muted_until;
+    const isPerm = myMuteStatus ? myMuteStatus.is_permanent : groupDetails?.my_is_muted_permanent;
+    return isMemberCurrentlyMuted(mutedUntil, isPerm);
+  }, [isDirect, effectiveGroupRole, myMuteStatus, groupDetails?.my_muted_until, groupDetails?.my_is_muted_permanent, expiryTick]);
+
+  const activeMuteLabel = useMemo(() => {
+    if (!isCurrentUserMuted) return '';
+    const mutedUntil = myMuteStatus ? myMuteStatus.muted_until : groupDetails?.my_muted_until;
+    const isPerm = myMuteStatus ? myMuteStatus.is_permanent : groupDetails?.my_is_muted_permanent;
+    const rem = formatMuteRemaining(mutedUntil, isPerm);
+    const reason = (myMuteStatus ? myMuteStatus.reason : groupDetails?.my_mute_reason) || '';
+    return reason
+      ? `Anda dibisukan di grup ini (${rem}) · Alasan: ${reason}`
+      : `Anda dibisukan di grup ini (${rem}).`;
+  }, [isCurrentUserMuted, myMuteStatus, groupDetails?.my_muted_until, groupDetails?.my_is_muted_permanent, groupDetails?.my_mute_reason]);
+
+  const isAdminOnlyLocked = isParentGroup && isOrdinaryGroupMember && !groupMemberPerms.send_messages;
+  const isMediaBlockedForMember = isParentGroup && isOrdinaryGroupMember && !groupMemberPerms.send_media;
+
   const isForumExpired = useMemo(() => {
     if (!isSubGroup) return false;
     if (forumLockedByServer) return true;
@@ -1327,6 +1455,25 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     async (text: string, media?: StagedMedia | null, mentions?: string[]) => {
       const trimmedText = text.trim();
       if (!trimmedText && !media) return;
+      if (isCurrentUserMuted) {
+        showAlert('Anda Dibisukan', activeMuteLabel || 'Anda sedang dibisukan di grup ini.');
+        return;
+      }
+      if (isAdminOnlyLocked) {
+        showAlert('Mode Pengumuman', 'Hanya Admin yang dapat mengirim pesan di grup ini.');
+        return;
+      }
+      if (isMediaBlockedForMember && media) {
+        showAlert('Media Dibatasi', 'Admin membatasi pengiriman media di grup ini.');
+        return;
+      }
+      if (isParentGroup && isOrdinaryGroupMember && slowModeRemainingSec > 0) {
+        showAlert('Mode Lambat', `Harap tunggu ${slowModeRemainingSec} detik lagi sebelum mengirim pesan.`);
+        return;
+      }
+      if (isParentGroup && isOrdinaryGroupMember && groupMemberPerms.slow_mode_seconds > 0) {
+        setSlowModeRemainingSec(groupMemberPerms.slow_mode_seconds);
+      }
 
       const msgId = Crypto.randomUUID();
       const nowIso = new Date().toISOString();
@@ -1711,11 +1858,14 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       const previousLatestMessages = getRoomMessages(roomId);
 
       // Optimistic state mutation
+      const targetMsg = messages.find((m) => m.id === messageId);
+      const isSelfMsg = !targetMsg || targetMsg.from === currentUserId || targetMsg.sender_id === currentUserId;
+      const deletedPlaceholder = isSelfMsg ? '🚫 Pesan ini telah dihapus' : '🚫 Pesan ini dihapus oleh Admin';
       if (type === 'for_everyone') {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === messageId
-              ? { ...m, is_deleted: true, content: '🚫 Pesan ini telah dihapus' }
+              ? { ...m, is_deleted: true, content: deletedPlaceholder }
               : m
           )
         );
@@ -1739,7 +1889,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         } else {
           updateMessage(roomId, messageId, {
             is_deleted: true,
-            content: '🚫 Pesan ini telah dihapus',
+            content: deletedPlaceholder,
           });
         }
       } catch (err: any) {
@@ -2667,6 +2817,35 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           </View>
         )}
 
+        {/* Group Moderation Banner: Muted / Admin-Only / Active Slow Mode */}
+        {!isForumExpired && isCurrentUserMuted ? (
+          <View style={styles.expiredBanner}>
+            <Text style={styles.expiredBannerText}>{activeMuteLabel}</Text>
+          </View>
+        ) : !isForumExpired && isAdminOnlyLocked ? (
+          <View style={styles.expiredBanner}>
+            <Text style={styles.expiredBannerText}>
+              Mode pengumuman: hanya Admin yang dapat mengirim pesan di grup ini.
+            </Text>
+          </View>
+        ) : !isForumExpired && isParentGroup && isOrdinaryGroupMember && (groupMemberPerms.slow_mode_seconds > 0 || !groupMemberPerms.send_links || !groupMemberPerms.send_media) ? (
+          <View style={styles.expiredBanner}>
+            <Text style={styles.expiredBannerText}>
+              {[
+                groupMemberPerms.slow_mode_seconds > 0
+                  ? slowModeRemainingSec > 0
+                    ? `Mode lambat: tunggu ${slowModeRemainingSec} dtk`
+                    : `Mode lambat: ${formatSlowModeLabel(groupMemberPerms.slow_mode_seconds)}`
+                  : null,
+                !groupMemberPerms.send_media ? 'Media dibatasi' : null,
+                !groupMemberPerms.send_links ? 'Tautan dibatasi' : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          </View>
+        ) : null}
+
         {/* Message Timeline */}
         {sourceMessageId && !sourceDismissed ? (
           <View style={styles.loadingOlderContainer}>
@@ -2759,18 +2938,18 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           </TouchableOpacity>
         )}
 
-        {/* Chat Input Bar — disabled when forum topic is expired (Fail-Closed Lock) */}
+        {/* Chat Input Bar — disabled when forum expired, muted, admin-only, or slow mode active */}
         <ChatInputBar
           onSend={handleSendMessage}
-          onSendAudio={handleSendAudio}
-          disabled={isSending || isUploadingMedia || isPreparingMedia || isForumExpired}
+          onSendAudio={isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handleSendAudio}
+          disabled={isSending || isUploadingMedia || isPreparingMedia || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || slowModeRemainingSec > 0}
           stagedMedia={stagedMedia}
           isUploading={isUploadingMedia}
           isPreparingMedia={isPreparingMedia}
           mediaProgress={mediaProgress}
-          onPickCamera={isForumExpired ? undefined : handlePickCamera}
-          onPickVideo={isForumExpired ? undefined : handlePickVideo}
-          onPickGallery={isForumExpired ? undefined : handlePickGallery}
+          onPickCamera={isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handlePickCamera}
+          onPickVideo={isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handlePickVideo}
+          onPickGallery={isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handlePickGallery}
           onCancelStagedMedia={handleCancelStagedMedia}
           replyTo={replyingTo ? { ...replyingTo, content: safeQuotePreview(replyingTo) } : null}
           onEmojiPickerChange={setEmojiPickerOpen}
@@ -2819,6 +2998,24 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             label: 'pesan',
           })
         }
+        canModerateDelete={Boolean(
+          actionSheetMessage &&
+            canModerateDeleteGroupMessage({
+              isGroupOrSub: !isDirect,
+              isSystem: actionSheetMessage.type === 'system' || actionSheetMessage.from === 'system',
+              isDeleted: Boolean(actionSheetMessage.is_deleted),
+              isSender: Boolean(
+                currentUserId &&
+                  (actionSheetMessage.from === currentUserId || actionSheetMessage.sender_id === currentUserId)
+              ),
+              actorRole: effectiveGroupRole,
+              senderRole:
+                actionSheetMessage.sender_role ||
+                memberInfoMap.get(actionSheetMessage.from || actionSheetMessage.sender_id || '')?.role ||
+                'member',
+              canAdminDelete: canAdminDeleteMessages,
+            })
+        )}
         onDelete={handleDeleteMessage}
       />
 

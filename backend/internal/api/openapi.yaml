@@ -3188,11 +3188,11 @@ paths:
         - BearerAuth: []
       responses:
         '200':
-          description: 'Body: {"group_id", "require_approval", "member_permissions", "default_admin_permissions", "my_role", "my_effective_permissions"}'
+          description: 'Body: {"permissions": GroupPermissions, "my_role", "my_mute", "my_effective_admin_permissions"?}'
     patch:
       tags: [Groups]
-      summary: Update group permissions (creator only)
-      description: Updates require_approval, member_permissions, or default_admin_permissions on main groups (grp_). Changing require_approval updates active invite link mode if needed.
+      summary: Update group permissions (creator / admin with edit_info)
+      description: 'Updates require_approval, member_permissions (send_messages, send_media, send_links, slow_mode_seconds: 0|10|30|60|300), or default_admin_permissions (creator only: mute_members, delete_messages, start_live, etc.) on main groups (grp_).'
       security:
         - BearerAuth: []
       requestBody:
@@ -3211,8 +3211,64 @@ paths:
       responses:
         '200':
           description: Updated group permissions
+        '400':
+          description: invalid_slow_mode
         '403':
-          description: not_group_creator
+          description: forbidden
+
+  /api/groups/{id}/members/{uid}/mute:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      tags: [Groups]
+      summary: Mute a group member (creator or admin with mute_members)
+      description: 'Mutes target user in main group (grp_) and all child forum topics (sub_). Valid durations: 15m, 1h, 24h, 7d, permanent.'
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [duration]
+              properties:
+                duration:
+                  type: string
+                  enum: [15m, 1h, 24h, 7d, permanent]
+                reason:
+                  type: string
+                  maxLength: 200
+      responses:
+        '200':
+          description: 'Body: {"mute": MemberMuteStatus}'
+        '400':
+          description: cannot_mute_self or invalid_mute_duration
+        '403':
+          description: forbidden
+        '404':
+          description: not_found
+    delete:
+      tags: [Groups]
+      summary: Unmute a group member (creator or admin with mute_members)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 'Body: {"success": true}'
+        '403':
+          description: forbidden
+        '404':
+          description: not_found
 
   /api/groups/{id}/members/{uid}/permissions:
     parameters:

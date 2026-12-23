@@ -1,5 +1,21 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Group Permissions & Moderation Suite — Mute Member, Izin Member, Slow Mode & Hapus Pesan Admin (23 Desember 2026, di `dev`, *tes saja*)
+
+- Menambahkan kontrol moderasi & izin grup lengkap (Backend Go + Mobile React Native) pada domain `GROUP_FORUM`:
+  - **Backend (`store/{sql,group_permissions,group_store,sql_group_store,store,memory}.go`, `ws/{message,hub,client,group_moderation}.go`, `api/{group_handler,group_permissions_handler}.go`, `messaging/{repository,service,infra/sql_repository}.go`, `app/wire.go`, kedua salinan `openapi.yaml`):**
+    - Migrasi aditif kolom `muted_until`, `muted_by`, `mute_reason` pada `conversation_members` (Postgres & SQLite; sentinel `9999-12-31T23:59:59Z` untuk permanen).
+    - Perluasan `MemberPermissions` (`send_links`, `slow_mode_seconds` allowlist `0|10|30|60|300`) & `AdminPermissions` (`mute_members`, `delete_messages`) 100% backward-compatible untuk grup lama.
+    - Endpoint `POST|DELETE /api/groups/{id}/members/{uid}/mute` + pengayaan `GET /api/groups/{id}/permissions` (`my_role`, `my_mute`, `my_effective_admin_permissions`) & `GetGroupDetails`/`GetGroupMembers`, plus event WS `group_permissions_updated`, `group_member_muted`, `group_member_unmuted`.
+    - Penegakan fail-closed di WS `onMessage` & REST `EditMessage`: status mute berlaku lintas `grp_` & `sub_`; `send_messages`, `send_media`, `send_links`, dan bounded `slow_mode_seconds` berlaku khusus `grp_` (Forum `sub_` tetap aktif berdiskusi).
+    - Hapus pesan member oleh Creator/Admin (`DeleteMessageAsModerator`, tanpa batas 60 detik, hirarki RBAC ketat, pelepasan media R2 lewat `MediaReleaser`, teks `"🚫 Pesan ini dihapus oleh Admin"`).
+  - **Mobile (`api/{types,groups}.ts`, `utils/groupModeration.ts`, `screens/{GroupSettingsScreen,GroupInfoScreen,ChatScreen}.tsx`, `components/MessageActionSheet.tsx`):**
+    - Perbaikan bug `groupsApi` (`updateGroupPermissions` `PUT` → `PATCH` & unwrap `{ permissions }`).
+    - Seksi **Izin Anggota Grup** (`send_messages`, `send_media`, `send_links`, pemilih **Mode Lambat**) & **Izin Moderasi Admin** (`mute_members`, `delete_messages`) di `GroupSettingsScreen`.
+    - Aksi **Bisukan / Lepas Bisukan** (durasi `15m`/`1h`/`24h`/`7d`/`permanent` + alasan opsional) & lencana status bisu di `GroupInfoScreen`.
+    - Kunci input bar real-time (saat dibisukan di `grp_`/`sub_` atau mode pengumuman di `grp_`), countdown slow mode di `ChatScreen`, dan tombol **Hapus untuk Semua (Admin)** di `MessageActionSheet`.
+- **Verifikasi (*tes saja*, belum dideploy VPS / belum diuji di HP fisik):** Backend `go vet ./...`, `go build ./...`, suite `store`/`messaging`/`ws`/`app`/`api` (`TestGroupPermissions_*`, `TestGroupModeration_*`, `TestMessageService_DeleteMessageAsModerator`, `TestOpenAPISpecCopiesInSync`) PASS 100%; Mobile `npx tsc --noEmit` (0 error) & `npm run test:unit` (**60/60 berkas uji lulus**, termasuk `group-moderation.test.js`); Frontend `npx tsc --noEmit && npm run build` (**22/22 rute**); `security-scan.sh` **`PASS=10 WARN=1 FAIL=0`**.
+
 ### Security Hardening Wave 3 (P2) — Opsi 1 (`W3-A` s.d. `W3-E`: Backend, Web, Docker & Mobile) (23 Desember 2026, di `main` `7833b8a`, **dideploy live di VPS & teruji di HP**)
 
 - Menutup sisa temuan `Medium` & `Low` prioritas P2 (kompatibel penuh dengan APK `1.47.1 / 81` & `1.48.0 / 82`; `mobile/` siap rilis APK berikutnya tanpa ubah `version`/`versionCode`):

@@ -16,6 +16,9 @@ type MessageRepository interface {
 	// DeleteMessage menghapus pesan (untuk saya saja atau untuk semua orang).
 	DeleteMessage(msgID, userID string, deleteForEveryone bool) (*Message, error)
 
+	// DeleteMessageAsModerator menghapus pesan grup/forum oleh Creator/Admin tanpa batas 60 detik.
+	DeleteMessageAsModerator(msgID, replacementText string) (*Message, error)
+
 	// EditMessage mengedit isi pesan yang sudah terkirim dalam batas window 15 menit.
 	EditMessage(msgID, userID, newContent string) (*Message, error)
 

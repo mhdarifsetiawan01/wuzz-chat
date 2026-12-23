@@ -306,6 +306,56 @@ export interface Conversation {
 
 export type GroupRole = 'creator' | 'admin' | 'member';
 
+export type MuteDurationCode = '15m' | '1h' | '24h' | '7d' | 'permanent';
+
+export interface MemberPermissions {
+  send_messages: boolean;
+  send_media: boolean;
+  send_links: boolean;
+  slow_mode_seconds: number;
+  invite_members: boolean;
+  pin_messages: boolean;
+}
+
+export interface AdminPermissions {
+  approve_join_requests: boolean;
+  invite_members: boolean;
+  remove_members: boolean;
+  edit_info: boolean;
+  create_forum: boolean;
+  pin_messages: boolean;
+  mute_members: boolean;
+  delete_messages: boolean;
+  sell_paid_media: boolean;
+  start_live: boolean;
+}
+
+export interface GroupPermissions {
+  group_id: string;
+  require_approval: boolean;
+  member_permissions: MemberPermissions;
+  default_admin_permissions: AdminPermissions;
+  updated_by?: string;
+  updated_at?: string;
+}
+
+export interface MemberMuteStatus {
+  user_id: string;
+  group_id: string;
+  is_muted: boolean;
+  is_permanent: boolean;
+  muted_until?: string | null;
+  muted_by?: string;
+  reason?: string;
+}
+
+export interface GroupPermissionsResponse {
+  permissions: GroupPermissions;
+  my_role?: GroupRole;
+  my_mute?: MemberMuteStatus;
+  my_effective_admin_permissions?: AdminPermissions;
+}
+
 export interface GroupMember {
   user_id: string;
   username: string;
@@ -314,6 +364,10 @@ export interface GroupMember {
   role: GroupRole;
   is_verified?: boolean;
   joined_at: string;
+  muted_until?: string | null;
+  is_muted?: boolean;
+  is_muted_permanent?: boolean;
+  mute_reason?: string;
 }
 
 export interface GroupDetails {
@@ -340,6 +394,11 @@ export interface GroupDetails {
   retry_after_seconds?: number;
   my_escrow_stars?: number;
   my_balance?: number;
+  member_permissions?: MemberPermissions;
+  my_muted_until?: string | null;
+  my_is_muted?: boolean;
+  my_is_muted_permanent?: boolean;
+  my_mute_reason?: string;
   members?: GroupMember[];
 }
 

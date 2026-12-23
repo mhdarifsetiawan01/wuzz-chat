@@ -1,6 +1,4 @@
-# AI Context — Standby
+# AI_CONTEXT.md — Active Workspace (Standby)
 
-Tidak ada rencana implementasi aktif saat ini.
-
-- Arsip terbaru: [`docs/plans/archived/23-12-2026-security-wave3/`](../archived/23-12-2026-security-wave3/) (Security Hardening Wave 3 — Opsi 1, selesai 23 Des 2026).
-- Branch kerja aktif: `dev`.
+> **Status:** Standby — rencana terakhir (**Group Permissions & Moderation Suite**) telah diarsipkan ke `docs/plans/archived/23-12-2026-group-permissions-moderation/`.
+> Baca `PROMPT.md` terlebih dahulu sebelum memulai tugas baru di branch `dev`.

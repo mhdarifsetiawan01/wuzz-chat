@@ -20,8 +20,11 @@ const (
 	TypeMessagePinned MessageType = "message_pinned"  // pesan disematkan dalam room
 	TypeMessageUnpinned MessageType = "message_unpinned" // sematan pesan dicabut dari room
 	TypeAck       MessageType = "ack"        // konfirmasi penerimaan paket transport level (request_id acknowledgment)
-	TypeJoinRequest MessageType = "join_request" // notifikasi permohonan izin bergabung subgrup / update status ke pemohon
-	TypePresence  MessageType = "presence"   // status online/offline real-time lawan bicara DM
+	TypeJoinRequest             MessageType = "join_request"              // notifikasi permohonan izin bergabung subgrup / update status ke pemohon
+	TypePresence                MessageType = "presence"                  // status online/offline real-time lawan bicara DM
+	TypeGroupPermissionsUpdated MessageType = "group_permissions_updated" // kebijakan izin grup induk diperbarui oleh creator/admin
+	TypeGroupMemberMuted        MessageType = "group_member_muted"        // anggota grup dibisukan oleh creator/admin
+	TypeGroupMemberUnmuted      MessageType = "group_member_unmuted"      // pembisuan anggota grup dilepas oleh creator/admin
 
 	// WebRTC Signaling Event Types (P2P Calling)
 	TypeCallOffer    MessageType = "call_offer"    // SDP offer dari pemanggil
@@ -101,6 +104,7 @@ type Message struct {
 	IsForwarded bool             `json:"is_forwarded,omitempty"` // Tanda apakah pesan merupakan hasil terusan
 	NewContent  string           `json:"new_content,omitempty"`  // Isi konten baru pada event message_edited
 	Pinned      any              `json:"pinned,omitempty"`       // Data payload event message_pinned / message_unpinned
+	Metadata    any              `json:"metadata,omitempty"`     // Payload terstruktur opsional (mis. izin grup, status mute)
 	Mentions    []string         `json:"mentions,omitempty"`     // Daftar User UUID yang di-mention
 	SDP         string           `json:"sdp,omitempty"`          // WebRTC Session Description Protocol (SDP) offer/answer
 	Candidate   string           `json:"candidate,omitempty"`    // WebRTC ICE Candidate string

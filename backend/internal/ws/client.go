@@ -393,6 +393,21 @@ func (c *Client) onMessage(msg Message) {
 		return
 	}
 
+	// Fail-Closed Group Moderation Gate: cek status bisu (grp_/sub_) & izin member grup induk (grp_)
+	if c.hub.groupMod != nil && (strings.HasPrefix(targetRoom, "grp_") || strings.HasPrefix(targetRoom, "sub_")) {
+		modCtx, modCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		allowed, _, errMsg, _ := c.hub.groupMod.CheckGroupSendPermission(modCtx, targetRoom, c.ID, msg.Content, msg.MediaURL)
+		modCancel()
+		if !allowed {
+			if errMsg == "" {
+				errMsg = "Anda tidak memiliki izin mengirim pesan di grup ini."
+			}
+			c.sendError(errMsg)
+			c.sendAck(msg.RequestID, "error", errMsg)
+			return
+		}
+	}
+
 	// Rate Limiting Pengiriman Pesan: Maksimal 10 pesan per 2 detik per koneksi (Anti-Flood)
 	if !c.allowRateLimit(10, 2*time.Second) {
 		c.sendError("Anda mengirim pesan terlalu cepat. Harap tunggu sebentar.")

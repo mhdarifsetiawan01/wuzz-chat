@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/bms-del112/wuzz-chat/internal/store"
 )
@@ -129,5 +130,132 @@ func TestGroupPermissions_LegacyPaidPrivateGroupConsistency(t *testing.T) {
 	activeLink, err := f.inv.GetActive(ctx, f.groupID, f.creator)
 	if err != nil || activeLink == nil || activeLink.Mode != store.InviteModePaidApproval {
 		t.Fatalf("InviteLinkStore.GetActive setelah require_approval=true harus mode=paid_approval tanpa reset link, got=%+v err=%v", activeLink, err)
+	}
+}
+
+func TestGroupPermissions_SlowModeValidationAndMuteRBAC(t *testing.T) {
+	ctx := context.Background()
+	ms := openMessageStore(t, "gperm_mute")
+	us := store.NewSQLUserStore(ms.DB(), ms.DriverName())
+	gs := store.NewSQLGroupStore(ms.DB(), ms.DriverName())
+	ps := store.NewGroupPermissionStore(ms.DB(), ms.DriverName())
+
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	ps.SetNowFunc(func() time.Time { return now })
+
+	mk := func(u string) string {
+		usr, err := us.Register(u, u, "password123")
+		if err != nil {
+			t.Fatalf("register %s: %v", u, err)
+		}
+		return usr.ID
+	}
+	creatorID := mk("gm_creator")
+	adminID := mk("gm_admin")
+	admin2ID := mk("gm_admin2")
+	memberID := mk("gm_member")
+
+	grp, err := gs.CreateGroup("Grup Moderasi", "", "", creatorID, "modgrp1", true, []string{adminID, admin2ID, memberID})
+	if err != nil {
+		t.Fatalf("create group: %v", err)
+	}
+	_ = gs.UpdateMemberRole(grp.ID, creatorID, adminID, "admin")
+	_ = gs.UpdateMemberRole(grp.ID, creatorID, admin2ID, "admin")
+
+	// 1. Default field baru: send_links=true, slow_mode_seconds=0, mute_members=true, delete_messages=true
+	p0, err := ps.Get(ctx, grp.ID)
+	if err != nil || !p0.Member.SendLinks || p0.Member.SlowModeSeconds != 0 || !p0.DefaultAdmin.MuteMembers || !p0.DefaultAdmin.DeleteMessages {
+		t.Fatalf("default field baru salah: %+v err=%v", p0, err)
+	}
+
+	// 2. Validasi slow_mode_seconds: tolak nilai luar allowlist
+	badMember := p0.Member
+	badMember.SlowModeSeconds = 15
+	if _, err := ps.Update(ctx, grp.ID, creatorID, store.GroupPermissionsPatch{Member: &badMember}); !errors.Is(err, store.ErrInvalidSlowMode) {
+		t.Fatalf("slow_mode=15 harus ditolak ErrInvalidSlowMode, got=%v", err)
+	}
+	goodMember := p0.Member
+	goodMember.SlowModeSeconds = 30
+	goodMember.SendLinks = false
+	upd, err := ps.Update(ctx, grp.ID, creatorID, store.GroupPermissionsPatch{Member: &goodMember})
+	if err != nil || upd.Member.SlowModeSeconds != 30 || upd.Member.SendLinks {
+		t.Fatalf("update slow_mode=30 & send_links=false gagal: %+v err=%v", upd, err)
+	}
+
+	// 3. Mute diri sendiri ditolak
+	if _, err := ps.MuteMember(ctx, grp.ID, creatorID, creatorID, "15m", ""); !errors.Is(err, store.ErrCannotMuteSelf) {
+		t.Fatalf("mute diri sendiri harus ditolak, got=%v", err)
+	}
+
+	// 4. Admin tidak boleh mute creator atau sesama admin
+	if _, err := ps.MuteMember(ctx, grp.ID, adminID, creatorID, "15m", ""); !errors.Is(err, store.ErrGroupPermForbidden) {
+		t.Fatalf("admin mute creator harus ditolak, got=%v", err)
+	}
+	if _, err := ps.MuteMember(ctx, grp.ID, adminID, admin2ID, "15m", ""); !errors.Is(err, store.ErrGroupPermForbidden) {
+		t.Fatalf("admin mute admin lain harus ditolak, got=%v", err)
+	}
+
+	// 5. Durasi tidak valid ditolak
+	if _, err := ps.MuteMember(ctx, grp.ID, adminID, memberID, "99h", ""); !errors.Is(err, store.ErrInvalidMuteDuration) {
+		t.Fatalf("durasi 99h harus ditolak, got=%v", err)
+	}
+
+	// 6. Admin boleh mute member 15m + sanitasi bidi reason
+	st, err := ps.MuteMember(ctx, grp.ID, adminID, memberID, "15m", "Spam \u202elink")
+	if err != nil || !st.IsMuted || st.IsPermanent || st.Reason != "Spam link" {
+		t.Fatalf("admin mute member gagal: %+v err=%v", st, err)
+	}
+
+	// 7. Cek GetMemberMuteStatus sebelum & sesudah kedaluwarsa
+	got, err := ps.GetMemberMuteStatus(ctx, grp.ID, memberID)
+	if err != nil || !got.IsMuted || got.IsPermanent {
+		t.Fatalf("status mute aktif salah: %+v err=%v", got, err)
+	}
+	now = now.Add(16 * time.Minute)
+	gotExp, err := ps.GetMemberMuteStatus(ctx, grp.ID, memberID)
+	if err != nil || gotExp.IsMuted {
+		t.Fatalf("status mute setelah 16m harus expired, got=%+v err=%v", gotExp, err)
+	}
+
+	// 8. Creator boleh mute admin permanen + GetGroupMembers & GetGroupDetails menampilkan status mute
+	stPerm, err := ps.MuteMember(ctx, grp.ID, creatorID, admin2ID, "permanent", "Langgar aturan")
+	if err != nil || !stPerm.IsMuted || !stPerm.IsPermanent {
+		t.Fatalf("creator mute admin permanen gagal: %+v err=%v", stPerm, err)
+	}
+	det, err := gs.GetGroupDetails(grp.ID, admin2ID)
+	if err != nil || !det.MyIsMuted || !det.MyIsMutedPerm || det.MemberPermissions == nil || det.MemberPermissions.SlowModeSeconds != 30 {
+		t.Fatalf("GetGroupDetails enrichment salah: %+v err=%v", det, err)
+	}
+	members, err := gs.GetGroupMembers(grp.ID)
+	if err != nil {
+		t.Fatalf("GetGroupMembers: %v", err)
+	}
+	foundMuted := false
+	for _, m := range members {
+		if m.UserID == admin2ID && m.IsMuted && m.IsMutedPermanent && m.MuteReason == "Langgar aturan" {
+			foundMuted = true
+		}
+	}
+	if !foundMuted {
+		t.Fatalf("GetGroupMembers tidak menyertakan status mute admin2: %+v", members)
+	}
+
+	// 9. Override admin mute_members=false -> ditolak mute & unmute
+	noMute := store.DefaultAdminPermissions()
+	noMute.MuteMembers = false
+	if err := ps.SetAdminOverride(ctx, grp.ID, creatorID, adminID, &noMute); err != nil {
+		t.Fatalf("set override: %v", err)
+	}
+	if _, err := ps.MuteMember(ctx, grp.ID, adminID, memberID, "1h", ""); !errors.Is(err, store.ErrGroupPermForbidden) {
+		t.Fatalf("admin tanpa mute_members harus ditolak, got=%v", err)
+	}
+
+	// 10. Creator unmute admin2
+	if err := ps.UnmuteMember(ctx, grp.ID, creatorID, admin2ID); err != nil {
+		t.Fatalf("unmute admin2 gagal: %v", err)
+	}
+	gotUnmuted, err := ps.GetMemberMuteStatus(ctx, grp.ID, admin2ID)
+	if err != nil || gotUnmuted.IsMuted {
+		t.Fatalf("setelah unmute harus tidak muted, got=%+v err=%v", gotUnmuted, err)
 	}
 }

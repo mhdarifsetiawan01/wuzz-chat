@@ -355,6 +355,12 @@ func (h *GroupHandler) RouteGroupRequest(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// 6g. /api/groups/{grp_id}/members/{userId}/mute (bisukan / lepas bisukan anggota grup)
+	if len(parts) == 4 && parts[1] == "members" && parts[3] == "mute" {
+		h.handleGroupMemberMute(w, r, claims.UserID, groupID, parts[2])
+		return
+	}
+
 	// 7. /api/groups/{id}/join-request
 	if len(parts) == 2 && parts[1] == "join-request" {
 		if strings.HasPrefix(groupID, "grp_") && h.inviteSvc != nil {

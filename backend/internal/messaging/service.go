@@ -33,6 +33,16 @@ type MessageBroadcaster interface {
 	BroadcastRoom(roomID string, msg ws.Message, senderID string)
 }
 
+// GroupEditModerationChecker memvalidasi apakah pengguna boleh mengedit pesan di grup/subgrup.
+type GroupEditModerationChecker interface {
+	CheckGroupEditPermission(ctx context.Context, roomID, userID, newContent string) (bool, string)
+}
+
+// GroupDeleteAuthorizer memverifikasi apakah Creator/Admin grup berhak menghapus pesan milik anggota lain.
+type GroupDeleteAuthorizer interface {
+	CanModerateDeleteMessage(ctx context.Context, roomID, actorID, senderID string) (bool, error)
+}
+
 // MessageService mengorkestrasi logika bisnis pesan dan percakapan.
 type MessageService struct {
 	msgRepo     MessageRepository
@@ -41,7 +51,17 @@ type MessageService struct {
 	broadcaster MessageBroadcaster
 	// releaser (opsional): melepas berkas media pesan yang dihapus untuk semua orang agar dibersihkan PurgeWorker.
 	releaser MediaReleaser
+	// editMod (opsional): validasi status bisu & larangan tautan saat mengedit pesan di grup.
+	editMod GroupEditModerationChecker
+	// groupDeleteAuth (opsional): otorisasi hapus pesan member oleh Creator/Admin di grp_/sub_.
+	groupDeleteAuth GroupDeleteAuthorizer
 }
+
+// SetGroupModerationChecker memasang validator moderasi edit pesan grup.
+func (s *MessageService) SetGroupModerationChecker(c GroupEditModerationChecker) { s.editMod = c }
+
+// SetGroupDeleteAuthorizer memasang otorisasi hapus pesan grup oleh moderator.
+func (s *MessageService) SetGroupDeleteAuthorizer(a GroupDeleteAuthorizer) { s.groupDeleteAuth = a }
 
 // MediaReleaser melepas berkas media yang tidak lagi dirujuk (best-effort, tidak mengembalikan galat).
 type MediaReleaser interface {
@@ -95,6 +115,14 @@ func (s *MessageService) EditMessage(ctx context.Context, input EditMessageInput
 			if s.convRepo.IsConversationExpired(prev.RoomID) {
 				return nil, ErrTargetRoomExpired
 			}
+			if s.editMod != nil && (strings.HasPrefix(prev.RoomID, "grp_") || strings.HasPrefix(prev.RoomID, "sub_")) {
+				if allowed, reason := s.editMod.CheckGroupEditPermission(ctx, prev.RoomID, input.UserID, newContent); !allowed {
+					if reason != "" {
+						return nil, fmt.Errorf("%w: %s", ErrForbidden, reason)
+					}
+					return nil, ErrForbidden
+				}
+			}
 		}
 	}
 
@@ -144,7 +172,25 @@ func (s *MessageService) DeleteMessage(ctx context.Context, input DeleteMessageI
 		}
 	}
 
-	updatedMsg, err := s.msgRepo.DeleteMessage(msgID, input.UserID, input.DeleteForEveryone)
+	var updatedMsg *Message
+	var err error
+	broadcastText := "🚫 Pesan ini telah dihapus"
+
+	if input.DeleteForEveryone && prev != nil && prev.FromID != input.UserID && s.groupDeleteAuth != nil &&
+		(strings.HasPrefix(prev.RoomID, "grp_") || strings.HasPrefix(prev.RoomID, "sub_")) {
+		isSystemMsg := prev.FromID == "" || strings.EqualFold(prev.FromID, "system")
+		if isSystemMsg {
+			return nil, ErrForbidden
+		}
+		allowed, aerr := s.groupDeleteAuth.CanModerateDeleteMessage(ctx, prev.RoomID, input.UserID, prev.FromID)
+		if aerr != nil || !allowed {
+			return nil, ErrForbidden
+		}
+		broadcastText = "🚫 Pesan ini dihapus oleh Admin"
+		updatedMsg, err = s.msgRepo.DeleteMessageAsModerator(msgID, broadcastText)
+	} else {
+		updatedMsg, err = s.msgRepo.DeleteMessage(msgID, input.UserID, input.DeleteForEveryone)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +205,7 @@ func (s *MessageService) DeleteMessage(ctx context.Context, input DeleteMessageI
 			Type:      ws.TypeMessageDeleted,
 			Room:      updatedMsg.RoomID,
 			TenantID:  tenantshared.MustFromContext(ctx).TenantID(),
-			Content:   "🚫 Pesan ini telah dihapus",
+			Content:   broadcastText,
 			IsDeleted: true,
 			Timestamp: time.Now().UTC(),
 		}, "")

@@ -1,5 +1,12 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Group Permissions & Moderation UI + Fix `groupsApi` (23 Des 2026, di `dev`, *tes saja*, butuh build baru)
+
+- **`src/api/{types,groups}.ts` & `src/utils/groupModeration.ts` *(baru)*:** perbaikan bug `updateGroupPermissions` (`PUT` → `PATCH`) & unwrap `{ permissions }`, penambahan `muteGroupMember`/`unmuteGroupMember`, serta utilitas murni (`MUTE_DURATION_OPTIONS`, `SLOW_MODE_OPTIONS`, `isMemberCurrentlyMuted`, `formatMuteRemaining`, `canModerateDeleteGroupMessage`).
+- **`src/screens/GroupSettingsScreen.tsx` & `GroupInfoScreen.tsx`:** seksi **Izin Anggota Grup** (`send_messages`, `send_media`, `send_links`, bottom sheet **Mode Lambat**), seksi **Izin Moderasi Admin** (`mute_members`, `delete_messages` khusus Creator), lencana status bisu di daftar anggota, serta aksi **Bisukan / Lepas Bisukan** dengan bottom sheet flush-bottom pemilih durasi + alasan opsional.
+- **`src/screens/ChatScreen.tsx` & `src/components/MessageActionSheet.tsx`:** sinkronisasi real-time event WS `group_permissions_updated`/`group_member_muted`/`group_member_unmuted`, banner & kunci input bar saat dibisukan (`grp_`/`sub_`) atau mode pengumuman (`grp_`), pembatasan lampiran saat `send_media=false`, countdown slow mode, serta tombol **Hapus untuk Semua (Admin)** tanpa batas 60 detik.
+- **Bukti (*tes saja*, belum diuji di HP fisik):** `npx tsc --noEmit` (0 error) & `npm run test:unit` (**60/60 berkas uji lulus**, termasuk `group-moderation.test.js`).
+
 ## Security Hardening Wave 3 (P2) — `MED-25`, `LOW-10`, `LOW-12` (23 Des 2026, di `main` `7833b8a`, **terbukti di HP `RMX3506`**)
 
 - **`src/utils/linkUtils.ts` + 7 layar/komponen (`UpdateBanner`, `ForceUpdateModal`, `AgeConsentCheckbox`, `AccountSuspendedScreen`, `UserProfileScreen`, `GoogleOnboardingScreen`, `SettingsScreen`)**: menambah `isOfficialUpdateUrl`, `safeOpenOfficialUpdateUrl`, dan `safeOpenMailto`, serta memigrasikan seluruh `Linking.openURL` mentah (`security-scan.sh` kini `[PASS]`).

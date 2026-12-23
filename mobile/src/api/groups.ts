@@ -5,11 +5,17 @@
 
 import { apiClient } from './client';
 import {
+  AdminPermissions,
   CreateGroupRequest,
   CreateGroupResponse,
   UpdateGroupInfoRequest,
   GroupDetails,
   GroupMember,
+  GroupPermissions,
+  GroupPermissionsResponse,
+  MemberMuteStatus,
+  MemberPermissions,
+  MuteDurationCode,
 } from './types';
 
 export const groupsApi = {
@@ -177,39 +183,72 @@ export const groupsApi = {
 
   /**
    * GET /api/groups/{id}/permissions
-   * Loads group policy including default_admin_permissions (e.g. start_live).
+   * Loads group policy (require_approval, member_permissions, default_admin_permissions) + caller mute status.
    */
-  async getGroupPermissions(groupId: string, signal?: AbortSignal): Promise<{
-    group_id: string;
-    default_admin_permissions?: {
-      change_info?: boolean;
-      delete_messages?: boolean;
-      ban_users?: boolean;
-      invite_users?: boolean;
-      pin_messages?: boolean;
-      manage_topics?: boolean;
-      manage_ai?: boolean;
-      promote_admins?: boolean;
-      start_live?: boolean;
-    };
-  }> {
-    return apiClient(`/api/groups/${encodeURIComponent(groupId)}/permissions`, {
+  async getGroupPermissions(
+    groupId: string,
+    signal?: AbortSignal
+  ): Promise<GroupPermissionsResponse> {
+    const raw = await apiClient<any>(`/api/groups/${encodeURIComponent(groupId)}/permissions`, {
       method: 'GET',
       signal,
     });
+    if (raw && raw.permissions) {
+      return raw as GroupPermissionsResponse;
+    }
+    return { permissions: raw as GroupPermissions };
   },
 
   /**
-   * PUT /api/groups/{id}/permissions
-   * Updates group policy (Creator only for default_admin_permissions).
+   * PATCH /api/groups/{id}/permissions
+   * Updates group policy (Creator only for default_admin_permissions; Creator/Admin edit_info for member_permissions).
    */
   async updateGroupPermissions(
     groupId: string,
-    body: { default_admin_permissions?: Record<string, boolean> }
-  ): Promise<any> {
-    return apiClient(`/api/groups/${encodeURIComponent(groupId)}/permissions`, {
-      method: 'PUT',
-      body: JSON.stringify(body),
-    });
+    body: {
+      require_approval?: boolean;
+      member_permissions?: MemberPermissions;
+      default_admin_permissions?: AdminPermissions;
+    }
+  ): Promise<{ permissions: GroupPermissions }> {
+    return apiClient<{ permissions: GroupPermissions }>(
+      `/api/groups/${encodeURIComponent(groupId)}/permissions`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }
+    );
+  },
+
+  /**
+   * POST /api/groups/{id}/members/{userId}/mute
+   * Mutes a group member across main group (grp_) and child forum topics (sub_).
+   */
+  async muteGroupMember(
+    groupId: string,
+    userId: string,
+    duration: MuteDurationCode,
+    reason?: string
+  ): Promise<{ mute: MemberMuteStatus }> {
+    return apiClient<{ mute: MemberMuteStatus }>(
+      `/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/mute`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ duration, reason: reason?.trim() || '' }),
+      }
+    );
+  },
+
+  /**
+   * DELETE /api/groups/{id}/members/{userId}/mute
+   * Removes mute restriction from a group member.
+   */
+  async unmuteGroupMember(groupId: string, userId: string): Promise<{ success: boolean }> {
+    return apiClient<{ success: boolean }>(
+      `/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/mute`,
+      {
+        method: 'DELETE',
+      }
+    );
   },
 };

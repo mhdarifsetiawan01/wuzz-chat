@@ -289,7 +289,8 @@ func New(cfg *config.Config) (*Application, error) {
 		mediaReleaser *store.MediaReleaser
 		uploadTickets *store.UploadTicketStore
 		orphanSweeper *store.UploadOrphanSweeper
-		liveSvc       *live.Service
+		liveSvc         *live.Service
+		groupModChecker *ws.StoreGroupModerationChecker
 	)
 	if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
 		// Selalu catat tiket unggah pada SQL store agar kuota upload harian & statistik /admin/uploads aktif di semua driver.
@@ -407,6 +408,9 @@ func New(cfg *config.Config) (*Application, error) {
 		if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
 			permStore := store.NewGroupPermissionStore(sqlStore.DB(), sqlStore.DriverName())
 			app.GroupHandler.SetPermissionStore(permStore)
+			groupModChecker = ws.NewStoreGroupModerationChecker(permStore)
+			messagingSvc.SetGroupModerationChecker(groupModChecker)
+			messagingSvc.SetGroupDeleteAuthorizer(permStore)
 			// Exclusive Group Live Streaming V1 (fail-closed via live_settings.live_enabled=false).
 			liveStore := store.NewLiveStore(sqlStore.DB(), sqlStore.DriverName())
 			var lkURL, lkKey, lkSecret string
@@ -791,6 +795,9 @@ func New(cfg *config.Config) (*Application, error) {
 	if app.ConnectionService != nil {
 		pcc := connection.NewPrivacyCallChecker(userStore, app.ConnectionService)
 		hub.SetPrivacyCallChecker(pcc)
+	}
+	if groupModChecker != nil {
+		hub.SetGroupModerationChecker(groupModChecker)
 	}
 
 	if app.TransferHandler != nil {

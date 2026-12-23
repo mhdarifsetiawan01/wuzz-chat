@@ -142,6 +142,9 @@ func (s *SQLMessageStore) autoMigrate() error {
 			user_id VARCHAR(64) NOT NULL,
 			role VARCHAR(32) NOT NULL DEFAULT 'member',
 			admin_permissions TEXT DEFAULT NULL,
+			muted_until TIMESTAMP DEFAULT NULL,
+			muted_by VARCHAR(64) DEFAULT NULL,
+			mute_reason VARCHAR(200) DEFAULT NULL,
 			joined_at TIMESTAMP NOT NULL,
 			PRIMARY KEY (conversation_id, user_id)
 		);`,
@@ -1016,6 +1019,9 @@ func (s *SQLMessageStore) autoMigrate() error {
 		_, _ = s.db.Exec(`ALTER TABLE game_settings ADD COLUMN IF NOT EXISTS hide_from_social BOOLEAN NOT NULL DEFAULT FALSE;`)
 		// Grup berbayar terbuka, permission grup, escrow Star, & generalisasi multi-item (non-destruktif).
 		_, _ = s.db.Exec(`ALTER TABLE conversation_members ADD COLUMN IF NOT EXISTS admin_permissions TEXT DEFAULT NULL;`)
+		_, _ = s.db.Exec(`ALTER TABLE conversation_members ADD COLUMN IF NOT EXISTS muted_until TIMESTAMP DEFAULT NULL;`)
+		_, _ = s.db.Exec(`ALTER TABLE conversation_members ADD COLUMN IF NOT EXISTS muted_by VARCHAR(64) DEFAULT NULL;`)
+		_, _ = s.db.Exec(`ALTER TABLE conversation_members ADD COLUMN IF NOT EXISTS mute_reason VARCHAR(200) DEFAULT NULL;`)
 		_, _ = s.db.Exec(`ALTER TABLE star_ledger ALTER COLUMN kind TYPE VARCHAR(24);`)
 		_, _ = s.db.Exec(`ALTER TABLE star_ledger ADD COLUMN IF NOT EXISTS item_type VARCHAR(32) NOT NULL DEFAULT '';`)
 		_, _ = s.db.Exec(`ALTER TABLE star_ledger ADD COLUMN IF NOT EXISTS item_id VARCHAR(128) NOT NULL DEFAULT '';`)
@@ -1117,6 +1123,9 @@ func (s *SQLMessageStore) autoMigrate() error {
 		_, _ = s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_canonical_connection ON user_connections (tenant_id, MIN(requester_id, receiver_id), MAX(requester_id, receiver_id));`)
 		// Grup berbayar terbuka, permission grup, escrow Star, & generalisasi multi-item (SQLite).
 		_, _ = s.db.Exec(`ALTER TABLE conversation_members ADD COLUMN admin_permissions TEXT DEFAULT NULL;`)
+		_, _ = s.db.Exec(`ALTER TABLE conversation_members ADD COLUMN muted_until DATETIME DEFAULT NULL;`)
+		_, _ = s.db.Exec(`ALTER TABLE conversation_members ADD COLUMN muted_by TEXT DEFAULT NULL;`)
+		_, _ = s.db.Exec(`ALTER TABLE conversation_members ADD COLUMN mute_reason TEXT DEFAULT NULL;`)
 		_, _ = s.db.Exec(`ALTER TABLE star_ledger ADD COLUMN item_type VARCHAR(32) NOT NULL DEFAULT '';`)
 		_, _ = s.db.Exec(`ALTER TABLE star_ledger ADD COLUMN item_id VARCHAR(128) NOT NULL DEFAULT '';`)
 		_, _ = s.db.Exec(`ALTER TABLE creator_earnings ADD COLUMN item_type VARCHAR(32) NOT NULL DEFAULT 'group_access';`)
@@ -2020,6 +2029,43 @@ func (s *SQLMessageStore) DeleteMessage(msgID, userID string, deleteForEveryone 
 		msg.DeletedForUsers = jsonStr
 		return msg, nil
 	}
+}
+
+// DeleteMessageAsModerator menghapus pesan grup/forum oleh Creator/Admin tanpa batas 60 detik.
+func (s *SQLMessageStore) DeleteMessageAsModerator(msgID, replacementText string) (*StoredMessage, error) {
+	msg, err := s.GetMessageByID(msgID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(replacementText) == "" {
+		replacementText = "🚫 Pesan ini dihapus oleh Admin"
+	}
+	var query string
+	if s.driverName == "postgres" {
+		query = `UPDATE messages
+		         SET content = $1,
+		             media_url = '', media_type = '', file_name = '', file_size = 0,
+		             reactions = '[]', is_deleted = TRUE
+		         WHERE id = $2`
+	} else {
+		query = `UPDATE messages
+		         SET content = ?,
+		             media_url = '', media_type = '', file_name = '', file_size = 0,
+		             reactions = '[]', is_deleted = TRUE
+		         WHERE id = ?`
+	}
+	if _, err := s.db.Exec(query, replacementText, msgID); err != nil {
+		return nil, err
+	}
+	_ = s.UnpinMessage(msg.RoomID, msgID)
+	msg.Content = replacementText
+	msg.MediaURL = ""
+	msg.MediaType = ""
+	msg.FileName = ""
+	msg.FileSize = 0
+	msg.Reactions = "[]"
+	msg.IsDeleted = true
+	return msg, nil
 }
 
 // EditMessage mengedit isi pesan yang sudah terkirim dalam batas window 15 menit.

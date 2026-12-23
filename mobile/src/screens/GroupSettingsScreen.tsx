@@ -25,7 +25,13 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { groupsApi } from '../api/groups';
 import { invitesApi, InviteLink } from '../api/invites';
 import { starsApi, PaidGroupSettings, formatStars } from '../api/stars';
-import { GroupDetails, GroupMember } from '../api/types';
+import { AdminPermissions, GroupDetails, GroupMember, MemberPermissions } from '../api/types';
+import {
+  DEFAULT_ADMIN_PERMISSIONS,
+  DEFAULT_MEMBER_PERMISSIONS,
+  SLOW_MODE_OPTIONS,
+  formatSlowModeLabel,
+} from '../utils/groupModeration';
 import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { InviteLinkSection } from '../components/InviteLinkSection';
@@ -72,10 +78,11 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
   // Sheets
   const [showPaidSheet, setShowPaidSheet] = useState(false);
   const [showInviteSheet, setShowInviteSheet] = useState(false);
+  const [showSlowModeSheet, setShowSlowModeSheet] = useState(false);
   const [inviteRefreshKey, setInviteRefreshKey] = useState(0);
-  const [adminStartLive, setAdminStartLive] = useState(false);
-  const [adminPermsMap, setAdminPermsMap] = useState<Record<string, boolean>>({});
-  const [savingLivePerm, setSavingLivePerm] = useState(false);
+  const [memberPerms, setMemberPerms] = useState<MemberPermissions>(DEFAULT_MEMBER_PERMISSIONS);
+  const [adminPerms, setAdminPerms] = useState<AdminPermissions>(DEFAULT_ADMIN_PERMISSIONS);
+  const [savingPerm, setSavingPerm] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -93,10 +100,10 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
         groupsApi.getGroupPermissions(groupId, controller.signal),
       ]);
       if (controller.signal.aborted) return;
-      if (permRes.status === 'fulfilled' && permRes.value?.default_admin_permissions) {
-        const dp = permRes.value.default_admin_permissions as Record<string, boolean>;
-        setAdminPermsMap(dp);
-        setAdminStartLive(Boolean(dp.start_live));
+      if (permRes.status === 'fulfilled' && permRes.value?.permissions) {
+        const p = permRes.value.permissions;
+        setMemberPerms({ ...DEFAULT_MEMBER_PERMISSIONS, ...(p.member_permissions || {}) });
+        setAdminPerms({ ...DEFAULT_ADMIN_PERMISSIONS, ...(p.default_admin_permissions || {}) });
       }
       if (detRes.status === 'fulfilled' && detRes.value) {
         const d = detRes.value;
@@ -337,6 +344,215 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
               </View>
             ) : null}
 
+            {/* Seksi 1A-2: IZIN ANGGOTA GRUP */}
+            {isAdmin ? (
+              <GroupedSection
+                title="IZIN ANGGOTA GRUP"
+                footer="Aturan ini berlaku untuk anggota biasa di ruang chat grup induk. Creator dan Admin tetap bebas, dan Forum Topik tetap dapat digunakan untuk berdiskusi."
+              >
+                <GroupedRow
+                  icon="chat"
+                  iconColor={colors.accentPrimary}
+                  iconBg={colors.tintAccent10}
+                  title="Izinkan Member Kirim Pesan"
+                  subtitle={
+                    memberPerms.send_messages
+                      ? 'Semua anggota dapat mengirim pesan teks'
+                      : 'Mode pengumuman: hanya Admin yang bisa mengirim pesan'
+                  }
+                  rightElement={
+                    <Switch
+                      value={memberPerms.send_messages}
+                      disabled={savingPerm}
+                      onValueChange={async (nextVal) => {
+                        const prev = memberPerms;
+                        const updated: MemberPermissions = { ...prev, send_messages: nextVal };
+                        setSavingPerm(true);
+                        setMemberPerms(updated);
+                        try {
+                          const res = await groupsApi.updateGroupPermissions(groupId, {
+                            member_permissions: updated,
+                          });
+                          if (res?.permissions?.member_permissions) {
+                            setMemberPerms({ ...DEFAULT_MEMBER_PERMISSIONS, ...res.permissions.member_permissions });
+                          }
+                        } catch (err: any) {
+                          setMemberPerms(prev);
+                          showAlert('Gagal Menyimpan Izin', err?.message || 'Tidak dapat mengubah izin kirim pesan.');
+                        } finally {
+                          setSavingPerm(false);
+                        }
+                      }}
+                      trackColor={{ false: colors.borderStrong, true: colors.accentPrimary }}
+                      thumbColor={colors.textOnAccent}
+                    />
+                  }
+                />
+
+                <GroupedRow
+                  icon="image"
+                  iconColor={colors.accentPrimary}
+                  iconBg={colors.tintAccent10}
+                  title="Izinkan Member Kirim Media"
+                  subtitle="Foto, video, pesan suara, dan dokumen"
+                  rightElement={
+                    <Switch
+                      value={memberPerms.send_media}
+                      disabled={savingPerm}
+                      onValueChange={async (nextVal) => {
+                        const prev = memberPerms;
+                        const updated: MemberPermissions = { ...prev, send_media: nextVal };
+                        setSavingPerm(true);
+                        setMemberPerms(updated);
+                        try {
+                          const res = await groupsApi.updateGroupPermissions(groupId, {
+                            member_permissions: updated,
+                          });
+                          if (res?.permissions?.member_permissions) {
+                            setMemberPerms({ ...DEFAULT_MEMBER_PERMISSIONS, ...res.permissions.member_permissions });
+                          }
+                        } catch (err: any) {
+                          setMemberPerms(prev);
+                          showAlert('Gagal Menyimpan Izin', err?.message || 'Tidak dapat mengubah izin kirim media.');
+                        } finally {
+                          setSavingPerm(false);
+                        }
+                      }}
+                      trackColor={{ false: colors.borderStrong, true: colors.accentPrimary }}
+                      thumbColor={colors.textOnAccent}
+                    />
+                  }
+                />
+
+                <GroupedRow
+                  icon="link"
+                  iconColor={colors.accentPrimary}
+                  iconBg={colors.tintAccent10}
+                  title="Izinkan Member Kirim Tautan"
+                  subtitle="Matikan untuk mencegah tautan/URL dari anggota biasa"
+                  rightElement={
+                    <Switch
+                      value={memberPerms.send_links}
+                      disabled={savingPerm}
+                      onValueChange={async (nextVal) => {
+                        const prev = memberPerms;
+                        const updated: MemberPermissions = { ...prev, send_links: nextVal };
+                        setSavingPerm(true);
+                        setMemberPerms(updated);
+                        try {
+                          const res = await groupsApi.updateGroupPermissions(groupId, {
+                            member_permissions: updated,
+                          });
+                          if (res?.permissions?.member_permissions) {
+                            setMemberPerms({ ...DEFAULT_MEMBER_PERMISSIONS, ...res.permissions.member_permissions });
+                          }
+                        } catch (err: any) {
+                          setMemberPerms(prev);
+                          showAlert('Gagal Menyimpan Izin', err?.message || 'Tidak dapat mengubah izin kirim tautan.');
+                        } finally {
+                          setSavingPerm(false);
+                        }
+                      }}
+                      trackColor={{ false: colors.borderStrong, true: colors.accentPrimary }}
+                      thumbColor={colors.textOnAccent}
+                    />
+                  }
+                />
+
+                <GroupedRow
+                  icon="clock"
+                  iconColor={colors.colorWarning}
+                  iconBg={colors.tintWarning10}
+                  title="Mode Lambat (Slow Mode)"
+                  subtitle="Jeda wajib antar pesan untuk anggota biasa"
+                  value={formatSlowModeLabel(memberPerms.slow_mode_seconds)}
+                  valueColor={memberPerms.slow_mode_seconds > 0 ? colors.colorWarningText : colors.textSecondary}
+                  onPress={() => setShowSlowModeSheet(true)}
+                  disabled={savingPerm}
+                  isLast
+                />
+              </GroupedSection>
+            ) : null}
+
+            {/* Seksi 1A-3: IZIN MODERASI ADMIN (Khusus Creator) */}
+            {isCreator ? (
+              <GroupedSection
+                title="IZIN MODERASI ADMIN"
+                footer="Atur hak moderasi bawaan untuk seluruh Admin grup. Creator selalu memiliki hak penuh."
+              >
+                <GroupedRow
+                  icon="mute"
+                  iconColor={colors.colorWarning}
+                  iconBg={colors.tintWarning10}
+                  title="Izinkan Admin Membisukan Member"
+                  subtitle="Admin dapat membisukan atau melepas bisukan anggota biasa"
+                  rightElement={
+                    <Switch
+                      value={adminPerms.mute_members}
+                      disabled={savingPerm}
+                      onValueChange={async (nextVal) => {
+                        const prev = adminPerms;
+                        const updated: AdminPermissions = { ...prev, mute_members: nextVal };
+                        setSavingPerm(true);
+                        setAdminPerms(updated);
+                        try {
+                          const res = await groupsApi.updateGroupPermissions(groupId, {
+                            default_admin_permissions: updated,
+                          });
+                          if (res?.permissions?.default_admin_permissions) {
+                            setAdminPerms({ ...DEFAULT_ADMIN_PERMISSIONS, ...res.permissions.default_admin_permissions });
+                          }
+                        } catch (err: any) {
+                          setAdminPerms(prev);
+                          showAlert('Gagal Menyimpan Izin', err?.message || 'Tidak dapat mengubah izin bisukan Admin.');
+                        } finally {
+                          setSavingPerm(false);
+                        }
+                      }}
+                      trackColor={{ false: colors.borderStrong, true: colors.accentPrimary }}
+                      thumbColor={colors.textOnAccent}
+                    />
+                  }
+                />
+
+                <GroupedRow
+                  icon="trash"
+                  iconColor={colors.colorError}
+                  iconBg={colors.tintError10}
+                  title="Izinkan Admin Hapus Pesan Member"
+                  subtitle="Admin dapat menghapus pesan anggota biasa di grup dan forum"
+                  isLast
+                  rightElement={
+                    <Switch
+                      value={adminPerms.delete_messages}
+                      disabled={savingPerm}
+                      onValueChange={async (nextVal) => {
+                        const prev = adminPerms;
+                        const updated: AdminPermissions = { ...prev, delete_messages: nextVal };
+                        setSavingPerm(true);
+                        setAdminPerms(updated);
+                        try {
+                          const res = await groupsApi.updateGroupPermissions(groupId, {
+                            default_admin_permissions: updated,
+                          });
+                          if (res?.permissions?.default_admin_permissions) {
+                            setAdminPerms({ ...DEFAULT_ADMIN_PERMISSIONS, ...res.permissions.default_admin_permissions });
+                          }
+                        } catch (err: any) {
+                          setAdminPerms(prev);
+                          showAlert('Gagal Menyimpan Izin', err?.message || 'Tidak dapat mengubah izin hapus pesan Admin.');
+                        } finally {
+                          setSavingPerm(false);
+                        }
+                      }}
+                      trackColor={{ false: colors.borderStrong, true: colors.accentPrimary }}
+                      thumbColor={colors.textOnAccent}
+                    />
+                  }
+                />
+              </GroupedSection>
+            ) : null}
+
             {/* Seksi 1B: LIVE STREAMING (hanya saat live_enabled aktif) */}
             {liveEnabled && isAdmin ? (
               <GroupedSection
@@ -353,22 +569,25 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                     isLast={!onOpenLiveManagement}
                     rightElement={
                       <Switch
-                        value={adminStartLive}
-                        disabled={savingLivePerm}
+                        value={adminPerms.start_live}
+                        disabled={savingPerm}
                         onValueChange={async (nextVal) => {
-                          setSavingLivePerm(true);
-                          setAdminStartLive(nextVal);
+                          const prev = adminPerms;
+                          const updated: AdminPermissions = { ...prev, start_live: nextVal };
+                          setSavingPerm(true);
+                          setAdminPerms(updated);
                           try {
-                            const updated = { ...adminPermsMap, start_live: nextVal };
-                            await groupsApi.updateGroupPermissions(groupId, {
+                            const res = await groupsApi.updateGroupPermissions(groupId, {
                               default_admin_permissions: updated,
                             });
-                            setAdminPermsMap(updated);
+                            if (res?.permissions?.default_admin_permissions) {
+                              setAdminPerms({ ...DEFAULT_ADMIN_PERMISSIONS, ...res.permissions.default_admin_permissions });
+                            }
                           } catch (err: any) {
-                            setAdminStartLive(!nextVal);
+                            setAdminPerms(prev);
                             showAlert('Gagal Menyimpan Izin', err?.message || 'Tidak dapat mengubah izin Live Admin.');
                           } finally {
-                            setSavingLivePerm(false);
+                            setSavingPerm(false);
                           }
                         }}
                         trackColor={{ false: colors.borderStrong, true: colors.accentPrimary }}
@@ -480,6 +699,81 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                   }}
                 />
               ) : null}
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Bottom Sheet: Pilih Mode Lambat (Flush Bottom) */}
+      <Modal
+        visible={showSlowModeSheet}
+        transparent
+        statusBarTranslucent
+        animationType="slide"
+        onRequestClose={() => setShowSlowModeSheet(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.sheetOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setShowSlowModeSheet(false)}
+          />
+          <View
+            style={[
+              styles.sheetCard,
+              { paddingBottom: Math.max(insets.bottom, spacing.lg) },
+            ]}
+          >
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>Mode Lambat (Slow Mode)</Text>
+              <TouchableOpacity
+                onPress={() => setShowSlowModeSheet(false)}
+                style={styles.sheetCloseBtn}
+                accessibilityLabel="Tutup"
+              >
+                <Icon name="close" size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={styles.sheetScroll} showsVerticalScrollIndicator={false}>
+              {SLOW_MODE_OPTIONS.map((opt, idx) => {
+                const active = memberPerms.slow_mode_seconds === opt.seconds;
+                return (
+                  <GroupedRow
+                    key={opt.seconds}
+                    icon="clock"
+                    iconColor={active ? colors.accentPrimary : colors.textSecondary}
+                    title={opt.label}
+                    showChevron={false}
+                    isLast={idx === SLOW_MODE_OPTIONS.length - 1}
+                    rightElement={
+                      active ? <Icon name="check" size={18} color={colors.accentPrimary} /> : null
+                    }
+                    onPress={async () => {
+                      const prev = memberPerms;
+                      const updated: MemberPermissions = { ...prev, slow_mode_seconds: opt.seconds };
+                      setShowSlowModeSheet(false);
+                      setSavingPerm(true);
+                      setMemberPerms(updated);
+                      try {
+                        const res = await groupsApi.updateGroupPermissions(groupId, {
+                          member_permissions: updated,
+                        });
+                        if (res?.permissions?.member_permissions) {
+                          setMemberPerms({ ...DEFAULT_MEMBER_PERMISSIONS, ...res.permissions.member_permissions });
+                        }
+                      } catch (err: any) {
+                        setMemberPerms(prev);
+                        showAlert('Gagal Menyimpan', err?.message || 'Tidak dapat mengubah Mode Lambat.');
+                      } finally {
+                        setSavingPerm(false);
+                      }
+                    }}
+                  />
+                );
+              })}
             </ScrollView>
           </View>
         </KeyboardAvoidingView>

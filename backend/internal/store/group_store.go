@@ -23,13 +23,17 @@ var (
 
 // GroupMemberItem merepresentasikan profil seorang anggota dalam grup.
 type GroupMemberItem struct {
-	UserID      string    `json:"user_id"`
-	Username    string    `json:"username"`
-	DisplayName string    `json:"display_name"`
-	AvatarURL   string    `json:"avatar_url"`
-	Role        string    `json:"role"` // "creator", "admin", "member"
-	IsVerified  bool      `json:"is_verified"`
-	JoinedAt    time.Time `json:"joined_at"`
+	UserID           string     `json:"user_id"`
+	Username         string     `json:"username"`
+	DisplayName      string     `json:"display_name"`
+	AvatarURL        string     `json:"avatar_url"`
+	Role             string     `json:"role"` // "creator", "admin", "member"
+	IsVerified       bool       `json:"is_verified"`
+	JoinedAt         time.Time  `json:"joined_at"`
+	MutedUntil       *time.Time `json:"muted_until,omitempty"`
+	IsMuted          bool       `json:"is_muted,omitempty"`
+	IsMutedPermanent bool       `json:"is_muted_permanent,omitempty"`
+	MuteReason       string     `json:"mute_reason,omitempty"`
 }
 
 // GroupDetails merepresentasikan informasi detail sebuah grup.
@@ -55,9 +59,14 @@ type GroupDetails struct {
 	PriceStars        int               `json:"price_stars,omitempty"`
 	MyJoinStatus      string            `json:"my_join_status,omitempty"`
 	RetryAfterSeconds int               `json:"retry_after_seconds,omitempty"`
-	MyEscrowStars     int               `json:"my_escrow_stars,omitempty"`
-	MyBalance         *int              `json:"my_balance,omitempty"`
-	Members           []GroupMemberItem `json:"members,omitempty"`
+	MyEscrowStars     int                `json:"my_escrow_stars,omitempty"`
+	MyBalance         *int               `json:"my_balance,omitempty"`
+	MemberPermissions *MemberPermissions `json:"member_permissions,omitempty"`
+	MyMutedUntil      *time.Time         `json:"my_muted_until,omitempty"`
+	MyIsMuted         bool               `json:"my_is_muted,omitempty"`
+	MyIsMutedPerm     bool               `json:"my_is_muted_permanent,omitempty"`
+	MyMuteReason      string             `json:"my_mute_reason,omitempty"`
+	Members           []GroupMemberItem  `json:"members,omitempty"`
 }
 
 // SubGroupItem merepresentasikan ringkasan subgrup aktif di bawah grup induk.

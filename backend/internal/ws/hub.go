@@ -115,6 +115,7 @@ type Hub struct {
 	messageStore     RealtimeMessageManager
 	roomAuth         RoomAuthorizationChecker
 	privacyChecker   PrivacyCallChecker
+	groupMod         GroupModerationChecker
 	pushService      *push.Service
 	broker           broker.MessageBroker
 
@@ -368,6 +369,13 @@ func (h *Hub) SetPrivacyCallChecker(pcc PrivacyCallChecker) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.privacyChecker = pcc
+}
+
+// SetGroupModerationChecker memasang validator moderasi grup (mute & izin member) untuk pesan WS.
+func (h *Hub) SetGroupModerationChecker(c GroupModerationChecker) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.groupMod = c
 }
 
 // SetBroker menyuntikkan MessageBroker (Redis / In-Memory) dan mendaftarkan listener cluster.

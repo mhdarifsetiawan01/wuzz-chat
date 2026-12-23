@@ -44,6 +44,10 @@ func (r *SQLMessagingRepository) DeleteMessage(msgID, userID string, deleteForEv
 	return r.msgStore.DeleteMessage(msgID, userID, deleteForEveryone)
 }
 
+func (r *SQLMessagingRepository) DeleteMessageAsModerator(msgID, replacementText string) (*messaging.Message, error) {
+	return r.msgStore.DeleteMessageAsModerator(msgID, replacementText)
+}
+
 func (r *SQLMessagingRepository) EditMessage(msgID, userID, newContent string) (*messaging.Message, error) {
 	return r.msgStore.EditMessage(msgID, userID, newContent)
 }

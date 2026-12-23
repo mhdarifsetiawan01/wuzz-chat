@@ -1,3 +1,3 @@
-# Implementation Plan — Standby
+# IMPLEMENTATION_PLAN.md — Active Workspace (Standby)
 
-Tidak ada rencana implementasi aktif. Seluruh pekerjaan **Security Hardening Wave 3 (P2)** telah selesai dan diarsipkan ke [`docs/plans/archived/23-12-2026-security-wave3/IMPLEMENTATION_PLAN.md`](../archived/23-12-2026-security-wave3/IMPLEMENTATION_PLAN.md).
+> Belum ada rencana aktif. Mulai dari `PROMPT.md` dan susun rencana baru di sini saat ada tugas berikutnya.

@@ -360,6 +360,30 @@ func (s *MemoryMessageStore) GetMessageByID(msgID string) (*StoredMessage, error
 	return nil, errors.New("pesan tidak ditemukan")
 }
 
+func (s *MemoryMessageStore) DeleteMessageAsModerator(msgID, replacementText string) (*StoredMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if strings.TrimSpace(replacementText) == "" {
+		replacementText = "🚫 Pesan ini dihapus oleh Admin"
+	}
+	for roomID, msgs := range s.messages {
+		for i, m := range msgs {
+			if m.ID == msgID {
+				s.messages[roomID][i].Content = replacementText
+				s.messages[roomID][i].MediaURL = ""
+				s.messages[roomID][i].MediaType = ""
+				s.messages[roomID][i].FileName = ""
+				s.messages[roomID][i].FileSize = 0
+				s.messages[roomID][i].Reactions = "[]"
+				s.messages[roomID][i].IsDeleted = true
+				res := s.messages[roomID][i]
+				return &res, nil
+			}
+		}
+	}
+	return nil, errors.New("pesan tidak ditemukan")
+}
+
 func (s *MemoryMessageStore) DeleteMessage(msgID, userID string, deleteForEveryone bool) (*StoredMessage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

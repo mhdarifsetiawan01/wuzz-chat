@@ -29,7 +29,12 @@ import { invitesApi, InviteLink } from '../api/invites';
 import { linksApi } from '../api/links';
 import { formatStars, PaidGroupSettings, starsApi } from '../api/stars';
 import { subgroupsApi } from '../api/subgroups';
-import { Conversation, GroupDetails, GroupMember, User } from '../api/types';
+import { Conversation, GroupDetails, GroupMember, MuteDurationCode, User } from '../api/types';
+import {
+  MUTE_DURATION_OPTIONS,
+  formatMuteRemaining,
+  isMemberCurrentlyMuted,
+} from '../utils/groupModeration';
 import { searchUsers } from '../api/users';
 import { Avatar } from '../components/Avatar';
 import { ChatMediaGalleryModal } from '../components/ChatMediaGalleryModal';
@@ -122,6 +127,10 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
 
   // Action Sheet for Member Management
   const [selectedMember, setSelectedMember] = useState<GroupMember | null>(null);
+  const [muteTarget, setMuteTarget] = useState<GroupMember | null>(null);
+  const [muteDuration, setMuteDuration] = useState<MuteDurationCode>('1h');
+  const [muteReason, setMuteReason] = useState('');
+  const [isMuting, setIsMuting] = useState(false);
   const [isActionLoading, setIsActionLoading] = useState<boolean>(false);
 
   const onGroupUpdatedRef = useRef(onGroupUpdated);
@@ -409,6 +418,38 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
       showAlert('Gagal', err?.message || 'Gagal mengubah peran anggota');
     } finally {
       setIsActionLoading(false);
+    }
+  };
+
+  const handleUnmuteMember = async (member: GroupMember) => {
+    if (isActionLoading) return;
+    setIsActionLoading(true);
+    try {
+      await groupsApi.unmuteGroupMember(groupId, member.user_id);
+      setSelectedMember(null);
+      await loadGroupData(false);
+      showAlert('Sukses', `Pembisuan ${member.display_name || member.username} telah dilepas.`);
+    } catch (err: any) {
+      showAlert('Gagal', err?.message || 'Tidak dapat melepas bisukan anggota.');
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const handleConfirmMute = async () => {
+    if (!muteTarget || isMuting) return;
+    setIsMuting(true);
+    try {
+      await groupsApi.muteGroupMember(groupId, muteTarget.user_id, muteDuration, muteReason);
+      const name = muteTarget.display_name || muteTarget.username;
+      setMuteTarget(null);
+      setMuteReason('');
+      await loadGroupData(false);
+      showAlert('Anggota Dibisukan', `${name} telah dibisukan di grup ini.`);
+    } catch (err: any) {
+      showAlert('Gagal Membisukan', err?.message || 'Tidak dapat membisukan anggota.');
+    } finally {
+      setIsMuting(false);
     }
   };
 
@@ -755,6 +796,14 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
                         <Text style={styles.memberUsername} numberOfLines={1}>
                           @{item.username}
                         </Text>
+                        {isMemberCurrentlyMuted(item.muted_until, item.is_muted_permanent) ? (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2, gap: 4 }}>
+                            <Icon name="mute" size={12} color={colors.colorWarningText} />
+                            <Text style={{ fontSize: 11, color: colors.colorWarningText, fontWeight: '600' }} numberOfLines={1}>
+                              Dibisukan · {formatMuteRemaining(item.muted_until, item.is_muted_permanent)}
+                            </Text>
+                          </View>
+                        ) : null}
                       </View>
 
                       <View style={styles.memberMetaRow}>
@@ -1115,6 +1164,36 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
                 />
               ) : null}
 
+              {selectedMember && (isCreator || (isAdmin && selectedMember.role === 'member')) ? (
+                isMemberCurrentlyMuted(selectedMember.muted_until, selectedMember.is_muted_permanent) ? (
+                  <GroupedRow
+                    icon="volume"
+                    iconColor={colors.accentPrimary}
+                    iconBg={colors.tintAccent10}
+                    title="Lepas Bisukan"
+                    subtitle={`Status: Dibisukan (${formatMuteRemaining(selectedMember.muted_until, selectedMember.is_muted_permanent)})`}
+                    onPress={() => handleUnmuteMember(selectedMember)}
+                    disabled={isActionLoading}
+                  />
+                ) : (
+                  <GroupedRow
+                    icon="mute"
+                    iconColor={colors.colorWarning}
+                    iconBg={colors.tintWarning10}
+                    title="Bisukan Anggota"
+                    subtitle="Batasi kirim pesan di grup & forum topik"
+                    onPress={() => {
+                      const target = selectedMember;
+                      setSelectedMember(null);
+                      setMuteDuration('1h');
+                      setMuteReason('');
+                      setMuteTarget(target);
+                    }}
+                    disabled={isActionLoading}
+                  />
+                )
+              ) : null}
+
               <GroupedRow
                 icon="ban"
                 title="Keluarkan dari Grup"
@@ -1135,6 +1214,104 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
             </TouchableOpacity>
           </View>
         </View>
+      </Modal>
+
+      {/* Bottom Sheet Flush Bottom: Bisukan Anggota */}
+      <Modal
+        visible={Boolean(muteTarget)}
+        animationType="slide"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => !isMuting && setMuteTarget(null)}
+      >
+        <KeyboardAvoidingView
+          style={styles.sheetOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => !isMuting && setMuteTarget(null)} />
+          <View style={[styles.sheetCard, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle} numberOfLines={1}>
+                Bisukan {muteTarget?.display_name || muteTarget?.username}
+              </Text>
+              <TouchableOpacity
+                onPress={() => !isMuting && setMuteTarget(null)}
+                style={styles.sheetCloseBtn}
+                accessibilityLabel="Tutup"
+              >
+                <Icon name="close" size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView
+              style={styles.sheetScroll}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {MUTE_DURATION_OPTIONS.map((opt, idx) => {
+                const selected = muteDuration === opt.code;
+                return (
+                  <GroupedRow
+                    key={opt.code}
+                    icon="clock"
+                    iconColor={selected ? colors.colorWarning : colors.textSecondary}
+                    title={opt.label}
+                    subtitle={opt.subtitle}
+                    showChevron={false}
+                    isLast={idx === MUTE_DURATION_OPTIONS.length - 1}
+                    rightElement={
+                      selected ? <Icon name="check" size={18} color={colors.accentPrimary} /> : null
+                    }
+                    onPress={() => setMuteDuration(opt.code)}
+                  />
+                );
+              })}
+              <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.md }}>
+                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textSecondary, marginBottom: 6 }}>
+                  Alasan (opsional)
+                </Text>
+                <TextInput
+                  value={muteReason}
+                  onChangeText={setMuteReason}
+                  placeholder="Mis. spam tautan berulang"
+                  placeholderTextColor={colors.textMuted}
+                  maxLength={200}
+                  style={{
+                    backgroundColor: colors.bgSurface,
+                    borderWidth: 1,
+                    borderColor: colors.borderSubtle,
+                    borderRadius: radius.md,
+                    paddingHorizontal: spacing.md,
+                    paddingVertical: spacing.sm,
+                    color: colors.textPrimary,
+                    fontSize: 14,
+                  }}
+                />
+                <TouchableOpacity
+                  onPress={handleConfirmMute}
+                  disabled={isMuting}
+                  activeOpacity={0.8}
+                  style={{
+                    marginTop: spacing.md,
+                    backgroundColor: colors.colorError,
+                    borderRadius: radius.md,
+                    paddingVertical: 13,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {isMuting ? (
+                    <ActivityIndicator size="small" color={colors.textOnAccent} />
+                  ) : (
+                    <Text style={{ color: colors.textOnAccent, fontSize: 15, fontWeight: '700' }}>
+                      Bisukan Anggota
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Edit Info Grup */}
