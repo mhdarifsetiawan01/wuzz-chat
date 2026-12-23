@@ -1,5 +1,11 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Workspace Skill Keamanan Proyek (`wuzz-chat-security`) & Audit Defensif 9 Domain (23 Desember 2026, di `dev`)
+
+- Membuat workspace skill khusus proyek di `.agents/skills/wuzz-chat-security/` (`SKILL.md`, `references/attack-surface-checklist.md`, `references/remediation-patterns.md`, `scripts/security-scan.sh`) — sepenuhnya terisolasi di repositori tanpa menyentuh konfigurasi global.
+- Menyelesaikan audit keamanan defensif *read-only* pada 9 domain (`backend/`, `frontend/`, `mobile/`, dan infra/supply chain): **1 Critical, 11 High, 25 Medium, 14 Low, 7 Info** (deduplicated) beserta verifikasi kontrol kuat (zero SQLi, zero `os/exec`, zero DOM XSS sinks, atomisitas ledger Stars/Play Billing, dan hardening SecureStore/crypto mobile).
+- **Verifikasi:** `bash .agents/skills/wuzz-chat-security/scripts/security-scan.sh` berjalan tuntas (`PASS=3 WARN=7 FAIL=1`; `FAIL=1` adalah deteksi nyata fallback `JWT_SECRET` `CRIT-01`, `go vet ./...` PASS, 0 perubahan kode aplikasi).
+
 ### Feed Reader, Upload Hardening & Optimasi Gambar — Backlog 1.4 Fase 1–4 (23 Desember 2026, di `dev`, *tes saja*)
 
 - Menyelesaikan hardening upload, optimasi gambar mobile (0 dependency native baru), blokir `.apk` dinamis (**1A**), kuota harian dinamis via Web Admin (**2A**), guard IDN/homograph, penyatuan link chat, dan galeri swipe Feed (C4 `metadata` sponsor sengaja tidak disentuh agar selaras `ADS_AND_REWARDS_PLAN.md`):
