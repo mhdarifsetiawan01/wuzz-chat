@@ -32,6 +32,10 @@ type Config struct {
 	Port               string
 	CORSAllowedOrigins string
 	JWTSecret          string
+	// RequirePasswordForGoogleLink (env REQUIRE_PASSWORD_FOR_GOOGLE_LINK=true): mengaktifkan mode ketat Opsi 4B
+	// untuk POST /api/auth/me/google (wajib password saat ini pada akun ber-password). Default false agar
+	// kompatibel mundur dengan APK Play Store 1.47.1 (Opsi 4A).
+	RequirePasswordForGoogleLink bool
 
 	// Media Storage & Uploads
 	UploadDir          string
@@ -143,9 +147,10 @@ func Load() (*Config, error) {
 	}
 
 	cfg := &Config{
-		Port:               getEnv("PORT", "8080"),
-		CORSAllowedOrigins: getEnv("CORS_ALLOWED_ORIGINS", "*"),
-		JWTSecret:          getEnv("JWT_SECRET", "your_super_secret_jwt_key_wuzz_chat_2026"),
+		Port:                         getEnv("PORT", "8080"),
+		CORSAllowedOrigins:           getEnv("CORS_ALLOWED_ORIGINS", "*"),
+		JWTSecret:                    strings.TrimSpace(os.Getenv("JWT_SECRET")),
+		RequirePasswordForGoogleLink: isTrueEnv(os.Getenv("REQUIRE_PASSWORD_FOR_GOOGLE_LINK")),
 
 		UploadDir:          getEnv("UPLOAD_DIR", "./uploads"),
 		MediaRetentionDays: getEnvInt("MEDIA_RETENTION_DAYS", 1), // 24 jam (1 hari) untuk multi-device media sharing grace period

@@ -310,6 +310,25 @@ func (h *AuthHandler) ManageGoogle(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch r.Method {
 	case http.MethodPost:
+		// Jika akun memiliki password:
+		// - Jika klien menyertakan password, wajib diverifikasi.
+		// - Jika requirePasswordForGoogleLink=true (Opsi 4B), password wajib diisi.
+		// - Default false (Opsi 4A) menjaga kompatibilitas APK Play Store 1.47.1 sementara
+		//   eskalasi step-up destruktif sudah ditutup di verifyOwnership.
+		if h.userStore != nil {
+			if u, uErr := h.userStore.GetUserByID(claims.UserID); uErr == nil && u != nil && strings.TrimSpace(u.PasswordHash) != "" {
+				if strings.TrimSpace(req.Password) != "" {
+					valid, vErr := h.userStore.VerifyPassword(claims.UserID, req.Password)
+					if vErr != nil || !valid {
+						writeAuthError(w, http.StatusUnauthorized, codeInvalidCredentials, "Password saat ini salah")
+						return
+					}
+				} else if h.requirePasswordForGoogleLink {
+					writeAuthError(w, http.StatusUnauthorized, codeInvalidCredentials, "Password saat ini wajib diisi untuk menautkan akun Google")
+					return
+				}
+			}
+		}
 		err = h.authSvc.LinkGoogleToAccount(r.Context(), claims.UserID, req.IDToken)
 	case http.MethodPut:
 		err = h.authSvc.ReplaceGoogle(r.Context(), claims.UserID, req.OldIDToken, req.IDToken)
@@ -329,10 +348,17 @@ func (h *AuthHandler) ManageGoogle(w http.ResponseWriter, r *http.Request) {
 	writeAuthJSON(w, http.StatusOK, map[string]any{"status": "ok", "google_linked": r.Method != http.MethodDelete})
 }
 
-// verifyOwnership memeriksa bukti kepemilikan untuk aksi sensitif: ID token Google segar ATAU password.
-// Mengembalikan true bila lolos. Bila gagal, respons error sudah ditulis dengan kode status lama (401 untuk bukti salah).
+// verifyOwnership memeriksa bukti kepemilikan untuk aksi sensitif: ID token Google segar (khusus akun tanpa password)
+// ATAU password (wajib bagi akun yang memiliki password untuk menutup bypass step-up via penautan OAuth).
+// Mengembalikan true bila lolos. Bila gagal, respons error sudah ditulis dengan kode status 401.
 func (h *AuthHandler) verifyOwnership(w http.ResponseWriter, r *http.Request, userID, password, googleIDToken, wrongPasswordMsg string) bool {
 	if strings.TrimSpace(googleIDToken) != "" {
+		if h.userStore != nil {
+			if u, uErr := h.userStore.GetUserByID(userID); uErr == nil && u != nil && strings.TrimSpace(u.PasswordHash) != "" {
+				writeAuthError(w, http.StatusUnauthorized, codeInvalidCredentials, "Akun dengan password wajib menggunakan password untuk verifikasi aksi ini.")
+				return false
+			}
+		}
 		if h.authSvc == nil {
 			writeAuthError(w, http.StatusServiceUnavailable, codeGoogleNotConfigured, "Login Google belum tersedia")
 			return false

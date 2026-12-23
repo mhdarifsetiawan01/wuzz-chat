@@ -50,6 +50,7 @@ Seluruh kapabilitas, format payload REST API, katalog event WebSocket, standar e
 - Masa berlaku token JWT: **30 hari** (diperpanjang otomatis lewat `/api/auth/refresh`, batas absolut 365 hari).
 - REST API: Sertakan header `Authorization: Bearer <jwt_token>`.
 - WebSocket: Sertakan query parameter `?token=<jwt_token>` pada URL koneksi (`/ws?token=...`).
+- **Hardening Wave 1 (23 Des 2026):** header `Authorization` dan query `?token=` yang hadir bersamaan namun berbeda ditolak `401`; `/ws` memverifikasi status revokasi JWT secara *fail-closed* (`401`/`503`), menolak `device_id` tak cocok (`403 DEVICE_MISMATCH`) atau milik user lain (`403 DEVICE_OWNERSHIP_CONFLICT`); `DELETE /api/auth/sessions/{id}` mengembalikan `404` bila sesi bukan milik pemanggil; `POST /api/notifications/subscribe` menolak URL Web Push di luar allowlist `https://` (`400`); dan `ResetPublicKey`/`DeleteAccount` mewajibkan `password` (menolak `google_id_token`, `401`) bagi akun yang memiliki password.
 
 ### 1.3 Multi-Session & Kuota Perangkat (Level 2 Multi-Device)
 - Backend mengizinkan hingga **2 perangkat aktif bersamaan** per akun secara default (`DefaultMaxActiveDevicesPerUser = 2`, misal HP + Laptop).

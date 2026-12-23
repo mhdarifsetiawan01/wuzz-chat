@@ -174,7 +174,7 @@ func TestNotificationHandler_Endpoints(t *testing.T) {
 
 	subPayload := PushSubscribeRequest{
 		Platform: "web",
-		Endpoint: "https://push.example.com/sub/1",
+		Endpoint: "https://fcm.googleapis.com/fcm/send/sub-1",
 	}
 	subPayload.Keys.P256dh = "test-p256dh"
 	subPayload.Keys.Auth = "test-auth"
@@ -196,7 +196,7 @@ func TestNotificationHandler_Endpoints(t *testing.T) {
 
 	// 3. Test Unsubscribe Endpoint
 	unsubPayload := PushUnsubscribeRequest{
-		Endpoint: "https://push.example.com/sub/1",
+		Endpoint: "https://fcm.googleapis.com/fcm/send/sub-1",
 	}
 	unsubBody, _ := json.Marshal(unsubPayload)
 	reqUnsub := httptest.NewRequest(http.MethodPost, "/api/notifications/unsubscribe", bytes.NewReader(unsubBody))

@@ -63,31 +63,53 @@ func (h *Handler) SetDeviceStore(deviceStore store.DeviceStore) {
 
 // ServeHTTP menangani request WebSocket upgrade dengan autentikasi JWT & validasi device_id wajib.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// 1. Ekstrak token JWT dari query param '?token=' atau header 'Authorization'
-	tokenStr := r.URL.Query().Get("token")
-	if tokenStr == "" {
-		authHeader := r.Header.Get("Authorization")
-		if strings.HasPrefix(authHeader, "Bearer ") {
-			tokenStr = strings.TrimPrefix(authHeader, "Bearer ")
-		}
+	// 1. Ekstrak token JWT secara konsisten dengan middleware HTTP (header diutamakan, fallback ?token=, tolak konflik)
+	tokenStr, conflict := auth.ExtractRequestToken(r)
+	if conflict {
+		http.Error(w, "Unauthorized: token autentikasi konflik", http.StatusUnauthorized)
+		return
 	}
-
 	if tokenStr == "" {
 		http.Error(w, "Unauthorized: token JWT tidak ditemukan", http.StatusUnauthorized)
 		return
 	}
 
-	// 2. Validasi token JWT
+	// 2. Validasi token JWT & cek revokasi (fail-closed)
 	claims, err := auth.ValidateToken(tokenStr)
 	if err != nil {
 		http.Error(w, "Unauthorized: token JWT tidak valid atau kadaluarsa", http.StatusUnauthorized)
 		return
 	}
+	revReason, revErr := auth.CheckClaimsRevocation(claims)
+	if revErr != nil {
+		log.Printf("[Handler] Gagal memeriksa revokasi JWT saat WS handshake user=%s: %v", claims.UserID, revErr)
+		http.Error(w, "Service Unavailable: gagal memverifikasi status sesi", http.StatusServiceUnavailable)
+		return
+	}
+	if revReason != auth.NotRevoked {
+		http.Error(w, "Unauthorized: token JWT telah dicabut", http.StatusUnauthorized)
+		return
+	}
 
-	// 3. Validasi Otoritas Device ID (Level 2 Multi-Session Gatekeeper)
-	deviceID := strings.TrimSpace(r.URL.Query().Get("device_id"))
-	if deviceID == "" {
-		deviceID = strings.TrimSpace(r.Header.Get("X-Device-ID"))
+	// 3. Validasi Otoritas Device ID (Level 2 Multi-Session Gatekeeper + Anti Device Hijack)
+	reqDeviceID := strings.TrimSpace(r.URL.Query().Get("device_id"))
+	if reqDeviceID == "" {
+		reqDeviceID = strings.TrimSpace(r.Header.Get("X-Device-ID"))
+	}
+	deviceID := reqDeviceID
+	if claims.DeviceID != "" {
+		if reqDeviceID != "" && reqDeviceID != claims.DeviceID {
+			log.Printf("[Handler] Tolak koneksi WebSocket user %s: device_id '%s' tidak cocok dengan klaim JWT '%s'", claims.UserID, reqDeviceID, claims.DeviceID)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"error":   "DEVICE_MISMATCH",
+				"code":    "DEVICE_MISMATCH",
+				"message": "Identitas perangkat tidak cocok dengan sesi autentikasi Anda.",
+			})
+			return
+		}
+		deviceID = claims.DeviceID
 	}
 
 	if h.deviceStore != nil {
@@ -95,8 +117,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// Periksa status perangkat di database
 			targetDev, err := h.deviceStore.GetDeviceByID(deviceID)
 			if err == nil && targetDev != nil {
-				// TOLAK HANYA jika device ini memang milik user INI dan berstatus dinonaktifkan
-				if targetDev.UserID == claims.UserID && !targetDev.IsActive {
+				// BLOKIR ambil alih baris perangkat milik user lain saat WS handshake (MED-11)
+				if targetDev.UserID != claims.UserID {
+					log.Printf("[Handler] Tolak koneksi WebSocket user %s: device '%s' milik user lain", claims.UserID, deviceID)
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusForbidden)
+					_ = json.NewEncoder(w).Encode(map[string]string{
+						"error":   "DEVICE_OWNERSHIP_CONFLICT",
+						"code":    "DEVICE_OWNERSHIP_CONFLICT",
+						"message": "Identitas perangkat tidak valid untuk akun ini.",
+					})
+					return
+				}
+				// TOLAK jika device ini milik user INI dan berstatus dinonaktifkan
+				if !targetDev.IsActive {
 					log.Printf("[Handler] Tolak koneksi WebSocket user %s: device '%s' telah dinonaktifkan", claims.UserID, deviceID)
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusForbidden)
@@ -107,33 +141,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					})
 					return
 				}
-				// Jika perangkat sebelumnya terikat ke user lain atau belum aktif untuk user ini, re-bind ke user saat ini
-				if targetDev.UserID != claims.UserID || !targetDev.IsActive {
-					platform := strings.TrimSpace(r.URL.Query().Get("platform"))
-					if platform == "" {
-						platform = "web"
-					}
-					devName := strings.TrimSpace(r.URL.Query().Get("name"))
-					if devName == "" {
-						devName = parseDeviceName(r.UserAgent())
-					}
-					rebindDev := &store.Device{
-						ID:        deviceID,
-						UserID:    claims.UserID,
-						Name:      devName,
-						Platform:  platform,
-						UserAgent: r.UserAgent(),
-						IPAddress: getClientIP(r),
-						IsActive:  true,
-						CreatedAt: time.Now().UTC(),
-					}
-					if err := h.deviceStore.RegisterOrUpdateDevice(rebindDev); err != nil {
-						log.Printf("[Handler] Rebind device ke user baru saat WS handshake gagal (user: %s, device: %s): %v", claims.UserID, deviceID, err)
-					}
-				}
 			} else if targetDev == nil {
-				// Perangkat belum terdaftar di tabel devices (misal sesi lama sebelum migrasi)
-				// Daftarkan sebagai perangkat aktif secara otomatis
+				// Perangkat belum terdaftar di tabel devices (misal sesi lama sebelum migrasi atau unit test)
+				// Daftarkan sebagai perangkat aktif milik claims.UserID saja (tidak pernah lintas user).
 				platform := strings.TrimSpace(r.URL.Query().Get("platform"))
 				if platform == "" {
 					platform = "web"

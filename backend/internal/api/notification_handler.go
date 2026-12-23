@@ -73,20 +73,36 @@ func (h *NotificationHandler) Subscribe(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var req PushSubscribeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
 		http.Error(w, `{"error":"Format JSON tidak valid"}`, http.StatusBadRequest)
 		return
 	}
 
 	endpoint := strings.TrimSpace(req.Endpoint)
-	if endpoint == "" {
-		http.Error(w, `{"error":"Endpoint subscription wajib diisi"}`, http.StatusBadRequest)
+	if endpoint == "" || len(endpoint) > 2048 {
+		http.Error(w, `{"error":"Endpoint subscription wajib diisi dan maksimal 2048 karakter"}`, http.StatusBadRequest)
 		return
 	}
 
 	platform := strings.ToLower(strings.TrimSpace(req.Platform))
 	if platform == "" {
 		platform = "web"
+	}
+
+	p256dh := strings.TrimSpace(req.Keys.P256dh)
+	authKey := strings.TrimSpace(req.Keys.Auth)
+	if len(p256dh) > 512 || len(authKey) > 256 {
+		http.Error(w, `{"error":"Kunci subscription melebihi batas ukuran"}`, http.StatusBadRequest)
+		return
+	}
+
+	// Validasi anti-SSRF untuk Web Push endpoint (token native FCM Android/iOS non-HTTP tetap diizinkan).
+	lowerEndpoint := strings.ToLower(endpoint)
+	if platform == "web" || strings.HasPrefix(lowerEndpoint, "http://") || strings.HasPrefix(lowerEndpoint, "https://") {
+		if err := push.ValidateWebPushEndpoint(endpoint); err != nil {
+			http.Error(w, `{"error":"Endpoint Web Push tidak diizinkan"}`, http.StatusBadRequest)
+			return
+		}
 	}
 
 	tenantID := "default"
@@ -100,8 +116,8 @@ func (h *NotificationHandler) Subscribe(w http.ResponseWriter, r *http.Request) 
 		UserID:    claims.UserID,
 		Platform:  platform,
 		Endpoint:  endpoint,
-		P256dhKey: strings.TrimSpace(req.Keys.P256dh),
-		AuthKey:   strings.TrimSpace(req.Keys.Auth),
+		P256dhKey: p256dh,
+		AuthKey:   authKey,
 		CreatedAt: time.Now().UTC(),
 	}
 

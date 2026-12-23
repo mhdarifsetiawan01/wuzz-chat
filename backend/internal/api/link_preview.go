@@ -18,6 +18,7 @@ import (
 
 	"github.com/bms-del112/wuzz-chat/internal/auth"
 	"github.com/bms-del112/wuzz-chat/internal/broker"
+	"github.com/bms-del112/wuzz-chat/internal/shared/netutil"
 	"github.com/bms-del112/wuzz-chat/internal/shared/ratelimit"
 )
 
@@ -277,141 +278,19 @@ func truncateRunes(s string, max int) string {
 	return string(r[:max])
 }
 
-var extraBlockedNets = func() []*net.IPNet {
-	var nets []*net.IPNet
-	for _, c := range []string{"0.0.0.0/8", "192.0.0.0/24", "198.18.0.0/15", "240.0.0.0/4"} {
-		if _, n, err := net.ParseCIDR(c); err == nil {
-			nets = append(nets, n)
-		}
-	}
-	return nets
-}()
-
-// validateIP memeriksa apakah suatu alamat IP adalah alamat privat/internal/loopback/link-local/metadata/CGNAT.
+// validateIP mendelegasikan ke netutil.ValidateIP (mencakup blok IPv4 + IPv6 transisi/reserved).
 func validateIP(ip net.IP) error {
-	if ip == nil {
-		return errors.New("nil IP address")
-	}
-
-	// Unwrap IPv4-mapped IPv6 (misal ::ffff:127.0.0.1)
-	if ip4 := ip.To4(); ip4 != nil {
-		ip = ip4
-	}
-
-	if ip.IsLoopback() {
-		return errors.New("loopback IP address not allowed (127.0.0.0/8, ::1)")
-	}
-	if ip.IsPrivate() {
-		return errors.New("private IP subnet not allowed (RFC 1918, RFC 4193)")
-	}
-	if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
-		return errors.New("link-local IP address not allowed (169.254.0.0/16, fe80::/10)")
-	}
-	if ip.IsUnspecified() {
-		return errors.New("unspecified IP address not allowed (0.0.0.0, ::)")
-	}
-
-	// Cloud metadata IP explicit check: 169.254.169.254
-	if ip.String() == "169.254.169.254" {
-		return errors.New("cloud metadata endpoint not allowed")
-	}
-
-	if ip.IsMulticast() {
-		return errors.New("multicast IP address not allowed")
-	}
-	for _, n := range extraBlockedNets {
-		if n.Contains(ip) {
-			return errors.New("reserved/benchmark IP range not allowed")
-		}
-	}
-
-	// Carrier-Grade NAT (RFC 6598: 100.64.0.0/10)
-	cgnat := net.IPNet{
-		IP:   net.ParseIP("100.64.0.0"),
-		Mask: net.CIDRMask(10, 32),
-	}
-	if cgnat.Contains(ip) {
-		return errors.New("carrier-grade NAT IP address not allowed (100.64.0.0/10)")
-	}
-
-	return nil
+	return netutil.ValidateIP(ip)
 }
 
-// safeDialContext membuat DialContext yang memvalidasi setiap IP saat koneksi TCP dibuka
-// dan mem-pin koneksi langsung ke IP yang telah diverifikasi untuk mencegah DNS Rebinding / TOCTOU SSRF.
+// safeDialContext mendelegasikan ke netutil.SafeDialContext (IP pinning anti DNS Rebinding / TOCTOU SSRF).
 func safeDialContext(dialer *net.Dialer) func(ctx context.Context, network, addr string) (net.Conn, error) {
-	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(addr)
-		if err != nil {
-			return nil, err
-		}
-
-		hostLower := strings.ToLower(host)
-		if hostLower == "localhost" || strings.HasSuffix(hostLower, ".local") {
-			return nil, errors.New("localhost/local addresses not allowed")
-		}
-
-		// Jika host berupa literal IP
-		if ip := net.ParseIP(host); ip != nil {
-			if err := validateIP(ip); err != nil {
-				return nil, err
-			}
-			return dialer.DialContext(ctx, network, addr)
-		}
-
-		// Lookup IP langsung saat dial
-		ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
-		if err != nil {
-			return nil, fmt.Errorf("dns lookup failed: %w", err)
-		}
-		if len(ips) == 0 {
-			return nil, errors.New("no IP address found for host")
-		}
-
-		var targetIP net.IP
-		for _, ip := range ips {
-			if err := validateIP(ip); err != nil {
-				return nil, fmt.Errorf("ip %s is forbidden: %w", ip.String(), err)
-			}
-			if targetIP == nil {
-				targetIP = ip
-			}
-		}
-
-		// PENTING: Sambungkan koneksi ke targetIP yang SUDAH divalidasi (bukan host).
-		// Ini mem-pin IP koneksi dan mencegah secondary DNS resolution yang dapat dimanipulasi attacker!
-		targetAddr := net.JoinHostPort(targetIP.String(), port)
-		return dialer.DialContext(ctx, network, targetAddr)
-	}
+	return netutil.SafeDialContext(dialer)
 }
 
-// isSafeHost memeriksa apakah hostname aman dan bukan IP privat/loopback (SSRF guard pre-check).
+// isSafeHost mendelegasikan ke netutil.IsSafeHost.
 func isSafeHost(hostname string) error {
-	if hostname == "" {
-		return errors.New("empty hostname")
-	}
-
-	hostLower := strings.ToLower(hostname)
-	if hostLower == "localhost" || strings.HasSuffix(hostLower, ".local") {
-		return errors.New("localhost/local addresses not allowed")
-	}
-
-	if ip := net.ParseIP(hostname); ip != nil {
-		return validateIP(ip)
-	}
-
-	ips, err := net.LookupIP(hostname)
-	if err != nil {
-		return fmt.Errorf("dns resolution failed: %w", err)
-	}
-
-	for _, ip := range ips {
-		if err := validateIP(ip); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return netutil.IsSafeHost(hostname)
 }
 
 func extractMatch(re *regexp.Regexp, s string) string {

@@ -1,10 +1,14 @@
 package auth
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
-	"log"
+	"fmt"
 	"os"
+	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -18,11 +22,21 @@ const (
 	RefreshWindow = TokenLifetime / 2
 	// MaxSessionAge: batas absolut sesi sejak login awal (auth_time); lewat ini wajib login ulang.
 	MaxSessionAge = 365 * 24 * time.Hour
+	// MinJWTSecretBytes adalah panjang minimum JWT_SECRET (256-bit) untuk HS256.
+	MinJWTSecretBytes = 32
+	jwtIssuer         = "wuzz-chat"
 )
 
 var (
-	ErrInvalidToken = errors.New("token tidak valid atau kadaluarsa")
-	jwtWarnOnce     sync.Once
+	ErrInvalidToken         = errors.New("token tidak valid atau kadaluarsa")
+	jwtSecretMu             sync.RWMutex
+	configuredJWTSecret          []byte
+	knownPlaceholderSecretHashes = map[string]bool{
+		// SHA-256 dari placeholder JWT bawaan lama agar ditolak fail-closed tanpa menyimpan literalnya di kode.
+		"c05c1fc44325fc4624cab0fa0b579741ddc3a007fda52db80c2ae74cbeb5847e": true,
+		"8b2daadb84ef7d6b419df3b5045c5758d5bd4d8ece4c33d61448cc43ca8306ce": true,
+	}
+	testFallbackSecret = []byte("test-only-ephemeral-jwt-secret-32b!")
 )
 
 // UserClaims adalah struktur data yang disimpan di dalam token JWT.
@@ -39,16 +53,53 @@ type UserClaims struct {
 	jwt.RegisteredClaims
 }
 
-// getJWTSecret mengembalikan secret key dari environment variable atau default fallback dev.
-func getJWTSecret() []byte {
-	secret := os.Getenv("JWT_SECRET")
+// InitJWTSecret memvalidasi dan menetapkan JWT_SECRET secara fail-closed saat startup aplikasi.
+// Secret tidak boleh kosong, placeholder bawaan lama, atau kurang dari MinJWTSecretBytes (32 byte).
+func InitJWTSecret(secret string) error {
+	secret = strings.TrimSpace(secret)
 	if secret == "" {
-		jwtWarnOnce.Do(func() {
-			log.Println("⚠️ [Security Warning] Environment variable JWT_SECRET tidak disetel! Menggunakan secret fallback dev. Harap setel JWT_SECRET untuk lingkungan produksi!")
-		})
-		secret = "wuzz-chat-super-secret-key-2026"
+		return errors.New("JWT_SECRET wajib disetel (tidak boleh kosong)")
 	}
-	return []byte(secret)
+	sum := sha256.Sum256([]byte(secret))
+	if knownPlaceholderSecretHashes[hex.EncodeToString(sum[:])] {
+		return errors.New("JWT_SECRET tidak boleh menggunakan nilai placeholder bawaan")
+	}
+	if len(secret) < MinJWTSecretBytes {
+		return fmt.Errorf("JWT_SECRET minimal %d byte (256-bit), saat ini %d byte", MinJWTSecretBytes, len(secret))
+	}
+	jwtSecretMu.Lock()
+	configuredJWTSecret = []byte(secret)
+	jwtSecretMu.Unlock()
+	return nil
+}
+
+// resetJWTSecretForTest mengosongkan secret terkonfigurasi untuk isolasi unit test.
+func resetJWTSecretForTest() {
+	jwtSecretMu.Lock()
+	configuredJWTSecret = nil
+	jwtSecretMu.Unlock()
+}
+
+// getJWTSecret mengembalikan secret key terkonfigurasi atau env JWT_SECRET.
+// Pada runtime produksi (bukan go test), secret kosong langsung fail-closed (panic) agar tidak pernah
+// menandatangani atau memvalidasi token dengan secret fallback hardcoded.
+func getJWTSecret() []byte {
+	jwtSecretMu.RLock()
+	if len(configuredJWTSecret) > 0 {
+		out := make([]byte, len(configuredJWTSecret))
+		copy(out, configuredJWTSecret)
+		jwtSecretMu.RUnlock()
+		return out
+	}
+	jwtSecretMu.RUnlock()
+
+	if secret := strings.TrimSpace(os.Getenv("JWT_SECRET")); secret != "" {
+		return []byte(secret)
+	}
+	if testing.Testing() {
+		return testFallbackSecret
+	}
+	panic("JWT_SECRET tidak disetel; fail-closed")
 }
 
 // GenerateToken membuat token JWT baru dengan masa berlaku auth.TokenLifetime (30 hari) dan JTI unik.
@@ -147,14 +198,22 @@ func GenerateRefreshedToken(old *UserClaims) (string, *UserClaims, error) {
 	return tokenStr, claims, nil
 }
 
-// ValidateToken memvalidasi string JWT token dan mengembalikan UserClaims jika sah.
+// ValidateToken memvalidasi string JWT token secara ketat (HS256, exp wajib, issuer "wuzz-chat")
+// dan mengembalikan UserClaims jika sah.
 func ValidateToken(tokenString string) (*UserClaims, error) {
-	token, err := jwt.ParseWithClaims(tokenString, &UserClaims{}, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, ErrInvalidToken
-		}
-		return getJWTSecret(), nil
-	})
+	token, err := jwt.ParseWithClaims(
+		tokenString,
+		&UserClaims{},
+		func(token *jwt.Token) (interface{}, error) {
+			if token.Method != jwt.SigningMethodHS256 {
+				return nil, ErrInvalidToken
+			}
+			return getJWTSecret(), nil
+		},
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithExpirationRequired(),
+		jwt.WithIssuer(jwtIssuer),
+	)
 
 	if err != nil {
 		return nil, err

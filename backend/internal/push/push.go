@@ -5,14 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/SherClockHolmes/webpush-go"
+	"github.com/bms-del112/wuzz-chat/internal/shared/netutil"
 	"github.com/bms-del112/wuzz-chat/internal/store"
 )
 
@@ -182,19 +186,61 @@ func (s *Service) getProviderForSubscription(sub store.PushSubscription) PushPro
 	return s.webpushProvider
 }
 
+var (
+	allowedWebPushHosts = map[string]bool{
+		"fcm.googleapis.com":                true,
+		"android.googleapis.com":            true,
+		"updates.push.services.mozilla.com": true,
+		"web.push.apple.com":                true,
+	}
+	allowedWebPushSuffixes = []string{
+		".push.services.mozilla.com",
+		".notify.windows.com",
+		".push.apple.com",
+	}
+)
+
+// ValidateWebPushEndpoint memastikan URL endpoint Web Push memakai HTTPS, tanpa userinfo,
+// bukan literal IP, dan berada di allowlist resmi layanan Web Push (cegah Blind SSRF).
+func ValidateWebPushEndpoint(raw string) error {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > 2048 {
+		return errors.New("endpoint push tidak valid atau terlalu panjang")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return errors.New("endpoint web push wajib menggunakan HTTPS yang valid")
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if host == "" || net.ParseIP(host) != nil {
+		return errors.New("host endpoint web push tidak diizinkan")
+	}
+	if allowedWebPushHosts[host] {
+		return nil
+	}
+	for _, suffix := range allowedWebPushSuffixes {
+		if strings.HasSuffix(host, suffix) && len(host) > len(suffix) {
+			return nil
+		}
+	}
+	return errors.New("host endpoint web push tidak berada dalam daftar layanan resmi")
+}
+
 // VAPIDWebPushProvider mengimplementasikan PushProvider untuk standard Web Push (VAPID RFC 8291/8292).
 type VAPIDWebPushProvider struct {
 	vapidPublicKey  string
 	vapidPrivateKey string
 	vapidSubject    string
+	httpClient      *http.Client
 }
 
-// NewVAPIDWebPushProvider membuat provider Web Push baru.
+// NewVAPIDWebPushProvider membuat provider Web Push baru dengan HTTPClient anti-SSRF & timeout ketat.
 func NewVAPIDWebPushProvider(pubKey, privKey, subject string) *VAPIDWebPushProvider {
 	return &VAPIDWebPushProvider{
 		vapidPublicKey:  pubKey,
 		vapidPrivateKey: privKey,
 		vapidSubject:    subject,
+		httpClient:      netutil.NewSafeHTTPClient(10*time.Second, false),
 	}
 }
 
@@ -206,6 +252,10 @@ func (p *VAPIDWebPushProvider) Send(ctx context.Context, sub store.PushSubscript
 	if sub.Endpoint == "" || p.vapidPublicKey == "" || p.vapidPrivateKey == "" {
 		return nil
 	}
+	if err := ValidateWebPushEndpoint(sub.Endpoint); err != nil {
+		log.Printf("⚠️ [Push:VAPID] Endpoint ditolak (%s): %v", safePrefix(sub.Endpoint, 24), err)
+		return ErrSubscriptionExpired
+	}
 
 	sSubscription := &webpush.Subscription{
 		Endpoint: sub.Endpoint,
@@ -215,19 +265,30 @@ func (p *VAPIDWebPushProvider) Send(ctx context.Context, sub store.PushSubscript
 		},
 	}
 
-	resp, err := webpush.SendNotification(payload, sSubscription, &webpush.Options{
+	client := p.httpClient
+	if client == nil {
+		client = netutil.NewSafeHTTPClient(10*time.Second, false)
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	resp, err := webpush.SendNotificationWithContext(sendCtx, payload, sSubscription, &webpush.Options{
 		Subscriber:      p.vapidSubject,
 		VAPIDPublicKey:  p.vapidPublicKey,
 		VAPIDPrivateKey: p.vapidPrivateKey,
 		TTL:             86400, // 24 jam
 		Urgency:         webpush.UrgencyHigh,
+		HTTPClient:      client,
 	})
 
 	if err != nil {
 		log.Printf("⚠️ [Push:VAPID] Error kirim notification ke %s: %v", safePrefix(sub.Endpoint, 24), err)
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		_ = resp.Body.Close()
+	}()
 
 	if resp.StatusCode >= 400 {
 		log.Printf("⚠️ [Push:VAPID] WebPush response code %d for endpoint %s", resp.StatusCode, safePrefix(sub.Endpoint, 32))

@@ -1,5 +1,12 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
+### Security Hardening Wave 1 (P0) — `CRIT-01` & `HIGH-01`..`HIGH-06` (23 Des 2026, di `dev`, *tes saja*, belum dideploy)
+
+- **W1-A JWT Fail-Closed (`shared/config/config.go`, `auth/jwt.go`, `auth/middleware.go`, `app/wire.go`):** startup menolak `JWT_SECRET` kosong, `< 32` byte, atau cocok SHA-256 placeholder lama (guard `testing.Testing()` khusus unit test); `ValidateToken` mem-pin `HS256`, `WithExpirationRequired()`, dan `WithIssuer("wuzz-chat")`; menambah `ExtractRequestToken` & `CheckClaimsRevocation`.
+- **W1-B Shared Anti-SSRF & Web Push (`shared/netutil/ssrf.go`, `api/link_preview.go`, `push/push.go`, `api/notification_handler.go`, `app/router.go`):** memusatkan `ValidateIP` (termasuk CIDR IPv6 transisi/reserved), `SafeDialContext`, dan `NewSafeHTTPClient`; validasi allowlist `https://` Web Push, `SendNotificationWithContext` 10s anti-redirect, `io.LimitReader`, `MaxBytesReader(4 KB)`, dan rate limit `30/menit`.
+- **W1-C/D/E/F (`ws/handler.go`, `api/{suspension,link_freeze}_middleware.go`, `api/{auth_google,auth}_handler.go`, `store/{session,token}_store.go`, `api/upload_security.go`):** cek revokasi JWT fail-closed di `/ws`, binding `claims.DeviceID`, anti-hijack `devices` lintas user, blokir `google_id_token` step-up akun ber-password + flag `REQUIRE_PASSWORD_FOR_GOOGLE_LINK` (Opsi 4A → siap 4B), `RowsAffected()` di `RevokeSession` (`404` + rate limit `30/menit`), hapus `userRevocationsCache`, dan allowlist upload + `CSP: default-src 'none'; sandbox` unconditional di `/uploads/`.
+- **Bukti (*tes saja*, SQLite):** `go vet ./...`, `go build ./...`, 6 berkas uji regresi baru + suite `auth`/`netutil`/`push`/`ws`/`store`/`authz`/`app`/`api` PASS 100%, `security-scan.sh` **`PASS=7 WARN=4 FAIL=0`**.
+
 ### Upload Hardening, Kuota Harian Dinamis, Blok `.apk` & Verifikasi Magic-Bytes R2 Feed — Backlog 1.4 (23 Des 2026, di `dev`, *tes saja*, belum dideploy)
 
 - **Tabel & Store Dinamis (`store/sql.go`, `store/upload_settings.go`, `store/upload_tickets.go`)**: menambah tabel aditif `upload_settings` (baris tunggal `id = 1`, RAM cache TTL 30 dtk + instant invalidation; default `daily_quota_enabled=true`, `100` file / `250` MB per 24 jam, `exempt_admin=true`, `block_apk_uploads=true`, `0` = tanpa batas) dan kolom aditif `upload_tickets.file_size` + indeks `(user_id, created_at)` dengan `RecordSized`, `GetUserUsageSince`, dan `GetGlobalUsageSince`.

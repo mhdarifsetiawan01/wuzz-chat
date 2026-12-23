@@ -58,7 +58,7 @@ func TestE2E_PushNotificationLifecycle(t *testing.T) {
 
 	subPayload := api.PushSubscribeRequest{
 		Platform: "web",
-		Endpoint: "https://push.browser.test/sub/bob-device-1",
+		Endpoint: "https://fcm.googleapis.com/fcm/send/bob-device-1",
 	}
 	subPayload.Keys.P256dh = "test_p256dh_key"
 	subPayload.Keys.Auth = "test_auth_key"
@@ -125,7 +125,7 @@ func TestE2E_PushNotificationLifecycle(t *testing.T) {
 
 	// 8. Bob login kembali dan mematikan Push Notification (Unsubscribe)
 	unsubPayload := api.PushUnsubscribeRequest{
-		Endpoint: "https://push.browser.test/sub/bob-device-1",
+		Endpoint: "https://fcm.googleapis.com/fcm/send/bob-device-1",
 	}
 	unsubBytes, _ := json.Marshal(unsubPayload)
 	reqUnsub := httptest.NewRequest(http.MethodPost, "/api/notifications/unsubscribe", bytes.NewReader(unsubBytes))

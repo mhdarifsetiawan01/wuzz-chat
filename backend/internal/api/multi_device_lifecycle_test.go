@@ -287,15 +287,15 @@ func TestMultiDevice_CompleteUserFlow(t *testing.T) {
 	defer connDev1.Close()
 	t.Log("✅ Device 1 berhasil reconnect WebSocket (101 Switching Protocols) — Indikator HIJAU!")
 
-	// Device 2 mencoba reconnect ke WebSocket -> HARUS DITOLAK 403 Forbidden
+	// Device 2 mencoba reconnect ke WebSocket -> HARUS DITOLAK (401 sesi dicabut ATAU 403 DEVICE_DEACTIVATED)
 	_, respDev2, err := websocket.DefaultDialer.Dial(wsURL+"?token="+tokenDev2+"&device_id=dev_laptop_2", nil)
 	if err == nil {
 		t.Fatalf("Device 2 yang sudah di-kick seharusnya gagal konek WebSocket, tetapi berhasil!")
 	}
-	if respDev2 == nil || respDev2.StatusCode != http.StatusForbidden {
-		t.Fatalf("Ekspektasi Device 2 ditolak 403 Forbidden, dapat: %v", respDev2)
+	if respDev2 == nil || (respDev2.StatusCode != http.StatusUnauthorized && respDev2.StatusCode != http.StatusForbidden) {
+		t.Fatalf("Ekspektasi Device 2 ditolak 401/403, dapat: %v", respDev2)
 	}
-	t.Log("✅ Device 2 berhasil ditolak WebSocket (403 Forbidden / DEVICE_KICKED)!")
+	t.Logf("✅ Device 2 berhasil ditolak WebSocket (HTTP %d)!", respDev2.StatusCode)
 
 	// Verifikasi active_device_id di database tersinkronisasi ke Device 1
 	_, _, activeDev, err := userStore.GetE2EEInfo(userBudi.ID)

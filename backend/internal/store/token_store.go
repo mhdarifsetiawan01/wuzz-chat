@@ -3,7 +3,6 @@ package store
 import (
 	"database/sql"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/bms-del112/wuzz-chat/internal/auth"
@@ -20,9 +19,8 @@ type TokenStore interface {
 
 // SQLTokenStore mengimplementasikan TokenStore dengan database SQL (Postgres & SQLite).
 type SQLTokenStore struct {
-	db                   *sql.DB
-	driverName           string
-	userRevocationsCache sync.Map // cache user_id -> time.Time
+	db         *sql.DB
+	driverName string
 }
 
 // NewSQLTokenStore membuat instance baru SQLTokenStore.
@@ -119,42 +117,31 @@ func (s *SQLTokenStore) RevokeAllUserTokens(userID string) error {
 	if err != nil {
 		return fmt.Errorf("gagal mencabut semua token user %s: %w", userID, err)
 	}
-
-	s.userRevocationsCache.Store(userID, now)
 	return nil
 }
 
 // IsUserRevokedBefore memeriksa apakah token diterbitkan sebelum waktu pencabutan massal user tersebut.
+// Selalu membaca langsung dari database agar pencabutan sesi / hapus akun oleh admin berlaku seketika
+// tanpa risiko cache memori basi (HIGH-06).
 func (s *SQLTokenStore) IsUserRevokedBefore(userID string, issuedAt time.Time) (bool, error) {
 	if userID == "" {
 		return false, nil
 	}
 
 	var revokedBefore time.Time
-	// Cek cache memori terlebih dahulu (0ms fast path)
-	if val, ok := s.userRevocationsCache.Load(userID); ok {
-		if t, okTime := val.(time.Time); okTime {
-			revokedBefore = t
-		}
+	var query string
+	if s.driverName == "postgres" {
+		query = `SELECT revoked_before FROM user_token_revocations WHERE user_id = $1`
+	} else {
+		query = `SELECT revoked_before FROM user_token_revocations WHERE user_id = ?`
 	}
 
-	if revokedBefore.IsZero() {
-		var query string
-		if s.driverName == "postgres" {
-			query = `SELECT revoked_before FROM user_token_revocations WHERE user_id = $1`
-		} else {
-			query = `SELECT revoked_before FROM user_token_revocations WHERE user_id = ?`
+	err := s.db.QueryRow(query, userID).Scan(&revokedBefore)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return false, nil
 		}
-
-		err := s.db.QueryRow(query, userID).Scan(&revokedBefore)
-		if err != nil {
-			if err == sql.ErrNoRows {
-				return false, nil
-			}
-			return false, fmt.Errorf("gagal cek user_token_revocations: %w", err)
-		}
-
-		s.userRevocationsCache.Store(userID, revokedBefore)
+		return false, fmt.Errorf("gagal cek user_token_revocations: %w", err)
 	}
 
 	if revokedBefore.IsZero() {
@@ -192,41 +179,12 @@ func (s *SQLTokenStore) CheckRevocation(jti, userID string, issuedAt time.Time) 
 		return s.checkRevocationSequential(jti, userID, issuedAt)
 	}
 
-	// Pencabutan massal yang sudah ada di memori tidak perlu dibaca ulang dari database.
-	var cachedBefore time.Time
-	haveCached := false
-	if userID != "" {
-		if val, ok := s.userRevocationsCache.Load(userID); ok {
-			if t, okTime := val.(time.Time); okTime && !t.IsZero() {
-				cachedBefore, haveCached = t, true
-			}
-		}
-	}
-
-	if haveCached {
-		var tokRevoked bool
-		if err := s.db.QueryRow(`SELECT (EXISTS (SELECT 1 FROM revoked_tokens WHERE jti = $1)
-			OR EXISTS (SELECT 1 FROM sessions WHERE id = $1 AND is_revoked = TRUE))`, jti).Scan(&tokRevoked); err != nil {
-			return auth.NotRevoked, fmt.Errorf("gagal memeriksa pencabutan token: %w", err)
-		}
-		if tokRevoked {
-			return auth.TokenRevoked, nil
-		}
-		if !issuedAt.IsZero() && issuedAt.Unix() < cachedBefore.Unix() {
-			return auth.AllSessionsRevoked, nil
-		}
-		return auth.NotRevoked, nil
-	}
-
 	var tokRevoked bool
 	var revokedBefore sql.NullTime
 	if err := s.db.QueryRow(`SELECT (EXISTS (SELECT 1 FROM revoked_tokens WHERE jti = $1)
 		OR EXISTS (SELECT 1 FROM sessions WHERE id = $1 AND is_revoked = TRUE)),
 		(SELECT revoked_before FROM user_token_revocations WHERE user_id = $2)`, jti, userID).Scan(&tokRevoked, &revokedBefore); err != nil {
 		return auth.NotRevoked, fmt.Errorf("gagal memeriksa pencabutan token/sesi: %w", err)
-	}
-	if revokedBefore.Valid && !revokedBefore.Time.IsZero() && userID != "" {
-		s.userRevocationsCache.Store(userID, revokedBefore.Time) // sama seperti IsUserRevokedBefore: hanya yang ada baris
 	}
 	if tokRevoked {
 		return auth.TokenRevoked, nil

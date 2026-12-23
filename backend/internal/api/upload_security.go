@@ -13,20 +13,34 @@ import (
 	"github.com/bms-del112/wuzz-chat/internal/shared/ratelimit"
 )
 
-// blockedUploadExts: ekstensi yang dapat dieksekusi / dirender sebagai konten aktif oleh browser atau OS.
-// Termasuk .svg/.svgz/.xml untuk mencegah Stored XSS pada origin publik R2.
-var blockedUploadExts = map[string]bool{
-	".exe": true, ".bat": true, ".cmd": true, ".sh": true, ".msi": true,
-	".php": true, ".py": true, ".pl": true, ".cgi": true, ".jsp": true,
-	".html": true, ".htm": true, ".xhtml": true, ".shtml": true,
-	".svg": true, ".svgz": true, ".xml": true, ".xsl": true, ".xslt": true,
-	".swf": true, ".mht": true, ".mhtml": true,
-	".js": true, ".mjs": true, ".jar": true, ".hta": true, ".vbs": true,
-	".ps1": true, ".scr": true, ".dll": true, ".com": true, ".lnk": true,
+// allowedUploadExts: daftar putih ketat ekstensi aman untuk unggahan media & dokumen (menggantikan denylist).
+// Ekstensi konten aktif browser/OS (.xht, .xhtm, .rdf, .xsl, .xslt, .mht, .mhtml, .svg, .svgz, .html, .xml,
+// skrip, executable) otomatis ditolak untuk mencegah Stored XSS pada origin /uploads/ maupun R2.
+// Ekstensi .apk diatur terpisah oleh sakelar dinamis block_apk_uploads.
+var allowedUploadExts = map[string]bool{
+	// Gambar (tanpa SVG)
+	".jpg": true, ".jpeg": true, ".png": true, ".webp": true,
+	".gif": true, ".heic": true, ".heif": true, ".bmp": true, ".avif": true,
+	// Video
+	".mp4": true, ".mov": true, ".m4v": true, ".webm": true,
+	".3gp": true, ".mkv": true, ".avi": true,
+	// Audio / Voice Note
+	".mp3": true, ".m4a": true, ".aac": true, ".ogg": true, ".opus": true,
+	".wav": true, ".amr": true, ".flac": true, ".3gpp": true,
+	// Dokumen & Arsip Aman
+	".pdf": true, ".txt": true, ".csv": true, ".md": true, ".json": true, ".rtf": true,
+	".doc": true, ".docx": true, ".xls": true, ".xlsx": true, ".ppt": true, ".pptx": true,
+	".odt": true, ".ods": true, ".odp": true,
+	".zip": true, ".rar": true, ".7z": true, ".gz": true, ".tar": true,
+	".bin": true, "": true,
 }
 
 func isBlockedUploadExt(ext string) bool {
-	return blockedUploadExts[strings.ToLower(ext)]
+	ext = strings.ToLower(ext)
+	if isAPKExt(ext) {
+		return false // dikendalikan dinamis oleh settings.BlockAPKUploads
+	}
+	return !allowedUploadExts[ext]
 }
 
 // isAPKExt menandai file installer Android (.apk) yang dikendalikan sakelar dinamis block_apk_uploads (bawaan: blokir).
@@ -147,21 +161,23 @@ func UserRateLimitMsg(limiter *ratelimit.IPRateLimiter, message string, retryAft
 	}
 }
 
-// activeContentExts: tipe yang bisa menjalankan script bila dibuka browser pada origin kita.
-var activeContentExts = map[string]bool{
-	".html": true, ".htm": true, ".xhtml": true, ".shtml": true,
-	".svg": true, ".svgz": true, ".xml": true, ".js": true, ".mjs": true, ".css": true,
+// safeInlineMediaExts: hanya media pasif yang diizinkan tampil inline di /uploads/.
+// Semua tipe lain dipaksa Content-Disposition: attachment.
+var safeInlineMediaExts = map[string]bool{
+	".jpg": true, ".jpeg": true, ".png": true, ".webp": true,
+	".gif": true, ".heic": true, ".heif": true, ".avif": true,
+	".mp4": true, ".mov": true, ".m4v": true, ".webm": true,
+	".mp3": true, ".m4a": true, ".aac": true, ".ogg": true, ".wav": true, ".flac": true,
 }
 
-// UploadsSecurityHeaders menambahkan header pengaman pada file statis /uploads/.
-// nosniff berlaku untuk semua file; untuk konten aktif ditambah sandbox + attachment
-// sehingga tidak pernah dirender inline (gambar/audio/video/pdf tetap normal).
+// UploadsSecurityHeaders menambahkan header pengaman tanpa syarat pada seluruh respons /uploads/.
+// CSP sandbox + nosniff berlaku untuk semua file; selain media pasif dipaksa attachment.
 func UploadsSecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		if activeContentExts[strings.ToLower(filepath.Ext(r.URL.Path))] {
-			w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		if !safeInlineMediaExts[strings.ToLower(filepath.Ext(r.URL.Path))] {
 			w.Header().Set("Content-Disposition", "attachment")
 		}
 		next.ServeHTTP(w, r)

@@ -2,9 +2,13 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
+
+// ErrSessionNotFound dikembalikan ketika sesi tidak ditemukan atau bukan milik pengguna pemanggil.
+var ErrSessionNotFound = errors.New("sesi tidak ditemukan")
 
 // Session merepresentasikan rekaman sesi login pengguna yang terikat pada JTI token JWT.
 type Session struct {
@@ -146,9 +150,10 @@ func (s *SQLSessionStore) GetActiveSessions(userID, currentSessionID string) ([]
 }
 
 // RevokeSession mencabut satu sesi tertentu milik user.
+// Mengembalikan ErrSessionNotFound bila tidak ada baris yang cocok (sessionID tidak ada atau bukan milik userID).
 func (s *SQLSessionStore) RevokeSession(sessionID, userID string) error {
 	if sessionID == "" || userID == "" {
-		return nil
+		return ErrSessionNotFound
 	}
 
 	var query string
@@ -158,9 +163,12 @@ func (s *SQLSessionStore) RevokeSession(sessionID, userID string) error {
 		query = `UPDATE sessions SET is_revoked = 1 WHERE id = ? AND user_id = ?`
 	}
 
-	_, err := s.db.Exec(query, sessionID, userID)
+	res, err := s.db.Exec(query, sessionID, userID)
 	if err != nil {
 		return fmt.Errorf("gagal mencabut sesi (id: %s): %w", sessionID, err)
+	}
+	if affected, err := res.RowsAffected(); err == nil && affected == 0 {
+		return ErrSessionNotFound
 	}
 	return nil
 }

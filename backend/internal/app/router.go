@@ -144,8 +144,9 @@ func (a *Application) setupRouter() http.Handler {
 		mux.HandleFunc("/api/auth/sessions", withCORS(func(w http.ResponseWriter, r *http.Request) {
 			auth.RequireJWT()(http.HandlerFunc(a.AuthHandler.GetActiveSessions)).ServeHTTP(w, r)
 		}))
+		sessionRevokeLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(30, time.Minute), "Terlalu banyak permintaan pencabutan sesi, coba lagi sebentar lagi.", 60)
 		mux.HandleFunc("/api/auth/sessions/", withCORS(func(w http.ResponseWriter, r *http.Request) {
-			auth.RequireJWT()(http.HandlerFunc(a.AuthHandler.RevokeSession)).ServeHTTP(w, r)
+			auth.RequireJWT()(sessionRevokeLimit(http.HandlerFunc(a.AuthHandler.RevokeSession))).ServeHTTP(w, r)
 		}))
 		if a.DeviceHandler != nil {
 			mux.HandleFunc("/api/auth/devices", withCORS(func(w http.ResponseWriter, r *http.Request) {
@@ -441,8 +442,9 @@ func (a *Application) setupRouter() http.Handler {
 	// =========================================================================
 	if a.NotificationHandler != nil {
 		mux.HandleFunc("/api/notifications/vapid-public-key", withCORS(a.NotificationHandler.GetVAPIDPublicKey))
+		pushSubLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(30, time.Minute), "Terlalu banyak permintaan registrasi notifikasi, coba lagi sebentar lagi.", 60)
 		mux.HandleFunc("/api/notifications/subscribe", withCORS(func(w http.ResponseWriter, r *http.Request) {
-			auth.RequireJWT()(http.HandlerFunc(a.NotificationHandler.Subscribe)).ServeHTTP(w, r)
+			auth.RequireJWT()(pushSubLimit(http.HandlerFunc(a.NotificationHandler.Subscribe))).ServeHTTP(w, r)
 		}))
 		mux.HandleFunc("/api/notifications/unsubscribe", withCORS(func(w http.ResponseWriter, r *http.Request) {
 			auth.RequireJWT()(http.HandlerFunc(a.NotificationHandler.Unsubscribe)).ServeHTTP(w, r)

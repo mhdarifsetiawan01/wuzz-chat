@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"testing"
 	"time"
 
 	"github.com/google/uuid"
@@ -126,6 +127,18 @@ type Application struct {
 // 6. Transport Handlers
 // 7. WebSocket Hub & Handlers
 func New(cfg *config.Config) (*Application, error) {
+	if cfg != nil {
+		if !testing.Testing() {
+			if err := auth.InitJWTSecret(cfg.JWTSecret); err != nil {
+				return nil, fmt.Errorf("konfigurasi JWT_SECRET tidak aman: %w", err)
+			}
+		} else if cfg.JWTSecret != "" {
+			if err := auth.InitJWTSecret(cfg.JWTSecret); err != nil {
+				log.Printf("⚠️ [Test] JWT_SECRET tidak memenuhi syarat produksi: %v", err)
+			}
+		}
+	}
+
 	app := &Application{
 		Config: cfg,
 	}
@@ -333,6 +346,10 @@ func New(cfg *config.Config) (*Application, error) {
 			}
 		}
 		app.AuthHandler = api.NewAuthHandlerWithService(authSvc, userStore)
+		if cfg != nil && cfg.RequirePasswordForGoogleLink {
+			app.AuthHandler.SetRequirePasswordForGoogleLink(true)
+			log.Printf("🔒 Mode ketat Opsi 4B aktif: penautan Google pada akun ber-password wajib menyertakan password")
+		}
 		if mediaReleaser != nil {
 			app.AuthHandler.SetMediaReleaser(mediaReleaser)
 		}

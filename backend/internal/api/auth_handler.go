@@ -33,6 +33,9 @@ type AuthHandler struct {
 	// googleLinkDeadline: batas waktu pengumuman penautan Google (zero = tidak ada pengumuman).
 	googleLinkDeadline time.Time
 
+	// requirePasswordForGoogleLink: flag Opsi 4B (wajib password pada POST /api/auth/me/google).
+	requirePasswordForGoogleLink bool
+
 	// linkFreeze: kebijakan pembekuan akun yang belum menautkan Google (nil = tidak ada pembekuan).
 	linkFreeze *authz.LinkFreezePolicy
 	// suspension: kebijakan penangguhan oleh moderator (nil = tidak ada). Dipakai GET /api/auth/me agar klien langsung
@@ -103,6 +106,11 @@ func (h *AuthHandler) SetDeviceStore(ds store.DeviceStore) {
 // SetGoogleLinkDeadline mengatur batas waktu pengumuman penautan Google. Zero mematikan pengumuman.
 func (h *AuthHandler) SetGoogleLinkDeadline(deadline time.Time) {
 	h.googleLinkDeadline = deadline
+}
+
+// SetRequirePasswordForGoogleLink mengaktifkan/mematikan mode ketat Opsi 4B pada POST /api/auth/me/google.
+func (h *AuthHandler) SetRequirePasswordForGoogleLink(required bool) {
+	h.requirePasswordForGoogleLink = required
 }
 
 // SetSuspension menyuntikkan kebijakan penangguhan akun ke service auth (nil = tidak ada penangguhan).
@@ -981,6 +989,10 @@ func (h *AuthHandler) RevokeSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.authSvc.RevokeSession(sessionID, claims.UserID); err != nil {
+		if errors.Is(err, store.ErrSessionNotFound) {
+			http.Error(w, `{"error":"Sesi tidak ditemukan"}`, http.StatusNotFound)
+			return
+		}
 		http.Error(w, `{"error":"Gagal mencabut sesi"}`, http.StatusInternalServerError)
 		return
 	}

@@ -49,11 +49,8 @@ func linkFreezeAllowed(method, path string) bool {
 	return false
 }
 
-func freezeToken(r *http.Request) string {
-	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-		return strings.TrimPrefix(h, "Bearer ")
-	}
-	return r.URL.Query().Get("token") // koneksi WebSocket: /ws?token=...
+func freezeToken(r *http.Request) (string, bool) {
+	return auth.ExtractRequestToken(r)
 }
 
 // Middleware membungkus handler.
@@ -64,7 +61,11 @@ func (m *LinkFreezeMiddleware) Middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		tok := freezeToken(r)
+		tok, conflict := freezeToken(r)
+		if conflict {
+			http.Error(w, `{"error":"Akses ditolak: token autentikasi konflik"}`, http.StatusUnauthorized)
+			return
+		}
 		if tok == "" {
 			next.ServeHTTP(w, r)
 			return

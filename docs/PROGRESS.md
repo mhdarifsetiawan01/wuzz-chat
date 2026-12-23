@@ -1,5 +1,12 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Security Hardening Wave 1 (P0) — `CRIT-01` & Temuan `HIGH` Backend + Web (23 Desember 2026, di `dev`, *tes saja*, belum dideploy)
+
+- Menutup seluruh paket Wave 1 (`W1-A` s.d. `W1-F`, kompatibel penuh dengan APK Play Store `1.47.1 / build 81`, tanpa ubah `mobile/`):
+  - **Backend (`shared/config/config.go`, `auth/{jwt,middleware}.go`, `app/{wire,router}.go`, `shared/netutil/ssrf.go`, `api/{link_preview,notification_handler,suspension_middleware,link_freeze_middleware,auth_google_handler,auth_handler,upload_security}.go`, `push/push.go`, `ws/handler.go`, `store/{session_store,token_store}.go`):** fail-closed `JWT_SECRET` (min 32 byte + cek SHA-256 placeholder lama), strict `HS256`/`exp`/`iss`, `ExtractRequestToken` (tolak konflik header vs query) + `CheckClaimsRevocation` fail-closed di `/ws`, shared `netutil` anti-SSRF (termasuk CIDR IPv6 transisi/reserved) untuk `link_preview` & Web Push (`https://` allowlist + `SendNotificationWithContext` 10s + `MaxBytesReader` 4 KB + rate limit 30/mnt), binding `claims.DeviceID` & anti-hijack `devices` lintas user, blokir bypass `google_id_token` di `verifyOwnership` akun ber-password + flag env `REQUIRE_PASSWORD_FOR_GOOGLE_LINK` (Opsi 4A default, siap naik ke 4B), `RowsAffected()` di `RevokeSession` (`404` + rate limit 30/mnt), hapus `userRevocationsCache` tanpa TTL, serta allowlist ekstensi upload + unconditional `CSP: default-src 'none'; sandbox` & `nosniff` di `/uploads/`.
+  - **Frontend (`app/chat/MessageBubble.tsx`, `server.js`):** cek `new URL()` exact origin `/uploads/` sebelum kirim `Authorization` + allowlist skema `<a href>`; hapus log `req.url` di WS upgrade, normalisasi path + tolak `..`/`%2e%2e`, dan guard `!res.headersSent && !res.writableEnded`.
+- **Verifikasi (*tes saja*, belum dideploy VPS):** Backend `go vet ./...`, `go build ./...`, 6 berkas uji regresi baru + suite `auth`/`netutil`/`push`/`ws`/`store`/`authz`/`app`/`api` (selain `TestE2E_Tahap4_SSRFAndDNSRebindingProtection`) PASS 100%; Frontend `npx tsc --noEmit && npm run build` (**22/22 rute**) + `node --check server.js` PASS; `security-scan.sh` **`PASS=7 WARN=4 FAIL=0`**.
+
 ### Workspace Skill Keamanan Proyek (`wuzz-chat-security`) & Audit Defensif 9 Domain (23 Desember 2026, di `dev`)
 
 - Membuat workspace skill khusus proyek di `.agents/skills/wuzz-chat-security/` (`SKILL.md`, `references/attack-surface-checklist.md`, `references/remediation-patterns.md`, `scripts/security-scan.sh`) — sepenuhnya terisolasi di repositori tanpa menyentuh konfigurasi global.

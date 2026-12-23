@@ -298,11 +298,32 @@ export function MessageBubble({
 
       // 3. Jika belum di-cache dan belum expired di server, unduh dan simpan ke IndexedDB
       if (isMounted) setIsMediaLoading(true)
+      const isSafeInternalUploadUrl = (raw: string): boolean => {
+        if (typeof window === 'undefined') return false
+        try {
+          const parsed = new URL(raw, window.location.origin)
+          return (
+            parsed.origin === window.location.origin &&
+            (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+            parsed.pathname.startsWith('/uploads/')
+          )
+        } catch {
+          return false
+        }
+      }
+      const isSafeHrefUrl = (raw: string): boolean => {
+        if (typeof window === 'undefined') return false
+        try {
+          const parsed = new URL(raw, window.location.origin)
+          return parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'blob:'
+        } catch {
+          return false
+        }
+      }
       try {
         const token = typeof window !== 'undefined' ? localStorage.getItem('wuzz_auth_token') : null
-        const isInternal = targetUrl.startsWith('/') || (typeof window !== 'undefined' && targetUrl.startsWith(window.location.origin))
         const headers: Record<string, string> = {}
-        if (isInternal && token) {
+        if (isSafeInternalUploadUrl(targetUrl) && token) {
           headers['Authorization'] = `Bearer ${token}`
         }
 
@@ -316,7 +337,7 @@ export function MessageBubble({
             }
           } else {
             if (isMounted) {
-              setResolvedMediaUrl(targetUrl)
+              setResolvedMediaUrl(isSafeHrefUrl(targetUrl) ? targetUrl : null)
               setIsMediaLoading(false)
             }
           }
@@ -340,8 +361,8 @@ export function MessageBubble({
         }
       } catch {
         if (isMounted) {
-          // Fallback gunakan remote URL langsung jika fetch blob gagal tapi URL masih valid
-          setResolvedMediaUrl(targetUrl)
+          // Fallback gunakan remote URL langsung jika fetch blob gagal namun skema URL aman
+          setResolvedMediaUrl(isSafeHrefUrl(targetUrl) ? targetUrl : null)
           setIsMediaLoading(false)
         }
       }
@@ -704,7 +725,15 @@ export function MessageBubble({
                 </span>
               </div>
               <a
-                href={effectiveMediaUrl!}
+                href={(() => {
+                  if (!effectiveMediaUrl) return '#'
+                  try {
+                    const p = new URL(effectiveMediaUrl, typeof window !== 'undefined' ? window.location.origin : 'https://localhost')
+                    return p.protocol === 'https:' || p.protocol === 'http:' || p.protocol === 'blob:' ? effectiveMediaUrl : '#'
+                  } catch {
+                    return '#'
+                  }
+                })()}
                 download={message.file_name || 'file'}
                 target="_blank"
                 rel="noopener noreferrer"

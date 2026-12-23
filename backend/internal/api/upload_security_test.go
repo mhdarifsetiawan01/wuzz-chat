@@ -10,9 +10,9 @@ import (
 )
 
 func TestIsBlockedUploadExt(t *testing.T) {
-	for _, e := range []string{".html", ".HTM", ".js", ".exe", ".jar", ".xhtml", ".svg", ".svgz", ".xml"} {
+	for _, e := range []string{".html", ".HTM", ".js", ".exe", ".jar", ".xhtml", ".xht", ".xhtm", ".rdf", ".xsl", ".xslt", ".mht", ".mhtml", ".svg", ".svgz", ".xml", ".unknown"} {
 		if !isBlockedUploadExt(e) {
-			t.Fatalf("%s should be blocked", e)
+			t.Fatalf("%s should be blocked by allowlist", e)
 		}
 	}
 	if !isAPKExt(".apk") || !isAPKExt(".APK") {
@@ -47,17 +47,19 @@ func TestValidateFeedImage(t *testing.T) {
 func TestUploadsSecurityHeaders(t *testing.T) {
 	h := UploadsSecurityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }))
 
+	// Passive image: unconditional CSP sandbox + nosniff, inline allowed
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/a.jpg", nil))
-	if rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get("Content-Disposition") != "" {
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get("Content-Security-Policy") != "default-src 'none'; sandbox" || rec.Header().Get("Content-Disposition") != "" {
 		t.Fatalf("image headers wrong: %v", rec.Header())
 	}
 
-	for _, p := range []string{"/x.html", "/x.SVG"} {
+	// Non-passive / active extensions: unconditional CSP sandbox + attachment
+	for _, p := range []string{"/x.html", "/x.SVG", "/x.xht", "/x.rdf", "/doc.pdf", "/note.txt"} {
 		rec = httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
-		if rec.Header().Get("Content-Disposition") != "attachment" || rec.Header().Get("Content-Security-Policy") == "" {
-			t.Fatalf("%s must be attachment+sandbox: %v", p, rec.Header())
+		if rec.Header().Get("Content-Disposition") != "attachment" || rec.Header().Get("Content-Security-Policy") != "default-src 'none'; sandbox" || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("%s must be attachment+sandbox+nosniff: %v", p, rec.Header())
 		}
 	}
 }

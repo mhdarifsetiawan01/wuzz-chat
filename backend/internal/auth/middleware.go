@@ -55,18 +55,68 @@ func GetTokenChecker() TokenRevocationChecker {
 	return tokenChecker
 }
 
+// ExtractRequestToken mengekstrak JWT secara konsisten di seluruh middleware dan handler WebSocket:
+// header Authorization: Bearer diutamakan, fallback ke query ?token=.
+// Jika keduanya hadir namun berbeda, mengembalikan conflict=true agar permintaan ditolak 401
+// dan mencegah bypass middleware melalui ketidaksamaan urutan ekstraksi.
+func ExtractRequestToken(r *http.Request) (token string, conflict bool) {
+	headerTok := ""
+	if authHeader := r.Header.Get("Authorization"); strings.HasPrefix(authHeader, "Bearer ") {
+		headerTok = strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+	}
+	queryTok := strings.TrimSpace(r.URL.Query().Get("token"))
+	if headerTok != "" && queryTok != "" && headerTok != queryTok {
+		return "", true
+	}
+	if headerTok != "" {
+		return headerTok, false
+	}
+	return queryTok, false
+}
+
+// CheckClaimsRevocation memeriksa apakah token atau seluruh sesi user telah dicabut.
+// Galat database dikembalikan langsung agar pemanggil sensitif (mis. /ws) dapat berlaku fail-closed.
+func CheckClaimsRevocation(claims *UserClaims) (RevocationReason, error) {
+	checker := GetTokenChecker()
+	if checker == nil || claims == nil {
+		return NotRevoked, nil
+	}
+	var issuedAt time.Time
+	if claims.UserID != "" && claims.IssuedAt != nil {
+		issuedAt = claims.IssuedAt.Time
+	}
+	if combined, ok := checker.(CombinedRevocationChecker); ok {
+		return combined.CheckRevocation(claims.ID, claims.UserID, issuedAt)
+	}
+	if claims.ID != "" {
+		revoked, err := checker.IsTokenRevoked(claims.ID)
+		if err != nil {
+			return NotRevoked, err
+		}
+		if revoked {
+			return TokenRevoked, nil
+		}
+	}
+	if !issuedAt.IsZero() {
+		userRevoked, err := checker.IsUserRevokedBefore(claims.UserID, issuedAt)
+		if err != nil {
+			return NotRevoked, err
+		}
+		if userRevoked {
+			return AllSessionsRevoked, nil
+		}
+	}
+	return NotRevoked, nil
+}
+
 // RequireJWT adalah middleware yang memvalidasi header Authorization: Bearer <token> dan revocation list.
 func RequireJWT() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			authHeader := r.Header.Get("Authorization")
-			tokenStr := ""
-
-			if strings.HasPrefix(authHeader, "Bearer ") {
-				tokenStr = strings.TrimPrefix(authHeader, "Bearer ")
-			} else {
-				// Cek query parameter token untuk koneksi WebSocket: /ws?token=...
-				tokenStr = r.URL.Query().Get("token")
+			tokenStr, conflict := ExtractRequestToken(r)
+			if conflict {
+				http.Error(w, `{"error":"Akses ditolak: token autentikasi konflik"}`, http.StatusUnauthorized)
+				return
 			}
 
 			if tokenStr == "" {
@@ -81,32 +131,7 @@ func RequireJWT() func(http.Handler) http.Handler {
 			}
 
 			// Cek apakah token masuk dalam daftar revocation
-			checker := GetTokenChecker()
-			if checker != nil {
-				var issuedAt time.Time
-				if claims.UserID != "" && claims.IssuedAt != nil {
-					issuedAt = claims.IssuedAt.Time
-				}
-				reason := NotRevoked
-				if combined, ok := checker.(CombinedRevocationChecker); ok {
-					// Satu putaran ke database. Galat diabaikan (gagal terbuka), sama seperti pemeriksaan terpisah di bawah.
-					if rr, err := combined.CheckRevocation(claims.ID, claims.UserID, issuedAt); err == nil {
-						reason = rr
-					}
-				} else {
-					// 1. Cek JTI spesifik (pencabutan individual via logout)
-					if claims.ID != "" {
-						if revoked, err := checker.IsTokenRevoked(claims.ID); err == nil && revoked {
-							reason = TokenRevoked
-						}
-					}
-					// 2. Cek pencabutan global user (misal saat ganti password)
-					if reason == NotRevoked && !issuedAt.IsZero() {
-						if userRevoked, err := checker.IsUserRevokedBefore(claims.UserID, issuedAt); err == nil && userRevoked {
-							reason = AllSessionsRevoked
-						}
-					}
-				}
+			if reason, err := CheckClaimsRevocation(claims); err == nil {
 				switch reason {
 				case TokenRevoked:
 					http.Error(w, `{"error":"Token telah dicabut atau kadaluarsa"}`, http.StatusUnauthorized)

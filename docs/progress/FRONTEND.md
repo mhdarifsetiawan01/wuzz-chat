@@ -4,6 +4,12 @@ Dokumen ini mencatat seluruh riwayat pengerjaan, status kapabilitas, dan rencana
 
 ---
 
+### Security Hardening Wave 1 (P0) — `HIGH-10`, `HIGH-11` & `MED-22` (23 Des 2026, di `dev`, *tes saja*, belum dideploy)
+
+- `app/chat/MessageBubble.tsx`: mengganti cek `startsWith` lemah dengan `new URL(raw, window.location.origin)` (exact origin + `http:`/`https:` + `/uploads/`) sebelum menyertakan header `Authorization: Bearer`, dan allowlist skema `http:`/`https:`/`blob:` pada fallback & `<a href>`.
+- `server.js`: menghapus pencetakan `req.url` (mencegah kebocoran JWT `?token=` ke stdout), menormalisasi `pathname` + menolak `..`/`%2e%2e` (`400`), dan menambahkan guard `!res.headersSent && !res.writableEnded` pada `proxy.on('error')`.
+- **Bukti (*tes saja*, belum dideploy Vercel):** `npx tsc --noEmit && npm run build` (**22/22 rute Next.js**), `node --check server.js`, dan `security-scan.sh` (**`PASS=7 WARN=4 FAIL=0`**) PASS.
+
 ### Web Admin `/admin/uploads` — Kuota Upload Harian & Blokir `.apk` Dinamis (23 Des 2026, di `dev`, *tes saja*, belum dideploy)
 
 - `app/admin/uploads/page.tsx` (baru), `app/admin/AdminShell.tsx`, `app/admin/components/AdminIcons.tsx`, `lib/admin-api.ts`: halaman khusus `wuzz_admin` menampilkan ringkasan penggunaan upload 24 jam terakhir (`total_files`, `total_bytes`, `active_users`), sakelar & input kuota harian (`0` / off = tanpa batas + tombol cepat *Nonaktifkan / Tanpa Batas*), pengecualian admin, sakelar blokir `.apk` di chat, dan tombol reset bawaan (`100` file / `250` MB). Menggunakan token `admin.css` (Light/Dark & responsif).

@@ -48,7 +48,11 @@ func (m *SuspensionMiddleware) Middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		tok := freezeToken(r)
+		tok, conflict := freezeToken(r)
+		if conflict {
+			http.Error(w, `{"error":"Akses ditolak: token autentikasi konflik"}`, http.StatusUnauthorized)
+			return
+		}
 		if tok == "" {
 			next.ServeHTTP(w, r)
 			return

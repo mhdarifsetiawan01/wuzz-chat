@@ -30,8 +30,8 @@ const proxy = httpProxy.createProxy()
 
 proxy.on('error', (err, req, res) => {
   console.error('[Proxy] error:', err.message)
-  // Kalau res masih writable (HTTP biasa), kirim 502
-  if (res && typeof res.writeHead === 'function') {
+  // Kalau res masih writable (HTTP biasa) dan header belum terkirim, kirim 502
+  if (res && typeof res.writeHead === 'function' && !res.headersSent && !res.writableEnded) {
     res.writeHead(502, { 'Content-Type': 'text/plain' })
     res.end('Bad Gateway: backend tidak bisa dijangkau')
   }
@@ -39,13 +39,29 @@ proxy.on('error', (err, req, res) => {
 
 app.prepare().then(() => {
   const server = createServer((req, res) => {
-    // Forward /api/* dan /uploads/* requests langsung ke Go backend
-    if (req.url && (req.url.startsWith('/api/') || req.url.startsWith('/uploads/'))) {
-      proxy.web(req, res, { 
-        target: BACKEND_WS_URL,
-        changeOrigin: true,
-      })
-      return
+    // Forward /api/* dan /uploads/* requests langsung ke Go backend dengan normalisasi path aman
+    if (req.url) {
+      let pathname = ''
+      try {
+        pathname = new URL(req.url, 'http://localhost').pathname
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'text/plain' })
+        res.end('Bad Request')
+        return
+      }
+      const lowerRaw = req.url.toLowerCase()
+      if (pathname.startsWith('/api/') || pathname.startsWith('/uploads/')) {
+        if (lowerRaw.includes('..') || lowerRaw.includes('%2e%2e')) {
+          res.writeHead(400, { 'Content-Type': 'text/plain' })
+          res.end('Bad Request')
+          return
+        }
+        proxy.web(req, res, {
+          target: BACKEND_WS_URL,
+          changeOrigin: true,
+        })
+        return
+      }
     }
 
     // Teruskan request halaman web ke Next.js
@@ -61,7 +77,7 @@ app.prepare().then(() => {
       const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`)
 
       if (parsedUrl.pathname === '/ws') {
-        console.log(`[Proxy] WS upgrade: ${req.url} → ${BACKEND_WS_URL}/ws`)
+        console.log(`[Proxy] WS upgrade: ${parsedUrl.pathname} → ${BACKEND_WS_URL}/ws`)
         proxy.ws(req, socket, head, {
           target: BACKEND_WS_URL,
           ws: true,
