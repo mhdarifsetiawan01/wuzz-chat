@@ -1,6 +1,6 @@
 # Backlog: Feed Reader, Upload Hardening & Optimasi Gambar
 
-> Diperbarui 2026-12-23 (**SELESAI di `dev`, *tes saja*:** `A1`, `A4`, `B1`, `B2`, `B4`, `B6`, `C1`, `C2`, `C7`, `C8` + Web Admin `/admin/uploads`). Dibuat 2026-10-02 dari audit fitur Feed mobile.
+> Diperbarui 2026-12-23 (**SELESAI & TERBUKTI live di VPS + HP fisik `RMX3506`:** `A1`, `A4`, `B1`, `B2`, `B4`, `B6`, `C1`, `C2`, `C7`, `C8` + Web Admin `/admin/uploads`). Dibuat 2026-10-02 dari audit fitur Feed mobile.
 > Item yang sengaja tetap ditunda: `A2` (thumbnail responsif terpisah), `B3` (whitelist ketat semua dokumen chat), `B5` (malware scanner ClamAV), `B7`/`D1–D3` (force update & telemetri), `C3` (komentar inline Mode Baca), `C4` (`metadata` CTA sponsor — beririsan `ADS_AND_REWARDS_PLAN.md`), `C5` (deep link `/post/:id`).
 > Yang sudah diterapkan sebelumnya (commit `c26f13f` dkk.): link aktif, "Selengkapnya" 6 baris, Mode Baca (`PostReaderScreen`), link preview, zoom gambar, validasi `media_urls`, hardening link-preview, header keamanan `/uploads/`, rate limit upload, daftar hitam ekstensi, mode `?purpose=feed`.
 

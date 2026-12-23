@@ -1,18 +1,18 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
-## Security Hardening Wave 3 (P2) — `MED-25`, `LOW-10`, `LOW-12` (23 Des 2026, di `main` `7833b8a`, *tes saja*, siap rilis APK berikutnya)
+## Security Hardening Wave 3 (P2) — `MED-25`, `LOW-10`, `LOW-12` (23 Des 2026, di `main` `7833b8a`, **terbukti di HP `RMX3506`**)
 
 - **`src/utils/linkUtils.ts` + 7 layar/komponen (`UpdateBanner`, `ForceUpdateModal`, `AgeConsentCheckbox`, `AccountSuspendedScreen`, `UserProfileScreen`, `GoogleOnboardingScreen`, `SettingsScreen`)**: menambah `isOfficialUpdateUrl`, `safeOpenOfficialUpdateUrl`, dan `safeOpenMailto`, serta memigrasikan seluruh `Linking.openURL` mentah (`security-scan.sh` kini `[PASS]`).
 - **`src/utils/deepLink.ts` *(baru)* + `App.tsx`**: parser deep-link ketat memvalidasi scheme `wuzzchat:`/`https://chat.wuzzhub.id`, username regex, roomId regex, dan short code.
-- **`app.json`**: menambah `"allowBackup": false` di `expo.android` (versi tetap `1.48.0 / build 82`).
-- **Bukti (*tes saja*, siap rilis APK berikutnya):** `npx tsc --noEmit` (0 error), `npm run test:unit` (**59/59 berkas uji lulus**, termasuk `deep-link.test.js`), `security-scan.sh` **`PASS=10 WARN=1 FAIL=0`**.
+- **`app.json` + `android/app/src/main/AndroidManifest.xml` lokal**: menambah `"allowBackup": false` di `expo.android` dan menyinkronkan `android:allowBackup="false"` di `AndroidManifest.xml` lokal untuk build AAB rilis Play Console berikutnya (versi tetap `1.48.0 / build 82`).
+- **Bukti (*terbukti di HP fisik `RMX3506` ARM64 + live VPS `7833b8a`*):** APK rilis `1.48.0 (82)` dipasang via `adb install -r` (SHA-256 cocok, kunci E2EE utuh); seluruh tab utama (`Obrolan`, `Grup Tes Privat`, DM E2EE `Semantic`, `Feed`, `Panggilan`, `Pengaturan`) & deep link `wuzzchat://u/semantic` berjalan mulus dengan **0 crash & 0 error logcat**; `npx tsc --noEmit` (0 error), `npm run test:unit` (**59/59 berkas uji lulus**, termasuk `deep-link.test.js`), `security-scan.sh` **`PASS=10 WARN=1 FAIL=0`**.
 
-## Optimasi Gambar, Strip EXIF, Guard IDN, Penyatuan Link & Galeri Swipe Feed — Backlog 1.4 (23 Des 2026, di `dev`, *tes saja*, butuh build baru)
+## Optimasi Gambar, Strip EXIF, Guard IDN, Penyatuan Link & Galeri Swipe Feed — Backlog 1.4 (23 Des 2026, di `main` `7e2a3f4`, **terbukti di HP `RMX3506`**)
 
 - **Kompresi Gambar & Strip EXIF (`src/utils/imagePrepUtils.ts`, `src/services/imagePrep.ts`, `src/api/media.ts`, `CreatePostModal.tsx`, `ChatScreen.tsx`, `EditProfileModal.tsx`)**: memakai `Image.compress` dari `react-native-compressor@2.0.3` yang sudah terpasang (**0 dependency native baru**); profil `feed`/`chat` maks `1600×1600` JPEG q=`0.8`, profil `avatar` maks `640×640` JPEG q=`0.82`; `exif: false` eksplisit di `ImagePicker`; GIF dilewati; normalisasi nama file tanpa ekstensi untuk `?purpose=feed`; pembersihan file temporer di `finally`.
 - **Guard Domain IDN/Punycode & Penyatuan Link (`src/utils/linkUtils.ts`, `src/components/MessageBubble.tsx`)**: menambah `extractHostname` & `isSuspiciousIdnUrl` (konfirmasi dialog sebelum membuka host `xn--` atau non-ASCII di browser) dan menyatukan `MessageBubble` ke `tokenizeLinks`.
 - **Galeri Swipe Multi-Gambar (`src/components/MediaViewerModal.tsx`, `PostMedia.tsx`, `FeedScreen.tsx`, `PostReaderScreen.tsx`)**: props opsional *backward-compatible* `mediaUrls`/`initialIndex`, swipe horizontal saat tidak zoom, tombol panah kiri/kanan, dan indikator `1 / N` pada header.
-- **Bukti (*tes saja*, belum diuji di HP fisik):** `npx tsc --noEmit` (0 error) & `npm run test:unit` (**58/58 berkas uji lulus**, termasuk `image-prep.test.js` & `link-utils.test.js`).
+- **Bukti (*terbukti di HP fisik `RMX3506` ARM64 + live VPS `7833b8a`*):** uji unggah 2 gambar sintetis `2000×1500` JPEG melalui `CreatePostModal` → kompresi (`A1`) + direct R2 upload + verifikasi magic-bytes R2 `POST /api/feed` (`B1`) + kuota harian (`B4`) sukses tampil di Feed; buka foto pertama di `MediaViewerModal` (`Foto 1 / 2` + panah `>`), swipe horizontal kiri berpindah mulus ke `Foto 2 / 2` + panah `<` (`C2`); hapus postingan uji sukses; **0 crash & 0 error logcat**; `npx tsc --noEmit` (0 error) & `npm run test:unit` (**59/59 berkas uji lulus**, termasuk `image-prep.test.js` & `link-utils.test.js`).
 
 ## Server-Driven UI Config Store & Dynamic Group Role Labels (21 Des 2026, di `main` `ad382fa`, **terbukti di HP**)
 
