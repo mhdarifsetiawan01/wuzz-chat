@@ -1,5 +1,10 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Pengarsipan Rencana Exclusive Group Live Streaming (V1) & Sinkronisasi Backlog (23 Desember 2026)
+
+- Mengarsipkan seluruh berkas workspace `docs/plans/active/` (7 berkas) beserta spesifikasi `docs/plans/backlog/GROUP_LIVE_STREAMING.md` ke `docs/plans/archived/23-12-2026-group-live-streaming/` dan mereset `docs/plans/active/` ke status **Standby** (karena Fase 0.1–0.2, Fase 1–5, hardening 16 Des, keep-awake `3c60410`, dan persetujuan FGS `camera`/`microphone` Play Console pada rilis `81 / 1.47.1` telah tuntas).
+- Menyelaraskan tautan silang dan status di `PROMPT.md`, `docs/plans/backlog/README.md`, `docs/domains/GROUP_LIVE_STREAMING.md`, dan `docs/OPERATIONS.md` (0 perubahan kode produksi).
+
 ### Fondasi Server-Driven UI Config & Manajemen Label Role Grup (`/admin/roles`) (21 Desember 2026)
 
 - Memisahkan kode RBAC grup (`creator`, `admin`, `member`, dsb.) dari label tampilan agar perubahan teks/warna/visibilitas role (serta perluasan masa depan seperti tema chat & tema grup) dapat dikelola dari DB & Web Admin **tanpa perlu rebuild APK / update Play Console**:

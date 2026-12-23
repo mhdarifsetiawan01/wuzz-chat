@@ -94,14 +94,15 @@ Sebelum mengeksekusi tugas, AI **HANYA PERLU MEMBACA** dokumen primer yang relev
 
 ## 📌 5. Status Terakhir & Rencana Kerja Sesi Berikutnya (Session Handover)
 
-- **Terakhir diperbarui:** 21 Desember 2026
+- **Terakhir diperbarui:** 23 Desember 2026
 - **Posisi Git & Produksi:**
-  - Branch `dev`, `main`, dan `origin/main` sinkron di **`ad382fa`** (Web Frontend + `/admin/roles` auto-deploy di Vercel; Backend Go **terbukti live di VPS produksi** — `GET /api/config` 200 dengan `config_version` & `group_role_labels`).
+  - `origin/main` di **`ad382fa`** (Web Frontend + `/admin/roles` auto-deploy di Vercel; Backend Go **terbukti live di VPS produksi** — `GET /api/config` 200 dengan `config_version` & `group_role_labels`); `main` lokal di **`ed18c1f`** (handover 21 Des); `dev` di **`61fb423`** (bump rilis mobile `1.48.0 (82)`) + arsip rencana Group Live Streaming.
+  - **Exclusive Group Live Streaming (V1 — Fase 0.1–0.2 & Fase 1–5 + Hardening 16 Des + FGS Play Console disetujui di `81 / 1.47.1`):** **SELESAI & DIARSIPKAN** ke [`docs/plans/archived/23-12-2026-group-live-streaming/`](docs/plans/archived/23-12-2026-group-live-streaming/) (`docs/plans/active/` kini **Standby**). Sisa sisi pengguna: uji silang 2 HP (*mutual exclusion* Call ↔ Live di AAB `1.48.0 (82)+`) dan keputusan menyalakan `live_enabled=true` permanen di `/admin/live`.
   - **Audit Keamanan & Stabilitas Menyeluruh (#1 Star Anti-Fraud, #2 Chat 1-on-1/Media/Calling B1–B4 & M1–M3, #3 E2EE Zero-Knowledge `#k=`):** **100% SELESAI** & live di `origin/main` + VPS.
   - **Redesign Percakapan Grup Ala WhatsApp + Sentuhan WuzzChat (`38f5a0f`) & Fondasi Server-Driven UI Config + Manajemen Label Role Grup `/admin/roles` (`ad382fa`):** **100% SELESAI**, **terbukti live** di VPS produksi (`/api/config` 200, default `creator` = `Creator`, `admin` = `Admin`, `member` tersembunyi) dan **terbukti di HP fisik `RMX3506` ARM64** (`app-arm64-v8a-release.apk`, foto profil pengirim kiri-atas + ring peran, grouping pesan beruntun ≤ 5 menit, ketuk foto/nama buka profil, perubahan label dari `/admin/roles` sinkron tanpa rebuild APK; DM 1-on-1 tidak diubah).
   - **Verifikasi Otomatis Terakhir:** Backend `go vet`/`go build`/`go test` PASS (OpenAPI valid 129 paths, kedua salinan identik); Mobile `tsc` 0 error & **56/56 unit test lulus**; Web Frontend `tsc` 0 error & **21/21 rute Next.js** lulus.
-  - **Google Play Console (Produksi saat ini):** rilis **`81 (1.47.1)`** tayang (+ FGS `camera`/`microphone` & *Trader status* disetujui). Pengguna sedang menyiapkan build AAB baru untuk rilis Play Console berikutnya.
+  - **Google Play Console (Produksi saat ini):** rilis **`81 (1.47.1)`** tayang (+ FGS `camera`/`microphone` & *Trader status* disetujui). Pengguna sedang menyiapkan build AAB `1.48.0 (82)` untuk rilis Play Console berikutnya.
 
 ### Langkah Lanjutan Berikutnya
-1. **Rilis Mobile ke Google Play Console (sisi pengguna):** bangun AAB rilis baru (memuat seluruh Fase 2 M1–M3 + redesign percakapan grup + `appConfigStore` server-driven role labels) dan unggah ke Play Console agar diterima seluruh pengguna (uji silang 2 HP untuk panggilan layar mati di kedua perangkat, panggilan ke-2 background, mutual exclusion Group Live, dan QR transfer `#k=`).
-2. **Kandidat Task Sesi Berikutnya (pilih bersama pengguna):** perluasan `appConfigStore` (tema chat / tema grup / custom role per-grup), Fase 0 *Exclusive Group Live Streaming* (LiveKit Cloud), lanjutan audit OpenAPI, hardening Feed upload, atau login Google di web (`/admin`).
+1. **Rilis Mobile ke Google Play Console (sisi pengguna):** bangun AAB rilis `1.48.0 (82)` (memuat seluruh Fase 2 M1–M3 + redesign percakapan grup + `appConfigStore` server-driven role labels) dan unggah ke Play Console agar diterima seluruh pengguna (uji silang 2 HP untuk panggilan layar mati di kedua perangkat, panggilan ke-2 background, mutual exclusion Group Live, dan QR transfer `#k=`).
+2. **Kandidat Task Sesi Berikutnya (pilih bersama pengguna):** perluasan `appConfigStore` (tema chat / tema grup / custom role per-grup), lanjutan audit OpenAPI, hardening Feed upload, atau login Google di web (`/admin`).

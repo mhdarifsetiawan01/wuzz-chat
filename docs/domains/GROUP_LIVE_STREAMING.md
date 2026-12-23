@@ -1,9 +1,9 @@
 # Domain Specification: Exclusive Group Live Streaming (V1)
 
-> **Status:** `IMPLEMENTED (Fase 0.1–0.2 & Fase 1–5 — LiveKit Cloud & SDK terintegrasi; menunggu uji fisik 2 HP & deklarasi Play Console FGS sebelum live_enabled=true)`  
-> **Diperbarui:** 15 Des 2026  
+> **Status:** `IMPLEMENTED & ARCHIVED (Fase 0.1–0.2 & Fase 1–5 selesai, LiveKit Cloud aktif di VPS, FGS camera/microphone disetujui Play Console pada rilis 81 / 1.47.1; sisa uji silang 2 HP sebelum live_enabled=true permanen)`  
+> **Diperbarui:** 23 Des 2026  
 > **Tenant Scope:** Eksklusif untuk tenant `'default'`.  
-> **Rujukan Desain:** [`docs/plans/backlog/GROUP_LIVE_STREAMING.md`](../plans/backlog/GROUP_LIVE_STREAMING.md), [`docs/domains/STARS_WALLET.md`](STARS_WALLET.md), [`docs/OPERATIONS.md`](../OPERATIONS.md).
+> **Rujukan Desain:** [`docs/plans/archived/23-12-2026-group-live-streaming/GROUP_LIVE_STREAMING.md`](../plans/archived/23-12-2026-group-live-streaming/GROUP_LIVE_STREAMING.md), [`docs/domains/STARS_WALLET.md`](STARS_WALLET.md), [`docs/OPERATIONS.md`](../OPERATIONS.md).
 
 ---
 
@@ -55,15 +55,16 @@
 
 ---
 
-## 3. Status Verifikasi & Sisa Gerbang Produksi (Fase 0)
+## 3. Status Verifikasi & Sisa Gerbang Produksi
 
-- **Terverifikasi (*tes saja*, 14 Des 2026):**
-  - Backend Go (`go vet`, SQLite, & PostgreSQL 16 nyata via `PG_TEST_ADMIN_DSN` termasuk konkurensi tiket/gift/slot/stage + OpenAPI sync) → **100% PASS**.
-  - Web Admin (`node scripts/test/admin-live.cjs` + `npm run build` 20/20 route) → **100% PASS**.
-  - Mobile (`npx tsc --noEmit` + `npm run test:unit` termasuk `live-session.test.js` & `live-fgs-plugin.test.js`) → **100% PASS**.
-- **Belum teruji / Menunggu Aksi Pengguna (Uji Perangkat & Play Console):**
-  1. Rebuild APK lokal oleh pengguna (`-PskipSmartBump`), cek 16 KB alignment (`check-16kb-alignment.py`), uji nyata 2 HP Android (Live video/audio + regresi panggilan suara 1-on-1 screen-off).
-  2. Isi deklarasi Foreground Service (`camera` + `microphone`) di Play Console dan tayangkan AAB baru sebelum menyalakan `live_enabled = true` permanen di `/admin/live`.
+- **Terverifikasi (*terbukti* & *tes saja*, 14–21 Des 2026):**
+  - Backend Go (`go vet`, SQLite, & PostgreSQL 16 nyata via `PG_TEST_ADMIN_DSN` termasuk konkurensi tiket/gift/slot/stage + OpenAPI sync + audit security/perf 16 Des) → **100% PASS** & live di VPS produksi bersama LiveKit Cloud (`wuzz-chat-live`).
+  - Web Admin (`node scripts/test/admin-live.cjs` + `npm run build` 21/21 route) → **100% PASS**.
+  - Mobile (`npx tsc --noEmit` + `npm run test:unit` 56/56 berkas lulus termasuk `live-session.test.js` & `live-fgs-plugin.test.js`, uji nyata di `RMX3506`, keep-awake layar `3c60410`, dan mutual exclusion Call ↔ Live `f36feec`) → **100% PASS**.
+  - Google Play Console: deklarasi Foreground Service (`camera` + `microphone`) **disetujui** pada rilis produksi `81 (1.47.1)`.
+  - Rencana implementasi & spesifikasi telah diarsipkan pada 23 Des 2026 ke [`docs/plans/archived/23-12-2026-group-live-streaming/`](../plans/archived/23-12-2026-group-live-streaming/).
+- **Sisa Operasional (Sisi Pengguna):**
+  1. Uji silang 2 HP Android menggunakan build rilis terbaru (`1.48.0 / 82+`) untuk verifikasi *mutual exclusion* Call ↔ Group Live & kestabilan sesi live multi-perangkat sebelum menyalakan `live_enabled = true` permanen di `/admin/live`.
 
 ---
 

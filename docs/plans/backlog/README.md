@@ -77,10 +77,13 @@
 | [`STARS_PLAY_BILLING.md`](STARS_PLAY_BILLING.md) | Disetujui 14 Nov 2026. **Backend dideploy, mobile di build 77 (Produksi 15 Nov 2026), *terbukti* dengan pembelian uji** (sakelar mati); web admin daftar pembelian/utang di `dev` (15 Nov); menyalakan: urutan di `OPERATIONS.md` | Star Tahap 2b: produk Play, pembelian mobile (`expo-iap`), verifikasi dan konsumsi di server, voided/utang, sakelar `STARS_PLAY_BILLING`. Kode boleh paralel dengan Tahap 0; rilis menunggu gerbang. |
 | [`STARS_STAGE0.md`](STARS_STAGE0.md) | Dimulai 14 Nov 2026 (tanpa kode) | Tahap 0 Star: profil pembayaran Play (individu), pertanyaan ke dukungan Play, konsultasi hukum/pajak, keputusan harga, dokumen pengguna, deklarasi Play; gerbang sebelum Tahap 2b. |
 | [`CLIENT_CLONE_PLAN.md`](CLIENT_CLONE_PLAN.md) | Draf diperbarui 30 Nov 2026 (belum dikerjakan; sesi dan repo lain) | Kloning aplikasi klien (khusus mobile, tanpa web chat, tanpa E2EE dulu/Opsi A, tanpa panggilan suara, Login Google-only mobile + password khusus `/admin`, semua media R2, grup privat & berbayar Star). Berjalan penuh tanpa Play Console (APK lokal + Star mode `mock`); Play Console masuk fase lanjutan F–G. |
-| [`GROUP_LIVE_STREAMING.md`](GROUP_LIVE_STREAMING.md) | Spesifikasi disetujui 14 Des 2026; rencana aktif di `docs/plans/active/` | Exclusive Group Live Streaming ala TikTok Live khusus anggota grup: 1 Host (Creator/Admin berizin), maks 3 tamu naik panggung, live chat & Gift Star dinamis, tiket Gratis/Berbayar (`live`⇄`paused`→`ended`, 3 slot `paused` gratis + beli slot), Dashboard Manajemen Streaming (Telegram Modern), LiveKit Cloud (Opsi 1) portable ke Self-Hosted VPS (Opsi 2). |
 | [`b2b-widget/README.md`](b2b-widget/README.md) | Diskusi, ditunda | Prasyarat audit tenant T1-T6 sudah selesai. |
 
 ## 2. Sisa dari rencana yang sudah diarsipkan
+
+**Exclusive Group Live Streaming V1 (diarsipkan 23 Des 2026 ke `../archived/23-12-2026-group-live-streaming/`):**
+- Fase 0.1–0.2 (LiveKit Cloud `wuzz-chat-live`, webhook produksi, SDK mobile, FGS `camera`/`microphone` disetujui di Play Console rilis `81 / 1.47.1`), Fase 1–5, audit & hardening Security/Perf (16 Des 2026), keep-awake (`3c60410`), dan audit mutual exclusion M2 (`f36feec`) telah selesai.
+- Sisa di sisi pengguna: uji silang 2 HP (*mutual exclusion* Call ↔ Live pada build `1.48.0 (82)+`) dan keputusan menyalakan `live_enabled=true` permanen di `/admin/live`.
 
 **Wuzz Grid (ditutup pengguna 28 Okt 2026; tidak dikejar kecuali dibuka lagi):**
 - Belum teruji di HP: notifikasi pengingat benar-benar muncul dan ketukannya membuka game; opsi "sembunyikan dari teman dan grup" dilihat dari akun lain; lencana pembeku saat streak 0; tema gelap kartu pengingat dan papan skor.
