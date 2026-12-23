@@ -10,13 +10,16 @@ import (
 )
 
 func TestIsBlockedUploadExt(t *testing.T) {
-	for _, e := range []string{".html", ".HTM", ".js", ".exe", ".jar", ".xhtml"} {
+	for _, e := range []string{".html", ".HTM", ".js", ".exe", ".jar", ".xhtml", ".svg", ".svgz", ".xml"} {
 		if !isBlockedUploadExt(e) {
 			t.Fatalf("%s should be blocked", e)
 		}
 	}
+	if !isAPKExt(".apk") || !isAPKExt(".APK") {
+		t.Fatal(".apk should be detected by isAPKExt (controlled dynamically by block_apk_uploads)")
+	}
 	// Tipe sah yang dipakai klien lama harus tetap lolos
-	for _, e := range []string{".jpg", ".png", ".pdf", ".docx", ".zip", ".m4a", ".webm", ".mp4", ".svg", ".apk", ".txt", ".bin", ""} {
+	for _, e := range []string{".jpg", ".png", ".pdf", ".docx", ".zip", ".m4a", ".webm", ".mp4", ".txt", ".bin", ""} {
 		if isBlockedUploadExt(e) {
 			t.Fatalf("%s must stay allowed (backward compat)", e)
 		}

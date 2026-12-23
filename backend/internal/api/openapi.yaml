@@ -2353,6 +2353,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Rate limit or daily upload quota exceeded (files or MB / 24h)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Storage not configured or signing failed
           content:
@@ -4362,6 +4368,34 @@ paths:
           description: Deleted
         '400':
           description: Core role protected or invalid key
+        '403':
+          description: Admin only
+
+  /api/admin/upload-settings:
+    get:
+      tags:
+        - Utility & Diagnostics
+      summary: Get Dynamic Upload Quota & APK Policy (wuzz_admin)
+      description: "Returns dynamic daily upload quota settings, defaults, and 24-hour global upload usage. Requires wuzz_admin."
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Current upload settings and 24h usage summary
+        '403':
+          description: Admin only
+    put:
+      tags:
+        - Utility & Diagnostics
+      summary: Update Dynamic Upload Quota & APK Policy (wuzz_admin)
+      description: "Updates daily upload quota (0 or disabled = unlimited), admin exemption, and APK upload block toggle. Takes effect immediately without server restart."
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Updated upload settings
+        '400':
+          description: Validation error
         '403':
           description: Admin only
         '404':

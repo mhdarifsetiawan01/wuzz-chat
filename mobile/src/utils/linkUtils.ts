@@ -69,7 +69,28 @@ export function extractFirstUrl(text?: string): string | null {
 }
 
 /**
- * Membuka URL eksternal dengan pengamanan skema dan penanganan error try-catch.
+ * Mengekstrak hostname dari URL tanpa melempar error di runtime Hermes/Node.
+ */
+export function extractHostname(rawUrl: string): string {
+  const normalized = normalizeUrl(rawUrl);
+  if (!normalized) return '';
+  const match = normalized.match(/^https?:\/\/([^/?#:]+)/i);
+  return match ? match[1].toLowerCase() : '';
+}
+
+/**
+ * Mendeteksi domain IDN/Punycode (`xn--`) atau hostname berkarakter non-ASCII
+ * yang sering disalahgunakan untuk serangan homograph/phishing.
+ */
+export function isSuspiciousIdnUrl(rawUrl: string): boolean {
+  const host = extractHostname(rawUrl);
+  if (!host) return false;
+  if (host.includes('xn--')) return true;
+  return /[^\x00-\x7F]/.test(host);
+}
+
+/**
+ * Membuka URL eksternal dengan pengamanan skema, konfirmasi domain IDN/punycode, dan try-catch.
  * Pada Android 11+ (API 30+), canOpenURL() sering mengembalikan false karena package visibility filtering.
  * Oleh karena itu, setelah URL dipastikan aman (skema http/https), Linking.openURL() dipanggil langsung
  * di dalam blok try-catch untuk menjamin kompatibilitas Android & iOS.
@@ -82,14 +103,38 @@ export async function safeOpenUrl(rawUrl: string): Promise<boolean> {
     return false;
   }
 
-  try {
-    await Linking.openURL(targetUrl);
-    return true;
-  } catch (error) {
-    console.warn('[safeOpenUrl] Gagal membuka URL:', targetUrl, error);
-    showAlert('Gagal Membuka Tautan', 'Tidak dapat membuka browser untuk memuat tautan ini.');
-    return false;
+  const openNow = async () => {
+    try {
+      await Linking.openURL(targetUrl);
+      return true;
+    } catch (error) {
+      console.warn('[safeOpenUrl] Gagal membuka URL:', targetUrl, error);
+      showAlert('Gagal Membuka Tautan', 'Tidak dapat membuka browser untuk memuat tautan ini.');
+      return false;
+    }
+  };
+
+  if (isSuspiciousIdnUrl(targetUrl)) {
+    const host = extractHostname(targetUrl);
+    return new Promise<boolean>((resolve) => {
+      showAlert(
+        'Peringatan Tautan',
+        `Tautan ini menggunakan karakter domain internasional atau khusus (${host}) yang berisiko peniruan situs. Tetap buka di browser?`,
+        [
+          { text: 'Batal', style: 'cancel', onPress: () => resolve(false) },
+          {
+            text: 'Buka Tautan',
+            style: 'destructive',
+            onPress: () => {
+              openNow().then(resolve);
+            },
+          },
+        ]
+      );
+    });
   }
+
+  return openNow();
 }
 
 

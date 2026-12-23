@@ -51,7 +51,7 @@ import {
   UNDECRYPTABLE_INFO_TITLE,
   isUndecryptablePlaceholder,
 } from '../utils/undecryptable';
-import { URL_REGEX, sanitizeUrl, safeOpenUrl, extractFirstUrl } from '../utils/linkUtils';
+import { tokenizeLinks, safeOpenUrl, extractFirstUrl } from '../utils/linkUtils';
 import { showAlert } from '../services/dialog';
 
 export interface MessageBubbleProps {
@@ -371,8 +371,9 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           )
         : text;
 
-    const parts = content.split(URL_REGEX);
-    if (parts.length === 1) {
+    const tokens = tokenizeLinks(content);
+    const hasLink = tokens.some((tok) => Boolean(tok.url));
+    if (!hasLink) {
       return (
         <Text style={[styles.messageText, !isSelfBubble && styles.messageTextOther, isImageCaption ? styles.captionText : null]}>
           {renderPlain(content, 'm')}
@@ -382,29 +383,21 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 
     return (
       <Text style={[styles.messageText, !isSelfBubble && styles.messageTextOther, isImageCaption ? styles.captionText : null]}>
-        {parts.map((part, index) => {
-          const isUrl = URL_REGEX.test(part);
-          URL_REGEX.lastIndex = 0;
-
-          if (isUrl) {
-            const cleanUrl = sanitizeUrl(part);
-            const trailing = part.slice(cleanUrl.length);
-
+        {tokens.map((token, index) => {
+          if (token.url) {
             return (
-              <React.Fragment key={index}>
-                <Text
-                  style={[styles.linkText, isSelfBubble ? styles.linkTextSelf : styles.linkTextOther]}
-                  onPress={() => safeOpenUrl(cleanUrl)}
-                  suppressHighlighting={false}
-                >
-                  {cleanUrl}
-                </Text>
-                {trailing ? <Text>{trailing}</Text> : null}
-              </React.Fragment>
+              <Text
+                key={`lnk-${index}`}
+                style={[styles.linkText, isSelfBubble ? styles.linkTextSelf : styles.linkTextOther]}
+                onPress={() => safeOpenUrl(token.url!)}
+                suppressHighlighting={false}
+              >
+                {token.text}
+              </Text>
             );
           }
 
-          return <Text key={index}>{renderPlain(part, `p${index}-`)}</Text>;
+          return <Text key={`txt-${index}`}>{renderPlain(token.text, `p${index}-`)}</Text>;
         })}
       </Text>
     );

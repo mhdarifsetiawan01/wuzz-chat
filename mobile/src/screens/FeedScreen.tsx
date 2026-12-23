@@ -72,7 +72,7 @@ export const FeedScreen: React.FC = () => {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [activeCommentsPost, setActiveCommentsPost] = useState<FeedPost | null>(null);
   const [activeSharePost, setActiveSharePost] = useState<FeedPost | null>(null);
-  const [viewerUrl, setViewerUrl] = useState<string | null>(null);
+  const [viewerState, setViewerState] = useState<{ urls: string[]; index: number } | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
 
   const openGame = useCallback(() => navigation.navigate('Game'), [navigation]);
@@ -228,8 +228,13 @@ export const FeedScreen: React.FC = () => {
         {/* Link preview untuk URL pertama (di-throttle & di-cache di fetchLinkPreview) */}
         {renderLinkPreview(item.content)}
 
-        {/* Attached Media Grid (ketuk untuk zoom) */}
-        <PostMedia urls={item.media_urls} onPressImage={setViewerUrl} />
+        {/* Attached Media Grid (ketuk untuk zoom & geser galeri) */}
+        <PostMedia
+          urls={item.media_urls}
+          onPressImage={(url, index, allUrls) =>
+            setViewerState({ urls: allUrls.length > 0 ? allUrls : [url], index })
+          }
+        />
 
         {/* Post Actions (Like, Comment, Share to Chat) */}
         <View style={styles.postActionsRow}>
@@ -401,9 +406,11 @@ export const FeedScreen: React.FC = () => {
 
       {/* Modals */}
       <MediaViewerModal
-        visible={Boolean(viewerUrl)}
-        mediaUrl={viewerUrl}
-        onClose={() => setViewerUrl(null)}
+        visible={Boolean(viewerState)}
+        mediaUrl={viewerState ? viewerState.urls[viewerState.index] ?? null : null}
+        mediaUrls={viewerState?.urls}
+        initialIndex={viewerState?.index ?? 0}
+        onClose={() => setViewerState(null)}
       />
 
       <ReportModal visible={Boolean(reportTarget)} target={reportTarget} onClose={() => setReportTarget(null)} />

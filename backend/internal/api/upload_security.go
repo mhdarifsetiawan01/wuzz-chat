@@ -29,6 +29,13 @@ func isBlockedUploadExt(ext string) bool {
 	return blockedUploadExts[strings.ToLower(ext)]
 }
 
+// isAPKExt menandai file installer Android (.apk) yang dikendalikan sakelar dinamis block_apk_uploads (bawaan: blokir).
+func isAPKExt(ext string) bool {
+	return strings.EqualFold(ext, ".apk")
+}
+
+const androidAPKMIME = "application/vnd.android.package-archive"
+
 // allowedUploadMIMEs: daftar putih tipe MIME aman untuk unggahan media & dokumen.
 // Secara ketat memblokir tipe aktif browser (text/html, image/svg+xml, application/xhtml+xml, *xml, *javascript*, dll.)
 // agar origin R2 tidak dapat dimanfaatkan untuk Stored XSS.
@@ -53,6 +60,10 @@ var allowedUploadMIMEs = map[string]bool{
 }
 
 func isAllowedUploadMIME(rawMIME string) bool {
+	return isAllowedUploadMIMEWithAPK(rawMIME, false)
+}
+
+func isAllowedUploadMIMEWithAPK(rawMIME string, allowAPK bool) bool {
 	if strings.ContainsAny(rawMIME, "\r\n") {
 		return false
 	}
@@ -61,6 +72,9 @@ func isAllowedUploadMIME(rawMIME string) bool {
 		return false
 	}
 	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
+	if allowAPK && mediaType == androidAPKMIME {
+		return true
+	}
 	if allowedUploadMIMEs[mediaType] {
 		return true
 	}
@@ -83,6 +97,12 @@ const uploadPurposeVideo = "video"
 
 // videoUploadExts: ekstensi video yang boleh dikirim lewat chat.
 var videoUploadExts = map[string]bool{".mp4": true, ".mov": true, ".m4v": true, ".webm": true}
+
+// ValidateFeedImageMagicBytes mengekspor validasi gambar feed (ekstensi allowlist + magic bytes)
+// agar dapat dipakai ulang oleh verifier pasca-upload R2 pada POST /api/feed.
+func ValidateFeedImageMagicBytes(ext string, head []byte) bool {
+	return validateFeedImage(ext, head)
+}
 
 // validateFeedImage memastikan file benar-benar gambar: ekstensi ada di allowlist DAN magic bytes cocok.
 // head adalah awal file (maks 512 byte); MIME dari header klien sengaja diabaikan.

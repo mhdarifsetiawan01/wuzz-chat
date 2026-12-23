@@ -32,6 +32,10 @@ import { spacing } from '../theme/spacing';
 export interface MediaViewerModalProps {
   visible: boolean;
   mediaUrl: string | null;
+  /** Opsional: daftar URL untuk mode galeri multi-gambar (geser kiri/kanan). */
+  mediaUrls?: string[];
+  /** Opsional: indeks awal saat membuka galeri multi-gambar. */
+  initialIndex?: number;
   fileName?: string;
   caption?: string;
   senderName?: string;
@@ -54,6 +58,8 @@ function getTouchDistance(touches: any[]): number {
 export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   visible,
   mediaUrl,
+  mediaUrls,
+  initialIndex = 0,
   fileName,
   caption,
   senderName,
@@ -67,6 +73,16 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const [showControls, setShowControls] = useState(true);
+  const [isZoomed, setIsZoomed] = useState(false);
+
+  const images = mediaUrls && mediaUrls.length > 0 ? mediaUrls : mediaUrl ? [mediaUrl] : [];
+  const totalImages = images.length;
+  const clampedInitial = totalImages > 0 ? Math.max(0, Math.min(initialIndex, totalImages - 1)) : 0;
+  const [currentIndex, setCurrentIndex] = useState(clampedInitial);
+  const activeUrl = images[currentIndex] || mediaUrl;
+
+  const imagesCountRef = useRef(totalImages);
+  imagesCountRef.current = totalImages;
 
   // Animated values
   const scale = useRef(new Animated.Value(1)).current;
@@ -87,6 +103,8 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   useEffect(() => {
     const scaleListener = scale.addListener((v) => {
       currentScaleRef.current = v.value;
+      const zoomed = v.value > 1.05;
+      setIsZoomed((prev) => (prev === zoomed ? prev : zoomed));
     });
     const panListener = pan.addListener((v) => {
       currentPanRef.current = v;
@@ -111,9 +129,46 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
 
   useEffect(() => {
     if (visible) {
+      setCurrentIndex(clampedInitial);
       resetTransforms();
     }
-  }, [visible, mediaUrl, resetTransforms]);
+  }, [visible, mediaUrl, clampedInitial, resetTransforms]);
+
+  const goToIndex = useCallback(
+    (nextIndex: number) => {
+      const count = imagesCountRef.current;
+      if (count <= 1) return;
+      const bounded = Math.max(0, Math.min(nextIndex, count - 1));
+      setCurrentIndex((prev) => {
+        if (prev === bounded) return prev;
+        currentScaleRef.current = 1;
+        currentPanRef.current = { x: 0, y: 0 };
+        scale.setValue(1);
+        pan.setValue({ x: 0, y: 0 });
+        setIsLoading(true);
+        setHasError(false);
+        return bounded;
+      });
+    },
+    [scale, pan]
+  );
+
+  const stepIndexRef = useRef<(delta: number) => void>(() => {});
+  stepIndexRef.current = (delta: number) => {
+    setCurrentIndex((prev) => {
+      const count = imagesCountRef.current;
+      if (count <= 1) return prev;
+      const next = Math.max(0, Math.min(prev + delta, count - 1));
+      if (next === prev) return prev;
+      currentScaleRef.current = 1;
+      currentPanRef.current = { x: 0, y: 0 };
+      scale.setValue(1);
+      pan.setValue({ x: 0, y: 0 });
+      setIsLoading(true);
+      setHasError(false);
+      return next;
+    });
+  };
 
   // Toggle cinematic overlay controls with fade animation
   const toggleControls = useCallback(() => {
@@ -276,6 +331,17 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
           }).start();
         }
 
+        // Swipe horizontal antar gambar pada mode galeri saat tidak sedang zoom
+        if (
+          imagesCountRef.current > 1 &&
+          currentScaleRef.current <= 1.05 &&
+          Math.abs(gestureState.dx) > 60 &&
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.3
+        ) {
+          stepIndexRef.current(gestureState.dx < 0 ? 1 : -1);
+          return;
+        }
+
         // Check for Single Tap vs Double Tap
         const now = Date.now();
         const touchX = evt.nativeEvent.pageX;
@@ -324,25 +390,25 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
 
   // Native Share Sheet trigger (expo-sharing for local file:// URIs via Android FileProvider)
   const handleShare = async () => {
-    if (!mediaUrl) return;
+    if (!activeUrl) return;
     try {
-      if (mediaUrl.startsWith('file://') && (await Sharing.isAvailableAsync())) {
-        await Sharing.shareAsync(mediaUrl, {
+      if (activeUrl.startsWith('file://') && (await Sharing.isAvailableAsync())) {
+        await Sharing.shareAsync(activeUrl, {
           dialogTitle: fileName || 'Media Wuzz Chat',
         });
         return;
       }
       await Share.share({
         title: fileName || 'Media Wuzz Chat',
-        message: caption ? `${caption}\n${mediaUrl}` : mediaUrl,
-        url: mediaUrl,
+        message: caption ? `${caption}\n${activeUrl}` : activeUrl,
+        url: activeUrl,
       });
     } catch (err) {
       console.warn('[MediaViewerModal] Share error:', err);
     }
   };
 
-  if (!visible || !mediaUrl) return null;
+  if (!visible || !activeUrl) return null;
 
   return (
     <Modal
@@ -370,7 +436,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
           {...panResponder.panHandlers}
         >
           <Image
-            source={{ uri: mediaUrl }}
+            source={{ uri: activeUrl }}
             style={styles.image}
             resizeMode="contain"
             onLoadStart={() => setIsLoading(true)}
@@ -428,8 +494,12 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
               <Text style={styles.headerTitle} numberOfLines={1}>
                 {senderName || fileName || 'Foto'}
               </Text>
-              {timestamp ? (
-                <Text style={styles.headerSubtitle}>{formattedTime()}</Text>
+              {totalImages > 1 || timestamp ? (
+                <Text style={styles.headerSubtitle}>
+                  {totalImages > 1 ? `${currentIndex + 1} / ${totalImages}` : ''}
+                  {totalImages > 1 && timestamp ? ' • ' : ''}
+                  {timestamp ? formattedTime() : ''}
+                </Text>
               ) : null}
             </View>
 
@@ -444,6 +514,34 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
             </TouchableOpacity>
           </View>
         </Animated.View>
+
+        {/* Tombol Navigasi Galeri (hanya tampil bila > 1 gambar & tidak sedang zoom) */}
+        {totalImages > 1 && showControls && !isZoomed ? (
+          <>
+            {currentIndex > 0 ? (
+              <TouchableOpacity
+                style={[styles.navArrow, styles.navArrowLeft]}
+                onPress={() => goToIndex(currentIndex - 1)}
+                activeOpacity={0.75}
+                accessibilityLabel="Gambar sebelumnya"
+              >
+                <Icon name="back" size={22} color="#ffffff" />
+              </TouchableOpacity>
+            ) : null}
+            {currentIndex < totalImages - 1 ? (
+              <TouchableOpacity
+                style={[styles.navArrow, styles.navArrowRight]}
+                onPress={() => goToIndex(currentIndex + 1)}
+                activeOpacity={0.75}
+                accessibilityLabel="Gambar berikutnya"
+              >
+                <View style={styles.navArrowFlip}>
+                  <Icon name="back" size={22} color="#ffffff" />
+                </View>
+              </TouchableOpacity>
+            ) : null}
+          </>
+        ) : null}
 
         {/* Bottom Caption Overlay (Cinematic Fade) */}
         {caption ? (
@@ -570,5 +668,25 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     fontSize: 14,
     color: colors.textPrimary,
     lineHeight: 20,
+  },
+  navArrow: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -22,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(9, 13, 22, 0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  navArrowLeft: {
+    left: spacing.sm,
+  },
+  navArrowRight: {
+    right: spacing.sm,
+  },
+  navArrowFlip: {
+    transform: [{ rotate: '180deg' }],
   },
 });

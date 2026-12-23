@@ -50,6 +50,7 @@ import { Avatar } from '../components/Avatar';
 import { MessageBubble } from '../components/MessageBubble';
 import { ChatInputBar, StagedMedia } from '../components/ChatInputBar';
 import { prepareVideo, VideoPrepError, VIDEO_MAX_DURATION_SEC } from '../services/videoPrep';
+import { cleanupTempImageUri, prepareImageForUpload } from '../services/imagePrep';
 import { MessageActionSheet } from '../components/MessageActionSheet';
 import { ReportModal, ReportTarget } from '../components/ReportModal';
 import { SubGroupListModal } from '../components/SubGroupListModal';
@@ -1188,6 +1189,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         mediaTypes: ['images'],
         quality: 0.8,
         allowsEditing: false,
+        exif: false,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -1282,6 +1284,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         mediaTypes: ['images', 'videos'],
         quality: 0.8,
         allowsEditing: false,
+        exif: false,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -1336,25 +1339,43 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       if (media) {
         setIsUploadingMedia(true);
         setMediaProgress(0);
+        let preparedImageUri: string | null = null;
         try {
-          const uploadRes =
-            media.mediaType === 'video' && media.thumbUri && media.thumbSize && media.fileSize
-              ? await mediaApi.uploadVideo({
-                  uri: media.uri,
-                  fileName: media.fileName || `video_${Date.now()}.mp4`,
-                  fileSize: media.fileSize,
-                  thumbUri: media.thumbUri,
-                  thumbSize: media.thumbSize,
-                  onProgress: setMediaProgress,
-                })
-              : await mediaApi.uploadMedia(media.uri, media.fileName, media.mimeType);
+          let uploadRes;
+          let cacheSourceUri = media.uri;
+          if (media.mediaType === 'video' && media.thumbUri && media.thumbSize && media.fileSize) {
+            uploadRes = await mediaApi.uploadVideo({
+              uri: media.uri,
+              fileName: media.fileName || `video_${Date.now()}.mp4`,
+              fileSize: media.fileSize,
+              thumbUri: media.thumbUri,
+              thumbSize: media.thumbSize,
+              onProgress: setMediaProgress,
+            });
+          } else {
+            const isImageAttachment =
+              media.mediaType === 'image' ||
+              (!media.mediaType && (media.mimeType || 'image/jpeg').toLowerCase().startsWith('image/'));
+            if (isImageAttachment) {
+              const prepared = await prepareImageForUpload(media.uri, {
+                fileName: media.fileName,
+                mimeType: media.mimeType,
+                profile: 'chat',
+              });
+              preparedImageUri = prepared.uri;
+              cacheSourceUri = prepared.uri;
+              uploadRes = await mediaApi.uploadMedia(prepared.uri, prepared.fileName, prepared.mimeType);
+            } else {
+              uploadRes = await mediaApi.uploadMedia(media.uri, media.fileName, media.mimeType);
+            }
+          }
           uploadedMediaUrl = uploadRes.url;
           uploadedFileName = uploadRes.file_name;
           uploadedFileSize = uploadRes.file_size;
 
           // DEC-034: Persist local copy of uploaded media to cache before rendering optimistic bubble
           // so CachedChatImage/MessageBubble hits local cache immediately without re-downloading from R2.
-          await mediaCache.saveLocalFileToCache(media.uri, msgId, uploadedMediaUrl, uploadedFileName).catch((cacheErr) => {
+          await mediaCache.saveLocalFileToCache(cacheSourceUri, msgId, uploadedMediaUrl, uploadedFileName).catch((cacheErr) => {
             console.warn('[ChatScreen] Failed to cache sent media:', cacheErr);
           });
         } catch (err: any) {
@@ -1366,6 +1387,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           setIsUploadingMedia(false);
           return;
         } finally {
+          if (preparedImageUri) {
+            await cleanupTempImageUri(media.uri, preparedImageUri);
+          }
           setIsUploadingMedia(false);
           setMediaProgress(null);
         }

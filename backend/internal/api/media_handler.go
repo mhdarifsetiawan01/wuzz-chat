@@ -11,8 +11,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/bms-del112/wuzz-chat/internal/auth"
+	"github.com/bms-del112/wuzz-chat/internal/authz"
 	tenantshared "github.com/bms-del112/wuzz-chat/internal/shared/tenant"
 	"github.com/bms-del112/wuzz-chat/internal/storage"
 	"github.com/bms-del112/wuzz-chat/internal/store"
@@ -85,6 +87,102 @@ type MediaHandler struct {
 	refChecker MediaRefChecker
 	// roleLabels (opsional): sumber label role grup dari RAM cache untuk GET /api/config (0 query DB per request).
 	roleLabels *store.GroupRoleLabelStore
+	// uploadSettings (opsional): kebijakan dinamis kuota harian & blokir .apk (/admin/uploads).
+	uploadSettings UploadSettingsProvider
+	// quotaStore (opsional): penghitung pemakaian upload 24 jam terakhir per user.
+	quotaStore UploadQuotaReader
+	// rolePolicy (opsional): resolusi effective system role untuk pengecualian kuota wuzz_admin.
+	rolePolicy *authz.RolePolicy
+}
+
+// UploadSettingsProvider membaca kebijakan upload dinamis terkini (biasanya dari RAM cache).
+type UploadSettingsProvider interface {
+	Get(ctx context.Context) (*store.UploadSettings, error)
+}
+
+// UploadQuotaReader menghitung pemakaian unggahan satu user sejak timestamp tertentu.
+type UploadQuotaReader interface {
+	GetUserUsageSince(ctx context.Context, userID string, since time.Time) (int, int64, error)
+}
+
+// SetUploadSettings memasang penyedia kebijakan upload dinamis.
+func (h *MediaHandler) SetUploadSettings(p UploadSettingsProvider) { h.uploadSettings = p }
+
+// SetUploadQuotaStore memasang pembaca pemakaian kuota upload harian.
+func (h *MediaHandler) SetUploadQuotaStore(q UploadQuotaReader) { h.quotaStore = q }
+
+// SetRolePolicy memasang resolver role efektif untuk pengecualian kuota wuzz_admin.
+func (h *MediaHandler) SetRolePolicy(rp *authz.RolePolicy) { h.rolePolicy = rp }
+
+func (h *MediaHandler) effectiveUploadSettings(ctx context.Context) store.UploadSettings {
+	if h.uploadSettings != nil {
+		if s, err := h.uploadSettings.Get(ctx); err == nil && s != nil {
+			return *s
+		}
+	}
+	return store.DefaultUploadSettings()
+}
+
+func (h *MediaHandler) checkDailyUploadQuota(w http.ResponseWriter, r *http.Request, settings store.UploadSettings, fileSize int64) bool {
+	if !settings.DailyQuotaEnabled || h.quotaStore == nil {
+		return true
+	}
+	if settings.DailyMaxFiles <= 0 && settings.DailyMaxMB <= 0 {
+		return true
+	}
+	claims, ok := auth.GetUserFromContext(r.Context())
+	if !ok || claims == nil || claims.UserID == "" {
+		return true
+	}
+	effRole := claims.SystemRole
+	if h.rolePolicy != nil {
+		effRole = h.rolePolicy.EffectiveSystemRole(r.Context(), claims.UserID, claims.SystemRole)
+	}
+	if settings.ExemptAdmin && store.IsAdmin(effRole) {
+		return true
+	}
+
+	since := time.Now().UTC().Add(-24 * time.Hour)
+	count, totalBytes, err := h.quotaStore.GetUserUsageSince(r.Context(), claims.UserID, since)
+	if err != nil {
+		// Fail-open pada galat baca DB sementara agar upload sah tidak lumpuh total, tetap tercatat di log.
+		log.Printf("⚠️ [UploadQuota] Gagal membaca pemakaian harian user=%s: %v", claims.UserID, err)
+		return true
+	}
+	if settings.DailyMaxFiles > 0 && count+1 > settings.DailyMaxFiles {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Retry-After", "3600")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error": fmt.Sprintf("Batas unggah harian tercapai (%d file / 24 jam). Coba lagi nanti.", settings.DailyMaxFiles),
+			"code":  "daily_upload_files_exceeded",
+		})
+		return false
+	}
+	if settings.DailyMaxMB > 0 && totalBytes+fileSize > int64(settings.DailyMaxMB)*1024*1024 {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Retry-After", "3600")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error": fmt.Sprintf("Batas volume unggah harian tercapai (%d MB / 24 jam). Coba lagi nanti.", settings.DailyMaxMB),
+			"code":  "daily_upload_bytes_exceeded",
+		})
+		return false
+	}
+	return true
+}
+
+func (h *MediaHandler) recordTicket(ctx context.Context, publicURL, tenantID, userID, purpose string, fileSize int64) {
+	if h.tickets == nil {
+		return
+	}
+	if sized, ok := h.tickets.(interface {
+		RecordSized(ctx context.Context, publicURL, tenantID, userID, purpose string, fileSize int64)
+	}); ok {
+		sized.RecordSized(ctx, publicURL, tenantID, userID, purpose, fileSize)
+		return
+	}
+	h.tickets.Record(ctx, publicURL, tenantID, userID, purpose)
 }
 
 // SetGroupRoleLabelStore memasang store label role grup untuk diekspos melalui GET /api/config.
@@ -274,14 +372,30 @@ func (h *MediaHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 4. Validasi Ekstensi & Keamanan MIME (anti eksekusi & Stored XSS)
+	// 4. Validasi Ekstensi, Kebijakan .apk Dinamis & Keamanan MIME (anti eksekusi & Stored XSS)
+	settings := h.effectiveUploadSettings(r.Context())
 	ext := strings.ToLower(filepath.Ext(header.Filename))
-	if isBlockedUploadExt(ext) || !isAllowedUploadMIME(finalMIME) || !isAllowedUploadMIME(detectedMIME) {
+	if isAPKExt(ext) && settings.BlockAPKUploads {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error": "Pengiriman file installer (.apk) dinonaktifkan demi keamanan pengguna.",
+			"code":  "apk_upload_blocked",
+		})
+		return
+	}
+	allowAPK := !settings.BlockAPKUploads && isAPKExt(ext)
+	if isBlockedUploadExt(ext) || !isAllowedUploadMIMEWithAPK(finalMIME, allowAPK) || !isAllowedUploadMIMEWithAPK(detectedMIME, allowAPK) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{
 			"error": "Tipe file atau MIME tidak diizinkan demi keamanan sistem.",
 		})
+		return
+	}
+
+	// 4a. Kuota upload harian dinamis per user (24 jam terakhir)
+	if !h.checkDailyUploadQuota(w, r, settings, header.Size) {
 		return
 	}
 
@@ -311,11 +425,19 @@ func (h *MediaHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 7. Berikan respon sukses
+	// 7. Berikan respon sukses & catat tiket untuk statistik/kuota harian
 	userTagLegacy := "anonymous"
-	if claims, ok := auth.GetUserFromContext(r.Context()); ok && claims != nil && claims.Username != "" {
-		userTagLegacy = fmt.Sprintf("%s (%s)", claims.Username, claims.UserID)
+	ticketUser, tenantID := "", ""
+	if claims, ok := auth.GetUserFromContext(r.Context()); ok && claims != nil {
+		ticketUser = claims.UserID
+		if claims.Username != "" {
+			userTagLegacy = fmt.Sprintf("%s (%s)", claims.Username, claims.UserID)
+		}
 	}
+	if t, ok := tenantshared.FromContext(r.Context()); ok {
+		tenantID = t.TenantID()
+	}
+	h.recordTicket(r.Context(), publicURL, tenantID, ticketUser, r.URL.Query().Get("purpose"), header.Size)
 	log.Printf("⚠️ [LegacyUpload] User=%s mengunggah via relay VPS (1x Egress): ext=%s (%d bytes, %s) -> %s", userTagLegacy, ext, header.Size, finalMIME, publicURL)
 
 	w.Header().Set("Content-Type", "application/json")
@@ -387,8 +509,18 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// 4. Validasi Ekstensi & MIME Berbahaya (anti eksekusi & Stored XSS pada origin R2)
+	// 4. Validasi Ekstensi, Kebijakan .apk Dinamis & MIME Berbahaya (anti eksekusi & Stored XSS pada origin R2)
+	settings := h.effectiveUploadSettings(r.Context())
 	ext := strings.ToLower(filepath.Ext(req.FileName))
+	if isAPKExt(ext) && settings.BlockAPKUploads {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error": "Pengiriman file installer (.apk) dinonaktifkan demi keamanan pengguna.",
+			"code":  "apk_upload_blocked",
+		})
+		return
+	}
 	if isBlockedUploadExt(ext) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
@@ -402,12 +534,18 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 	if req.MIMEType == "" {
 		req.MIMEType = "application/octet-stream"
 	}
-	if !isAllowedUploadMIME(req.MIMEType) {
+	allowAPK := !settings.BlockAPKUploads && isAPKExt(ext)
+	if !isAllowedUploadMIMEWithAPK(req.MIMEType, allowAPK) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{
 			"error": "Tipe MIME tidak diizinkan untuk unggah media.",
 		})
+		return
+	}
+
+	// 4a. Kuota upload harian dinamis per user (24 jam terakhir)
+	if !h.checkDailyUploadQuota(w, r, settings, req.FileSize) {
 		return
 	}
 
@@ -495,7 +633,7 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 		if t, ok := tenantshared.FromContext(r.Context()); ok {
 			tenantID = t.TenantID()
 		}
-		h.tickets.Record(r.Context(), res.PublicURL, tenantID, ticketUser, r.URL.Query().Get("purpose"))
+		h.recordTicket(r.Context(), res.PublicURL, tenantID, ticketUser, r.URL.Query().Get("purpose"), req.FileSize)
 	}
 
 	log.Printf("🎟️ [DirectUpload] Tiket signed upload diterbitkan untuk user=%s | ext=%s (%d bytes, %s) | key=%s | provider=%s",

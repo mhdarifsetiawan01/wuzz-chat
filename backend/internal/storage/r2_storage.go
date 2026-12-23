@@ -19,6 +19,9 @@ import (
 // ErrRelayUploadDisabled dikembalikan saat unggah lewat VPS diminta pada driver yang mewajibkan direct upload.
 var ErrRelayUploadDisabled = errors.New("unggah lewat server dinonaktifkan: gunakan direct signed upload")
 
+// ErrObjectNotFound dikembalikan saat objek yang diminta tidak ditemukan di bucket R2 (HTTP 404).
+var ErrObjectNotFound = errors.New("objek tidak ditemukan di bucket R2")
+
 // r2SignedUploadTTL adalah masa berlaku URL unggah presigned.
 const r2SignedUploadTTL = 10 * time.Minute
 
@@ -208,6 +211,57 @@ func (s *R2Storage) keyFromURL(fileURL string) (string, bool) {
 func (s *R2Storage) OwnsURL(fileURL string) bool {
 	_, ok := s.keyFromURL(fileURL)
 	return ok
+}
+
+// ReadObjectHead membaca byte awal objek R2 (maks maxBytes, biasanya 512 byte untuk sniff magic bytes)
+// memakai presigned GET S3 + header Range agar tidak bergantung cache CDN dan hemat egress.
+func (s *R2Storage) ReadObjectHead(ctx context.Context, fileURL string, maxBytes int64) ([]byte, error) {
+	key, ok := s.keyFromURL(fileURL)
+	if !ok {
+		return nil, fmt.Errorf("URL bukan milik bucket R2: %q", fileURL)
+	}
+	if maxBytes <= 0 {
+		maxBytes = 512
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	signed := presignURL(presignParams{
+		Method:      http.MethodGet,
+		Host:        s.host,
+		Path:        "/" + s.bucket + "/" + key,
+		Region:      "auto",
+		AccessKeyID: s.accessKeyID,
+		SecretKey:   s.secretKey,
+		Now:         s.now(),
+		Expires:     time.Minute,
+	})
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, s.scheme+"://"+s.host+signed, nil)
+	if err != nil {
+		return nil, fmt.Errorf("gagal membuat request verifikasi R2: %w", err)
+	}
+	req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", maxBytes-1))
+
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("gagal menghubungi R2 untuk verifikasi objek: %w", err)
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+	}()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, ErrObjectNotFound
+	}
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		return nil, fmt.Errorf("R2 mengembalikan status tidak terduga (%d) saat verifikasi objek", resp.StatusCode)
+	}
+	head, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
+	if err != nil {
+		return nil, fmt.Errorf("gagal membaca header objek R2: %w", err)
+	}
+	return head, nil
 }
 
 // Delete menghapus objek R2 (404 dianggap sukses). URL yang bukan milik R2 diteruskan ke driver lama bila ada.

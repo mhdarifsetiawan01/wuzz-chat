@@ -7,6 +7,7 @@ import { toByteArray } from 'base64-js';
 import { File } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
 import { apiClient } from './client';
+import { normalizeImageFileName } from '../utils/imagePrepUtils';
 import { MediaUploadResponse, MediaAckResponse, SignedUploadTicketResponse } from './types';
 
 function classifyMediaType(mimeType: string, filename: string): string {
@@ -48,8 +49,11 @@ export const mediaApi = {
     purpose?: 'feed'
   ): Promise<MediaUploadResponse> {
     const purposeQuery = purpose ? `?purpose=${purpose}` : '';
-    const cleanFileName = fileName || `media_${Date.now()}`;
-    const cleanMimeType = mimeType || 'application/octet-stream';
+    const cleanMimeType = mimeType || (purpose === 'feed' ? 'image/jpeg' : 'application/octet-stream');
+    const cleanFileName =
+      purpose === 'feed' || cleanMimeType.toLowerCase().startsWith('image/')
+        ? normalizeImageFileName(fileName, cleanMimeType, purpose === 'feed' ? 'feed' : 'media')
+        : fileName || `media_${Date.now()}`;
 
     // Streaming upload langsung dari disk untuk berkas lokal (hindari OOM pada RAM JS)
     if (!base64 && uri && uri.startsWith('file://')) {

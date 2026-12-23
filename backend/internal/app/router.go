@@ -507,6 +507,14 @@ func (a *Application) setupRouter() http.Handler {
 		}
 	}
 
+	// Manajemen dinamis kuota upload harian & blokir .apk (khusus wuzz_admin).
+	if a.UploadSettingsHandler != nil {
+		uploadSettingsLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(60, time.Minute), "Terlalu banyak perubahan pengaturan upload, coba lagi sebentar lagi.", 60)
+		mux.HandleFunc("/api/admin/upload-settings", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(uploadSettingsLimit(http.HandlerFunc(a.UploadSettingsHandler.Handle))).ServeHTTP(w, r)
+		}))
+	}
+
 	// Tes notifikasi: sangat dibatasi supaya tidak bisa dipakai membanjiri chat moderator.
 	if a.ModerationHandler != nil {
 		testLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(5, time.Hour), "Terlalu banyak tes notifikasi, coba lagi nanti.", 3600)

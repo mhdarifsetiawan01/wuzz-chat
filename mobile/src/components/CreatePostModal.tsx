@@ -29,6 +29,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mediaApi } from '../api/media';
+import { cleanupTempImageUri, prepareImageForUpload } from '../services/imagePrep';
 import { CreateFeedPostRequest, FeedPostType } from '../api/types';
 import { useAuth, useFeed } from '../context';
 import { radius, spacing, useTheme, useThemedStyles, ColorTokens } from '../theme';
@@ -110,6 +111,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         allowsMultipleSelection: true,
         selectionLimit: MAX_MEDIA - mediaList.length,
         quality: 0.8,
+        exif: false,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -142,6 +144,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ['images'],
         quality: 0.8,
+        exif: false,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -180,18 +183,27 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
     setIsSubmitting(true);
 
     try {
-      // 1. Upload media files if any
+      // 1. Kompres, hapus EXIF/GPS & upload media files if any
       const uploadedUrls: string[] = [];
       for (const item of mediaList) {
-        const uploadRes = await mediaApi.uploadMedia(
-          item.uri,
-          item.fileName,
-          item.mimeType,
-          undefined,
-          'feed'
-        );
-        if (uploadRes?.url) {
-          uploadedUrls.push(uploadRes.url);
+        const prepared = await prepareImageForUpload(item.uri, {
+          fileName: item.fileName,
+          mimeType: item.mimeType,
+          profile: 'feed',
+        });
+        try {
+          const uploadRes = await mediaApi.uploadMedia(
+            prepared.uri,
+            prepared.fileName,
+            prepared.mimeType,
+            undefined,
+            'feed'
+          );
+          if (uploadRes?.url) {
+            uploadedUrls.push(uploadRes.url);
+          }
+        } finally {
+          await cleanupTempImageUri(item.uri, prepared.uri);
         }
       }
 

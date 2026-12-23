@@ -62,6 +62,11 @@ func (s *UploadTicketStore) rebind(q string) string {
 
 // Record mencatat tiket (idempoten). Best-effort: galat hanya dicatat di log supaya penerbitan tiket tidak gagal.
 func (s *UploadTicketStore) Record(ctx context.Context, publicURL, tenantID, userID, purpose string) {
+	s.RecordSized(ctx, publicURL, tenantID, userID, purpose, 0)
+}
+
+// RecordSized mencatat tiket beserta ukuran berkas (byte) untuk penghitungan kuota upload harian.
+func (s *UploadTicketStore) RecordSized(ctx context.Context, publicURL, tenantID, userID, purpose string, fileSize int64) {
 	if s == nil || s.db == nil || strings.TrimSpace(publicURL) == "" {
 		return
 	}
@@ -71,11 +76,42 @@ func (s *UploadTicketStore) Record(ctx context.Context, publicURL, tenantID, use
 	if len(purpose) > 16 {
 		purpose = purpose[:16]
 	}
-	_, err := s.db.ExecContext(ctx, s.rebind(`INSERT INTO upload_tickets (public_url, tenant_id, user_id, purpose, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(public_url) DO NOTHING`),
-		publicURL, tenantID, userID, purpose, time.Now().UTC())
+	if fileSize < 0 {
+		fileSize = 0
+	}
+	_, err := s.db.ExecContext(ctx, s.rebind(`INSERT INTO upload_tickets (public_url, tenant_id, user_id, purpose, file_size, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(public_url) DO NOTHING`),
+		publicURL, tenantID, userID, purpose, fileSize, time.Now().UTC())
 	if err != nil {
 		log.Printf("⚠️ [UploadTicket] Gagal mencatat tiket %s: %v", publicURL, err)
 	}
+}
+
+// GetUserUsageSince mengembalikan jumlah file dan total byte yang diunggah satu user sejak waktu tertentu.
+func (s *UploadTicketStore) GetUserUsageSince(ctx context.Context, userID string, since time.Time) (int, int64, error) {
+	if s == nil || s.db == nil || strings.TrimSpace(userID) == "" {
+		return 0, 0, nil
+	}
+	var count int
+	var totalBytes int64
+	err := s.db.QueryRowContext(ctx, s.rebind(`SELECT COUNT(*), COALESCE(SUM(file_size), 0) FROM upload_tickets WHERE user_id = ? AND created_at >= ?`),
+		userID, since.UTC()).Scan(&count, &totalBytes)
+	if err != nil {
+		return 0, 0, fmt.Errorf("gagal menghitung pemakaian upload user: %w", err)
+	}
+	return count, totalBytes, nil
+}
+
+// GetGlobalUsageSince mengembalikan ringkasan statistik upload seluruh user sejak waktu tertentu (untuk /admin/uploads).
+func (s *UploadTicketStore) GetGlobalUsageSince(ctx context.Context, since time.Time) (totalFiles int, totalBytes int64, activeUsers int, err error) {
+	if s == nil || s.db == nil {
+		return 0, 0, 0, nil
+	}
+	err = s.db.QueryRowContext(ctx, s.rebind(`SELECT COUNT(*), COALESCE(SUM(file_size), 0), COUNT(DISTINCT CASE WHEN user_id <> '' THEN user_id END) FROM upload_tickets WHERE created_at >= ?`),
+		since.UTC()).Scan(&totalFiles, &totalBytes, &activeUsers)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("gagal menghitung statistik upload global: %w", err)
+	}
+	return totalFiles, totalBytes, activeUsers, nil
 }
 
 // listOlderThan mengambil tiket yang lebih tua dari cutoff (paling lama dulu).

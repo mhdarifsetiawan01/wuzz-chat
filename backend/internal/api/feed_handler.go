@@ -166,6 +166,8 @@ func (h *FeedHandler) createPost(w http.ResponseWriter, r *http.Request, claims 
 		switch {
 		case errors.Is(err, feed.ErrContentEmpty), errors.Is(err, feed.ErrContentTooLong), errors.Is(err, feed.ErrTooManyMedia), errors.Is(err, feed.ErrInvalidMediaURL):
 			writeFeedError(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, feed.ErrMediaVerificationUnavailable):
+			writeFeedError(w, http.StatusServiceUnavailable, err.Error())
 		default:
 			writeFeedError(w, http.StatusInternalServerError, "Gagal membuat postingan: "+err.Error())
 		}

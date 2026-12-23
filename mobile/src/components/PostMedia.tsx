@@ -11,7 +11,7 @@ import { useThemedStyles, ColorTokens } from '../theme';
 
 export interface PostMediaProps {
   urls?: string[];
-  onPressImage: (url: string) => void;
+  onPressImage: (url: string, index: number, allUrls: string[]) => void;
   /** Mode baca: gambar penuh selebar layar, bukan grid kecil */
   large?: boolean;
 }
@@ -26,11 +26,11 @@ export const PostMedia: React.FC<PostMediaProps> = React.memo(({ urls, onPressIm
   if (large || safe.length === 1) {
     return (
       <View style={styles.stack}>
-        {safe.map((url) => (
+        {safe.map((url, idx) => (
           <TouchableOpacity
             key={url}
             activeOpacity={0.9}
-            onPress={() => onPressImage(url)}
+            onPress={() => onPressImage(url, idx, safe)}
             style={large ? styles.largeWrapper : styles.singleWrapper}
             accessibilityRole="imagebutton"
             accessibilityLabel="Perbesar gambar"
@@ -48,7 +48,7 @@ export const PostMedia: React.FC<PostMediaProps> = React.memo(({ urls, onPressIm
         <TouchableOpacity
           key={url}
           activeOpacity={0.9}
-          onPress={() => onPressImage(url)}
+          onPress={() => onPressImage(url, idx, safe)}
           style={styles.gridWrapper}
           accessibilityRole="imagebutton"
           accessibilityLabel="Perbesar gambar"

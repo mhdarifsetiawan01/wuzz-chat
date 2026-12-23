@@ -12,8 +12,9 @@ Dokumen ini adalah spesifikasi definitif untuk domain **Pengelolaan Berkas, Foto
    - Berkas tetap dapat diakses di perangkat yang telah mengunduh karena tersimpan di cache lokal (`IndexedDB` di Web / internal SQLite/filesystem di Mobile).
    - Penerima yang belum mengunduh sebelum retensi habis kehilangan berkasnya (status `'expired'`); ini disengaja untuk menekan biaya penyimpanan.
    - **Tidak ikut purge ini:** foto profil dan media postingan Linimasa (tidak terikat baris pesan); disimpan selama akun aktif dan dibersihkan saat akun dihapus (lihat antrean berkas yatim di bagian 2).
-2. **Kompresi Gambar Sisi Klien (*Pre-Upload WebP Compressor*)**:
-   - Gambar yang diunggah dikompresi di sisi klien via `imageCompressor.ts` (resolusi maks 1600px, format WebP kualitas 0.82) untuk menghemat bandwidth hingga 80%.
+2. **Kompresi Gambar Sisi Klien & Hapus EXIF/GPS**:
+   - **Web:** `imageCompressor.ts` (resolusi maks 1600px, format WebP kualitas 0.82).
+   - **Mobile (23 Des 2026):** `mobile/src/services/imagePrep.ts` + `src/utils/imagePrepUtils.ts` memakai `Image.compress` dari `react-native-compressor@2.0.3` yang sudah terpasang (**0 dependency native baru**). Profil `feed`/`chat` maks `1600×1600` JPEG q=`0.8`, profil `avatar` maks `640×640` JPEG q=`0.82`; re-encode otomatis menghapus EXIF/GPS (`exif: false` eksplisit di `ImagePicker`). GIF dilewati agar animasi tetap utuh; normalisasi nama file tanpa ekstensi mencegah gagal `?purpose=feed`; file temporer dibersihkan di `finally`.
 3. **Pesan Suara (*Voice Notes*)**:
    - Direkam via Web Audio API (`MediaRecorder`) di Web dan `expo-audio` di Mobile.
    - Menggunakan format audio efisien (`audio/webm` / `audio/m4a`).
@@ -75,3 +76,12 @@ Dokumen ini adalah spesifikasi definitif untuk domain **Pengelolaan Berkas, Foto
   - `mobile/src/api/media.ts`: `uploadMedia` melakukan streaming langsung dari disk via `FileSystem.createUploadTask(..., BINARY_CONTENT)` + timeout 60 detik untuk berkas lokal `file://` (menghindari OOM RAM JS); `uploadVideo` menegakkan `signal?.aborted` dini + timeout 60 dtk (thumbnail) & 180 dtk (video).
   - `mobile/src/services/mediaCache.ts`: menghapus target file (`deleteAsync(..., { idempotent: true })`) sebelum `moveAsync` (anti-crash iOS saat file tujuan sudah ada).
   - `mobile/src/components/MediaViewerModal.tsx` & `MessageBubble.tsx`: menggunakan `expo-sharing` untuk berbagi URI lokal `file://` di Android (`FileProvider`) dan menambahkan kartu lampiran dokumen (`isDocument`) agar berkas non-gambar/video/audio tampil rapi dan dapat diunduh + dibuka via OS sheet.
+
+---
+
+## ⚙️ 6. Kuota Upload Harian & Blokir `.apk` Dinamis (Backlog 1.4, 23 Des 2026)
+
+- **Tabel aditif `upload_settings` (`store/upload_settings.go`, `store/sql.go`):** baris tunggal `id = 1`, RAM cache TTL 30 dtk + instant invalidation saat diperbarui dari `/admin/uploads` (tanpa restart VPS):
+  - `daily_quota_enabled` (default `true`), `daily_max_files` (default `100`, `0` = tanpa batas), `daily_max_mb` (default `250`, `0` = tanpa batas), `exempt_admin` (default `true` — `wuzz_admin` bebas batas), `block_apk_uploads` (default `true` — menutup celah `application/octet-stream` juga).
+- **Kolom aditif `upload_tickets.file_size` + indeks `(user_id, created_at)`:** digunakan untuk agregasi cepat pemakaian 24 jam terakhir per user (`GetUserUsageSince`) & statistik global (`/admin/uploads`). Saat kuota tercapai, `POST /api/media/signed-upload-url` maupun `POST /api/media/upload` mengembalikan `429 Too Many Requests` (`daily_upload_files_exceeded` / `daily_upload_bytes_exceeded`, `Retry-After: 3600`).
+- **Admin API:** `GET` & `PUT /api/admin/upload-settings` khusus `wuzz_admin` (rate-limit 60/mnt, `MaxBytesReader` 4 KB).

@@ -45,7 +45,7 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, init
 
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  const [viewerUrl, setViewerUrl] = useState<string | null>(null);
+  const [viewerState, setViewerState] = useState<{ urls: string[]; index: number } | null>(null);
 
   const previewUrl = useMemo(() => (post ? extractFirstUrl(post.content) : null), [post?.content]);
 
@@ -114,7 +114,13 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, init
 
         {previewUrl ? <LinkPreviewCard url={previewUrl} /> : null}
 
-        <PostMedia urls={post.media_urls} large onPressImage={setViewerUrl} />
+        <PostMedia
+          urls={post.media_urls}
+          large
+          onPressImage={(url, index, allUrls) =>
+            setViewerState({ urls: allUrls.length > 0 ? allUrls : [url], index })
+          }
+        />
 
         <View style={styles.actions}>
           <TouchableOpacity style={styles.actionBtn} onPress={() => toggleLike(post.id)} activeOpacity={0.7}>
@@ -132,11 +138,13 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, init
       </ScrollView>
 
       <MediaViewerModal
-        visible={Boolean(viewerUrl)}
-        mediaUrl={viewerUrl}
+        visible={Boolean(viewerState)}
+        mediaUrl={viewerState ? viewerState.urls[viewerState.index] ?? null : null}
+        mediaUrls={viewerState?.urls}
+        initialIndex={viewerState?.index ?? 0}
         senderName={authorName}
         timestamp={post.created_at}
-        onClose={() => setViewerUrl(null)}
+        onClose={() => setViewerState(null)}
       />
       <PostCommentsModal visible={commentsOpen} post={post} onClose={() => setCommentsOpen(false)} />
       <SharePostToChatModal visible={shareOpen} post={post} onClose={() => setShareOpen(false)} />

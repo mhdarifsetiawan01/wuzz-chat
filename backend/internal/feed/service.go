@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -17,7 +18,17 @@ type FeedService struct {
 	repo FeedRepository
 	// releaser (opsional) melepas berkas media postingan yang dihapus agar dibersihkan PurgeWorker.
 	releaser MediaReleaser
+	// mediaVerifier (opsional) memverifikasi magic bytes objek R2 pasca-upload sebelum postingan disimpan.
+	mediaVerifier FeedMediaVerifier
 }
+
+// FeedMediaVerifier memverifikasi bahwa berkas gambar di storage benar-benar gambar valid (bukan file palsu/HTML).
+type FeedMediaVerifier interface {
+	VerifyFeedImage(ctx context.Context, mediaURL string) (valid bool, err error)
+}
+
+// SetMediaVerifier memasang verifier pasca-upload untuk lampiran gambar feed.
+func (s *FeedService) SetMediaVerifier(v FeedMediaVerifier) { s.mediaVerifier = v }
 
 // MediaReleaser melepas berkas media yang tidak lagi dirujuk (best-effort, tidak mengembalikan galat).
 type MediaReleaser interface {
@@ -60,6 +71,11 @@ func (s *FeedService) CreatePost(ctx context.Context, tenantID, userID, callerSy
 	for _, m := range cleanedMedia {
 		if !isSafeMediaURL(m) {
 			return nil, ErrInvalidMediaURL
+		}
+	}
+	if s.mediaVerifier != nil && len(cleanedMedia) > 0 {
+		if err := s.verifyMediaBatch(ctx, cleanedMedia); err != nil {
+			return nil, err
 		}
 	}
 
@@ -362,4 +378,50 @@ var allowedMediaExts = map[string]bool{
 
 func hasAllowedMediaExt(path string) bool {
 	return allowedMediaExts[strings.ToLower(filepath.Ext(path))]
+}
+
+// verifyMediaBatch memverifikasi hingga 4 lampiran media secara paralel dengan timeout ketat 5 detik.
+// File yang terbukti bukan gambar dilepas lewat releaser (best-effort) agar tidak mengotori bucket.
+func (s *FeedService) verifyMediaBatch(ctx context.Context, urls []string) error {
+	verifyCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	type result struct {
+		url   string
+		valid bool
+		err   error
+	}
+	results := make([]result, len(urls))
+	var wg sync.WaitGroup
+	for i, u := range urls {
+		wg.Add(1)
+		go func(idx int, target string) {
+			defer wg.Done()
+			ok, err := s.mediaVerifier.VerifyFeedImage(verifyCtx, target)
+			results[idx] = result{url: target, valid: ok, err: err}
+		}(i, u)
+	}
+	wg.Wait()
+
+	var invalidURLs []string
+	var transientErr error
+	for _, r := range results {
+		if r.err != nil {
+			transientErr = r.err
+			continue
+		}
+		if !r.valid {
+			invalidURLs = append(invalidURLs, r.url)
+		}
+	}
+	if len(invalidURLs) > 0 {
+		if s.releaser != nil {
+			s.releaser.Release(ctx, invalidURLs...)
+		}
+		return ErrInvalidMediaURL
+	}
+	if transientErr != nil {
+		return ErrMediaVerificationUnavailable
+	}
+	return nil
 }

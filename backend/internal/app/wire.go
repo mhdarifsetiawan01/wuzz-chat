@@ -92,9 +92,10 @@ type Application struct {
 	FeedHandler         *api.FeedHandler
 	GameHandler         *api.GameHandler
 	ReportHandler       *api.ReportHandler
-	ModerationHandler   *api.ModerationHandler
-	RoleLabelsHandler   *api.RoleLabelsHandler
-	EntitlementHandler  *api.EntitlementHandler
+	ModerationHandler     *api.ModerationHandler
+	RoleLabelsHandler     *api.RoleLabelsHandler
+	UploadSettingsHandler *api.UploadSettingsHandler
+	EntitlementHandler    *api.EntitlementHandler
 	ShortLinkHandler    *api.ShortLinkHandler
 	// StarsHandler: Star & grup berbayar (V2 Tahap 2a). nil = STARS_ENABLED mati.
 	StarsHandler *api.StarsHandler
@@ -275,17 +276,20 @@ func New(cfg *config.Config) (*Application, error) {
 		orphanSweeper *store.UploadOrphanSweeper
 		liveSvc       *live.Service
 	)
-	if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok && mediaStorage != nil {
-		if o, ok := mediaStorage.(interface{ OwnsURL(string) bool }); ok {
-			if sqlEraser, ok := accountEraser.(*store.SQLAccountEraser); ok {
-				sqlEraser.SetMediaOwnershipCheck(o.OwnsURL)
-			}
-			mediaReleaser = store.NewMediaReleaser(sqlStore.DB(), sqlStore.DriverName(),
-				store.NewSQLMediaPurgeQueue(sqlStore.DB(), sqlStore.DriverName()), o.OwnsURL)
-			uploadTickets = store.NewUploadTicketStore(sqlStore.DB(), sqlStore.DriverName())
-			if mode := store.ParseOrphanSweepMode(cfg.UploadOrphanSweep); mode != store.OrphanSweepOff {
-				orphanSweeper = store.NewUploadOrphanSweeper(uploadTickets, mediaReleaser, mode, cfg.UploadOrphanMinAge)
-				log.Printf("🧹 Penyapu unggahan yatim AKTIF (mode=%s, umur minimum %v)", mode, cfg.UploadOrphanMinAge)
+	if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
+		// Selalu catat tiket unggah pada SQL store agar kuota upload harian & statistik /admin/uploads aktif di semua driver.
+		uploadTickets = store.NewUploadTicketStore(sqlStore.DB(), sqlStore.DriverName())
+		if mediaStorage != nil {
+			if o, ok := mediaStorage.(interface{ OwnsURL(string) bool }); ok {
+				if sqlEraser, ok := accountEraser.(*store.SQLAccountEraser); ok {
+					sqlEraser.SetMediaOwnershipCheck(o.OwnsURL)
+				}
+				mediaReleaser = store.NewMediaReleaser(sqlStore.DB(), sqlStore.DriverName(),
+					store.NewSQLMediaPurgeQueue(sqlStore.DB(), sqlStore.DriverName()), o.OwnsURL)
+				if mode := store.ParseOrphanSweepMode(cfg.UploadOrphanSweep); mode != store.OrphanSweepOff {
+					orphanSweeper = store.NewUploadOrphanSweeper(uploadTickets, mediaReleaser, mode, cfg.UploadOrphanMinAge)
+					log.Printf("🧹 Penyapu unggahan yatim AKTIF (mode=%s, umur minimum %v)", mode, cfg.UploadOrphanMinAge)
+				}
 			}
 		}
 	}
@@ -513,6 +517,14 @@ func New(cfg *config.Config) (*Application, error) {
 		roleLabelsStore := store.NewGroupRoleLabelStore(sqlStore.DB(), sqlStore.DriverName())
 		app.MediaHandler.SetGroupRoleLabelStore(roleLabelsStore)
 		app.RoleLabelsHandler = api.NewRoleLabelsHandler(roleLabelsStore, rolePolicy)
+
+		uploadSettingsStore := store.NewUploadSettingsStore(sqlStore.DB(), sqlStore.DriverName())
+		app.MediaHandler.SetUploadSettings(uploadSettingsStore)
+		if uploadTickets != nil {
+			app.MediaHandler.SetUploadQuotaStore(uploadTickets)
+		}
+		app.MediaHandler.SetRolePolicy(rolePolicy)
+		app.UploadSettingsHandler = api.NewUploadSettingsHandler(uploadSettingsStore, uploadTickets, rolePolicy)
 	}
 
 	app.LinkPreviewHandler = api.NewLinkPreviewHandler(messageBroker)
@@ -574,6 +586,9 @@ func New(cfg *config.Config) (*Application, error) {
 		feedSvc := feed.NewFeedService(feedRepo)
 		if mediaReleaser != nil {
 			feedSvc.SetMediaReleaser(mediaReleaser)
+		}
+		if r2Storage, ok := mediaStorage.(*storage.R2Storage); ok {
+			feedSvc.SetMediaVerifier(api.NewR2FeedMediaVerifier(r2Storage))
 		}
 		app.FeedHandler = api.NewFeedHandlerWithService(feedSvc)
 	}

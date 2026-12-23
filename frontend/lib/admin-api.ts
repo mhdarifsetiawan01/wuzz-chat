@@ -664,3 +664,38 @@ export function deleteGroupRoleLabel(roleKey: string) {
     { method: 'DELETE' },
   )
 }
+
+export interface AdminUploadSettings {
+  daily_quota_enabled: boolean
+  daily_max_files: number
+  daily_max_mb: number
+  exempt_admin: boolean
+  block_apk_uploads: boolean
+  updated_by?: string
+  updated_at?: string
+}
+
+export interface AdminUploadUsage24h {
+  total_files: number
+  total_bytes: number
+  active_users: number
+}
+
+export interface AdminUploadSettingsResponse {
+  settings: AdminUploadSettings
+  defaults: AdminUploadSettings
+  usage_24h: AdminUploadUsage24h
+}
+
+export function getAdminUploadSettings() {
+  return adminFetch<AdminUploadSettingsResponse>('/api/admin/upload-settings')
+}
+
+export function updateAdminUploadSettings(
+  payload: Omit<AdminUploadSettings, 'updated_by' | 'updated_at'>,
+) {
+  return adminFetch<{ settings: AdminUploadSettings }>('/api/admin/upload-settings', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}

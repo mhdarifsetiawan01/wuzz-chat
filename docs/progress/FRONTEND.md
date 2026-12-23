@@ -4,6 +4,11 @@ Dokumen ini mencatat seluruh riwayat pengerjaan, status kapabilitas, dan rencana
 
 ---
 
+### Web Admin `/admin/uploads` — Kuota Upload Harian & Blokir `.apk` Dinamis (23 Des 2026, di `dev`, *tes saja*, belum dideploy)
+
+- `app/admin/uploads/page.tsx` (baru), `app/admin/AdminShell.tsx`, `app/admin/components/AdminIcons.tsx`, `lib/admin-api.ts`: halaman khusus `wuzz_admin` menampilkan ringkasan penggunaan upload 24 jam terakhir (`total_files`, `total_bytes`, `active_users`), sakelar & input kuota harian (`0` / off = tanpa batas + tombol cepat *Nonaktifkan / Tanpa Batas*), pengecualian admin, sakelar blokir `.apk` di chat, dan tombol reset bawaan (`100` file / `250` MB). Menggunakan token `admin.css` (Light/Dark & responsif).
+- **Bukti (*tes saja*, belum dideploy Vercel):** `cd frontend && npx tsc --noEmit && npm run build` (**22/22 rute Next.js**, termasuk `/admin/uploads`) PASS.
+
 ### Web Admin `/admin/roles` & Server-Driven UI Config Store (21 Des 2026, di `dev`, *tes saja*, belum dideploy)
 
 - `app/admin/roles/page.tsx` (baru), `app/admin/AdminShell.tsx`, `lib/admin-api.ts`: halaman khusus `wuzz_admin` bertab ekstensibel (*Label Role & Kustomisasi UI*, siap ditambah tab Tema Chat / Tema Grup) untuk mengedit label/warna WCAG AA/visibilitas role inti maupun menambah & menghapus role kustom lengkap dengan pratinjau langsung Mode Terang & Gelap dan `AdminConfirmDialog`.

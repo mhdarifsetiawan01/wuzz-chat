@@ -25,6 +25,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { authApi } from '../api/auth';
 import { mediaApi } from '../api/media';
+import { cleanupTempImageUri, prepareImageForUpload } from '../services/imagePrep';
 import { User, UserMetadata } from '../api/types';
 import { Avatar } from './Avatar';
 import { Icon } from './Icon';
@@ -262,6 +263,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
         quality: 0.85,
         allowsEditing: true,
         aspect: [1, 1],
+        exif: false,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -286,6 +288,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
         quality: 0.85,
         allowsEditing: true,
         aspect: [1, 1],
+        exif: false,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -300,11 +303,18 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   const uploadAvatarFile = async (uri: string) => {
     setIsUploadingAvatar(true);
     setErrorMessage('');
+    let preparedUri = uri;
     try {
+      const prepared = await prepareImageForUpload(uri, {
+        fileName: `avatar_${Date.now()}.jpg`,
+        mimeType: 'image/jpeg',
+        profile: 'avatar',
+      });
+      preparedUri = prepared.uri;
       const uploadRes = await mediaApi.uploadMedia(
-        uri,
-        `avatar_${Date.now()}.jpg`,
-        'image/jpeg'
+        prepared.uri,
+        prepared.fileName,
+        prepared.mimeType
       );
       if (uploadRes && uploadRes.url) {
         patchDraft('avatarUrl', uploadRes.url);
@@ -315,6 +325,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       console.warn('[EditProfileModal] Avatar upload failed:', err);
       showAlert('Upload Avatar Gagal', err?.message || 'Gagal mengunggah foto avatar.');
     } finally {
+      await cleanupTempImageUri(uri, preparedUri);
       setIsUploadingAvatar(false);
     }
   };

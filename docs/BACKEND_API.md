@@ -1031,10 +1031,17 @@ Menerbitkan tiket URL upload bertanda tangan (*pre-signed upload URL*) berbatas 
   }
   ```
 - **Error Codes**:
-  - `400 Bad Request`: Format body tidak valid, `file_name` kosong, ukuran melebihi `MAX_UPLOAD_SIZE_MB`, atau ekstensi berbahaya (`.exe`, `.sh`, `.bat`, dll).
+  - `400 Bad Request`: Format body tidak valid, `file_name` kosong, ukuran melebihi `MAX_UPLOAD_SIZE_MB`, ekstensi berbahaya (`.exe`, `.sh`, `.bat`, `.svg`, dll), atau `.apk` saat `block_apk_uploads=true`.
   - `403 Forbidden`: Fitur unggah media dinonaktifkan administrator.
+  - `429 Too Many Requests`: Rate limit 40/menit atau kuota upload harian tercapai (`daily_upload_files_exceeded` / `daily_upload_bytes_exceeded`, `Retry-After: 3600`).
   - `501 Not Implemented`: Driver storage aktif adalah `local` (klien otomatis menggunakan fallback `POST /api/media/upload`).
-  - `500 Internal Server Error`: Kegagalan komunikasi dengan provider storage Supabase.
+  - `500 Internal Server Error`: Kegagalan komunikasi dengan provider storage.
+
+#### 24b. `GET / PUT /api/admin/upload-settings`
+Mengelola kebijakan dinamis kuota upload harian dan pemblokiran file `.apk` khusus `wuzz_admin` (efektif instan tanpa restart VPS).
+- **Autentikasi**: `Bearer <token>` (`wuzz_admin`; non-admin ditolak `403 admin_only`)
+- **GET Response (200 OK)**: `{ settings, defaults, usage_24h: { total_files, total_bytes, active_users } }`
+- **PUT Body**: `{ daily_quota_enabled, daily_max_files (0..100000), daily_max_mb (0..1048576), exempt_admin, block_apk_uploads }` (`0` atau `daily_quota_enabled=false` = tanpa batas).
 
 ---
 

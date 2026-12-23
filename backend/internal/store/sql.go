@@ -908,6 +908,17 @@ func (s *SQLMessageStore) autoMigrate() error {
 			updated_by VARCHAR(64) NOT NULL DEFAULT '',
 			updated_at TIMESTAMP NOT NULL
 		);`,
+		// Pengaturan dinamis kuota upload harian & keamanan file (dikelola dari /admin/uploads).
+		`CREATE TABLE IF NOT EXISTS upload_settings (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			daily_quota_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+			daily_max_files INTEGER NOT NULL DEFAULT 100,
+			daily_max_mb INTEGER NOT NULL DEFAULT 250,
+			exempt_admin BOOLEAN NOT NULL DEFAULT TRUE,
+			block_apk_uploads BOOLEAN NOT NULL DEFAULT TRUE,
+			updated_by VARCHAR(64) NOT NULL DEFAULT '',
+			updated_at TIMESTAMP NOT NULL
+		);`,
 	}
 
 	for _, query := range migrations {
@@ -1016,6 +1027,9 @@ func (s *SQLMessageStore) autoMigrate() error {
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_creator_earnings_buyer_status ON creator_earnings(buyer_id, status, created_at);`)
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_creator_earnings_item ON creator_earnings(item_type, item_id);`)
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_paid_groups_enabled ON paid_groups(enabled, group_id);`)
+		// Kuota upload harian per user: kolom aditif file_size pada upload_tickets + indeks agregasi cepat.
+		_, _ = s.db.Exec(`ALTER TABLE upload_tickets ADD COLUMN IF NOT EXISTS file_size BIGINT NOT NULL DEFAULT 0;`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_upload_tickets_user_created ON upload_tickets(user_id, created_at);`)
 	} else {
 		// SQLite ALTER TABLE ADD COLUMN
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN status_message VARCHAR(255) DEFAULT 'Tersedia untuk mengobrol';`)
@@ -1114,6 +1128,9 @@ func (s *SQLMessageStore) autoMigrate() error {
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_creator_earnings_item ON creator_earnings(item_type, item_id);`)
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_paid_groups_enabled ON paid_groups(enabled, group_id);`)
 		_, _ = s.db.Exec(`ALTER TABLE game_settings ADD COLUMN hide_from_social BOOLEAN NOT NULL DEFAULT 0;`)
+		// Kuota upload harian per user: kolom aditif file_size pada upload_tickets + indeks agregasi cepat (SQLite).
+		_, _ = s.db.Exec(`ALTER TABLE upload_tickets ADD COLUMN file_size BIGINT NOT NULL DEFAULT 0;`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_upload_tickets_user_created ON upload_tickets(user_id, created_at);`)
 	}
 
 	// Auto-seeder tenant default (Milestone 1)

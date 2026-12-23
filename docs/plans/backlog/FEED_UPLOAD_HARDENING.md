@@ -1,40 +1,39 @@
 # Backlog: Feed Reader, Upload Hardening & Optimasi Gambar
 
-> Dibuat 2026-10-02 dari audit fitur Feed mobile. Berisi pekerjaan yang **belum** diterapkan.
-> Yang sudah diterapkan (bagian mobile sudah di `main`, commit `c26f13f`; bagian backend belum saya verifikasi 28 Okt 2026): link aktif, "Selengkapnya" 6 baris,
-> Mode Baca (`PostReaderScreen`), link preview, zoom gambar, validasi `media_urls`, hardening link-preview,
-> header keamanan `/uploads/`, rate limit upload, daftar hitam ekstensi, mode `?purpose=feed`.
+> Diperbarui 2026-12-23 (**SELESAI di `dev`, *tes saja*:** `A1`, `A4`, `B1`, `B2`, `B4`, `B6`, `C1`, `C2`, `C7`, `C8` + Web Admin `/admin/uploads`). Dibuat 2026-10-02 dari audit fitur Feed mobile.
+> Item yang sengaja tetap ditunda: `A2` (thumbnail responsif terpisah), `B3` (whitelist ketat semua dokumen chat), `B5` (malware scanner ClamAV), `B7`/`D1–D3` (force update & telemetri), `C3` (komentar inline Mode Baca), `C4` (`metadata` CTA sponsor — beririsan `ADS_AND_REWARDS_PLAN.md`), `C5` (deep link `/post/:id`).
+> Yang sudah diterapkan sebelumnya (commit `c26f13f` dkk.): link aktif, "Selengkapnya" 6 baris, Mode Baca (`PostReaderScreen`), link preview, zoom gambar, validasi `media_urls`, hardening link-preview, header keamanan `/uploads/`, rate limit upload, daftar hitam ekstensi, mode `?purpose=feed`.
 
 ## Prioritas A — Dampak besar, risiko rendah
 | # | Pekerjaan | Catatan |
 |---|---|---|
-| A1 | **Kompresi & resize gambar di mobile** (sisi terpanjang ~1600px, JPEG/WebP q≈0.8) | Butuh dependency `expo-image-manipulator` ⇒ **build native baru** (APK/EAS), bukan OTA. Sekaligus menghapus EXIF/GPS. Terapkan di `CreatePostModal` (juga pertimbangkan chat & avatar). Target: 3–5 MB ⇒ 200–500 KB. |
-| A2 | **Thumbnail / ukuran responsif untuk feed** | Feed saat ini memuat gambar asli ke kotak 120–200px. Opsi: transform Supabase Storage (`/render/image`) atau thumbnail saat upload. |
+| A1 | **Kompresi & resize gambar di mobile** | **SELESAI (23 Des 2026, `dev`, *tes saja*)** — `mobile/src/services/imagePrep.ts` memakai `react-native-compressor@2.0.3` yang sudah terpasang (**0 dependency native baru**): maks `1600×1600` JPEG q=`0.8` (`feed`/`chat`) & `640×640` q=`0.82` (`avatar`), skip GIF, hapus temp file di `finally`. |
+| A2 | **Thumbnail / ukuran responsif untuk feed** | Ditunda — A1 (≤ 1600px) + `expo-image` sudah menghemat mayoritas bandwidth tanpa menggandakan objek R2. |
 | A3 | **Pembersihan file yatim** | **Ukur ulang 21 Nov 2026: tidak ada berkas yatim baru sejak 5 Nov (6 kandidat lama, rincian `README.md` 2b #12); sisa cek manual kandidat (#11).** Sebelumnya: **Sebagian (5 Nov 2026, kode di `main`, semua langkah sudah dideploy per 14 Nov 2026; sebagian besar belum diuji di produksi):** hapus postingan Feed dan ganti foto profil kini melepas berkas lama ke `media_purge_queue` (`store.MediaReleaser`; lihat `MEDIA_LIFECYCLE.md`). **Langkah 2 (5 Nov 2026, sudah dideploy, penyapu masih mati):** tiket signed URL dicatat ke `upload_tickets` dan `UploadOrphanSweeper` mengantrekan unggahan yang tak pernah dirujuk setelah ≥ 72 jam; mati secara bawaan (`UPLOAD_ORPHAN_SWEEP`, urutan aman di `OPERATIONS.md`). **Sisa:** avatar grup yang diganti, postingan yang dihapus moderator (bukti laporan), berkas yatim lama sebelum tiket dicatat (langkah 3). **Langkah 3 (5 Nov 2026):** alat hanya-baca `cmd/orphanreport` dijalankan pengguna di produksi: bucket hanya 20 objek (13 dipakai 1,5 MiB, 1 diantre hapus, 1 terlalu baru, **5 kandidat yatim 2,3 MiB**, semua berumur 7-30 hari = dibuat sebelum langkah 1-2). **Keputusan: sapu bucket otomatis TIDAK dibangun** (nilai kecil, risiko hapus massal tak sepadan). Sumber yatim yang ditemukan dari kode: hapus pesan untuk semua orang dan avatar grup diganti; keduanya kini dilepas (`770f38a`, dideploy, tes otomatis saja). **Sisa:** pesan/postingan yang dihapus moderator (bukti laporan). Ukur ulang dengan `cmd/orphanreport` dalam 2-4 minggu; bila kandidat tidak bertambah, A3 dianggap selesai. Kelima kandidat dicek manual oleh pengguna (belum). **Daftar lengkap yang belum teruji: `plans/backlog/README.md` bagian 2b.** |
-| A4 | **Cek EXIF/GPS terbawa** | Pastikan picker tidak mengirim lokasi; A1 menutup ini. |
+| A4 | **Cek EXIF/GPS terbawa** | **SELESAI (23 Des 2026, `dev`, *tes saja*)** — `exif: false` eksplisit di seluruh pemanggilan `ImagePicker` (`CreatePostModal`, `ChatScreen`, `EditProfileModal`) + re-encode JPEG lewat A1. |
 
 ## Prioritas B — Keamanan lanjutan
 | # | Pekerjaan | Catatan |
 |---|---|---|
-| B1 | **Validasi isi file pada jalur signed upload (Supabase)** | File langsung ke storage; server hanya melihat nama+MIME klaim klien. Opsi: set `nosniff`/`Content-Disposition` di bucket, atau lampiran feed lewat jalur upload server, atau verifikasi pasca-upload (HEAD + sniff byte awal) sebelum `POST /api/feed`. Perlu cek konfigurasi bucket. |
-| B2 | **Putuskan nasib `.svg` & `.apk` di chat** | Saat ini tetap boleh (kompatibilitas); `.svg` disajikan sebagai unduhan di `/uploads/` tapi di Supabase hanya `.html/.js` yang diblok pada tahap tiket. Opsi: blok total `.svg`; blok/peringatkan `.apk`. |
-| B3 | **Daftar putih tipe file untuk chat** | Perlu inventaris semua tipe sah (dokumen, voice note m4a/webm, video, dll.) sebelum menerapkan; risiko memutus fitur lama. |
-| B4 | **Kuota total per user** (jumlah/ukuran upload per hari) | Rate limit per menit sudah ada; kuota harian belum. |
-| B5 | **Pemindai malware** untuk dokumen chat | Butuh layanan eksternal (mis. ClamAV); putuskan apakah risiko diterima. |
-| B6 | **Homograph/IDN & peringatan domain mencurigakan** | Link unicode saat ini hanya tampil sebagai teks (tidak aktif). Opsi: konfirmasi sebelum membuka domain non-ASCII/baru. |
-| B7 | **Paksa update klien lama (opsional)** | Klien lama masih bisa upload non-gambar lewat jalur longgar chat. Lewat `ForceUpdateModal` + middleware versi bila ingin menutup total. |
+| B1 | **Validasi isi file pada jalur signed upload (R2)** | **SELESAI (23 Des 2026, `dev`, *tes saja*)** — `R2Storage.ReadObjectHead` (presigned GET S3 `Range: bytes=0-511`, timeout 3 dtk) dipanggil paralel di `POST /api/feed`; berkas palsu/404 ditolak `400` + dilepas lewat `MediaReleaser`; error R2 sementara → `503`. Rekomendasi header `nosniff` Cloudflare Transform Rule dicatat di `docs/OPERATIONS.md`. |
+| B2 | **Putuskan nasib `.svg` & `.apk` di chat** | **SELESAI (23 Des 2026, `dev`, *tes saja*)** — `.svg`/`.svgz`/`.xml` diblok total sejak 20 Des (`upload_security.go`); `.apk` diblok bawaan lewat sakelar dinamis `block_apk_uploads=true` (pilihan **1A**, menutup celah `application/octet-stream`) dan bisa diubah dari `/admin/uploads`. |
+| B3 | **Daftar putih tipe file untuk chat** | Ditunda — perlu inventaris lengkap semua dokumen sah sebelum diperketat. |
+| B4 | **Kuota total per user** (jumlah/ukuran upload per hari) | **SELESAI (23 Des 2026, `dev`, *tes saja*)** — dinamis via DB `upload_settings` + Web Admin `/admin/uploads` (pilihan **2A**): default `100` file / `250` MB per 24 jam, `exempt_admin=true`, isi `0` atau matikan toggle = tanpa batas tanpa restart VPS. |
+| B5 | **Pemindai malware** untuk dokumen chat | Ditunda — butuh layanan eksternal (mis. ClamAV). |
+| B6 | **Homograph/IDN & peringatan domain mencurigakan** | **SELESAI (23 Des 2026, `dev`, *tes saja*)** — `isSuspiciousIdnUrl` di `mobile/src/utils/linkUtils.ts` menampilkan dialog konfirmasi eksplisit di `safeOpenUrl` untuk domain `xn--` / non-ASCII. |
+| B7 | **Paksa update klien lama (opsional)** | Tidak diperlukan — seluruh keamanan ditegakkan di server & klien lama tetap kompatibel. |
 
 ## Prioritas C — Kualitas & konsistensi
 | # | Pekerjaan | Catatan |
 |---|---|---|
-| C1 | **Satukan `MessageBubble.tsx` ke `LinkifiedText`/`tokenizeLinks`** | Logika link chat masih terpisah; sengaja tidak disentuh agar tanpa regresi. |
-| C2 | **Zoom gambar bisa geser antar gambar (galeri)** | `MediaViewerModal` saat ini satu gambar per buka. |
-| C3 | **Komentar inline di Mode Baca** | Saat ini tombol membuka `PostCommentsModal`. |
-| C4 | **Render `metadata` (CTA / deep-link) di mobile** | Ada di kontrak data tapi belum dirender. |
-| C5 | **Bagikan ke chat menyertakan link ke postingan** | Saat ini hanya potongan 250 karakter; butuh deep link `/post/:id`. |
-| C6 | **Token tema / dark mode untuk Feed** | Warna masih hardcoded (`#f4f7fb`, `#0f172a`, dll.). |
-| C7 | **Normalisasi nama file tanpa ekstensi** | Klien baru dengan `?purpose=feed` menolak nama tanpa ekstensi; beri fallback `.jpg` bila MIME image. |
-| C8 | **Test otomatis mobile** untuk `tokenizeLinks` & `ExpandableText` | Saat ini hanya `tsc --noEmit`; belum diuji di perangkat/emulator. |
+| C1 | **Satukan `MessageBubble.tsx` ke `LinkifiedText`/`tokenizeLinks`** | **SELESAI (23 Des 2026, `dev`, *tes saja*)** — `MessageBubble.tsx` kini memakai `tokenizeLinks` (bebas bug `lastIndex`/email/tanda baca). |
+| C2 | **Zoom gambar bisa geser antar gambar (galeri)** | **SELESAI (23 Des 2026, `dev`, *tes saja*)** — `MediaViewerModal` mendukung `mediaUrls`/`initialIndex` (backward-compatible), swipe horizontal, panah kiri/kanan, & indikator `1 / N` dari `FeedScreen` & `PostReaderScreen`. |
+| C3 | **Komentar inline di Mode Baca** | Ditunda. |
+| C4 | **Render `metadata` (CTA / deep-link) di mobile** | Ditunda — beririsan dengan `post_type: sponsored` di `ADS_AND_REWARDS_PLAN.md`. |
+| C5 | **Bagikan ke chat menyertakan link ke postingan** | Ditunda — butuh deep link `/post/:id`. |
+| C6 | **Token tema / dark mode untuk Feed** | Sudah memakai `useTheme`/`useThemedStyles` di seluruh komponen Feed. |
+| C7 | **Normalisasi nama file tanpa ekstensi** | **SELESAI (23 Des 2026, `dev`, *tes saja*)** — `normalizeImageFileName` di `mobile/src/utils/imagePrepUtils.ts` & `mobile/src/api/media.ts`. |
+| C8 | **Test otomatis mobile** untuk `tokenizeLinks` & `imagePrep` | **SELESAI (23 Des 2026, `dev`, *tes saja*)** — `mobile/scripts/test/link-utils.test.js` & `mobile/scripts/test/image-prep.test.js`. |
 
 ## Catatan deployment
 - Perubahan `backend/` ⇒ `ssh deploy@<VPS_IP> ./deploy-chat.sh` (hanya dengan izin eksplisit pengguna).

@@ -1,5 +1,12 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Optimasi Gambar, Strip EXIF, Guard IDN, Penyatuan Link & Galeri Swipe Feed — Backlog 1.4 (23 Des 2026, di `dev`, *tes saja*, butuh build baru)
+
+- **Kompresi Gambar & Strip EXIF (`src/utils/imagePrepUtils.ts`, `src/services/imagePrep.ts`, `src/api/media.ts`, `CreatePostModal.tsx`, `ChatScreen.tsx`, `EditProfileModal.tsx`)**: memakai `Image.compress` dari `react-native-compressor@2.0.3` yang sudah terpasang (**0 dependency native baru**); profil `feed`/`chat` maks `1600×1600` JPEG q=`0.8`, profil `avatar` maks `640×640` JPEG q=`0.82`; `exif: false` eksplisit di `ImagePicker`; GIF dilewati; normalisasi nama file tanpa ekstensi untuk `?purpose=feed`; pembersihan file temporer di `finally`.
+- **Guard Domain IDN/Punycode & Penyatuan Link (`src/utils/linkUtils.ts`, `src/components/MessageBubble.tsx`)**: menambah `extractHostname` & `isSuspiciousIdnUrl` (konfirmasi dialog sebelum membuka host `xn--` atau non-ASCII di browser) dan menyatukan `MessageBubble` ke `tokenizeLinks`.
+- **Galeri Swipe Multi-Gambar (`src/components/MediaViewerModal.tsx`, `PostMedia.tsx`, `FeedScreen.tsx`, `PostReaderScreen.tsx`)**: props opsional *backward-compatible* `mediaUrls`/`initialIndex`, swipe horizontal saat tidak zoom, tombol panah kiri/kanan, dan indikator `1 / N` pada header.
+- **Bukti (*tes saja*, belum diuji di HP fisik):** `npx tsc --noEmit` (0 error) & `npm run test:unit` (**58/58 berkas uji lulus**, termasuk `image-prep.test.js` & `link-utils.test.js`).
+
 ## Server-Driven UI Config Store & Dynamic Group Role Labels (21 Des 2026, di `main` `ad382fa`, **terbukti di HP**)
 
 - `src/services/appConfigStore.ts` (baru), `App.tsx`, `src/utils/groupBubble.ts`, `src/components/MessageBubble.tsx`, `src/screens/ChatScreen.tsx`, `src/screens/GroupInfoScreen.tsx`: pusat store *server-driven UI config* (`GET /api/config`, hidrasi 0ms via `expo-file-system/legacy` tanpa batas 2 KB, throttle refresh 5 menit + `AppState` foreground + `AbortController` 10 dtk, forward-compatible menyimpan `raw` untuk tema chat/grup masa depan); default `creator` = `"Creator"`, dukungan penuh 7 varian warna WCAG AA (`amber|blue|purple|emerald|rose|slate|none`) di mode Terang & Gelap, tersinkron serentak antara bubble chat grup dan `GroupInfoScreen`.

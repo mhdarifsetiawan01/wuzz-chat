@@ -1,3 +1,3 @@
 # AI Context
 
-Status: **Standby** — Tidak ada rencana aktif. Rencana terakhir diarsipkan di `docs/plans/archived/23-12-2026-group-live-streaming/`.
+Status: **Standby** — Tidak ada rencana aktif. Rencana terakhir diarsipkan di `docs/plans/archived/23-12-2026-feed-upload-hardening/`.
