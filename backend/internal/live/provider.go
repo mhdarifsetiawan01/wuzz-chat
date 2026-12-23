@@ -44,6 +44,7 @@ type VideoProfile struct {
 
 // MediaWebhookEvent adalah representasi netral vendor dari event webhook SFU.
 type MediaWebhookEvent struct {
+	EventID             string
 	Event               string
 	RoomName            string
 	ParticipantIdentity string

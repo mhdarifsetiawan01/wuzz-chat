@@ -48,6 +48,10 @@ func (h *UploadSettingsHandler) requireAdmin(w http.ResponseWriter, r *http.Requ
 		writeRoleLabelError(w, http.StatusForbidden, "admin_only", "Hanya admin utama (wuzz_admin) yang dapat mengelola kuota & keamanan upload")
 		return nil, false
 	}
+	if claims.TenantID != "" && claims.TenantID != "default" {
+		writeRoleLabelError(w, http.StatusForbidden, "default_tenant_only", "Pengaturan upload global hanya tersedia pada tenant default")
+		return nil, false
+	}
 	return claims, true
 }
 

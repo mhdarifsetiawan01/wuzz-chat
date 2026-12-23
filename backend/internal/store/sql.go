@@ -2483,12 +2483,18 @@ func (s *SQLMessageStore) GetPinnedMessages(convID string) ([]PinnedMessage, err
 	return pins, nil
 }
 
+// escapeLikePattern melakukan escape karakter wildcard LIKE/ILIKE (\, %, _) untuk pencarian literal aman.
+func escapeLikePattern(q string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(q)
+}
+
 // SearchMessages mencari riwayat pesan teks dalam suatu room/percakapan.
 func (s *SQLMessageStore) SearchMessages(roomID, userID, query string, limit int) ([]StoredMessage, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
-	searchPattern := "%" + strings.TrimSpace(query) + "%"
+	searchPattern := "%" + escapeLikePattern(strings.TrimSpace(query)) + "%"
 
 	var sqlQuery string
 	var rows *sql.Rows
@@ -2507,7 +2513,7 @@ func (s *SQLMessageStore) SearchMessages(roomID, userID, query string, limit int
 			WHERE m.room_id = $2
 			  AND m.is_deleted = FALSE
 			  AND STRPOS(COALESCE(m.deleted_for_users, '[]'), '"' || $1 || '"') = 0
-			  AND m.content ILIKE $3
+			  AND m.content ILIKE $3 ESCAPE '\'
 			  AND (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
 			ORDER BY m.created_at DESC
 			LIMIT $4;`
@@ -2524,7 +2530,7 @@ func (s *SQLMessageStore) SearchMessages(roomID, userID, query string, limit int
 			WHERE m.room_id = ?
 			  AND m.is_deleted = FALSE
 			  AND INSTR(COALESCE(m.deleted_for_users, '[]'), '"' || ? || '"') = 0
-			  AND m.content LIKE ?
+			  AND m.content LIKE ? ESCAPE '\'
 			  AND (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at)
 			ORDER BY m.created_at DESC
 			LIMIT ?;`
@@ -2541,7 +2547,7 @@ func (s *SQLMessageStore) SearchMessages(roomID, userID, query string, limit int
 			FROM messages
 			WHERE room_id = $1
 			  AND is_deleted = FALSE
-			  AND content ILIKE $2
+			  AND content ILIKE $2 ESCAPE '\'
 			ORDER BY created_at DESC
 			LIMIT $3;`
 			rows, err = s.db.Query(sqlQuery, roomID, searchPattern, limit)
@@ -2555,7 +2561,7 @@ func (s *SQLMessageStore) SearchMessages(roomID, userID, query string, limit int
 			FROM messages
 			WHERE room_id = ?
 			  AND is_deleted = FALSE
-			  AND content LIKE ?
+			  AND content LIKE ? ESCAPE '\'
 			ORDER BY created_at DESC
 			LIMIT ?;`
 			rows, err = s.db.Query(sqlQuery, roomID, searchPattern, limit)

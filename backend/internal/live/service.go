@@ -91,7 +91,8 @@ type Service struct {
 	lastViewerEmitTime map[string]time.Time // throttle viewer count broadcast
 	stageRequestLast   map[string]time.Time // cooldown stage/request per liveID:userID
 	giftRateWindow     map[string][]time.Time
-	lastPausedSweepAt  time.Time // throttle sapuan sesi paused kedaluwarsa (tiap 5 menit)
+	seenWebhookEvents  map[string]time.Time // anti-replay event ID webhook LiveKit (bounded)
+	lastPausedSweepAt  time.Time            // throttle sapuan sesi paused kedaluwarsa (tiap 5 menit)
 }
 
 func NewService(
@@ -112,6 +113,7 @@ func NewService(
 		lastViewerEmitTime: make(map[string]time.Time),
 		stageRequestLast:   make(map[string]time.Time),
 		giftRateWindow:     make(map[string][]time.Time),
+		seenWebhookEvents:  make(map[string]time.Time),
 	}
 }
 
@@ -672,6 +674,39 @@ func (s *Service) endInternal(ctx context.Context, sess *store.LiveSession, reas
 	return ended, nil
 }
 
+const (
+	maxSeenWebhookEvents = 5000
+	webhookEventTTL      = 10 * time.Minute
+)
+
+func (s *Service) isDuplicateWebhookEvent(eventID string) bool {
+	if eventID == "" {
+		return false
+	}
+	now := s.now()
+	cutoff := now.Add(-webhookEventTTL)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.seenWebhookEvents == nil {
+		s.seenWebhookEvents = make(map[string]time.Time)
+	}
+	if exp, ok := s.seenWebhookEvents[eventID]; ok && exp.After(cutoff) {
+		return true
+	}
+	if len(s.seenWebhookEvents) >= maxSeenWebhookEvents {
+		for k, ts := range s.seenWebhookEvents {
+			if !ts.After(cutoff) {
+				delete(s.seenWebhookEvents, k)
+			}
+		}
+		if len(s.seenWebhookEvents) >= maxSeenWebhookEvents {
+			s.seenWebhookEvents = make(map[string]time.Time)
+		}
+	}
+	s.seenWebhookEvents[eventID] = now
+	return false
+}
+
 // HandleWebhook memproses event dari LiveKit Cloud / Self-Hosted LiveKit secara terverifikasi.
 func (s *Service) HandleWebhook(ctx context.Context, authHeader string, body []byte) error {
 	if s.provider == nil || !s.provider.Configured() {
@@ -682,6 +717,9 @@ func (s *Service) HandleWebhook(ctx context.Context, authHeader string, body []b
 		return err
 	}
 	if ev.RoomName == "" {
+		return nil
+	}
+	if s.isDuplicateWebhookEvent(ev.EventID) {
 		return nil
 	}
 	sess, err := s.liveStore.GetSessionByRoomName(ctx, ev.RoomName)
@@ -779,6 +817,14 @@ func (s *Service) clearSessionRuntimeState(liveID string) {
 func (s *Service) ProcessLifecycleTick(ctx context.Context) {
 	now := s.now()
 	s.pruneRateLimitMaps(now)
+	s.mu.Lock()
+	cutoffWebhook := now.Add(-webhookEventTTL)
+	for k, ts := range s.seenWebhookEvents {
+		if !ts.After(cutoffWebhook) {
+			delete(s.seenWebhookEvents, k)
+		}
+	}
+	s.mu.Unlock()
 
 	// 1. Host disconnect grace period -> auto-pause
 	var duePause []string

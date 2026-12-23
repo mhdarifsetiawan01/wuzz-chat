@@ -18,7 +18,7 @@ type Config struct {
 	// TURN/STUN untuk panggilan suara (kredensial sementara via GET /api/calls/ice-servers).
 	// TURNSecret kosong = TURN nonaktif (klien hanya menerima STUN).
 	TURNSecret        string
-	TURNURLs          string // daftar URL dipisah koma, mis. "turn:43.157.227.115:3478?transport=udp,turn:43.157.227.115:3478?transport=tcp"
+	TURNURLs          string // daftar URL dipisah koma, mis. "turn:turn.example.com:3478?transport=udp,turn:turn.example.com:3478?transport=tcp"
 	STUNURLs          string
 	TURNCredentialTTL time.Duration
 
@@ -40,6 +40,9 @@ type Config struct {
 	// untuk POST /api/auth/me/google (wajib password saat ini pada akun ber-password). Default false agar
 	// kompatibel mundur dengan APK Play Store 1.47.1 (Opsi 4A).
 	RequirePasswordForGoogleLink bool
+
+	// EnableAPIDocs mengaktifkan /api/docs dan /api/openapi.yaml (default false untuk produksi).
+	EnableAPIDocs bool
 
 	// Media Storage & Uploads
 	UploadDir          string
@@ -152,11 +155,12 @@ func Load() (*Config, error) {
 
 	cfg := &Config{
 		Port:                         getEnv("PORT", "8080"),
-		CORSAllowedOrigins:           getEnv("CORS_ALLOWED_ORIGINS", "*"),
+		CORSAllowedOrigins:           getEnv("CORS_ALLOWED_ORIGINS", "https://chat.wuzzhub.id,https://wuzz-chat.vercel.app"),
 		JWTSecret:                    strings.TrimSpace(os.Getenv("JWT_SECRET")),
 		TrustedProxyCIDRs:            splitCSV(getEnv("TRUSTED_PROXY_CIDRS", "127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8")),
 		TrustedProxyHeader:           getEnv("TRUSTED_PROXY_HEADER", "X-Real-IP"),
 		RequirePasswordForGoogleLink: isTrueEnv(os.Getenv("REQUIRE_PASSWORD_FOR_GOOGLE_LINK")),
+		EnableAPIDocs:                isTrueEnv(os.Getenv("ENABLE_API_DOCS")),
 
 		UploadDir:          getEnv("UPLOAD_DIR", "./uploads"),
 		MediaRetentionDays: getEnvInt("MEDIA_RETENTION_DAYS", 1), // 24 jam (1 hari) untuk multi-device media sharing grace period

@@ -763,7 +763,7 @@ func (s *SQLGroupStore) SearchPublicGroupsWithContext(ctx context.Context, query
 
 	tenantID := tenantshared.MustFromContext(ctx).TenantID()
 
-	pattern := "%" + query + "%"
+	pattern := "%" + escapeLikePattern(query) + "%"
 	var sqlQuery string
 	if s.driverName == "postgres" {
 		sqlQuery = `
@@ -775,7 +775,7 @@ func (s *SQLGroupStore) SearchPublicGroupsWithContext(ctx context.Context, query
 			FROM conversations c
 			LEFT JOIN group_permissions gp ON gp.group_id = c.id
 			WHERE c.type = 'group' AND c.is_public = true AND c.tenant_id = $3
-			  AND (LOWER(c.title) LIKE $1 OR LOWER(c.group_username) LIKE $1)
+			  AND (LOWER(c.title) LIKE $1 ESCAPE '\' OR LOWER(c.group_username) LIKE $1 ESCAPE '\')
 			ORDER BY c.updated_at DESC
 			LIMIT $2
 		`
@@ -789,7 +789,7 @@ func (s *SQLGroupStore) SearchPublicGroupsWithContext(ctx context.Context, query
 			FROM conversations c
 			LEFT JOIN group_permissions gp ON gp.group_id = c.id
 			WHERE c.type = 'group' AND c.is_public = true AND c.tenant_id = ?
-			  AND (LOWER(c.title) LIKE ? OR LOWER(c.group_username) LIKE ?)
+			  AND (LOWER(c.title) LIKE ? ESCAPE '\' OR LOWER(c.group_username) LIKE ? ESCAPE '\')
 			ORDER BY c.updated_at DESC
 			LIMIT ?
 		`

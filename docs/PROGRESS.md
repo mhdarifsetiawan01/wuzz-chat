@@ -1,5 +1,13 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Security Hardening Wave 3 (P2) — Opsi 1 (`W3-A` s.d. `W3-E`: Backend, Web, Docker & Mobile) (23 Desember 2026, di `dev`, *tes saja*, belum dideploy)
+
+- Menutup sisa temuan `Medium` & `Low` prioritas P2 (kompatibel penuh dengan APK `1.47.1 / 81` & `1.48.0 / 82`; `mobile/` siap rilis APK berikutnya tanpa ubah `version`/`versionCode`):
+  - **Backend (`W3-A`..`W3-C`):** CORS fail-closed (`https://chat.wuzzhub.id,https://wuzz-chat.vercel.app`, tolak `Origin: null`, strict subdomain match), security headers global + default `Cache-Control: no-store` di `/api/`, gate `/api/docs` & `/api/openapi.yaml` via `ENABLE_API_DOCS=false`, pembatasan `GET`/`HEAD` `/api/*/public-key` tanpa JWT hanya `?id=<uuid>` tenant `default`, guard tenant `default` admin global, `jsonBodyLimitMiddleware(512 KB)`, batas `users.metadata <= 4 KB`, `RemoveDevice` tanpa auto-register, `failClosedRoleResolver`, validasi WS media/SDP (`dm_` allowlist, SDP `<= 64 KB`), LiveKit webhook `WithExpirationRequired()` + bounded anti-replay, `escapeLikePattern`, HEIC major brand, `AcknowledgeDownload` fail-closed, `R2FeedMediaVerifier` tolak URL luar bucket saat R2 aktif, validasi `AvatarURL` grup, redaksi error 500 + `r.Context()`, hapus komentar IP VPS, batas `StarValueMinor <= 1_000_000`, serta anti-traversal `TenantID` & tolak symlink di `LocalStorage`.
+  - **Frontend & Docker (`W3-D`):** HSTS + CSP frontend & hapus `X-XSS-Protection`, `clearIdentityCacheStorage()` saat `logout()`, CSPRNG `getOrCreateDeviceId()`, verifikasi pasangan kunci P-256 saat impor QR, `backend/.dockerignore` baru, pinned `Dockerfile` (`golang:1.26-alpine`/`alpine:3.21` + `HEALTHCHECK`), dan hardened `docker-compose.yml` (`cap_drop: [ALL]`, `no-new-privileges`, `pids_limit: 256`, `mem_limit: 512m`).
+  - **Mobile (`W3-E`):** `safeOpenOfficialUpdateUrl` & `safeOpenMailto`, migrasi seluruh `Linking.openURL` mentah, `parseDeepLink` ketat, dan `"allowBackup": false`.
+- **Verifikasi (*tes saja*, belum dideploy VPS):** Backend `go vet ./...`, `go build ./...`, 8 berkas uji baru + suite `shared`/`app`/`api`/`ws`/`live`/`store`/`storage`/`group` PASS (`api` dengan `-skip TestE2E_Tahap4_SSRFAndDNSRebindingProtection` karena DNS sandbox); Frontend `npx tsc --noEmit && npm run build` (**22/22 rute**); Mobile `npx tsc --noEmit` & `npm run test:unit` (**59/59 lulus**, termasuk `deep-link.test.js`); `security-scan.sh` **`PASS=10 WARN=1 FAIL=0`**.
+
 ### Security Hardening Wave 2 (P1) — Proxy Trust, Auth Lifecycle, AI/Link SSRF, Live/Billing & Transfer (23 Desember 2026, di `dev`, *tes saja*, belum dideploy)
 
 - Menutup seluruh paket Wave 2 (`W2-A` s.d. `W2-E`, kompatibel penuh dengan APK `1.47.1 / build 81` & `1.48.0 / build 82`, tanpa ubah `mobile/`):

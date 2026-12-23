@@ -137,6 +137,74 @@ export async function safeOpenUrl(rawUrl: string): Promise<boolean> {
   return openNow();
 }
 
+const OFFICIAL_UPDATE_HOSTS = new Set([
+  'play.google.com',
+  'apps.apple.com',
+  'chat.wuzzhub.id',
+  'wuzzhub.id',
+  'chat-api.wuzzhub.id',
+  'drive.google.com',
+  'github.com',
+]);
+
+/**
+ * Memastikan URL pembaruan aplikasi berasal dari domain resmi atau skema market:// khusus Android.
+ */
+export function isOfficialUpdateUrl(rawUrl: string): boolean {
+  if (!rawUrl) return false;
+  const trimmed = rawUrl.trim();
+  if (/^market:\/\/details\?id=[a-zA-Z0-9._-]+$/i.test(trimmed)) {
+    return true;
+  }
+  if (!/^https:\/\//i.test(trimmed)) {
+    return false;
+  }
+  const host = extractHostname(trimmed);
+  return OFFICIAL_UPDATE_HOSTS.has(host);
+}
+
+/**
+ * Membuka URL pembaruan aplikasi secara aman dengan allowlist domain resmi + fallback opsional.
+ */
+export async function safeOpenOfficialUpdateUrl(rawUrl: string, fallbackUrl?: string): Promise<boolean> {
+  const candidates = [rawUrl, fallbackUrl].filter((u): u is string => Boolean(u && u.trim()));
+  for (const candidate of candidates) {
+    if (!isOfficialUpdateUrl(candidate)) {
+      continue;
+    }
+    try {
+      const supported = candidate.startsWith('market://') ? await Linking.canOpenURL(candidate) : true;
+      if (!supported) {
+        continue;
+      }
+      await Linking.openURL(candidate.trim());
+      return true;
+    } catch (error) {
+      console.warn('[safeOpenOfficialUpdateUrl] Gagal membuka URL resmi:', candidate, error);
+    }
+  }
+  showAlert('Tautan Tidak Valid', 'Tautan pembaruan tidak berasal dari sumber resmi yang diizinkan.');
+  return false;
+}
+
+/**
+ * Membuka klien email dengan validasi format alamat email ketat (mencegah injeksi header/parameter).
+ */
+export async function safeOpenMailto(email: string, subject?: string): Promise<boolean> {
+  const cleanEmail = (email || '').trim();
+  if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(cleanEmail)) {
+    return false;
+  }
+  const query = subject ? `?subject=${encodeURIComponent(subject)}` : '';
+  try {
+    await Linking.openURL(`mailto:${cleanEmail}${query}`);
+    return true;
+  } catch (error) {
+    console.warn('[safeOpenMailto] Gagal membuka aplikasi email:', error);
+    return false;
+  }
+}
+
 
 export interface LinkToken {
   text: string;

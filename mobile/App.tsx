@@ -12,6 +12,7 @@ import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/
 import './src/services/notificationBackgroundTask';
 import { initCrashReporting, setCrashUser } from './src/services/crashReporting';
 import { AppErrorBoundary } from './src/components/AppErrorBoundary';
+import { parseDeepLink } from './src/utils/deepLink';
 import { Image, Linking, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
@@ -263,77 +264,56 @@ function AppContent() {
       lastHandledUrlRef.current = { url, time: now };
       try {
         console.log('[App] Received deep link URL:', url);
-
-        // 1. Match User Profile link:
-        // Examples:
-        // - https://chat.wuzzhub.id/u/john
-        // - wuzzchat://u/john
-        // - https://custom-domain.com/u/john
-        // - https://chat.wuzzhub.id/?user=john or ?u=john
-        const userMatch =
-          url.match(/(?:\/|wuzzchat:\/\/)u\/([a-zA-Z0-9_.-]+)/i) ||
-          url.match(/[?&](?:user|u)=([^&#]+)/i);
-
-        if (userMatch && userMatch[1]) {
-          const username = decodeURIComponent(userMatch[1]).replace(/^@/, '').trim();
-          if (username) {
-            await handleProfileDeepLink(username);
-            return;
-          }
+        const parsed = parseDeepLink(url);
+        if (!parsed) {
+          return;
         }
 
-        // 2. Tautan undangan grup privat: https://chat.wuzzhub.id/join/<token> atau wuzzchat://join/<token>
-        const inviteMatch = url.match(/(?:\/|wuzzchat:\/\/)join\/([^/?#]+)/i);
-        if (inviteMatch && inviteMatch[1]) {
-          const token = decodeURIComponent(inviteMatch[1]).trim();
-          if (!isInviteToken(token)) {
+        // 1. User Profile link
+        if (parsed.kind === 'user') {
+          await handleProfileDeepLink(parsed.username);
+          return;
+        }
+
+        // 2. Tautan undangan grup privat
+        if (parsed.kind === 'invite') {
+          if (!isInviteToken(parsed.token)) {
             showAlert('Tautan Tidak Valid', 'Tautan undangan ini tidak lengkap atau rusak. Minta tautan baru kepada admin grup.');
             return;
           }
           const isNavReady = await ensureNavReady();
           if (isNavReady) {
-            navigationRef.navigate('Invite', { token });
+            navigationRef.navigate('Invite', { token: parsed.token });
           }
           return;
         }
 
-        // 3. Match Group / Subgroup Forum / Room link:
-        // Examples:
-        // - https://chat.wuzzhub.id/g/grp_xxx or wuzzchat://g/grp_xxx
-        // - https://chat.wuzzhub.id/sub/sub_xxx or wuzzchat://sub/sub_xxx
-        // - https://chat.wuzzhub.id/?room=grp_xxx or ?room=sub_xxx or ?room=dm_xxx
-        // - wuzzchat://room/grp_xxx
-        const groupMatch =
-          url.match(/(?:\/|wuzzchat:\/\/)(?:g|sub|room)\/([^/?#]+)/i) ||
-          url.match(/[?&]room=([^&#]+)/i);
-
-        if (groupMatch && groupMatch[1]) {
-          let roomId = decodeURIComponent(groupMatch[1]).trim();
-          // Tautan pendek (chat.wuzzhub.id/g/Ab3xK9qz): terjemahkan ke ID grup sebelum membuka chat
-          if (isShortCode(roomId)) {
-            try {
-              roomId = (await linksApi.resolveShortCode(roomId)).room_id;
-            } catch (linkErr: any) {
-              console.warn('[App] Failed to resolve short link:', linkErr);
-              showAlert('Tautan Tidak Ditemukan', linkErr?.detail || linkErr?.message || 'Tautan grup ini tidak valid atau sudah tidak berlaku.');
-              return;
-            }
+        // 3. Group / Subgroup Forum / Room link
+        let roomId = parsed.roomId;
+        // Tautan pendek (chat.wuzzhub.id/g/Ab3xK9qz): terjemahkan ke ID grup sebelum membuka chat
+        if (isShortCode(roomId)) {
+          try {
+            roomId = (await linksApi.resolveShortCode(roomId)).room_id;
+          } catch (linkErr: any) {
+            console.warn('[App] Failed to resolve short link:', linkErr);
+            showAlert('Tautan Tidak Ditemukan', linkErr?.detail || linkErr?.message || 'Tautan grup ini tidak valid atau sudah tidak berlaku.');
+            return;
           }
-          const isGroupRoom = roomId.startsWith('grp_') || roomId.startsWith('sub_');
-          const targetConv: ConversationItem = {
-            id: roomId,
-            room_id: roomId,
-            title: isGroupRoom ? 'Grup' : 'Obrolan',
-            is_group: isGroupRoom,
-            type: roomId.startsWith('sub_') ? 'subgroup' : isGroupRoom ? 'group' : 'direct',
-          } as ConversationItem;
-
-          const isNavReady = await ensureNavReady();
-          if (isNavReady) {
-            navigationRef.navigate('Chat', { conversation: targetConv });
-          }
-          return;
         }
+        const isGroupRoom = roomId.startsWith('grp_') || roomId.startsWith('sub_');
+        const targetConv: ConversationItem = {
+          id: roomId,
+          room_id: roomId,
+          title: isGroupRoom ? 'Grup' : 'Obrolan',
+          is_group: isGroupRoom,
+          type: roomId.startsWith('sub_') ? 'subgroup' : isGroupRoom ? 'group' : 'direct',
+        } as ConversationItem;
+
+        const isNavReady = await ensureNavReady();
+        if (isNavReady) {
+          navigationRef.navigate('Chat', { conversation: targetConv });
+        }
+        return;
       } catch (err) {
         console.warn('[App] Failed to parse deep link URL:', err);
       }

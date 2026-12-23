@@ -142,7 +142,15 @@ export function getOrCreateDeviceId(): string {
   const KEY = 'wuzz_device_id'
   let id = localStorage.getItem(KEY)
   if (!id) {
-    id = 'dev_' + (window.crypto?.randomUUID ? window.crypto.randomUUID() : Math.random().toString(36).substring(2, 15))
+    if (window.crypto?.randomUUID) {
+      id = 'dev_' + window.crypto.randomUUID()
+    } else if (window.crypto?.getRandomValues) {
+      const bytes = new Uint8Array(16)
+      window.crypto.getRandomValues(bytes)
+      id = 'dev_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+    } else {
+      throw new Error('Web Crypto API tidak tersedia untuk membuat device ID')
+    }
     localStorage.setItem(KEY, id)
   }
   return id
@@ -183,6 +191,11 @@ export async function clearLocalKeyPair(userId: string): Promise<void> {
   }
 
   // Bersihkan juga dari CacheStorage
+  await clearIdentityCacheStorage()
+}
+
+// Menghapus salinan identitas E2EE dari CacheStorage (dipakai saat logout & clearLocalKeyPair)
+export async function clearIdentityCacheStorage(): Promise<void> {
   try {
     if (typeof window !== 'undefined' && 'caches' in window) {
       const cache = await window.caches.open('wuzz-crypto-keys')

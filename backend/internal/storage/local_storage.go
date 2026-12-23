@@ -49,10 +49,14 @@ func (l *LocalStorage) Upload(ctx context.Context, file io.Reader, filename stri
 	// Buat nama file unik anti-collision & anti-traversal
 	uniqueName := fmt.Sprintf("%s%s", uuid.New().String(), ext)
 
-	// Cek apakah ada tenant non-default
+	// Cek apakah ada tenant non-default dengan validasi anti-traversal
 	var subFolder string
 	if t, ok := tenantshared.FromContext(ctx); ok && t.TenantID() != "" && t.TenantID() != "default" {
-		subFolder = t.TenantID()
+		tid := strings.TrimSpace(t.TenantID())
+		if strings.ContainsAny(tid, `/\`) || strings.Contains(tid, "..") || strings.ContainsRune(tid, 0) || tid == "." {
+			return "", fmt.Errorf("id tenant tidak valid untuk penyimpanan lokal")
+		}
+		subFolder = tid
 	}
 
 	var targetDir string
@@ -105,10 +109,13 @@ func (l *LocalStorage) Delete(ctx context.Context, fileKey string) error {
 		cleaned = cleaned[:idx]
 	}
 
-	// Tolak path traversal eksplisit (../ atau path absolut yang keluar dari baseDir)
+	// Tolak path traversal eksplisit (../ atau path absolut yang keluar dari baseDir) dan symlink
 	targetPath := filepath.Join(absBase, filepath.Clean(cleaned))
 	if !isInsideBase(targetPath) {
 		return fmt.Errorf("path file tidak valid atau di luar direktori storage")
+	}
+	if info, lerr := os.Lstat(targetPath); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("symlink tidak diizinkan untuk penghapusan lokal")
 	}
 	if err := os.Remove(targetPath); err == nil {
 		return nil
@@ -124,6 +131,9 @@ func (l *LocalStorage) Delete(ctx context.Context, fileKey string) error {
 	targetPathFlat := filepath.Join(absBase, safeFilename)
 	if !isInsideBase(targetPathFlat) {
 		return fmt.Errorf("path file tidak valid atau di luar direktori storage")
+	}
+	if info, lerr := os.Lstat(targetPathFlat); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("symlink tidak diizinkan untuk penghapusan lokal")
 	}
 	if err := os.Remove(targetPathFlat); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("gagal menghapus file lokal (%s): %w", targetPathFlat, err)

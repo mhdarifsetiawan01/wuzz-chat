@@ -204,7 +204,8 @@ func New(cfg *config.Config) (*Application, error) {
 			reportStore = rs
 		}
 		if ms, err := store.NewSQLModerationStore(sqlStore.DB(), sqlStore.DriverName()); err != nil {
-			log.Printf("⚠️ Alat moderasi dan penangguhan akun dinonaktifkan: %v", err)
+			log.Printf("⚠️ Alat moderasi dan penangguhan akun dinonaktifkan (role resolver fail-closed): %v", err)
+			roleResolver = failClosedRoleResolver{}
 		} else {
 			moderationStore = ms
 			suspension = authz.NewSuspensionPolicy(ms)
@@ -901,6 +902,13 @@ func (a *Application) Shutdown(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// failClosedRoleResolver menurunkan peran istimewa menjadi "user" apabila store moderasi gagal diinisialisasi.
+type failClosedRoleResolver struct{}
+
+func (failClosedRoleResolver) EffectiveSystemRole(_ context.Context, _, _ string) string {
+	return "user"
 }
 
 // Close menutup resource sistem yang terbuka (broker, koneksi database, dll).

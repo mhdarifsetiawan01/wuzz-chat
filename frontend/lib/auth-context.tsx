@@ -7,7 +7,7 @@ import type { User } from './types'
 
 import { unsubscribeFromPushNotifications, saveAuthTokenToCache, clearAuthTokenFromCache } from './pushNotification'
 import { clearAllMessageCache } from './messageCache'
-import { getOrCreateDeviceId } from './crypto/keyStore'
+import { clearIdentityCacheStorage, getOrCreateDeviceId } from './crypto/keyStore'
 import { shouldRefreshToken } from './jwt'
 
 /**
@@ -143,6 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setToken(null)
     setUser(null)
     clearAuthTokenFromCache()
+    void clearIdentityCacheStorage()
     if (typeof window !== 'undefined') {
       localStorage.removeItem('wuzz_auth_token')
       localStorage.removeItem('wuzz_user_profile')

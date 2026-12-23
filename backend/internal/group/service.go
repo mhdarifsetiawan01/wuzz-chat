@@ -155,6 +155,10 @@ func (s *GroupService) CreateGroup(ctx context.Context, input CreateGroupInput) 
 		return nil, ErrInvalidGroupUsername
 	}
 
+	if input.AvatarURL != "" && !isSafeGroupAvatarURL(input.AvatarURL) {
+		return nil, fmt.Errorf("URL avatar grup tidak valid")
+	}
+
 	group, err := s.repo.CreateGroupWithContext(
 		ctx,
 		title, input.Description, input.AvatarURL,
@@ -170,6 +174,29 @@ func (s *GroupService) CreateGroup(ctx context.Context, input CreateGroupInput) 
 	}
 
 	return group, nil
+}
+
+func isSafeGroupAvatarURL(raw string) bool {
+	u := strings.TrimSpace(raw)
+	if u == "" {
+		return true
+	}
+	if strings.HasPrefix(u, "emoji:") {
+		return len(u) <= 64
+	}
+	if strings.HasPrefix(u, "/uploads/") {
+		return len(u) <= 512 && !strings.Contains(u, "..")
+	}
+	lower := strings.ToLower(u)
+	if strings.HasPrefix(lower, "data:image/webp;base64,") ||
+		strings.HasPrefix(lower, "data:image/png;base64,") ||
+		strings.HasPrefix(lower, "data:image/jpeg;base64,") {
+		return len(u) <= 200*1024
+	}
+	if strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://") {
+		return len(u) <= 2048
+	}
+	return false
 }
 
 // GetGroupDetails mengambil detail sebuah grup beserta anggotanya.
@@ -352,6 +379,10 @@ func (s *GroupService) UpdateGroupInfo(ctx context.Context, input UpdateGroupInp
 	}
 
 	// Avatar lama dicatat sebelum diganti supaya bisa dilepas sesudahnya. Avatar kosong berarti "tidak diubah".
+	if input.AvatarURL != "" && !isSafeGroupAvatarURL(input.AvatarURL) {
+		return fmt.Errorf("URL avatar grup tidak valid")
+	}
+
 	oldAvatar := ""
 	if s.releaser != nil && input.AvatarURL != "" {
 		if prev, perr := s.repo.GetGroupSummary(input.ConversationID); perr == nil && prev != nil {

@@ -17,6 +17,7 @@
     "android": {
       "package": "com.wuzzchat.mobile",
       "versionCode": 82,
+      "allowBackup": false,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#0462E8",

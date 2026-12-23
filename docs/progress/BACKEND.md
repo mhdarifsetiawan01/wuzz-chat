@@ -1,5 +1,12 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
+### Security Hardening Wave 3 (P2) — `MED-02`, `04`..`06`, `LOW-02`..`09`, `11`, `INFO-02`..`04` (23 Des 2026, di `dev`, *tes saja*, belum dideploy)
+
+- **W3-A:** CORS fail-closed (`shared/cors/cors.go`, `shared/config/config.go`), security headers global & `ENABLE_API_DOCS=false` (`app/router.go`), pembatasan `GET`/`HEAD` `/api/*/public-key` tanpa JWT hanya `?id=<uuid>` tenant `default` (`api/chat_handler.go`, `optionalJWTMiddleware`), guard tenant `default` admin global (`role_labels`, `upload_settings`, `moderation`).
+- **W3-B:** `jsonBodyLimitMiddleware(512 KB)`, batas `users.metadata <= 4 KB`, `RemoveDevice` tanpa auto-register, `failClosedRoleResolver`, validasi WS `MediaURL`/`MediaType`/`FileName`/`FileSize` + allowlist `dm_` & SDP `<= 64 KB`, LiveKit webhook `WithExpirationRequired()` + bounded anti-replay `seenWebhookEvents`.
+- **W3-C & Docker:** `escapeLikePattern` + `ESCAPE '\'`, HEIC major brand, `AcknowledgeDownload` fail-closed & cek error `Read`, `R2FeedMediaVerifier` fail-closed saat R2 aktif, validasi `AvatarURL` grup, redaksi error 500 + `r.Context()`, hapus komentar IP VPS, batas `StarValueMinor <= 1_000_000`, `LocalStorage` anti-traversal/symlink, `backend/.dockerignore`, pinned `Dockerfile` (`golang:1.26-alpine`/`alpine:3.21` + `HEALTHCHECK`), & hardened `docker-compose.yml`.
+- **Bukti (*tes saja*, SQLite):** `go vet ./...`, `go build ./...`, 8 berkas uji regresi baru + suite `shared`/`app`/`api`/`ws`/`live`/`store`/`storage`/`group` PASS (`api` `-skip TestE2E_Tahap4_SSRFAndDNSRebindingProtection`), `security-scan.sh` **`PASS=10 WARN=1 FAIL=0`**.
+
 ### Security Hardening Wave 2 (P1) — `HIGH-07`..`HIGH-09` & `MED-03`, `08`..`19`, `23` (23 Des 2026, di `dev`, *tes saja*, belum dideploy)
 
 - **W2-A (`shared/config/config.go`, `shared/ratelimit/ratelimit.go`, `app/{wire,router}.go`, `api/{auth,provisioning}_handler.go`, `ws/handler.go`, `tenant/service.go`):** `TRUSTED_PROXY_CIDRS` + `TRUSTED_PROXY_HEADER=X-Real-IP`, bounded `IPRateLimiter` (`10000`), rate limit provisioning/users/refresh, dummy bcrypt `ValidateAPIKey`, dan redaksi error 500 provisioning.

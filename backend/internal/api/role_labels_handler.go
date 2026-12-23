@@ -44,6 +44,10 @@ func (h *RoleLabelsHandler) requireAdmin(w http.ResponseWriter, r *http.Request)
 		writeRoleLabelError(w, http.StatusForbidden, "admin_only", "Hanya admin utama (wuzz_admin) yang dapat mengelola label role grup")
 		return nil, false
 	}
+	if claims.TenantID != "" && claims.TenantID != "default" {
+		writeRoleLabelError(w, http.StatusForbidden, "default_tenant_only", "Konfigurasi label role global hanya tersedia pada tenant default")
+		return nil, false
+	}
 	return claims, true
 }
 

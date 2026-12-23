@@ -126,7 +126,15 @@ func validateFeedImage(ext string, head []byte) bool {
 		return false
 	}
 	if ext == ".heic" || ext == ".heif" {
-		return len(head) >= 12 && string(head[4:8]) == "ftyp"
+		if len(head) < 12 || string(head[4:8]) != "ftyp" {
+			return false
+		}
+		switch string(head[8:12]) {
+		case "heic", "heix", "hevc", "hevx", "mif1", "msf1", "heim", "heis", "avif", "avis":
+			return true
+		default:
+			return false
+		}
 	}
 	switch http.DetectContentType(head) {
 	case "image/jpeg", "image/png", "image/gif", "image/webp":

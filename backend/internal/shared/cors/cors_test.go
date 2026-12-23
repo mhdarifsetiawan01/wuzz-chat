@@ -20,10 +20,10 @@ func TestCORSValidator_IsOriginAllowed(t *testing.T) {
 			expected: true,
 		},
 		{
-			name:     "Empty allows everything",
+			name:     "Empty falls back to default origins (fail-closed)",
 			allowed:  []string{},
 			origin:   "https://random-site.com",
-			expected: true,
+			expected: false,
 		},
 		{
 			name:     "Exact match localhost",

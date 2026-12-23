@@ -576,6 +576,9 @@ func (s *SQLUserStore) UpdateProfileExtended(userID, displayName, statusMessage,
 		user.Role = role
 	}
 	if len(metadata) > 0 && string(metadata) != "null" {
+		if len(metadata) > 4096 {
+			return nil, fmt.Errorf("metadata profil terlalu besar (maksimal 4 KB)")
+		}
 		user.Metadata = metadata
 	}
 
@@ -793,19 +796,19 @@ func (s *SQLUserStore) UpdatePublicKey(userID, publicKey string) error {
 // SearchUsersWithContext mencari user lain dalam tenant yang sama (mengecualikan excludeUserID).
 func (s *SQLUserStore) SearchUsersWithContext(ctx context.Context, query, excludeUserID string) ([]User, error) {
 	tenantID := tenantshared.MustFromContext(ctx).TenantID()
-	searchPattern := "%" + query + "%"
+	searchPattern := "%" + escapeLikePattern(query) + "%"
 	var sqlQuery string
 	var rows *sql.Rows
 	var err error
 
 	if s.driverName == "postgres" {
 		sqlQuery = `SELECT id, COALESCE(tenant_id, 'default'), username, display_name, COALESCE(status_message, 'Tersedia untuk mengobrol'), COALESCE(avatar_url, ''), COALESCE(is_verified, false), COALESCE(is_private_account, false), COALESCE(public_key, ''), COALESCE(bio, ''), COALESCE(role, ''), COALESCE(system_role, 'user'), COALESCE(metadata, '{}'::jsonb), created_at FROM users 
-		            WHERE tenant_id = $1 AND id != $2 AND (LOWER(username) LIKE LOWER($3) OR LOWER(display_name) LIKE LOWER($3)) 
+		            WHERE tenant_id = $1 AND id != $2 AND (LOWER(username) LIKE LOWER($3) ESCAPE '\' OR LOWER(display_name) LIKE LOWER($3) ESCAPE '\') 
 		            ORDER BY username ASC LIMIT 20`
 		rows, err = s.db.Query(sqlQuery, tenantID, excludeUserID, searchPattern)
 	} else {
 		sqlQuery = `SELECT id, COALESCE(tenant_id, 'default'), username, display_name, COALESCE(status_message, 'Tersedia untuk mengobrol'), COALESCE(avatar_url, ''), COALESCE(is_verified, false), COALESCE(is_private_account, false), COALESCE(public_key, ''), COALESCE(bio, ''), COALESCE(role, ''), COALESCE(system_role, 'user'), COALESCE(metadata, '{}'), created_at FROM users 
-		            WHERE tenant_id = ? AND id != ? AND (LOWER(username) LIKE LOWER(?) OR LOWER(display_name) LIKE LOWER(?)) 
+		            WHERE tenant_id = ? AND id != ? AND (LOWER(username) LIKE LOWER(?) ESCAPE '\' OR LOWER(display_name) LIKE LOWER(?) ESCAPE '\') 
 		            ORDER BY username ASC LIMIT 20`
 		rows, err = s.db.Query(sqlQuery, tenantID, excludeUserID, searchPattern, searchPattern)
 	}

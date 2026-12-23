@@ -4,10 +4,11 @@
  */
 
 import React from 'react';
-import { Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { LEGAL_URLS } from '../api/config';
 import { radius, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
 import { MIN_AGE_YEARS } from '../utils/ageGate';
+import { safeOpenUrl } from '../utils/linkUtils';
 import { Icon } from './Icon';
 
 interface AgeConsentCheckboxProps {
@@ -17,7 +18,9 @@ interface AgeConsentCheckboxProps {
   hasError?: boolean;
 }
 
-const open = (url: string) => Linking.openURL(url).catch(() => {});
+const open = (url: string) => {
+  void safeOpenUrl(url);
+};
 
 export const AgeConsentCheckbox: React.FC<AgeConsentCheckboxProps> = ({ checked, onToggle, disabled = false, hasError = false }) => {
   const { colors } = useTheme();

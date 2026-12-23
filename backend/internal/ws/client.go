@@ -400,6 +400,26 @@ func (c *Client) onMessage(msg Message) {
 		return
 	}
 
+	// Validasi lampiran media jika dikirim klien (LOW-04).
+	if msg.MediaURL != "" {
+		if len(msg.MediaURL) > 2048 || !isSafeWSMediaURL(msg.MediaURL) {
+			c.sendError("URL media tidak valid")
+			c.sendAck(msg.RequestID, "error", "URL media tidak valid")
+			return
+		}
+		if !isAllowedWSMediaType(msg.MediaType) {
+			c.sendError("Tipe media tidak valid")
+			c.sendAck(msg.RequestID, "error", "Tipe media tidak valid")
+			return
+		}
+		msg.FileName = sanitizeWSFileName(msg.FileName)
+		if msg.FileSize < 0 || msg.FileSize > 200<<20 {
+			c.sendError("Ukuran berkas tidak valid")
+			c.sendAck(msg.RequestID, "error", "Ukuran berkas tidak valid")
+			return
+		}
+	}
+
 	// Validasi Konten Pesan: Harus memiliki teks ATAU berkas media terlampir
 	content := strings.TrimSpace(msg.Content)
 	if content == "" && msg.MediaURL == "" {
@@ -718,10 +738,16 @@ func (c *Client) onCallSignaling(msg Message) {
 		return
 	}
 
-	// Proteksi 1-on-1: panggilan suara WebRTC P2P tidak diizinkan pada grup/subgrup (grp_ / sub_).
-	if strings.HasPrefix(targetRoom, "grp_") || strings.HasPrefix(targetRoom, "sub_") {
+	// Proteksi 1-on-1 (allowlist prefix dm_): panggilan suara WebRTC P2P hanya diizinkan pada obrolan 1-on-1 (INFO-02).
+	if !strings.HasPrefix(targetRoom, "dm_") {
 		if msg.Type == TypeCallOffer {
 			c.sendError("Panggilan suara hanya didukung pada obrolan 1-on-1")
+		}
+		return
+	}
+	if len(msg.Content) > 65536 {
+		if msg.Type == TypeCallOffer {
+			c.sendError("Payload sinyal panggilan terlalu besar")
 		}
 		return
 	}
@@ -760,6 +786,50 @@ func (c *Client) onCallSignaling(msg Message) {
 
 	// Broadcast pesan sinyal WebRTC ke seluruh peer di room selain pengirim (termasuk perangkat lain pengirim)
 	c.hub.BroadcastRoom(targetRoom, msg, c.getSenderKey())
+}
+
+func isSafeWSMediaURL(raw string) bool {
+	u := strings.TrimSpace(raw)
+	if u == "" || strings.HasPrefix(u, "//") {
+		return false
+	}
+	for _, r := range u {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	lower := strings.ToLower(u)
+	return strings.HasPrefix(lower, "https://") ||
+		strings.HasPrefix(lower, "http://") ||
+		strings.HasPrefix(u, "/uploads/")
+}
+
+func isAllowedWSMediaType(mediaType string) bool {
+	switch strings.ToLower(strings.TrimSpace(mediaType)) {
+	case "", "image", "video", "audio", "file", "document", "voice":
+		return true
+	default:
+		return false
+	}
+}
+
+func sanitizeWSFileName(name string) string {
+	if name == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(name))
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	clean := strings.TrimSpace(b.String())
+	if runes := []rune(clean); len(runes) > 255 {
+		clean = string(runes[:255])
+	}
+	return clean
 }
 
 // isAuthorizedForRoom memeriksa apakah user saat ini merupakan anggota sah dari percakapan roomID.

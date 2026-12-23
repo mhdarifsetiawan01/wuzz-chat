@@ -120,7 +120,7 @@ func (s *StarSettings) normalize() {
 
 func (s StarSettings) validate() error {
 	s.normalize()
-	if s.StarValueMinor <= 0 || len(s.Currency) != 3 || s.GroupPriceMin < 1 || s.GroupPriceMax < s.GroupPriceMin ||
+	if s.StarValueMinor <= 0 || s.StarValueMinor > 1_000_000 || len(s.Currency) != 3 || s.GroupPriceMin < 1 || s.GroupPriceMax < s.GroupPriceMin ||
 		s.GroupPriceMax > 1_000_000 || s.StoreFeePct < 0 || s.StoreFeePct > 50 || s.PlatformPct < 0 || s.PlatformPct > 90 ||
 		s.HoldDays < 0 || s.HoldDays > 365 || len(s.Packages) == 0 || len(s.Packages) > 10 ||
 		s.CreatorMinAccountDays < 0 || s.CreatorMinAccountDays > 365 ||

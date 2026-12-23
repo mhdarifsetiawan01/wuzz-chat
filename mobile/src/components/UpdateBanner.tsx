@@ -7,13 +7,14 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { AppState, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { AppState, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
 import { Icon } from './Icon';
 import { AppUpdateInfo, fetchAppUpdateInfo, getLatestVersionLabel, isUpdateAvailable } from '../services/appUpdate';
 import { useCall } from '../context';
 import { APP_CHANNEL } from '../utils/appVersion';
+import { safeOpenOfficialUpdateUrl } from '../utils/linkUtils';
 
 export interface UpdateBannerLayoutProps {
   enabled: boolean;
@@ -57,11 +58,7 @@ export const UpdateBannerLayout: React.FC<UpdateBannerLayoutProps> = ({ enabled,
 
   const handleUpdate = useCallback(async () => {
     if (!info?.download_url) return;
-    try {
-      await Linking.openURL(info.download_url);
-    } catch (err) {
-      console.warn('[UpdateBanner] Gagal membuka tautan pembaruan:', err);
-    }
+    await safeOpenOfficialUpdateUrl(info.download_url);
   }, [info]);
 
   return (

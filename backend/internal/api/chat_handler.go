@@ -17,6 +17,7 @@ import (
 	tenantshared "github.com/bms-del112/wuzz-chat/internal/shared/tenant"
 	"github.com/bms-del112/wuzz-chat/internal/store"
 	"github.com/bms-del112/wuzz-chat/internal/ws"
+	"github.com/google/uuid"
 )
 
 type ChatHandler struct {
@@ -320,11 +321,43 @@ func (h *ChatHandler) GetUserProfile(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(user)
 }
 
-// GetUserPublicKey mengembalikan public_key milik user (endpoint publik untuk E2EE Service Worker).
+// GetUserPublicKey mengembalikan public_key milik user.
+// Tanpa JWT: hanya mengizinkan ?id=<uuid> eksak pada tenant "default" (untuk E2EE Service Worker).
+// Lookup berdasarkan username/display_name atau tenant non-default wajib menyertakan JWT valid.
 func (h *ChatHandler) GetUserPublicKey(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	claims, hasAuth := auth.GetUserFromContext(r.Context())
+	rawID := strings.TrimSpace(r.URL.Query().Get("id"))
+	rawUsername := strings.TrimSpace(r.URL.Query().Get("username"))
+
+	if !hasAuth {
+		if rawID == "" || rawUsername != "" {
+			http.Error(w, `{"error":"Autentikasi wajib untuk pencarian kunci publik berdasarkan username"}`, http.StatusUnauthorized)
+			return
+		}
+		if _, err := uuid.Parse(rawID); err != nil {
+			http.Error(w, `{"error":"Parameter id harus berupa UUID valid"}`, http.StatusBadRequest)
+			return
+		}
+		if h.userStore == nil {
+			http.Error(w, `{"error":"User tidak ditemukan"}`, http.StatusNotFound)
+			return
+		}
+		user, err := h.userStore.GetUserByID(rawID)
+		if err != nil || user == nil || (user.TenantID != "" && user.TenantID != "default") {
+			http.Error(w, `{"error":"User tidak ditemukan"}`, http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"user_id":    user.ID,
+			"public_key": user.PublicKey,
+		})
+		return
+	}
+
+	id := rawID
 	if id == "" {
-		id = strings.TrimSpace(r.URL.Query().Get("username"))
+		id = rawUsername
 	}
 	if id == "" {
 		http.Error(w, `{"error":"id atau username wajib diisi"}`, http.StatusBadRequest)
@@ -333,7 +366,11 @@ func (h *ChatHandler) GetUserPublicKey(w http.ResponseWriter, r *http.Request) {
 
 	cleanID := strings.TrimPrefix(id, "@")
 	if h.authSvc != nil {
-		profile, err := h.authSvc.GetUserProfile(r.Context(), cleanID, cleanID)
+		ctx := r.Context()
+		if claims.TenantID != "" {
+			ctx = tenantshared.WithTenant(ctx, claims.TenantID)
+		}
+		profile, err := h.authSvc.GetUserProfile(ctx, cleanID, cleanID)
 		if err != nil || profile == nil {
 			http.Error(w, `{"error":"User tidak ditemukan"}`, http.StatusNotFound)
 			return
@@ -354,7 +391,7 @@ func (h *ChatHandler) GetUserPublicKey(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err != nil || user == nil {
+	if err != nil || user == nil || (claims.TenantID != "" && user.TenantID != "" && user.TenantID != claims.TenantID) {
 		http.Error(w, `{"error":"User tidak ditemukan"}`, http.StatusNotFound)
 		return
 	}

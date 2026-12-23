@@ -1,10 +1,10 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -157,7 +157,8 @@ func (h *GroupHandler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 			writeGroupJSONError(w, http.StatusConflict, "Username grup sudah digunakan oleh grup lain")
 			return
 		}
-		writeGroupJSONError(w, http.StatusInternalServerError, "Gagal membuat grup: "+err.Error())
+		log.Printf("[Group] gagal membuat grup: %v", err)
+		writeGroupJSONError(w, http.StatusInternalServerError, "Gagal membuat grup")
 		return
 	}
 
@@ -187,7 +188,8 @@ func (h *GroupHandler) SearchPublicGroups(w http.ResponseWriter, r *http.Request
 
 	groups, err := h.groupSvc.SearchPublicGroups(r.Context(), query, limit)
 	if err != nil {
-		writeGroupJSONError(w, http.StatusInternalServerError, "Gagal mencari grup: "+err.Error())
+		log.Printf("[Group] gagal mencari grup: %v", err)
+		writeGroupJSONError(w, http.StatusInternalServerError, "Gagal mencari grup")
 		return
 	}
 	if groups == nil {
@@ -223,7 +225,7 @@ func (h *GroupHandler) RouteGroupRequest(w http.ResponseWriter, r *http.Request)
 	if len(parts) == 1 {
 		switch r.Method {
 		case http.MethodGet:
-			h.handleGetGroup(w, claims.UserID, groupID)
+			h.handleGetGroup(w, r, claims.UserID, groupID)
 		case http.MethodPatch:
 			h.handleUpdateGroup(w, r, claims.UserID, groupID)
 		default:
@@ -236,7 +238,7 @@ func (h *GroupHandler) RouteGroupRequest(w http.ResponseWriter, r *http.Request)
 	if len(parts) == 2 && parts[1] == "subgroups" {
 		switch r.Method {
 		case http.MethodGet:
-			h.handleGetSubGroups(w, claims.UserID, groupID)
+			h.handleGetSubGroups(w, r, claims.UserID, groupID)
 		case http.MethodPost:
 			h.handleCreateSubGroup(w, r, claims.UserID, groupID)
 		default:
@@ -269,7 +271,7 @@ func (h *GroupHandler) RouteGroupRequest(w http.ResponseWriter, r *http.Request)
 	// 3. /api/groups/{id}/join
 	if len(parts) == 2 && parts[1] == "join" {
 		if r.Method == http.MethodPost {
-			h.handleJoinGroup(w, claims.UserID, groupID)
+			h.handleJoinGroup(w, r, claims.UserID, groupID)
 		} else {
 			http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 		}
@@ -280,7 +282,7 @@ func (h *GroupHandler) RouteGroupRequest(w http.ResponseWriter, r *http.Request)
 	if len(parts) == 2 && parts[1] == "members" {
 		switch r.Method {
 		case http.MethodGet:
-			h.handleGetMembers(w, claims.UserID, groupID)
+			h.handleGetMembers(w, r, claims.UserID, groupID)
 		case http.MethodPost:
 			h.handleAddMembers(w, r, claims.UserID, groupID)
 		default:
@@ -293,7 +295,7 @@ func (h *GroupHandler) RouteGroupRequest(w http.ResponseWriter, r *http.Request)
 	if len(parts) == 3 && parts[1] == "members" {
 		targetUserID := parts[2]
 		if r.Method == http.MethodDelete {
-			h.handleRemoveMember(w, claims.UserID, groupID, targetUserID)
+			h.handleRemoveMember(w, r, claims.UserID, groupID, targetUserID)
 		} else {
 			http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 		}
@@ -360,7 +362,7 @@ func (h *GroupHandler) RouteGroupRequest(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		if r.Method == http.MethodPost {
-			h.handleRequestToJoinSubGroup(w, claims.UserID, groupID)
+			h.handleRequestToJoinSubGroup(w, r, claims.UserID, groupID)
 		} else {
 			http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 		}
@@ -372,7 +374,7 @@ func (h *GroupHandler) RouteGroupRequest(w http.ResponseWriter, r *http.Request)
 		if r.Method == http.MethodGet && h.inviteSvc != nil && strings.HasPrefix(groupID, "grp_") {
 			h.handleGroupJoinRequests(w, r, claims.UserID, groupID)
 		} else if r.Method == http.MethodGet {
-			h.handleGetJoinRequests(w, claims.UserID, groupID)
+			h.handleGetJoinRequests(w, r, claims.UserID, groupID)
 		} else {
 			http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 		}
@@ -409,8 +411,8 @@ func (h *GroupHandler) RouteGroupRequest(w http.ResponseWriter, r *http.Request)
 	http.NotFound(w, r)
 }
 
-func (h *GroupHandler) handleGetGroup(w http.ResponseWriter, currentUserID, groupID string) {
-	grp, err := h.groupSvc.GetGroupDetails(context.Background(), groupID, currentUserID)
+func (h *GroupHandler) handleGetGroup(w http.ResponseWriter, r *http.Request, currentUserID, groupID string) {
+	grp, err := h.groupSvc.GetGroupDetails(r.Context(), groupID, currentUserID)
 	if err != nil {
 		if errors.Is(err, store.ErrGroupNotFound) {
 			http.Error(w, `{"error":"Grup tidak ditemukan"}`, http.StatusNotFound)
@@ -425,10 +427,10 @@ func (h *GroupHandler) handleGetGroup(w http.ResponseWriter, currentUserID, grou
 	}
 
 	if h.stars != nil {
-		h.stars.EnrichGroupDetails(context.Background(), grp, currentUserID)
+		h.stars.EnrichGroupDetails(r.Context(), grp, currentUserID)
 	}
 	if grp.ParentID == "" && grp.IsPublic && grp.MyRole == "" && h.inviteSvc != nil {
-		if st, retry, esc, perr := h.inviteSvc.PublicJoinStatus(context.Background(), groupID, currentUserID); perr == nil {
+		if st, retry, esc, perr := h.inviteSvc.PublicJoinStatus(r.Context(), groupID, currentUserID); perr == nil {
 			grp.MyJoinStatus = st
 			grp.RetryAfterSeconds = retry
 			grp.MyEscrowStars = esc
@@ -445,10 +447,10 @@ func (h *GroupHandler) handleGetGroup(w http.ResponseWriter, currentUserID, grou
 	}{GroupDetails: grp, MemoryEnabled: h.memoryHandler.IsEnabledForGroup(groupID)})
 }
 
-func (h *GroupHandler) handleJoinGroup(w http.ResponseWriter, currentUserID, groupID string) {
+func (h *GroupHandler) handleJoinGroup(w http.ResponseWriter, r *http.Request, currentUserID, groupID string) {
 	// Jika grup ini adalah subgrup, gunakan JoinSubGroup
 	if strings.HasPrefix(groupID, "sub_") {
-		err := h.forumSvc.JoinSubGroup(context.Background(), groupID, currentUserID)
+		err := h.forumSvc.JoinSubGroup(r.Context(), groupID, currentUserID)
 		if err != nil {
 			if errors.Is(err, store.ErrGroupNotFound) {
 				http.Error(w, `{"error":"Subgrup tidak ditemukan"}`, http.StatusNotFound)
@@ -474,7 +476,7 @@ func (h *GroupHandler) handleJoinGroup(w http.ResponseWriter, currentUserID, gro
 		return
 	}
 
-	err := h.groupSvc.JoinPublicGroup(context.Background(), groupID, currentUserID)
+	err := h.groupSvc.JoinPublicGroup(r.Context(), groupID, currentUserID)
 	if err != nil {
 		if errors.Is(err, store.ErrGroupNotFound) {
 			http.Error(w, `{"error":"Grup tidak ditemukan"}`, http.StatusNotFound)
@@ -513,8 +515,8 @@ func (h *GroupHandler) handleJoinGroup(w http.ResponseWriter, currentUserID, gro
 	})
 }
 
-func (h *GroupHandler) handleGetMembers(w http.ResponseWriter, currentUserID, groupID string) {
-	members, err := h.groupSvc.GetGroupMembers(context.Background(), groupID, currentUserID)
+func (h *GroupHandler) handleGetMembers(w http.ResponseWriter, r *http.Request, currentUserID, groupID string) {
+	members, err := h.groupSvc.GetGroupMembers(r.Context(), groupID, currentUserID)
 	if err != nil {
 		if errors.Is(err, store.ErrUnauthorizedGroup) {
 			http.Error(w, `{"error":"Anda bukan anggota grup ini"}`, http.StatusForbidden)
@@ -547,7 +549,8 @@ func (h *GroupHandler) handleAddMembers(w http.ResponseWriter, r *http.Request, 
 			writeGroupJSONError(w, http.StatusForbidden, "Hanya Admin atau Creator yang dapat menambahkan anggota")
 			return
 		}
-		writeGroupJSONError(w, http.StatusInternalServerError, "Gagal menambahkan anggota: "+err.Error())
+		log.Printf("[Group] gagal menambahkan anggota: %v", err)
+		writeGroupJSONError(w, http.StatusInternalServerError, "Gagal menambahkan anggota")
 		return
 	}
 
@@ -558,8 +561,8 @@ func (h *GroupHandler) handleAddMembers(w http.ResponseWriter, r *http.Request, 
 	})
 }
 
-func (h *GroupHandler) handleRemoveMember(w http.ResponseWriter, currentUserID, groupID, targetUserID string) {
-	err := h.groupSvc.RemoveGroupMember(context.Background(), group.RemoveMemberInput{
+func (h *GroupHandler) handleRemoveMember(w http.ResponseWriter, r *http.Request, currentUserID, groupID, targetUserID string) {
+	err := h.groupSvc.RemoveGroupMember(r.Context(), group.RemoveMemberInput{
 		ConversationID: groupID,
 		ActorUserID:    currentUserID,
 		TargetUserID:   targetUserID,
@@ -725,14 +728,15 @@ func (h *GroupHandler) GetMyForums(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleGetSubGroups memuat daftar subgrup aktif di bawah grup induk.
-func (h *GroupHandler) handleGetSubGroups(w http.ResponseWriter, currentUserID, parentID string) {
-	subgroups, err := h.forumSvc.GetActiveSubGroups(context.Background(), parentID, currentUserID)
+func (h *GroupHandler) handleGetSubGroups(w http.ResponseWriter, r *http.Request, currentUserID, parentID string) {
+	subgroups, err := h.forumSvc.GetActiveSubGroups(r.Context(), parentID, currentUserID)
 	if err != nil {
 		if errors.Is(err, store.ErrUnauthorizedGroup) || errors.Is(err, group.ErrParentMemberOnly) {
 			writeGroupJSONError(w, http.StatusForbidden, "Akses ditolak: Anda harus menjadi anggota grup utama terlebih dahulu")
 			return
 		}
-		writeGroupJSONError(w, http.StatusInternalServerError, "Gagal memuat subgrup: "+err.Error())
+		log.Printf("[Group] gagal memuat subgrup: %v", err)
+		writeGroupJSONError(w, http.StatusInternalServerError, "Gagal memuat subgrup")
 		return
 	}
 
@@ -834,13 +838,13 @@ func (h *GroupHandler) handleCreateSubGroup(w http.ResponseWriter, r *http.Reque
 }
 
 // handleRequestToJoinSubGroup memproses permohonan anggota untuk bergabung ke subgrup privat.
-func (h *GroupHandler) handleRequestToJoinSubGroup(w http.ResponseWriter, currentUserID, groupID string) {
+func (h *GroupHandler) handleRequestToJoinSubGroup(w http.ResponseWriter, r *http.Request, currentUserID, groupID string) {
 	if !strings.HasPrefix(groupID, "sub_") {
 		writeGroupJSONError(w, http.StatusBadRequest, "Permohonan bergabung hanya berlaku untuk subgrup")
 		return
 	}
 
-	err := h.forumSvc.RequestToJoinSubGroup(context.Background(), groupID, currentUserID)
+	err := h.forumSvc.RequestToJoinSubGroup(r.Context(), groupID, currentUserID)
 	if err != nil {
 		if errors.Is(err, store.ErrGroupNotFound) {
 			http.Error(w, `{"error":"Subgrup tidak ditemukan"}`, http.StatusNotFound)
@@ -866,19 +870,20 @@ func (h *GroupHandler) handleRequestToJoinSubGroup(w http.ResponseWriter, curren
 }
 
 // handleGetJoinRequests mengambil daftar seluruh permohonan bergabung subgrup yang masih pending.
-func (h *GroupHandler) handleGetJoinRequests(w http.ResponseWriter, currentUserID, groupID string) {
+func (h *GroupHandler) handleGetJoinRequests(w http.ResponseWriter, r *http.Request, currentUserID, groupID string) {
 	if !strings.HasPrefix(groupID, "sub_") {
 		writeGroupJSONError(w, http.StatusBadRequest, "Fitur ini hanya untuk subgrup")
 		return
 	}
 
-	requests, err := h.forumSvc.GetPendingJoinRequests(context.Background(), groupID, currentUserID)
+	requests, err := h.forumSvc.GetPendingJoinRequests(r.Context(), groupID, currentUserID)
 	if err != nil {
 		if errors.Is(err, store.ErrUnauthorizedGroup) {
 			writeGroupJSONError(w, http.StatusForbidden, "Akses ditolak: Hanya admin subgrup yang dapat melihat permohonan")
 			return
 		}
-		writeGroupJSONError(w, http.StatusInternalServerError, "Gagal memuat permohonan: "+err.Error())
+		log.Printf("[Group] gagal memuat permohonan: %v", err)
+		writeGroupJSONError(w, http.StatusInternalServerError, "Gagal memuat permohonan")
 		return
 	}
 
@@ -995,7 +1000,8 @@ func (h *GroupHandler) handleInstantExpireSubGroup(w http.ResponseWriter, r *htt
 			writeGroupJSONError(w, http.StatusNotFound, "Subgrup tidak ditemukan pada grup ini")
 			return
 		}
-		writeGroupJSONError(w, http.StatusInternalServerError, "Gagal melakukan instant expire: "+err.Error())
+		log.Printf("[Group] gagal melakukan instant expire: %v", err)
+		writeGroupJSONError(w, http.StatusInternalServerError, "Gagal melakukan instant expire")
 		return
 	}
 

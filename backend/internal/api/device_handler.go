@@ -5,7 +5,6 @@ import (
 	"log"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/bms-del112/wuzz-chat/internal/auth"
 	"github.com/bms-del112/wuzz-chat/internal/store"
@@ -129,32 +128,21 @@ func (h *DeviceHandler) RemoveDevice(w http.ResponseWriter, r *http.Request) {
 	if h.userStore != nil {
 		_, _, activeDev, err := h.userStore.GetE2EEInfo(claims.UserID)
 		if err == nil && (activeDev == deviceID || activeDev == "") {
+			// Hanya arahkan active_device_id ke currentDeviceID bila perangkat pemanggil sudah terdaftar & milik user ini.
+			promoted := false
 			if currentDeviceID != "" {
-				_ = h.userStore.SetActiveDevice(claims.UserID, currentDeviceID)
-			} else {
+				if callerDev, cerr := h.deviceStore.GetDeviceByID(currentDeviceID); cerr == nil && callerDev != nil && callerDev.UserID == claims.UserID && callerDev.IsActive {
+					_ = h.userStore.SetActiveDevice(claims.UserID, currentDeviceID)
+					promoted = true
+				}
+			}
+			if !promoted {
 				_ = h.userStore.ClearActiveDevice(claims.UserID, deviceID)
 			}
 		}
 	}
 
-	// 4. Pastikan device pemanggil (currentDeviceID) terdaftar aktif di deviceStore
-	if h.deviceStore != nil && currentDeviceID != "" {
-		callerDev, _ := h.deviceStore.GetDeviceByID(currentDeviceID)
-		if callerDev == nil {
-			_ = h.deviceStore.RegisterOrUpdateDevice(&store.Device{
-				ID:        currentDeviceID,
-				UserID:    claims.UserID,
-				Name:      parseDeviceName(r.UserAgent()),
-				Platform:  "web",
-				UserAgent: r.UserAgent(),
-				IPAddress: getClientIP(r),
-				IsActive:  true,
-				CreatedAt: time.Now().UTC(),
-			})
-		}
-	}
-
-	// 5. Kick WebSocket koneksi device tersebut (jika sedang online)
+	// 4. Kick WebSocket koneksi device tersebut (jika sedang online)
 	if h.hub != nil {
 		h.hub.KickClientByDeviceID(claims.UserID, deviceID, "DEVICE_KICKED: Perangkat dikeluarkan dari jarak jauh.")
 	}

@@ -8,7 +8,6 @@
 
 import React, { useCallback, useState } from 'react';
 import {
-  Linking,
   ScrollView,
   Share,
   StyleSheet,
@@ -16,6 +15,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { safeOpenOfficialUpdateUrl, safeOpenUrl } from '../utils/linkUtils';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -212,7 +212,7 @@ export const SettingsScreen: React.FC = () => {
       url
         ? [
             { text: 'Nanti', style: 'cancel' },
-            { text: 'Perbarui', onPress: () => Linking.openURL(url).catch(() => {}) },
+            { text: 'Perbarui', onPress: () => void safeOpenOfficialUpdateUrl(url) },
           ]
         : [{ text: 'OK' }]
     );
@@ -471,14 +471,14 @@ export const SettingsScreen: React.FC = () => {
             iconColor={colors.textSecondary}
             iconBg={colors.bgInput}
             title="Kebijakan Privasi"
-            onPress={() => Linking.openURL(LEGAL_URLS.privacy).catch(() => {})}
+            onPress={() => void safeOpenUrl(LEGAL_URLS.privacy)}
           />
           <GroupedRow
             icon="file"
             iconColor={colors.textSecondary}
             iconBg={colors.bgInput}
             title="Syarat Layanan"
-            onPress={() => Linking.openURL(LEGAL_URLS.terms).catch(() => {})}
+            onPress={() => void safeOpenUrl(LEGAL_URLS.terms)}
             isLast
           />
         </GroupedSection>

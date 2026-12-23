@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -140,7 +141,8 @@ func (h *FeedHandler) listTimeline(w http.ResponseWriter, r *http.Request, claim
 
 	resp, err := h.feedService.ListTimeline(r.Context(), claims.TenantID, claims.UserID, tab, seed, before, offset, limit)
 	if err != nil {
-		writeFeedError(w, http.StatusInternalServerError, "Gagal mengambil linimasa: "+err.Error())
+		log.Printf("[Feed] gagal mengambil linimasa: %v", err)
+		writeFeedError(w, http.StatusInternalServerError, "Gagal mengambil linimasa")
 		return
 	}
 
@@ -169,7 +171,8 @@ func (h *FeedHandler) createPost(w http.ResponseWriter, r *http.Request, claims 
 		case errors.Is(err, feed.ErrMediaVerificationUnavailable):
 			writeFeedError(w, http.StatusServiceUnavailable, err.Error())
 		default:
-			writeFeedError(w, http.StatusInternalServerError, "Gagal membuat postingan: "+err.Error())
+			log.Printf("[Feed] gagal membuat postingan: %v", err)
+			writeFeedError(w, http.StatusInternalServerError, "Gagal membuat postingan")
 		}
 		return
 	}
@@ -185,7 +188,8 @@ func (h *FeedHandler) getPost(w http.ResponseWriter, r *http.Request, claims *au
 			writeFeedError(w, http.StatusNotFound, "Postingan tidak ditemukan")
 			return
 		}
-		writeFeedError(w, http.StatusInternalServerError, "Gagal mengambil postingan: "+err.Error())
+		log.Printf("[Feed] gagal mengambil postingan: %v", err)
+		writeFeedError(w, http.StatusInternalServerError, "Gagal mengambil postingan")
 		return
 	}
 	writeFeedJSON(w, http.StatusOK, post)
@@ -206,7 +210,8 @@ func (h *FeedHandler) deletePost(w http.ResponseWriter, r *http.Request, claims 
 		case errors.Is(err, feed.ErrUnauthorizedAction):
 			writeFeedError(w, http.StatusForbidden, "Anda tidak memiliki hak akses untuk menghapus postingan ini")
 		default:
-			writeFeedError(w, http.StatusInternalServerError, "Gagal menghapus postingan: "+err.Error())
+			log.Printf("[Feed] gagal menghapus postingan: %v", err)
+			writeFeedError(w, http.StatusInternalServerError, "Gagal menghapus postingan")
 		}
 		return
 	}
@@ -225,7 +230,8 @@ func (h *FeedHandler) toggleLike(w http.ResponseWriter, r *http.Request, claims 
 			writeFeedError(w, http.StatusNotFound, "Postingan tidak ditemukan")
 			return
 		}
-		writeFeedError(w, http.StatusInternalServerError, "Gagal mengubah status like: "+err.Error())
+		log.Printf("[Feed] gagal mengubah status like: %v", err)
+		writeFeedError(w, http.StatusInternalServerError, "Gagal mengubah status like")
 		return
 	}
 
@@ -248,7 +254,8 @@ func (h *FeedHandler) createComment(w http.ResponseWriter, r *http.Request, clai
 		case errors.Is(err, feed.ErrCommentEmpty), errors.Is(err, feed.ErrCommentTooLong):
 			writeFeedError(w, http.StatusBadRequest, err.Error())
 		default:
-			writeFeedError(w, http.StatusInternalServerError, "Gagal menambahkan komentar: "+err.Error())
+			log.Printf("[Feed] gagal menambahkan komentar: %v", err)
+			writeFeedError(w, http.StatusInternalServerError, "Gagal menambahkan komentar")
 		}
 		return
 	}
@@ -274,7 +281,8 @@ func (h *FeedHandler) listComments(w http.ResponseWriter, r *http.Request, claim
 			writeFeedError(w, http.StatusNotFound, "Postingan tidak ditemukan")
 			return
 		}
-		writeFeedError(w, http.StatusInternalServerError, "Gagal mengambil komentar: "+err.Error())
+		log.Printf("[Feed] gagal mengambil komentar: %v", err)
+		writeFeedError(w, http.StatusInternalServerError, "Gagal mengambil komentar")
 		return
 	}
 

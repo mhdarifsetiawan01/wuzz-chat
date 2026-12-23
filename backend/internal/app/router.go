@@ -51,7 +51,7 @@ func (a *Application) setupRouter() http.Handler {
 	// =========================================================================
 	// 1B. OPENAPI SPECIFICATION & API DOCUMENTATION (Milestone 6)
 	// =========================================================================
-	if a.OpenAPIHandler != nil {
+	if a.OpenAPIHandler != nil && a.Config != nil && a.Config.EnableAPIDocs {
 		mux.HandleFunc("/api/openapi.yaml", withCORS(a.OpenAPIHandler.ServeOpenAPISpec))
 		mux.HandleFunc("/api/docs", withCORS(a.OpenAPIHandler.ServeDocsUI))
 	}
@@ -171,10 +171,11 @@ func (a *Application) setupRouter() http.Handler {
 			auth.RequireJWT()(passwordAttemptLimit(http.HandlerFunc(a.AuthHandler.ChangePassword))).ServeHTTP(w, r)
 		}))
 		publicKeyReadLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(120, time.Minute), "Terlalu banyak permintaan kunci publik, coba lagi sebentar.", 60)
+		publicKeyReadHandler := optionalJWTMiddleware(publicKeyReadLimit(http.HandlerFunc(a.ChatHandler.GetUserPublicKey)))
 		mux.HandleFunc("/api/auth/public-key", withCORS(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodGet || r.Method == http.MethodHead {
 				if a.ChatHandler != nil {
-					publicKeyReadLimit(http.HandlerFunc(a.ChatHandler.GetUserPublicKey)).ServeHTTP(w, r)
+					publicKeyReadHandler.ServeHTTP(w, r)
 					return
 				}
 			}
@@ -187,7 +188,7 @@ func (a *Application) setupRouter() http.Handler {
 		mux.HandleFunc("/api/users/public-key", withCORS(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodGet || r.Method == http.MethodHead {
 				if a.ChatHandler != nil {
-					publicKeyReadLimit(http.HandlerFunc(a.ChatHandler.GetUserPublicKey)).ServeHTTP(w, r)
+					publicKeyReadHandler.ServeHTTP(w, r)
 					return
 				}
 			}
@@ -613,10 +614,78 @@ func (a *Application) setupRouter() http.Handler {
 	// Tanpa TenantService, middleware tetap menyuntikkan tenant context tetapi melewati validasi registry.
 	handler = api.NewTenantMiddleware(a.TenantService).Handler(handler)
 
+	// Batas ukuran body JSON global (512 KB, mengecualikan multipart & upload langsung).
+	handler = jsonBodyLimitMiddleware(512 << 10)(handler)
+
+	// Security headers HTTP global (diset sebelum handler agar /api/config & /uploads/ dapat menimpa bila perlu).
+	handler = securityHeadersMiddleware(handler)
+
 	// Bungkus dengan request logger middleware di level terluar agar seluruh request tercatat
 	handler = requestLoggerMiddleware(handler)
 
 	return handler
+}
+
+const maxJSONBodyBytesDefault = 512 << 10
+
+func securityHeadersMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			h.Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func jsonBodyLimitMiddleware(maxBytes int64) func(http.Handler) http.Handler {
+	if maxBytes <= 0 {
+		maxBytes = maxJSONBodyBytesDefault
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Body != nil && (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch || r.Method == http.MethodDelete) {
+				if r.URL.Path != "/api/media/upload" && !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/") {
+					r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// optionalJWTMiddleware menyuntikkan claims ke context bila header/token dikirim.
+// Token yang dikirim namun tidak valid/dicabut ditolak 401; error DB revokasi fail-closed 503; permintaan tanpa token diteruskan.
+func optionalJWTMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tok, conflict := auth.ExtractRequestToken(r)
+		if conflict {
+			http.Error(w, `{"error":"Konflik kredensial autentikasi"}`, http.StatusUnauthorized)
+			return
+		}
+		if tok == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		claims, err := auth.ValidateToken(tok)
+		if err != nil {
+			http.Error(w, `{"error":"Token tidak valid atau telah berakhir"}`, http.StatusUnauthorized)
+			return
+		}
+		reason, rerr := auth.CheckClaimsRevocation(claims)
+		if rerr != nil {
+			http.Error(w, `{"error":"Tidak dapat memverifikasi sesi, coba lagi"}`, http.StatusServiceUnavailable)
+			return
+		}
+		if reason == auth.TokenRevoked || reason == auth.AllSessionsRevoked {
+			http.Error(w, `{"error":"Token telah dicabut atau kedaluwarsa"}`, http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(auth.SetUserContext(r.Context(), claims)))
+	})
 }
 
 // responseWriterRecorder membungkus http.ResponseWriter untuk mencatat HTTP status code dan bytes written.

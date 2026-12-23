@@ -1,5 +1,12 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Security Hardening Wave 3 (P2) — `MED-25`, `LOW-10`, `LOW-12` (23 Des 2026, di `dev`, *tes saja*, siap rilis APK berikutnya)
+
+- **`src/utils/linkUtils.ts` + 7 layar/komponen (`UpdateBanner`, `ForceUpdateModal`, `AgeConsentCheckbox`, `AccountSuspendedScreen`, `UserProfileScreen`, `GoogleOnboardingScreen`, `SettingsScreen`)**: menambah `isOfficialUpdateUrl`, `safeOpenOfficialUpdateUrl`, dan `safeOpenMailto`, serta memigrasikan seluruh `Linking.openURL` mentah (`security-scan.sh` kini `[PASS]`).
+- **`src/utils/deepLink.ts` *(baru)* + `App.tsx`**: parser deep-link ketat memvalidasi scheme `wuzzchat:`/`https://chat.wuzzhub.id`, username regex, roomId regex, dan short code.
+- **`app.json`**: menambah `"allowBackup": false` di `expo.android` (versi tetap `1.48.0 / build 82`).
+- **Bukti (*tes saja*, siap rilis APK berikutnya):** `npx tsc --noEmit` (0 error), `npm run test:unit` (**59/59 berkas uji lulus**, termasuk `deep-link.test.js`), `security-scan.sh` **`PASS=10 WARN=1 FAIL=0`**.
+
 ## Optimasi Gambar, Strip EXIF, Guard IDN, Penyatuan Link & Galeri Swipe Feed — Backlog 1.4 (23 Des 2026, di `dev`, *tes saja*, butuh build baru)
 
 - **Kompresi Gambar & Strip EXIF (`src/utils/imagePrepUtils.ts`, `src/services/imagePrep.ts`, `src/api/media.ts`, `CreatePostModal.tsx`, `ChatScreen.tsx`, `EditProfileModal.tsx`)**: memakai `Image.compress` dari `react-native-compressor@2.0.3` yang sudah terpasang (**0 dependency native baru**); profil `feed`/`chat` maks `1600×1600` JPEG q=`0.8`, profil `avatar` maks `640×640` JPEG q=`0.82`; `exif: false` eksplisit di `ImagePicker`; GIF dilewati; normalisasi nama file tanpa ekstensi untuk `?purpose=feed`; pembersihan file temporer di `finally`.

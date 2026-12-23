@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -380,7 +381,13 @@ func (h *MediaHandler) Upload(w http.ResponseWriter, r *http.Request) {
 
 	// 3. Deteksi MIME type berbasis Magic Bytes
 	buffer := make([]byte, 512)
-	n, _ := file.Read(buffer)
+	n, readErr := file.Read(buffer)
+	if readErr != nil && !errors.Is(readErr, io.EOF) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Gagal membaca isi file unggahan"})
+		return
+	}
 	detectedMIME := http.DetectContentType(buffer[:n])
 
 	// Kembalikan pointer pembacaan ke awal file
@@ -447,10 +454,11 @@ func (h *MediaHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	publicURL, err := h.storage.Upload(r.Context(), file, header.Filename, finalMIME)
 	if err != nil {
 		log.Printf("[MediaHandler] Gagal mengunggah file (ext=%s, mime=%s): %v", ext, finalMIME, err)
+		log.Printf("[Media] gagal menyimpan file ke storage: %v", err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_ = json.NewEncoder(w).Encode(map[string]string{
-			"error": "Gagal menyimpan file ke storage: " + err.Error(),
+			"error": "Gagal menyimpan file ke storage",
 		})
 		return
 	}
@@ -630,10 +638,11 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 		}
 
 		log.Printf("[MediaHandler] Gagal membuat signed upload URL (ext=%s, size=%d, mime=%s): %v", ext, req.FileSize, req.MIMEType, err)
+		log.Printf("[Media] gagal membuat signed upload URL: %v", err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_ = json.NewEncoder(w).Encode(map[string]string{
-			"error": "Gagal membuat signed upload URL: " + err.Error(),
+			"error": "Gagal membuat signed upload URL",
 		})
 		return
 	}
@@ -711,6 +720,12 @@ func (h *MediaHandler) AcknowledgeDownload(w http.ResponseWriter, r *http.Reques
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "acknowledged"})
+		return
+	}
+	if h.userStore == nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Layanan verifikasi akses tidak tersedia"})
 		return
 	}
 

@@ -21,6 +21,7 @@ import (
 // 3. Server backend mengirimkan event SESSION_REPLACED dan menutup koneksi Android dengan Close Code 4001.
 // 4. Klien Android ter-logout dan tidak dapat melakukan reconnect liar.
 func TestE2E_MobileEvictedByWebLogin(t *testing.T) {
+	t.Setenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000,https://chat.wuzzhub.id")
 	tempDB := filepath.Join(t.TempDir(), "wuzz_eviction_e2e.db")
 	msgStore, err := store.NewSQLMessageStore("sqlite", tempDB)
 	if err != nil {

@@ -6,7 +6,7 @@
  */
 
 import React, { useState } from 'react';
-import { Linking, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SUPPORT_EMAIL } from '../api/config';
 import { DeleteAccountModal } from '../components';
@@ -14,6 +14,7 @@ import { AccountSuspendedView } from '../components/AccountSuspendedView';
 import { accountSuspendedCopy } from '../components/accountSuspendedCopy';
 import { useAuth } from '../context';
 import { useThemedStyles, ColorTokens } from '../theme';
+import { safeOpenMailto } from '../utils/linkUtils';
 
 export const AccountSuspendedScreen: React.FC = () => {
   const styles = useThemedStyles(makeStyles);
@@ -49,8 +50,7 @@ export const AccountSuspendedScreen: React.FC = () => {
   };
 
   const handleAppeal = () => {
-    const subject = encodeURIComponent(accountSuspendedCopy.appealSubject(user?.username));
-    Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${subject}`).catch(() => {});
+    void safeOpenMailto(SUPPORT_EMAIL, accountSuspendedCopy.appealSubject(user?.username));
   };
 
   return (

@@ -11,7 +11,7 @@ import (
 )
 
 // R2FeedMediaVerifier memverifikasi magic bytes berkas lampiran feed yang tersimpan di Cloudflare R2.
-// URL di luar bucket R2 (mis. tautan eksternal/storage lama) tetap lolos pemeriksaan ini dan ditangani oleh validator URL.
+// Saat R2 aktif, URL eksternal di luar bucket R2 ditolak (fail-closed, LOW-07).
 type R2FeedMediaVerifier struct {
 	r2 *storage.R2Storage
 }
@@ -23,8 +23,11 @@ func NewR2FeedMediaVerifier(r2 *storage.R2Storage) *R2FeedMediaVerifier {
 
 // VerifyFeedImage membaca 512 byte pertama objek R2 via Range GET dan memvalidasi kecocokan ekstensi & magic bytes gambar.
 func (v *R2FeedMediaVerifier) VerifyFeedImage(ctx context.Context, mediaURL string) (bool, error) {
-	if v == nil || v.r2 == nil || !v.r2.OwnsURL(mediaURL) {
+	if v == nil || v.r2 == nil {
 		return true, nil
+	}
+	if !v.r2.OwnsURL(mediaURL) {
+		return false, nil
 	}
 	u, err := url.Parse(mediaURL)
 	if err != nil {

@@ -6,7 +6,7 @@
  */
 
 import React, { useCallback, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Linking, Platform, StyleSheet } from 'react-native';
+import { KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActiveDeviceItem } from '../api/types';
 import { DeviceLimitModal } from '../components';
@@ -14,6 +14,7 @@ import { useAuth } from '../context';
 import { SUPPORT_EMAIL } from '../api/config';
 import { useThemedStyles, ColorTokens } from '../theme';
 import { validateAgeConfirmed } from '../utils/ageGate';
+import { safeOpenMailto } from '../utils/linkUtils';
 import { getUsernameHint } from '../utils/usernameRules';
 import { GoogleOnboardingView } from './googleOnboarding/GoogleOnboardingView';
 import {
@@ -219,7 +220,7 @@ export const GoogleOnboardingScreen: React.FC<GoogleOnboardingScreenProps> = ({ 
           onSubmitNew={handleCreate}
           onSubmitLink={handleLink}
           onBack={goBack}
-          onOpenSupport={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}`).catch(() => {})}
+          onOpenSupport={() => void safeOpenMailto(SUPPORT_EMAIL)}
         />
       </KeyboardAvoidingView>
 

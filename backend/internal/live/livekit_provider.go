@@ -202,7 +202,7 @@ func (p *LiveKitProvider) VerifyWebhook(authHeader string, body []byte) (*MediaW
 			return nil, ErrWebhookUnauthorized
 		}
 		return []byte(p.apiSecret), nil
-	})
+	}, jwt.WithExpirationRequired())
 	if err != nil || !parsed.Valid {
 		return nil, ErrWebhookUnauthorized
 	}
@@ -222,6 +222,7 @@ func (p *LiveKitProvider) VerifyWebhook(authHeader string, body []byte) (*MediaW
 	}
 
 	var payload struct {
+		ID    string `json:"id"`
 		Event string `json:"event"`
 		Room  struct {
 			Name                 string `json:"name"`
@@ -239,7 +240,12 @@ func (p *LiveKitProvider) VerifyWebhook(authHeader string, body []byte) (*MediaW
 	if numParticipants == 0 {
 		numParticipants = payload.Room.NumParticipantsSnake
 	}
+	eventID := strings.TrimSpace(payload.ID)
+	if eventID == "" {
+		eventID = gotHash
+	}
 	return &MediaWebhookEvent{
+		EventID:             eventID,
 		Event:               payload.Event,
 		RoomName:            payload.Room.Name,
 		ParticipantIdentity: payload.Participant.Identity,

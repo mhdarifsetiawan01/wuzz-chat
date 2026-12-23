@@ -455,7 +455,12 @@ func (h *ModerationHandler) deleteUser(w http.ResponseWriter, r *http.Request, c
 // HandleNotifyTest melayani POST /api/admin/notify/test: mengirim pesan uji ke setiap saluran pemberitahuan dan
 // melaporkan hasilnya, supaya token dan chat id bisa diperiksa tanpa menunggu laporan sungguhan.
 func (h *ModerationHandler) HandleNotifyTest(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.staff(w, r); !ok {
+	claims, ok := h.staff(w, r)
+	if !ok {
+		return
+	}
+	if claims.TenantID != "" && claims.TenantID != "default" {
+		writeFeedError(w, http.StatusForbidden, "Uji notifikasi moderasi hanya tersedia pada tenant default")
 		return
 	}
 	if r.Method != http.MethodPost {

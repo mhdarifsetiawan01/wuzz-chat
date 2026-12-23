@@ -8,7 +8,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Linking,
   RefreshControl,
   ScrollView,
   Share,
@@ -17,6 +16,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { safeOpenUrl } from '../utils/linkUtils';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { User, ConversationItem, ConnectionStatusResponse, ConnectionStatus } from '../api/types';
 import { getUserProfile, getUserPublicKey, startDirectChat } from '../api/users';
@@ -162,31 +162,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
 
   const handleOpenLink = useCallback(async (url?: string) => {
     if (!url) return;
-    const cleanUrl = url.startsWith('http://') || url.startsWith('https://')
-      ? url
-      : `https://${url}`;
-    try {
-      const supported = await Linking.canOpenURL(cleanUrl);
-      if (supported) {
-        await Linking.openURL(cleanUrl);
-      } else {
-        setNoticeModal({
-          visible: true,
-          mode: 'general',
-          title: 'Tautan Tidak Didukung',
-          description: `Tidak dapat membuka: ${cleanUrl}`,
-          connectionStatus: 'none',
-        });
-      }
-    } catch {
-      setNoticeModal({
-        visible: true,
-        mode: 'general',
-        title: 'Gagal Membuka Tautan',
-        description: 'Periksa kembali tautan yang dituju.',
-        connectionStatus: 'none',
-      });
-    }
+    await safeOpenUrl(url);
   }, []);
 
   const handleSendFriendRequest = useCallback(async () => {

@@ -173,6 +173,25 @@ export async function decryptKeyBundleFromTransfer(
       throw new Error('Struktur kunci JWK yang didekripsi tidak valid')
     }
 
+    // Verifikasi kecocokan pasangan kunci publik/privat P-256 (LOW-13)
+    const privJwk = typeof rawData.privateKeyJWK === 'string' ? JSON.parse(rawData.privateKeyJWK) : rawData.privateKeyJWK
+    const pubJwk = typeof rawData.publicKeyJWK === 'string' ? JSON.parse(rawData.publicKeyJWK) : rawData.publicKeyJWK
+    if (
+      !privJwk ||
+      !pubJwk ||
+      privJwk.kty !== 'EC' ||
+      pubJwk.kty !== 'EC' ||
+      privJwk.crv !== 'P-256' ||
+      pubJwk.crv !== 'P-256' ||
+      !privJwk.d ||
+      !privJwk.x ||
+      !privJwk.y ||
+      privJwk.x !== pubJwk.x ||
+      privJwk.y !== pubJwk.y
+    ) {
+      throw new Error('Pasangan kunci publik dan privat tidak cocok atau bukan kurva P-256')
+    }
+
     return {
       privateKeyJWK: rawData.privateKeyJWK,
       publicKeyJWK: rawData.publicKeyJWK,

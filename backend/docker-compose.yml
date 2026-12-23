@@ -8,6 +8,12 @@ services:
     env_file: .env
     volumes:
       - uploads:/app/uploads
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 512m
     logging:
       driver: json-file
       options:

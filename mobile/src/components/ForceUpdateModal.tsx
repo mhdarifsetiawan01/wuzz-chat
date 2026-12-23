@@ -6,7 +6,6 @@
 
 import React, { useEffect, useState } from 'react';
 import {
-  Linking,
   Modal,
   Platform,
   StyleSheet,
@@ -21,6 +20,7 @@ import {
   getAppVersionInfo,
   onForceUpdateRequired,
 } from '../utils/appVersion';
+import { safeOpenOfficialUpdateUrl } from '../utils/linkUtils';
 
 export const ForceUpdateModal: React.FC = () => {
   const { colors } = useTheme();
@@ -54,21 +54,11 @@ export const ForceUpdateModal: React.FC = () => {
       }
     }
 
-    try {
-      const supported = await Linking.canOpenURL(targetUrl);
-      if (supported) {
-        await Linking.openURL(targetUrl);
-      } else {
-        // Fallback to web play store url if market:// scheme is not supported (e.g. emulator)
-        const fallbackUrl =
-          Platform.OS === 'android'
-            ? `https://play.google.com/store/apps/details?id=${appInfo.clientId}`
-            : 'https://apps.apple.com';
-        await Linking.openURL(fallbackUrl);
-      }
-    } catch (err) {
-      console.error('[ForceUpdate] Failed to open store URL:', err);
-    }
+    const fallbackUrl =
+      Platform.OS === 'android'
+        ? `https://play.google.com/store/apps/details?id=${appInfo.clientId}`
+        : 'https://apps.apple.com';
+    await safeOpenOfficialUpdateUrl(targetUrl, fallbackUrl);
   };
 
   return (
