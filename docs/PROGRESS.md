@@ -1,6 +1,6 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
-### Group Permissions & Moderation Suite — Mute Member, Izin Member, Slow Mode & Hapus Pesan Admin (23 Desember 2026, di `dev`, *tes saja*)
+### Group Permissions & Moderation Suite — Mute Member, Izin Member, Slow Mode & Hapus Pesan Admin (23 Desember 2026, di `main` `0e79a91`, **dideploy live di VPS & terbukti di HP fisik `RMX3506`**)
 
 - Menambahkan kontrol moderasi & izin grup lengkap (Backend Go + Mobile React Native) pada domain `GROUP_FORUM`:
   - **Backend (`store/{sql,group_permissions,group_store,sql_group_store,store,memory}.go`, `ws/{message,hub,client,group_moderation}.go`, `api/{group_handler,group_permissions_handler}.go`, `messaging/{repository,service,infra/sql_repository}.go`, `app/wire.go`, kedua salinan `openapi.yaml`):**
@@ -14,7 +14,10 @@
     - Seksi **Izin Anggota Grup** (`send_messages`, `send_media`, `send_links`, pemilih **Mode Lambat**) & **Izin Moderasi Admin** (`mute_members`, `delete_messages`) di `GroupSettingsScreen`.
     - Aksi **Bisukan / Lepas Bisukan** (durasi `15m`/`1h`/`24h`/`7d`/`permanent` + alasan opsional) & lencana status bisu di `GroupInfoScreen`.
     - Kunci input bar real-time (saat dibisukan di `grp_`/`sub_` atau mode pengumuman di `grp_`), countdown slow mode di `ChatScreen`, dan tombol **Hapus untuk Semua (Admin)** di `MessageActionSheet`.
-- **Verifikasi (*tes saja*, belum dideploy VPS / belum diuji di HP fisik):** Backend `go vet ./...`, `go build ./...`, suite `store`/`messaging`/`ws`/`app`/`api` (`TestGroupPermissions_*`, `TestGroupModeration_*`, `TestMessageService_DeleteMessageAsModerator`, `TestOpenAPISpecCopiesInSync`) PASS 100%; Mobile `npx tsc --noEmit` (0 error) & `npm run test:unit` (**60/60 berkas uji lulus**, termasuk `group-moderation.test.js`); Frontend `npx tsc --noEmit && npm run build` (**22/22 rute**); `security-scan.sh` **`PASS=10 WARN=1 FAIL=0`**.
+- **Verifikasi (*terbukti live di VPS `0e79a91` & HP fisik `RMX3506` ARM64*, 23 Des 2026):**
+  - *Terbukti live di VPS:* deploy `./deploy-chat.sh` (`0e79a91`) sukses, `GET /api/config` → `200`, `POST /api/groups/grp_test/members/u1/mute` tanpa token → `401`, seluruh trafik `WuzzChat-Mobile/1.48.0` → `200` (0 error).
+  - *Terbukti di HP fisik (`app-arm64-v8a-release.apk` `1.48.0 / 82`, `allowBackup="false"` terverifikasi lewat `aapt2` + `tools:replace="android:allowBackup"`):* di `Test Share Group`, toggle `send_links` & `Mode Lambat: 10 detik` (`PATCH /permissions`) sukses tersimpan & dikembalikan; bisukan `@semantic` 15 menit menampilkan lencana `Dibisukan · 15 menit` dan `Lepas Bisukan` sukses; tahan lama pesan `@semantic` (>60 dtk) → `Hapus untuk Semua (Admin)` sukses menghapus pesan untuk semua anggota; **0 crash & 0 error logcat**.
+  - *Tes otomatis:* Backend `go vet ./...`, `go build ./...`, suite `store`/`messaging`/`ws`/`app`/`api` (`TestGroupPermissions_*`, `TestGroupModeration_*`, `TestMessageService_DeleteMessageAsModerator`, `TestOpenAPISpecCopiesInSync`) PASS 100%; Mobile `npx tsc --noEmit` (0 error) & `npm run test:unit` (**60/60 berkas uji lulus**, termasuk `group-moderation.test.js`); Frontend `npx tsc --noEmit && npm run build` (**22/22 rute**); `security-scan.sh` **`PASS=10 WARN=1 FAIL=0`**.
 
 ### Security Hardening Wave 3 (P2) — Opsi 1 (`W3-A` s.d. `W3-E`: Backend, Web, Docker & Mobile) (23 Desember 2026, di `main` `7833b8a`, **dideploy live di VPS & teruji di HP**)
 

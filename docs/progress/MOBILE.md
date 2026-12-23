@@ -1,11 +1,11 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
-## Group Permissions & Moderation UI + Fix `groupsApi` (23 Des 2026, di `dev`, *tes saja*, butuh build baru)
+## Group Permissions & Moderation UI + Fix `groupsApi` (23 Des 2026, di `main` `0e79a91`, **terbukti di HP `RMX3506`**)
 
 - **`src/api/{types,groups}.ts` & `src/utils/groupModeration.ts` *(baru)*:** perbaikan bug `updateGroupPermissions` (`PUT` → `PATCH`) & unwrap `{ permissions }`, penambahan `muteGroupMember`/`unmuteGroupMember`, serta utilitas murni (`MUTE_DURATION_OPTIONS`, `SLOW_MODE_OPTIONS`, `isMemberCurrentlyMuted`, `formatMuteRemaining`, `canModerateDeleteGroupMessage`).
 - **`src/screens/GroupSettingsScreen.tsx` & `GroupInfoScreen.tsx`:** seksi **Izin Anggota Grup** (`send_messages`, `send_media`, `send_links`, bottom sheet **Mode Lambat**), seksi **Izin Moderasi Admin** (`mute_members`, `delete_messages` khusus Creator), lencana status bisu di daftar anggota, serta aksi **Bisukan / Lepas Bisukan** dengan bottom sheet flush-bottom pemilih durasi + alasan opsional.
 - **`src/screens/ChatScreen.tsx` & `src/components/MessageActionSheet.tsx`:** sinkronisasi real-time event WS `group_permissions_updated`/`group_member_muted`/`group_member_unmuted`, banner & kunci input bar saat dibisukan (`grp_`/`sub_`) atau mode pengumuman (`grp_`), pembatasan lampiran saat `send_media=false`, countdown slow mode, serta tombol **Hapus untuk Semua (Admin)** tanpa batas 60 detik.
-- **Bukti (*tes saja*, belum diuji di HP fisik):** `npx tsc --noEmit` (0 error) & `npm run test:unit` (**60/60 berkas uji lulus**, termasuk `group-moderation.test.js`).
+- **Bukti (*terbukti di HP fisik `RMX3506` ARM64 + live VPS `0e79a91`*):** APK `1.48.0 (82)` (`allowBackup="false"` terverifikasi lewat `aapt2` dengan `tools:replace="android:allowBackup"` di `AndroidManifest.xml` lokal) dipasang via `adb install -r`; uji `Test Share Group` (`send_links`, `Mode Lambat: 10 detik`, bisukan & lepas bisukan `@semantic` 15 menit + lencana amber, hapus pesan `@semantic` >60 dtk via `Hapus untuk Semua (Admin)`) lulus dengan **0 crash & 0 error logcat**; `npx tsc --noEmit` (0 error) & `npm run test:unit` (**60/60 berkas uji lulus**, termasuk `group-moderation.test.js`).
 
 ## Security Hardening Wave 3 (P2) — `MED-25`, `LOW-10`, `LOW-12` (23 Des 2026, di `main` `7833b8a`, **terbukti di HP `RMX3506`**)
 
