@@ -1,5 +1,11 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
+### Audit OpenAPI B8 untuk izin dan moderasi grup (`dev`)
+
+- Cocokkan lima operasi pada tiga rute dengan `group_permissions_handler.go` dan `store/group_permissions.go`. Spesifikasi mencakup akses baca grup publik/privat, respons `permissions` dan status pemanggil, akses tulis berdasarkan peran, semantik penggantian objek izin, override admin melalui `permissions`, serta payload dan galat mute/unmute.
+- **Tes lokal:** kedua salinan OpenAPI identik. Parsing YAML, pemeriksaan kunci ganda dan referensi lokal, delapan tes terfokus, serta `go test -v ./...` lulus. Tes live Groq dan integrasi Redis dilewati oleh suite. Spesifikasi tertanam belum diverifikasi di VPS.
+- **Sisa B8:** audit operasi grup lain, lalu domain berikutnya berdasarkan urutan audit. B9 tetap terbuka untuk dokumen domain lain.
+
 ### Label role grup English opsional (24 Des 2026, `dev`)
 
 - `group_role_labels.display_label_en` ditambahkan untuk PostgreSQL dan SQLite. `POST` dan `PUT` menyimpan label opsional dan mempertahankan edit lama ketika field tidak dikirim. `GET /api/config` menyertakan label bila terisi. `config_version` memperhitungkan label English.

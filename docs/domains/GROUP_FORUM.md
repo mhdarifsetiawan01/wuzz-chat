@@ -97,8 +97,10 @@ backend/internal/group/
 | `GET` | `/api/groups/{id}/members` | Daftar anggota grup & peran |
 | `POST` | `/api/groups/{id}/join` | Bergabung ke grup publik terbuka gratis (menolak grup berbayar / `require_approval`) |
 | `POST` | `/api/groups/{id}/purchase` | Bayar Star untuk masuk grup publik berbayar (langsung atau tahan escrow bila `require_approval=true`) |
-| `GET` / `PATCH` | `/api/groups/{id}/permissions` | Lihat / ubah permission grup induk (`require_approval`, `member_permissions`, `default_admin_permissions`) |
-| `PATCH` | `/api/groups/{id}/members/{uid}/permissions` | Atur / reset override permission per admin (Creator only) |
+| `GET` | `/api/groups/{id}/permissions` | Membaca `permissions` sebagai pengguna terautentikasi untuk grup publik atau sebagai anggota grup privat. Respons dapat memuat `my_role`, `my_mute`, dan `my_effective_admin_permissions` untuk Creator/Admin. |
+| `PATCH` | `/api/groups/{id}/permissions` | Creator dapat mengubah semua kebijakan. Admin dengan izin efektif `edit_info` dapat mengubah `require_approval` dan `member_permissions`. Respons memuat `permissions` terbaru. |
+| `PATCH` | `/api/groups/{id}/members/{uid}/permissions` | Creator mengatur override untuk Admin lewat `permissions`. Nilai `null` atau field yang dihilangkan mengembalikan izin bawaan grup. |
+| `POST` / `DELETE` | `/api/groups/{id}/members/{uid}/mute` | Bisukan / lepas bisukan pada grup induk dan seluruh forum di bawahnya sesuai hierarki peran. `POST` mengembalikan `mute`. `DELETE` mengembalikan `success: true`. |
 | `GET` | `/api/groups/{id}/subgroups` | Daftar forum aktif dan berakhir di grup induk |
 | `POST` | `/api/groups/{id}/subgroups` | Membuat topik forum baru (Admin/Creator only) |
 | `POST` | `/api/groups/{id}/subgroups/{sub_id}/extend` | Perpanjang masa aktif 1-3 hari (pembuat forum berpaket Pro, total maks 30 hari; forum expired tidak bisa) |
@@ -112,6 +114,8 @@ backend/internal/group/
 | `GET` | `/api/invites/{token}` | Pratinjau grup undangan (login) |
 | `POST` | `/api/invites/{token}/join` | Ajukan gabung lewat tautan undangan |
 | `DELETE` | `/api/invites/{token}/request` | Batalkan pengajuan sendiri |
+
+Pada `PATCH` kebijakan grup, field tingkat atas yang dihilangkan atau bernilai `null` mempertahankan pengaturan lama. Objek izin yang dikirim mengganti seluruh set. Flag di dalam objek yang dihilangkan bernilai `false`, dan `slow_mode_seconds` yang dihilangkan bernilai `0`.
 
 ---
 

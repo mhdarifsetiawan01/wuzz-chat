@@ -3181,18 +3181,68 @@ paths:
         required: true
         schema:
           type: string
+          pattern: '^grp_'
     get:
       tags: [Groups]
-      summary: Get group permissions (member/admin)
+      summary: Get group permissions
+      description: Available to authenticated users for public groups and to members for private groups.
       security:
         - BearerAuth: []
       responses:
         '200':
-          description: 'Body: {"permissions": GroupPermissions, "my_role", "my_mute", "my_effective_admin_permissions"?}'
+          description: Group policy and caller-specific status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [permissions]
+                properties:
+                  permissions:
+                    $ref: '#/components/schemas/GroupPermissions'
+                  my_role:
+                    type: string
+                    enum: [creator, admin, member]
+                    description: Returned when the caller's group role was resolved.
+                  my_effective_admin_permissions:
+                    $ref: '#/components/schemas/GroupAdminPermissions'
+                    description: Returned for creators and admins when their effective permissions were resolved.
+                  my_mute:
+                    $ref: '#/components/schemas/GroupMemberMuteStatus'
+                    description: Returned when the mute status lookup succeeds, including an unmuted status for public non-members.
+        '401':
+          description: Authentication failed. The plain-text body contains a JSON error.
+          content:
+            text/plain:
+              schema:
+                type: string
+        '403':
+          description: Private group access denied. The plain-text body contains a JSON error.
+          content:
+            text/plain:
+              schema:
+                type: string
+        '404':
+          description: Group not found or route unavailable. The plain-text body can be a JSON error or a standard 404.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+            text/plain:
+              schema:
+                type: string
+        '500':
+          description: Could not load group permissions. The plain-text body contains a JSON error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+            text/plain:
+              schema:
+                type: string
     patch:
       tags: [Groups]
-      summary: Update group permissions (creator / admin with edit_info)
-      description: 'Updates require_approval, member_permissions (send_messages, send_media, send_links, slow_mode_seconds: 0|10|30|60|300), or default_admin_permissions (creator only: mute_members, delete_messages, start_live, etc.) on main groups (grp_).'
+      summary: Update group permissions
+      description: Creators can update all fields. Admins with effective edit_info permission can update require_approval and member_permissions.
       security:
         - BearerAuth: []
       requestBody:
@@ -3201,20 +3251,62 @@ paths:
           application/json:
             schema:
               type: object
+              description: Omitted or null fields leave the existing values intact. A supplied permission object replaces that entire set, with omitted booleans set to false and omitted slow_mode_seconds set to 0.
               properties:
                 require_approval:
-                  type: boolean
+                  type: [boolean, 'null']
                 member_permissions:
-                  type: object
+                  anyOf:
+                    - $ref: '#/components/schemas/GroupMemberPermissionsInput'
+                    - type: 'null'
                 default_admin_permissions:
-                  type: object
+                  anyOf:
+                    - $ref: '#/components/schemas/GroupAdminPermissionsInput'
+                    - type: 'null'
       responses:
         '200':
-          description: Updated group permissions
+          description: Updated group policy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [permissions]
+                properties:
+                  permissions:
+                    $ref: '#/components/schemas/GroupPermissions'
         '400':
-          description: invalid_slow_mode
+          description: Invalid JSON payload or unsupported slow mode (`invalid_slow_mode`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication failed. The plain-text body contains a JSON error.
+          content:
+            text/plain:
+              schema:
+                type: string
         '403':
-          description: forbidden
+          description: Insufficient group permissions (`forbidden`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Group not found (`group_not_found`) or the route is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+            text/plain:
+              schema:
+                type: string
+        '500':
+          description: Could not complete the request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /api/groups/{id}/members/{uid}/mute:
     parameters:
@@ -3223,6 +3315,7 @@ paths:
         required: true
         schema:
           type: string
+          pattern: '^grp_'
       - name: uid
         in: path
         required: true
@@ -3230,8 +3323,8 @@ paths:
           type: string
     post:
       tags: [Groups]
-      summary: Mute a group member (creator or admin with mute_members)
-      description: 'Mutes target user in main group (grp_) and all child forum topics (sub_). Valid durations: 15m, 1h, 24h, 7d, permanent.'
+      summary: Mute a group member
+      description: The creator can mute admins and members. An admin with effective mute_members permission can mute ordinary members. A mute applies to the main group and all its forum topics.
       security:
         - BearerAuth: []
       requestBody:
@@ -3245,30 +3338,104 @@ paths:
                 duration:
                   type: string
                   enum: [15m, 1h, 24h, 7d, permanent]
+                  description: Canonical duration codes. The server trims surrounding whitespace and lowercases the value before validation.
                 reason:
                   type: string
-                  maxLength: 200
+                  description: The server removes certain control and bidirectional formatting characters and truncates the cleaned reason to 200 Unicode code points.
       responses:
         '200':
-          description: 'Body: {"mute": MemberMuteStatus}'
+          description: Active mute status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mute]
+                properties:
+                  mute:
+                    $ref: '#/components/schemas/GroupMemberMuteStatus'
         '400':
-          description: cannot_mute_self or invalid_mute_duration
+          description: Invalid JSON payload, self-mute (`cannot_mute_self`), or unsupported duration (`invalid_mute_duration`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication failed. The plain-text body contains a JSON error.
+          content:
+            text/plain:
+              schema:
+                type: string
         '403':
-          description: forbidden
+          description: Insufficient group permissions (`forbidden`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
-          description: not_found
+          description: Target member or group not found (`not_found`), or the route is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+            text/plain:
+              schema:
+                type: string
+        '500':
+          description: Could not complete the request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     delete:
       tags: [Groups]
-      summary: Unmute a group member (creator or admin with mute_members)
+      summary: Unmute a group member
+      description: Uses the same role and target restrictions as muting. Clears the mute across the main group and its forum topics.
       security:
         - BearerAuth: []
       responses:
         '200':
-          description: 'Body: {"success": true}'
+          description: Mute cleared
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success]
+                properties:
+                  success:
+                    const: true
+        '400':
+          description: Cannot unmute yourself (`cannot_mute_self`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication failed. The plain-text body contains a JSON error.
+          content:
+            text/plain:
+              schema:
+                type: string
         '403':
-          description: forbidden
+          description: Insufficient group permissions (`forbidden`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
-          description: not_found
+          description: Target member or group not found (`not_found`), or the route is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+            text/plain:
+              schema:
+                type: string
+        '500':
+          description: Could not complete the request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /api/groups/{id}/members/{uid}/permissions:
     parameters:
@@ -3277,6 +3444,7 @@ paths:
         required: true
         schema:
           type: string
+          pattern: '^grp_'
       - name: uid
         in: path
         required: true
@@ -3284,7 +3452,8 @@ paths:
           type: string
     patch:
       tags: [Groups]
-      summary: Set or reset per-admin permission overrides (creator only)
+      summary: Set or reset a group admin's permission override
+      description: Only the group creator can change the override, and the target must be a group admin.
       security:
         - BearerAuth: []
       requestBody:
@@ -3294,14 +3463,52 @@ paths:
             schema:
               type: object
               properties:
-                admin_permissions:
-                  type: object
-                  nullable: true
+                permissions:
+                  description: A null or omitted value restores the group's default admin permissions. A supplied object replaces the complete override, with omitted flags set to false.
+                  anyOf:
+                    - $ref: '#/components/schemas/GroupAdminPermissionsInput'
+                    - type: 'null'
       responses:
         '200':
-          description: Updated admin overrides
+          description: Override saved or reset
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success]
+                properties:
+                  success:
+                    const: true
+        '400':
+          description: Invalid JSON payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication failed. The plain-text body contains a JSON error.
+          content:
+            text/plain:
+              schema:
+                type: string
         '403':
-          description: not_group_creator
+          description: Insufficient group permissions (`forbidden`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The group ID is outside this route or group permissions are unavailable
+          content:
+            text/plain:
+              schema:
+                type: string
+        '500':
+          description: Could not complete the request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /api/groups/{id}/paid:
     parameters:
@@ -6139,6 +6346,116 @@ components:
         created_at:
           type: string
           format: date-time
+
+    GroupMemberPermissions:
+      type: object
+      $ref: '#/components/schemas/GroupMemberPermissionsInput'
+      required:
+        - send_messages
+        - send_media
+        - send_links
+        - invite_members
+        - pin_messages
+        - slow_mode_seconds
+
+    GroupMemberPermissionsInput:
+      type: object
+      description: Permission flags for ordinary members.
+      properties:
+        send_messages:
+          type: boolean
+        send_media:
+          type: boolean
+        send_links:
+          type: boolean
+        invite_members:
+          type: boolean
+        pin_messages:
+          type: boolean
+        slow_mode_seconds:
+          type: integer
+          enum: [0, 10, 30, 60, 300]
+          description: Minimum interval between messages in the main group. Zero disables slow mode.
+
+    GroupAdminPermissions:
+      type: object
+      $ref: '#/components/schemas/GroupAdminPermissionsInput'
+      required:
+        - approve_join_requests
+        - invite_members
+        - remove_members
+        - edit_info
+        - create_forum
+        - pin_messages
+        - mute_members
+        - delete_messages
+        - sell_paid_media
+        - start_live
+
+    GroupAdminPermissionsInput:
+      type: object
+      description: Permission flags for group admins.
+      properties:
+        approve_join_requests:
+          type: boolean
+        invite_members:
+          type: boolean
+        remove_members:
+          type: boolean
+        edit_info:
+          type: boolean
+        create_forum:
+          type: boolean
+        pin_messages:
+          type: boolean
+        mute_members:
+          type: boolean
+        delete_messages:
+          type: boolean
+        sell_paid_media:
+          type: boolean
+        start_live:
+          type: boolean
+
+    GroupPermissions:
+      type: object
+      required: [group_id, require_approval, member_permissions, default_admin_permissions]
+      properties:
+        group_id:
+          type: string
+        require_approval:
+          type: boolean
+        member_permissions:
+          $ref: '#/components/schemas/GroupMemberPermissions'
+        default_admin_permissions:
+          $ref: '#/components/schemas/GroupAdminPermissions'
+        updated_by:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+
+    GroupMemberMuteStatus:
+      type: object
+      required: [user_id, group_id, is_muted, is_permanent]
+      properties:
+        user_id:
+          type: string
+        group_id:
+          type: string
+        is_muted:
+          type: boolean
+        is_permanent:
+          type: boolean
+        muted_until:
+          type: string
+          format: date-time
+          description: Active mute expiry. A permanent mute uses 9999-12-31T23:59:59Z.
+        muted_by:
+          type: string
+        reason:
+          type: string
+          maxLength: 200
 
     GroupMember:
       type: object

@@ -1,5 +1,9 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Audit OpenAPI B8 untuk izin dan moderasi grup (`dev`)
+
+- Lima operasi izin grup, override admin, dan mute/unmute dicocokkan dengan handler. Kedua salinan OpenAPI, referensi API, dan kontrak REST grup sudah sinkron. **Tes lokal:** validasi YAML dan suite backend lulus. Audit operasi grup lain masih terbuka. Lihat [progres backend](progress/BACKEND.md#audit-openapi-b8-untuk-izin-dan-moderasi-grup-dev).
+
 ### Build APK uji tanpa bump dan signing lokal (24 Desember 2026, `dev`)
 
 - **Terbukti di laptop:** Gradle menghasilkan APK ARM64 dan ARM 32-bit `1.51.0 (85)`. Versi dan tanda tangan kedua APK terverifikasi dan isi `mobile/app.json` serta `mobile/package.json` sama dengan sebelum build. Alur uji berikutnya mengecualikan task upload mapping Crashlytics.
