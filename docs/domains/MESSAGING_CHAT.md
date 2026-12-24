@@ -27,6 +27,7 @@ Dokumen ini adalah spesifikasi definitif untuk domain **Perpesanan Langsung (Dir
    - Saat `last_message` berupa string, klien mencocokkan label bawaan server untuk foto, pesan suara, video, dan berkas tanpa nama secara persis lalu menampilkannya dalam bahasa aktif. Caption dan nama berkas dengan teks tambahan tetap ditampilkan apa adanya.
    - Saat `last_message` berupa objek, klien menggunakan metadata media dan kamus lokal untuk membentuk label pratinjau.
    - Kotak balasan dan spanduk pesan sematan memakai `quotePreviewText` dengan bahasa aktif. Riwayat balasan yang hanya menyimpan ringkasan teks dikenali dari label media dan postingan yang persis sama dengan label bawaan. Format penyimpanan dan enkripsi balasan tetap menggunakan kontrak yang sudah ada.
+   - Pada label kutipan, nilai lama `Anda` merujuk pada pengirim balasan. Klien menampilkan `Anda`/`You` bagi akun pengirim dan nama pengirim balasan bagi pembaca lain jika nama tersebut tersedia.
 
 ---
 

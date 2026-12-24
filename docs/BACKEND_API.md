@@ -986,9 +986,23 @@ Mengambil parameter konfigurasi publik backend (fitur toggle, batas ukuran file,
     "max_file_size_mb": 25,
     "storage_driver": "local",
     "media_retention_days": 7,
-    "auto_delete_on_download": true
+    "auto_delete_on_download": true,
+    "config_version": "a1b2c3d4e5f67890",
+    "group_role_labels": [
+      {
+        "role_key": "creator",
+        "display_label": "Pemilik",
+        "display_label_en": "Owner",
+        "badge_variant": "amber",
+        "show_in_chat": true,
+        "sort_order": 10,
+        "is_core": true
+      }
+    ]
   }
   ```
+
+`display_label_en` dikirim bila terisi. Pada `POST /api/admin/group-role-labels` dan `PUT /api/admin/group-role-labels/{roleKey}`, label English bersifat opsional dan dibatasi 24 karakter Unicode setelah sanitasi. Menghilangkan field atau mengirim `null` mempertahankan terjemahan yang ada pada update. Mengirim `""` mengosongkan terjemahan. Perubahan terjemahan memperbarui `config_version` dan menginvalidasi cache server.
 
 ---
 

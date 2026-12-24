@@ -114,9 +114,9 @@ console.log('4. default getGroupRoleBadge (Creator/Admin/custom) : OK');
 
 // 5. Server-driven override dari /api/config (edit tanpa rebuild APK!)
 const serverMap = normalizeRoleLabelsMap([
-  { role_key: 'creator', display_label: 'Pemilik', badge_variant: 'emerald', show_in_chat: true },
-  { role_key: 'admin', display_label: 'Pengurus', badge_variant: 'blue', show_in_chat: false },
-  { role_key: 'member', display_label: 'Warga', badge_variant: 'slate', show_in_chat: true },
+  { role_key: 'creator', display_label: 'Pemilik', display_label_en: '  Owner  ', badge_variant: 'emerald', show_in_chat: true },
+  { role_key: 'admin', display_label: 'Pengurus', display_label_en: 'Admin', badge_variant: 'blue', show_in_chat: false },
+  { role_key: 'member', display_label: 'Warga', display_label_en: '   ', badge_variant: 'slate', show_in_chat: true },
   { role_key: 'mentor', display_label: 'Mentor Pro', badge_variant: 'rose', show_in_chat: true },
   { role_key: 'weird_variant', display_label: 'Aman', badge_variant: '#ff0000', show_in_chat: true },
 ]);
@@ -143,4 +143,16 @@ assert.equal(getGroupRoleBadge('weird_variant', serverMap).variant, 'purple');
 assert.equal(getGroupRoleDisplayName('creator', serverMap), 'Pemilik');
 assert.equal(getGroupRoleDisplayName('admin', serverMap), 'Pengurus');
 assert.equal(getGroupRoleDisplayName('member', serverMap), 'Warga');
+assert.deepEqual(getGroupRoleBadge('creator', serverMap, 'en'), {
+  label: 'Owner',
+  variant: 'emerald',
+  hasAvatarRing: true,
+});
+assert.equal(getGroupRoleBadge('owner', serverMap, 'en').label, 'Owner');
+assert.equal(getGroupRoleBadge('admin', serverMap, 'en'), null);
+assert.equal(getGroupRoleDisplayName('creator', serverMap, 'id'), 'Pemilik');
+assert.equal(getGroupRoleDisplayName('creator', serverMap, 'en'), 'Owner');
+assert.equal(getGroupRoleDisplayName('admin', serverMap, 'en'), 'Admin');
+assert.equal(getGroupRoleDisplayName('member', serverMap, 'en'), 'Warga');
+assert.equal(getGroupRoleDisplayName('mentor', serverMap, 'en'), 'Mentor Pro');
 console.log('5. server-driven overrides & display names          : OK');

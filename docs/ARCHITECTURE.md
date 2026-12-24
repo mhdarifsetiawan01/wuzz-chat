@@ -320,6 +320,8 @@ erDiagram
 
 > **📌 Catatan Fase 9 (PLANNED)**: Tabel `AVATAR_ASSETS`, `USER_AVATAR_INVENTORY`, dan `ADMIN_ACTIONS` belum dibuat di database production. Skema di atas adalah desain target untuk Milestone 9.1 (Verified System) dan Milestone 9.2 (Avatar Premium). Lihat `docs/ROADMAP.md#fase-9` untuk detail spesifikasi.
 
+Tabel `group_role_labels` mempunyai `role_key` sebagai primary key, `display_label` sebagai label utama, dan `display_label_en` (`VARCHAR(32)`, nullable) sebagai label tampilan English. Migrasi awal PostgreSQL dan SQLite menambahkan kolom English secara idempoten. Label diinput melalui `/admin/roles` dan dipublikasikan melalui `GET /api/config`.
+
 ---
 
 ## 📡 2. Protokol Komunikasi WebSocket (Payload Standard & Autentikasi)

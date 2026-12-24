@@ -4378,6 +4378,14 @@ paths:
       description: Upserts a server-driven group role display label, WCAG AA badge variant, and chat visibility. Requires wuzz_admin.
       security:
         - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/GroupRoleLabelInput'
+                - required: [role_key]
       responses:
         '200':
           description: Saved role label
@@ -4399,6 +4407,12 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupRoleLabelInput'
       responses:
         '200':
           description: Updated role label
@@ -6556,7 +6570,12 @@ components:
           example: creator
         display_label:
           type: string
-          example: Creator
+          example: Pemilik
+        display_label_en:
+          type: string
+          maxLength: 24
+          description: Optional English display label. Clients fall back to display_label when absent.
+          example: Owner
         badge_variant:
           type: string
           enum: [amber, blue, purple, emerald, rose, slate, none]
@@ -6566,6 +6585,35 @@ components:
           type: integer
         is_core:
           type: boolean
+        metadata:
+          type: object
+          additionalProperties: true
+
+    GroupRoleLabelInput:
+      type: object
+      required: [display_label]
+      properties:
+        role_key:
+          type: string
+          description: Required for POST. PUT uses the role key from the URL.
+        display_label:
+          type: string
+          minLength: 1
+          maxLength: 24
+          example: Pemilik
+        display_label_en:
+          type: string
+          nullable: true
+          maxLength: 24
+          description: Omit or send null to retain the current English label on update. Send an empty string to clear it.
+          example: Owner
+        badge_variant:
+          type: string
+          enum: [amber, blue, purple, emerald, rose, slate, none]
+        show_in_chat:
+          type: boolean
+        sort_order:
+          type: integer
         metadata:
           type: object
           additionalProperties: true

@@ -1,10 +1,15 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Badge role grup ID/EN (24 Des 2026, `dev`, tes saja)
+
+- `groupBubble` mengambil label English dari cache konfigurasi saat EN aktif di bubble grup dan Info Grup. Label utama dipakai untuk ID dan konfigurasi lama yang belum memiliki terjemahan. TypeScript dan 63/63 berkas uji lulus. Verifikasi di HP menunggu build baru.
+
 ## Tindak lanjut uji Wave 1 ID/EN (24 Des 2026, `dev`, tes saja)
 
 - `CallsHistoryScreen` memakai kamus ID/EN untuk judul, status pemuatan dan kosong, dialog riwayat, serta pemilih kontak. `ChatListItem` melokalkan label media bawaan yang masih dikirim sebagai string dalam `last_message`.
 - Tindak lanjut pada `quotePreview`, `ChatInputBar`, `MessageBubble`, `PinnedMessagesBanner`, `SystemMessageRow`, dan `ChatListItem`: ringkasan balasan lama dan pesan sematan serta pesan sistem grup yang dikenali mengikuti ID/EN. `npx tsc --noEmit` dan `npm run test:unit` lulus (63/63 berkas uji, termasuk paritas 910 key).
 - **Terbukti di HP RMX3506 (24 Des 2026):** APK arm64 hasil rebuild `1.49.0 (83)` berhasil dipasang, cold start lulus, dan uji panggilan, pratinjau foto, kotak balasan, pesan mute/unmute, dan rekap Live menunjukkan teks sesuai bahasa aktif. Logcat mencatat 0 crash. Spanduk sematan dan kutipan balasan terkirim masih menunggu uji perangkat. Rincian ada di [progres Wave 1](../plans/archived/24-12-2026-wave1-international-readiness/IMPLEMENTATION_PROGRESS.md).
+- Uji lanjutan pada APK 83 menunjukkan `Pinned Messages` dan `Photo` pada sematan foto serta balasan terkirim. Pemeriksaan visual menemukan `Anda` masih tampil di atas `Photo` saat EN aktif. Perbaikan label pengirim sudah ada di `dev` dan menunggu build perangkat baru. Rilis Internal testing `1.50.0 (84)` sudah tersedia sebelum perbaikan ini.
 
 ## Group Permissions & Moderation UI + Fix `groupsApi` (23 Des 2026, di `main` `0e79a91`, **terbukti di HP `RMX3506`**)
 

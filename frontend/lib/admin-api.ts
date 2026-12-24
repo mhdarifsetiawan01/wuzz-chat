@@ -612,6 +612,7 @@ export type AdminRoleBadgeVariant =
 export interface AdminGroupRoleLabel {
   role_key: string
   display_label: string
+  display_label_en?: string
   badge_variant: AdminRoleBadgeVariant
   show_in_chat: boolean
   sort_order: number
@@ -631,6 +632,7 @@ export interface AdminGroupRoleLabelsData {
 export interface UpsertGroupRoleLabelPayload {
   role_key: string
   display_label: string
+  display_label_en?: string
   badge_variant: AdminRoleBadgeVariant
   show_in_chat: boolean
   sort_order: number

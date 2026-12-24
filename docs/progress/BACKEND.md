@@ -1,5 +1,10 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
+### Label role grup English opsional (24 Des 2026, `dev`)
+
+- `group_role_labels.display_label_en` ditambahkan untuk PostgreSQL dan SQLite. `POST` dan `PUT` menyimpan label opsional dan mempertahankan edit lama ketika field tidak dikirim. `GET /api/config` menyertakan label bila terisi. `config_version` memperhitungkan label English.
+- **Tes lokal:** migrasi tabel lama, migrasi ulang, fallback, dan perubahan hash lulus pada SQLite dan PostgreSQL terisolasi. Tes izin admin, respons konfigurasi, dan sinkronisasi OpenAPI lulus. Deploy backend dan migrasi produksi masih menunggu.
+
 ### Group Permissions & Moderation Suite — Mute Member, Slow Mode, Link Guard & Moderator Delete (23 Des 2026, di `main` `0e79a91`, **dideploy & terbukti live di VPS**)
 
 - **Store & Migrasi (`store/{sql,group_permissions,group_store,sql_group_store,store,memory}.go`):** kolom aditif `muted_until`, `muted_by`, `mute_reason` pada `conversation_members` (Postgres & SQLite); perluasan `MemberPermissions` (`send_links`, `slow_mode_seconds` allowlist `0|10|30|60|300`) & `AdminPermissions` (`mute_members`, `delete_messages`); `MuteMember`, `UnmuteMember`, `GetMemberMuteStatus`, `ResolveParentGroupID`, `CanModerateDeleteMessage`, `DeleteMessageAsModerator`, dan pengayaan `GetGroupDetails`/`GetGroupMembers`.

@@ -144,6 +144,7 @@ export default function GroupRoleLabelsAdminPage() {
   const [editingKey, setEditingKey] = useState<string | null>(null)
   const [roleKeyInput, setRoleKeyInput] = useState('')
   const [displayLabelInput, setDisplayLabelInput] = useState('')
+  const [displayLabelENInput, setDisplayLabelENInput] = useState('')
   const [variantInput, setVariantInput] = useState<AdminRoleBadgeVariant>('purple')
   const [showInChatInput, setShowInChatInput] = useState(true)
   const [sortOrderInput, setSortOrderInput] = useState(50)
@@ -177,6 +178,7 @@ export default function GroupRoleLabelsAdminPage() {
     setEditingKey(null)
     setRoleKeyInput('')
     setDisplayLabelInput('')
+    setDisplayLabelENInput('')
     setVariantInput('purple')
     setShowInChatInput(true)
     setSortOrderInput(50)
@@ -187,6 +189,7 @@ export default function GroupRoleLabelsAdminPage() {
     setEditingKey(item.role_key)
     setRoleKeyInput(item.role_key)
     setDisplayLabelInput(item.display_label)
+    setDisplayLabelENInput(item.display_label_en ?? '')
     setVariantInput(item.badge_variant)
     setShowInChatInput(item.show_in_chat)
     setSortOrderInput(item.sort_order)
@@ -202,6 +205,7 @@ export default function GroupRoleLabelsAdminPage() {
 
     const cleanKey = roleKeyInput.trim().toLowerCase()
     const cleanLabel = displayLabelInput.trim()
+    const cleanLabelEN = displayLabelENInput.trim()
     if (!editingKey && !/^[a-z][a-z0-9_]{1,31}$/.test(cleanKey)) {
       setFormError('Kode role harus 2–32 huruf kecil/angka/underscore dan diawali huruf (mis. moderator, vip, mentor).')
       return
@@ -210,18 +214,25 @@ export default function GroupRoleLabelsAdminPage() {
       setFormError('Label tampilan wajib 1–24 karakter.')
       return
     }
+    if (cleanLabelEN.length > 24) {
+      setFormError('Label English maksimal 24 karakter.')
+      return
+    }
 
     setSaving(true)
     const res = editingKey
       ? await updateGroupRoleLabel(editingKey, {
           display_label: cleanLabel,
+          display_label_en: cleanLabelEN,
           badge_variant: variantInput,
           show_in_chat: showInChatInput,
           sort_order: Number(sortOrderInput) || 0,
+          metadata: items.find((item) => item.role_key === editingKey)?.metadata,
         })
       : await createGroupRoleLabel({
           role_key: cleanKey,
           display_label: cleanLabel,
+          display_label_en: cleanLabelEN,
           badge_variant: variantInput,
           show_in_chat: showInChatInput,
           sort_order: Number(sortOrderInput) || 50,
@@ -236,7 +247,7 @@ export default function GroupRoleLabelsAdminPage() {
 
     setNotice(
       editingKey
-        ? `Label role "${editingKey}" diperbarui menjadi "${res.data.item.display_label}". Berlaku otomatis di Web & Mobile tanpa update APK (maks. 5 menit cache).`
+        ? `Label role "${editingKey}" diperbarui.`
         : `Role kustom "${res.data.item.role_key}" (${res.data.item.display_label}) berhasil ditambahkan.`,
     )
     resetFormToCreate()
@@ -347,7 +358,8 @@ export default function GroupRoleLabelsAdminPage() {
               <thead>
                 <tr>
                   <th>Kode Role</th>
-                  <th>Label Tampilan</th>
+                  <th>Label Utama</th>
+                  <th>Label English</th>
                   <th>Pratinjau (Terang / Gelap)</th>
                   <th>Tampil di Chat</th>
                   <th>Urutan</th>
@@ -362,6 +374,7 @@ export default function GroupRoleLabelsAdminPage() {
                       {item.is_core && <span className="adm-badge">Inti</span>}
                     </td>
                     <td><strong>{item.display_label}</strong></td>
+                    <td>{item.display_label_en || <span className="adm-muted">Ikuti label utama</span>}</td>
                     <td>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         <RolePillPreview label={item.display_label} variant={item.badge_variant} mode="light" />
@@ -443,17 +456,30 @@ export default function GroupRoleLabelsAdminPage() {
             </label>
 
             <label className="adm-field">
-              <span className="adm-label">Label Tampilan di Aplikasi</span>
+              <span className="adm-label">Label Utama</span>
               <input
                 type="text"
                 className="adm-input"
                 value={displayLabelInput}
                 onChange={(e) => setDisplayLabelInput(e.target.value)}
-                placeholder="mis. Creator, Pemilik, Owner"
+                placeholder="mis. Pemilik"
                 maxLength={24}
                 required
               />
-              <span className="adm-help">1–24 karakter. Langsung tampil di bubble & Info Grup.</span>
+              <span className="adm-help">1–24 karakter. Dipakai di Web dan saat label English belum diisi.</span>
+            </label>
+
+            <label className="adm-field">
+              <span className="adm-label">Label English (opsional)</span>
+              <input
+                type="text"
+                className="adm-input"
+                value={displayLabelENInput}
+                onChange={(e) => setDisplayLabelENInput(e.target.value)}
+                placeholder="mis. Owner"
+                maxLength={24}
+              />
+              <span className="adm-help">Dipakai di aplikasi mobile saat bahasa English aktif.</span>
             </label>
           </div>
 
@@ -500,6 +526,13 @@ export default function GroupRoleLabelsAdminPage() {
             <span className="adm-muted" style={{ fontSize: '0.85rem' }}>Pratinjau langsung:</span>
             <RolePillPreview label={displayLabelInput.trim() || roleKeyInput || 'Pratinjau'} variant={variantInput} mode="light" />
             <RolePillPreview label={displayLabelInput.trim() || roleKeyInput || 'Pratinjau'} variant={variantInput} mode="dark" />
+              {displayLabelENInput.trim() && (
+                <>
+                  <span className="adm-muted" lang="en">English</span>
+                  <RolePillPreview label={displayLabelENInput.trim()} variant={variantInput} mode="light" />
+                  <RolePillPreview label={displayLabelENInput.trim()} variant={variantInput} mode="dark" />
+                </>
+              )}
           </div>
 
           <div style={{ display: 'flex', gap: 10 }}>

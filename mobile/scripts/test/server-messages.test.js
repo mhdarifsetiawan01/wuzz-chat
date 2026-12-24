@@ -104,7 +104,7 @@ async function run() {
     assert.strictEqual(localizeGroupSystemMessage(id, 'en'), en);
   }
 
-  const { quotePreviewText, storedQuotePreviewText } = quotePreview;
+  const { quotePreviewText, storedQuotePreviewText, storedQuoteSenderName } = quotePreview;
   assert.strictEqual(quotePreviewText({ media_type: 'image' }), '📷 Foto');
   assert.strictEqual(quotePreviewText({ media_type: 'image' }, 'en'), '📷 Photo');
   assert.strictEqual(quotePreviewText({ media_type: 'audio' }, 'en'), '🎙️ Voice Message');
@@ -117,6 +117,12 @@ async function run() {
   assert.strictEqual(storedQuotePreviewText({ content: '📢 Postingan Komunitas' }, 'en'), '📢 Community Post');
   assert.strictEqual(storedQuotePreviewText({ content: '🔒 Pesan terenkripsi' }, 'en'), '🔒 Encrypted message');
   assert.strictEqual(storedQuotePreviewText({ content: '📷 Foto: caption' }, 'en'), '📷 Foto: caption');
+  assert.strictEqual(storedQuoteSenderName('Anda', true, undefined, 'en'), 'You');
+  assert.strictEqual(storedQuoteSenderName('Anda', true, undefined, 'id'), 'Anda');
+  assert.strictEqual(storedQuoteSenderName('Anda', false, 'Semantic', 'en'), 'Semantic');
+  assert.strictEqual(storedQuoteSenderName('Ayu', true, 'Semantic', 'en'), 'Ayu');
+  assert.strictEqual(storedQuoteSenderName('Pengguna', false, undefined, 'en'), 'User');
+  assert.strictEqual(storedQuoteSenderName('Anda', false, '00000000-0000-0000-0000-000000000001', 'en'), 'User');
 
   // 2. Moderation Error Codes (ID & EN)
   assert.ok(localizeModerationError('GROUP_MEMBER_MUTED', null, 0, 'id').includes('dibisukan'));

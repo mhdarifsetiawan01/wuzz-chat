@@ -138,6 +138,8 @@ func mapRoleLabelStoreErr(w http.ResponseWriter, err error) {
 		writeRoleLabelError(w, http.StatusBadRequest, "invalid_role_key", err.Error())
 	case errors.Is(err, store.ErrInvalidRoleLabel):
 		writeRoleLabelError(w, http.StatusBadRequest, "invalid_role_label", err.Error())
+	case errors.Is(err, store.ErrInvalidRoleLabelEN):
+		writeRoleLabelError(w, http.StatusBadRequest, "invalid_role_label_en", err.Error())
 	case errors.Is(err, store.ErrInvalidBadgeVariant):
 		writeRoleLabelError(w, http.StatusBadRequest, "invalid_badge_variant", err.Error())
 	case errors.Is(err, store.ErrInvalidRoleMetadata):

@@ -43,7 +43,8 @@ Status eksplisit kapabilitas sistem berdasarkan implementasi aktual di codebase:
 
 | Capability | Status | Detail Implementasi Aktual |
 |---|---|---|
-| **International Readiness Wave 1 (SG, MY, TH)** | `IMPLEMENTED (dev, rilis tertunda)` | Pemilih bahasa mobile ID/EN lulus uji utama pada APK `1.49.0 (83)`. Empat halaman legal Inggris lulus uji lokal. Detail uji perangkat dan rilis tersisa di [handover Wave 1](plans/archived/24-12-2026-wave1-international-readiness/HANDOVER.md). |
+| **International Readiness Wave 1 (SG, MY, TH)** | `IMPLEMENTED (uji internal)` | Pemilih bahasa mobile ID/EN lulus uji utama pada APK `1.49.0 (83)`. AAB `1.50.0 (84)` tersedia di Internal testing dan empat halaman legal Inggris sudah tampil di produksi. Distribusi regional menunggu verifikasi rilis. [Handover Wave 1](plans/archived/24-12-2026-wave1-international-readiness/HANDOVER.md). |
+| **Badge role grup dwibahasa** | `IMPLEMENTED (dev, rilis tertunda)` | Admin dapat memasang label English opsional untuk tiap role. Mobile memilih label sesuai bahasa di bubble chat dan Info Grup. Menunggu deploy backend dan frontend serta build mobile. |
 | **Identity & User Profiles** | `IMPLEMENTED` | Registrasi akun, avatar studio, kompresi WebP, verifikasi lencana centang biru (`is_verified`), bio/status message, UUID-first identity. |
 | **Authentication & Sessions** | `IMPLEMENTED` | JWT 30 hari + `POST /api/auth/refresh` (batas absolut sesi 365 hari), bcrypt, revocation blacklist (`token_blacklist`), tabel `sessions`, remote logout, revoke other devices. Detail: `domains/AUTH_SESSION.md`. |
 | **Login Google** | `IMPLEMENTED (live)` | Akun baru wajib Google (username + display name); akun lama menautkan Google lalu **dibekukan otomatis 30 Okt 2026 23:59:59 WIB** (`GOOGLE_LINK_FREEZE`). Fase 5 (hapus akun tidak aktif) ditunda. Web belum. Lihat `plans/backlog/GOOGLE_LOGIN.md`. |

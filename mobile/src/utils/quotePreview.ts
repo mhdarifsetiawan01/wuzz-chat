@@ -15,6 +15,22 @@ interface QuoteSource {
   content?: string | null;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function storedQuoteSenderName(
+  nickname: string | undefined,
+  replyIsOwn: boolean,
+  replyAuthorName: string | undefined,
+  language: ResolvedLanguage,
+): string {
+  // A saved "Anda" refers to the author of the reply, not whoever opens the chat.
+  if (nickname === 'Anda' && replyIsOwn) return translate(language, 'common.you');
+  const name = nickname === 'Anda' ? replyAuthorName : nickname;
+  return name && name !== 'Pengguna' && !UUID.test(name)
+    ? name
+    : translate(language, 'chat.input.defaultUser');
+}
+
 export function quotePreviewText(
   source: QuoteSource,
   language: ResolvedLanguage = 'id',

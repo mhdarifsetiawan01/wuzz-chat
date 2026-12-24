@@ -5,6 +5,8 @@
  *    mendukung perubahan label dari `/admin/roles` tanpa rebuild APK serta role kustom masa depan.
  */
 
+import type { ResolvedLanguage } from '../i18n/types';
+
 export const GROUP_CLUSTER_WINDOW_MS = 5 * 60 * 1000;
 
 export interface ClusterableMessage {
@@ -28,6 +30,7 @@ export type GroupRoleBadgeVariant =
 export interface GroupRoleLabelConfig {
   role_key: string;
   display_label: string;
+  display_label_en?: string;
   badge_variant: GroupRoleBadgeVariant;
   show_in_chat: boolean;
   sort_order?: number;
@@ -104,6 +107,7 @@ export function normalizeRoleLabelsMap(
     map[key] = {
       role_key: key,
       display_label: label,
+      display_label_en: typeof raw.display_label_en === 'string' ? raw.display_label_en.trim() || undefined : undefined,
       badge_variant: normalizeBadgeVariant(raw.badge_variant),
       show_in_chat: Boolean(raw.show_in_chat),
       sort_order: typeof raw.sort_order === 'number' ? raw.sort_order : 100,
@@ -200,13 +204,18 @@ function lookupRoleConfig(
   return undefined;
 }
 
+function displayRoleLabel(config: GroupRoleLabelConfig, language: ResolvedLanguage): string {
+  return (language === 'en' && config.display_label_en) || config.display_label;
+}
+
 /**
  * Memetakan role grup menjadi metadata pil badge di bubble percakapan grup.
  * Prioritas: peta server-driven (`roleLabelsMap` dari `/api/config`) -> fallback lokal -> format otomatis role kustom baru.
  */
 export function getGroupRoleBadge(
   role?: string | null,
-  roleLabelsMap?: GroupRoleLabelsMap | null
+  roleLabelsMap?: GroupRoleLabelsMap | null,
+  language: ResolvedLanguage = 'id',
 ): GroupRoleBadgeInfo | null {
   if (!role || typeof role !== 'string') return null;
   const normalized = role.trim().toLowerCase();
@@ -216,7 +225,7 @@ export function getGroupRoleBadge(
   if (configured) {
     if (!configured.show_in_chat) return null;
     return {
-      label: configured.display_label,
+      label: displayRoleLabel(configured, language),
       variant: configured.badge_variant,
       hasAvatarRing: configured.badge_variant !== 'none',
     };
@@ -240,10 +249,11 @@ export function getGroupRoleBadge(
  */
 export function getGroupRoleDisplayName(
   role?: string | null,
-  roleLabelsMap?: GroupRoleLabelsMap | null
+  roleLabelsMap?: GroupRoleLabelsMap | null,
+  language: ResolvedLanguage = 'id',
 ): string {
   const normalized = (role || 'member').trim().toLowerCase();
   const configured = lookupRoleConfig(normalized, roleLabelsMap);
-  if (configured) return configured.display_label;
+  if (configured) return displayRoleLabel(configured, language);
   return formatCustomRoleLabel(normalized) || 'Anggota';
 }

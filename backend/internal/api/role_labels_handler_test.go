@@ -79,7 +79,7 @@ func TestRoleLabelsHandler_RBACConfigSyncAndCRUD(t *testing.T) {
 	}
 
 	// 3. wuzz_admin ubah label "creator" -> "Pemilik" -> langsung tercermin di GET /api/config
-	bodyPut := bytes.NewBufferString(`{"display_label":"Pemilik","badge_variant":"amber","show_in_chat":true,"sort_order":10}`)
+	bodyPut := bytes.NewBufferString(`{"display_label":"Pemilik","display_label_en":"Owner","badge_variant":"amber","show_in_chat":true,"sort_order":10}`)
 	recPut := httptest.NewRecorder()
 	rlHandler.Handle(recPut, withUser(httptest.NewRequest(http.MethodPut, "/api/admin/group-role-labels/creator", bodyPut), adminUser, "wuzz_admin"))
 	if recPut.Code != http.StatusOK {
@@ -90,8 +90,8 @@ func TestRoleLabelsHandler_RBACConfigSyncAndCRUD(t *testing.T) {
 	mediaHandler.Config(recCfg2, httptest.NewRequest(http.MethodGet, "/api/config", nil))
 	var cfg2 AppConfigResponse
 	_ = json.Unmarshal(recCfg2.Body.Bytes(), &cfg2)
-	if cfg2.GroupRoleLabels[0].DisplayLabel != "Pemilik" || cfg2.ConfigVersion == cfg1.ConfigVersion {
-		t.Fatalf("expected /api/config to reflect 'Pemilik' & new version, got %+v", cfg2)
+	if cfg2.GroupRoleLabels[0].DisplayLabel != "Pemilik" || cfg2.GroupRoleLabels[0].DisplayLabelEN != "Owner" || cfg2.ConfigVersion == cfg1.ConfigVersion {
+		t.Fatalf("expected /api/config to reflect Pemilik/Owner and a new version, got %+v", cfg2)
 	}
 
 	// 4. wuzz_admin tambah custom role "mentor", hapus "mentor", dan gagal hapus "creator" (400)

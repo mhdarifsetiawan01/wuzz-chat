@@ -42,7 +42,7 @@ import { websocketClient } from '../services/websocket';
 import { mediaCache } from '../services/mediaCache';
 import { acknowledgeCachedMedia } from '../services/mediaReceipt';
 import { useAuth, useCall, useConversations, useMessageActions, useRoomMessages } from '../context';
-import { useI18n } from '../i18n';
+import { translate, useI18n, type ResolvedLanguage } from '../i18n';
 import { useConnection } from '../context/ConnectionContext';
 import {
   deriveRoomAESKey,
@@ -849,14 +849,14 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
 
   // Helper deterministik untuk mendapatkan nama pengirim pesan (human-readable, anti-raw UUID)
   const getMessageSenderName = useCallback(
-    (msg?: Message | null) => {
+    (msg?: Message | null, displayLanguage: ResolvedLanguage = 'id') => {
       if (!msg) return '';
       const isSelf =
         msg.sender_id === currentUserId ||
         msg.from === currentUserId ||
         (Boolean(user?.username) && msg.from === user?.username);
 
-      if (isSelf) return 'Anda';
+      if (isSelf) return translate(displayLanguage, 'common.you');
       if (isDirect) return title;
       if (
         msg.nickname &&
@@ -864,7 +864,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       ) {
         return msg.nickname;
       }
-      return 'Pengguna';
+      return translate(displayLanguage, 'chat.input.defaultUser');
     },
     [currentUserId, user?.username, isDirect, title]
   );
@@ -2957,7 +2957,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           onEmojiPickerChange={setEmojiPickerOpen}
           // Grup besar / jumlah anggota belum diketahui: tidak mengirim typing (lihat TYPING_MAX_GROUP_MEMBERS)
           onTyping={shouldSendTyping(isDirect, memberCount) ? handleTyping : undefined}
-          replySenderName={getMessageSenderName(replyingTo)}
+          replySenderName={getMessageSenderName(replyingTo, language)}
           onCancelReply={() => setReplyingTo(null)}
           editingMessage={editingMessage}
           onSaveEdit={handleSaveEdit}

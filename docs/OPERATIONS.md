@@ -58,6 +58,8 @@ File env ada di `~/wuzz-chat/backend/.env` di VPS (bukan di root home). Terapkan
 
 ## 3. Rilis Mobile (Android)
 
+- **Label role English:** deploy backend terlebih dahulu agar migrasi `group_role_labels.display_label_en` berjalan, lalu deploy `/admin/roles`. Untuk role `creator`, isi label utama `Pemilik` dan label English `Owner` sesuai kebutuhan. Pastikan `GET /api/config` mengembalikan kedua label dan periksa bubble grup serta Info Grup di APK yang mendukung pemilihan bahasa label.
+
 - Skrip rilis ada **di luar repo**: `~/wuzz-releases/build-release.sh full|aab` (butuh TTY; meminta kata sandi keystore sendiri; AI tidak menjalankannya dan tidak pernah meminta kata sandi di chat).
   - `full` = APK (channel `apk`, smart-bump menaikkan versi) lalu AAB (channel `play`) di versi yang sama. `aab` memakai versionCode yang sama dan **ditolak Play**; jangan dipakai untuk build baru.
   - Skrip mensyaratkan working tree bersih, mengarsipkan ke `~/wuzz-releases/<versi>-<build>/` (APK/AAB, `mapping.txt`, source map Hermes, `SHA256SUMS`, `BUILD_INFO`), dan memverifikasi bundle serta tanda tangan.

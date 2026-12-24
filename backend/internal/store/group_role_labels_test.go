@@ -2,11 +2,93 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/bms-del112/wuzz-chat/internal/testutil/pgtest"
 )
+
+func TestGroupRoleLabelStore_MigrateLegacyEnglishLabel(t *testing.T) {
+	t.Run("SQLite", func(t *testing.T) {
+		testGroupRoleLabelEnglishMigration(t, "sqlite", filepath.Join(t.TempDir(), "legacy.db"))
+	})
+	t.Run("PostgreSQL", func(t *testing.T) {
+		dsn, ok := pgtest.NewDSN(t)
+		if !ok {
+			t.Skip("PG_TEST_ADMIN_DSN is not set")
+		}
+		testGroupRoleLabelEnglishMigration(t, "postgres", dsn)
+	})
+}
+
+func testGroupRoleLabelEnglishMigration(t *testing.T, driver, dsn string) {
+	t.Helper()
+	db, err := sql.Open(driver, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE group_role_labels (
+		role_key VARCHAR(32) PRIMARY KEY,
+		display_label VARCHAR(32) NOT NULL,
+		badge_variant VARCHAR(16) NOT NULL,
+		show_in_chat BOOLEAN NOT NULL,
+		sort_order INTEGER NOT NULL,
+		metadata TEXT NOT NULL,
+		updated_by VARCHAR(64) NOT NULL,
+		updated_at TIMESTAMP NOT NULL
+	);
+	INSERT INTO group_role_labels VALUES ('creator', 'Pemilik', 'amber', TRUE, 10, '{}', 'admin', CURRENT_TIMESTAMP);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := NewSQLMessageStore(driver, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ms.Close()
+	s := NewGroupRoleLabelStore(ms.DB(), ms.DriverName())
+	ctx := context.Background()
+	items, before, err := s.List(ctx)
+	if err != nil || len(items) != 3 || items[0].DisplayLabel != "Pemilik" || items[0].DisplayLabelEN != "" {
+		t.Fatalf("old labels must survive the migration: %+v (%v)", items, err)
+	}
+	if err := ms.autoMigrate(); err != nil {
+		t.Fatalf("migration must be rerunnable: %v", err)
+	}
+
+	labelEN := "  Ow\u202Ener  "
+	input := UpsertGroupRoleLabelInput{RoleKey: "creator", DisplayLabel: "Pemilik", DisplayLabelEN: &labelEN, BadgeVariant: "amber", ShowInChat: true, SortOrder: 10}
+	if item, err := s.Upsert(ctx, input, "admin"); err != nil || item.DisplayLabelEN != "Owner" {
+		t.Fatalf("expected sanitized English label: %+v (%v)", item, err)
+	}
+	pub, after := s.GetPublicConfig(ctx)
+	if pub[0].DisplayLabelEN != "Owner" || before == after {
+		t.Fatalf("public config should include the new label and an updated hash: %+v", pub[0])
+	}
+	input.DisplayLabelEN = nil
+	if item, err := s.Upsert(ctx, input, "legacy admin"); err != nil || item.DisplayLabelEN != "Owner" {
+		t.Fatalf("an omitted English label must be retained: %+v (%v)", item, err)
+	}
+	labelEN = strings.Repeat("é", MaxGroupRoleLabelLength+1)
+	input.DisplayLabelEN = &labelEN
+	if _, err := s.Upsert(ctx, input, "admin"); !errors.Is(err, ErrInvalidRoleLabelEN) {
+		t.Fatalf("expected rune limit validation, got %v", err)
+	}
+	labelEN = "   "
+	if item, err := s.Upsert(ctx, input, "admin"); err != nil || item.DisplayLabelEN != "" {
+		t.Fatalf("a blank English label should clear the translation: %+v (%v)", item, err)
+	}
+	pub, after = s.GetPublicConfig(ctx)
+	if pub[0].DisplayLabelEN != "" || pub[0].DisplayLabel != "Pemilik" || before != after {
+		t.Fatalf("expected the original fallback and config hash after clearing: %+v", pub[0])
+	}
+}
 
 func TestGroupRoleLabelStore_CRUDValidationAndCache(t *testing.T) {
 	ms, err := NewSQLMessageStore("sqlite", "file:role_labels_test?mode=memory&cache=shared")

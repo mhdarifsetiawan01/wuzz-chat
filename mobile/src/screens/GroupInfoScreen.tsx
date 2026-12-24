@@ -521,7 +521,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
 
   const groupRoleLabels = useGroupRoleLabels();
 
-  const roleLabel = (role?: string) => getGroupRoleDisplayName(role, groupRoleLabels);
+  const roleLabel = (role?: string) => getGroupRoleDisplayName(role, groupRoleLabels, language);
 
   const openForumAction = () => {
     if (onOpenForum) {

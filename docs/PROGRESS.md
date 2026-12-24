@@ -1,5 +1,11 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Label role grup ID/EN (24 Desember 2026, `dev`)
+
+- `group_role_labels.display_label_en` ditambahkan melalui migrasi idempoten. `/admin/roles` menyediakan isian dan pratinjau untuk label English. `GET /api/config` menyertakan label opsional dan mencerminkan perubahannya di `config_version`. Mobile memakai label sesuai bahasa di bubble grup dan Info Grup.
+- **Tes saja:** migrasi SQLite dan PostgreSQL lokal lulus, seluruh paket Go lulus setelah suite API dan store diulang dengan batas waktu lebih panjang, build frontend lulus dengan API TypeScript Next.js, dan mobile lulus TypeScript serta 63/63 berkas uji.
+- **Belum:** deploy backend dan frontend, pengisian label English di produksi, serta pengujian pada build mobile baru.
+
 ### International Readiness Wave 1 — ID/EN dan paket listing SEA (24 Desember 2026, `dev`)
 
 - Mobile memakai kamus ID/EN dengan mode Ikuti sistem. Empat padanan halaman legal Inggris tetap tampil saat web dijeda pada build lokal. Paket listing Singapura, Malaysia, dan Thailand tersedia di [WAVE1_SEA_LISTING.md](play-store/WAVE1_SEA_LISTING.md).

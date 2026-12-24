@@ -14,7 +14,9 @@ Dokumen ini mendefinisikan peta jalan (*strategic roadmap*), target arsitektur, 
 
 ### International Readiness Wave 1 — Singapura, Malaysia, Thailand
 
-Lokalisasi mobile ID/EN, empat halaman legal Inggris, dan paket listing telah diimplementasikan di `dev`. Uji pesan sematan dan kutipan terkirim, deploy web, serta rilis AAB masih terbuka. Lihat [handover Wave 1](plans/archived/24-12-2026-wave1-international-readiness/HANDOVER.md).
+Lokalisasi mobile ID/EN dan paket listing sudah diimplementasikan. AAB `1.50.0 (84)` tersedia di Internal testing, dan empat halaman legal Inggris sudah tampil di produksi. Distribusi regional menunggu verifikasi rilis. Lihat [handover Wave 1](plans/archived/24-12-2026-wave1-international-readiness/HANDOVER.md).
+
+Tindak lanjut badge role grup menambahkan label English opsional di `/admin/roles` dan pemilihan label sesuai bahasa aktif di mobile. Perubahan ini menunggu deploy dan build rilis.
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────────────────┐

@@ -905,6 +905,7 @@ func (s *SQLMessageStore) autoMigrate() error {
 		`CREATE TABLE IF NOT EXISTS group_role_labels (
 			role_key VARCHAR(32) PRIMARY KEY,
 			display_label VARCHAR(32) NOT NULL,
+			display_label_en VARCHAR(32),
 			badge_variant VARCHAR(16) NOT NULL DEFAULT 'purple',
 			show_in_chat BOOLEAN NOT NULL DEFAULT TRUE,
 			sort_order INTEGER NOT NULL DEFAULT 100,
@@ -928,6 +929,17 @@ func (s *SQLMessageStore) autoMigrate() error {
 	for _, query := range migrations {
 		if _, err := s.db.Exec(query); err != nil {
 			return fmt.Errorf("gagal eksekusi migrasi (%s): %w", query, err)
+		}
+	}
+
+	if s.driverName == "postgres" {
+		if _, err := s.db.Exec(`ALTER TABLE group_role_labels ADD COLUMN IF NOT EXISTS display_label_en VARCHAR(32)`); err != nil {
+			return fmt.Errorf("gagal menambahkan display_label_en: %w", err)
+		}
+	} else {
+		if _, err := s.db.Exec(`ALTER TABLE group_role_labels ADD COLUMN display_label_en VARCHAR(32)`); err != nil &&
+			!strings.Contains(err.Error(), "duplicate column name: display_label_en") {
+			return fmt.Errorf("gagal menambahkan display_label_en: %w", err)
 		}
 	}
 
@@ -2690,5 +2702,3 @@ func (s *SQLMessageStore) Close() error {
 }
 
 var _ MessageStore = (*SQLMessageStore)(nil)
-
-

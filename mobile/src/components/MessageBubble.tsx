@@ -45,7 +45,7 @@ import { spacing } from '../theme/spacing';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { SharedPostCard } from './SharedPostCard';
 import { parseSharedPost } from '../utils/feedShare';
-import { storedQuotePreviewText } from '../utils/quotePreview';
+import { storedQuotePreviewText, storedQuoteSenderName } from '../utils/quotePreview';
 import { splitMentions } from '../utils/mentionUtils';
 import {
   UNDECRYPTABLE_INFO_BODY,
@@ -522,7 +522,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   const footerColor = footerOverImage ? '#ffffff' : subColor;
 
   const isGroupIncoming = isGroupChat && !isSelf;
-  const roleBadge = isGroupIncoming ? getGroupRoleBadge(senderRole, roleLabelsMap) : null;
+  const roleBadge = isGroupIncoming ? getGroupRoleBadge(senderRole, roleLabelsMap, language) : null;
   const groupSpacingStyle = isGroupChat
     ? {
         marginTop: isFirstInCluster ? 8 : 2,
@@ -681,12 +681,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                   <View style={[styles.quoteAccentBar, isSelf && styles.quoteAccentBarSelf]} />
                   <View style={styles.quoteContent}>
                     <Text style={[styles.quoteSender, isSelf && styles.quoteSenderSelf]} numberOfLines={1}>
-                      {message.reply_to.nickname &&
-                      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-                        message.reply_to.nickname
-                      )
-                        ? message.reply_to.nickname
-                        : t('chat.input.defaultUser')}
+                      {storedQuoteSenderName(message.reply_to.nickname, isSelf, senderName, language)}
                     </Text>
                     <IconText style={[styles.quoteText, isSelf && styles.quoteTextSelf]} numberOfLines={2}>
                       {storedQuotePreviewText(message.reply_to, language)}

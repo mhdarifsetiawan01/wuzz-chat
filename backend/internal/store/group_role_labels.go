@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	// MaxGroupRoleLabels membatasi jumlah definisi role agar payload /api/config selalu ringkas (<2KB).
+	// MaxGroupRoleLabels membatasi jumlah definisi role yang dikirim melalui /api/config.
 	MaxGroupRoleLabels = 30
 	// MaxGroupRoleLabelLength membatasi panjang teks pil badge agar tidak merusak tata letak bubble HP.
 	MaxGroupRoleLabelLength = 24
@@ -30,6 +30,7 @@ const (
 var (
 	ErrInvalidRoleKey        = errors.New("role_key tidak valid (2–32 huruf kecil/angka/underscore, diawali huruf)")
 	ErrInvalidRoleLabel      = errors.New("display_label wajib 1–24 karakter yang terbaca")
+	ErrInvalidRoleLabelEN    = errors.New("display_label_en maksimal 24 karakter yang terbaca")
 	ErrInvalidBadgeVariant   = errors.New("badge_variant tidak valid (pilih: amber, blue, purple, emerald, rose, slate, none)")
 	ErrInvalidRoleMetadata   = errors.New("metadata harus berupa objek JSON valid (maks 2 KB)")
 	ErrGroupRoleLimitReached = errors.New("batas maksimal 30 label role grup telah tercapai")
@@ -58,25 +59,28 @@ var (
 // GroupRoleLabel mendefinisikan tampilan visual satu role grup yang dikendalikan server.
 // Kode role (RoleKey) tetap terpisah dari label tampilan agar RBAC tidak pernah berubah saat label diedit.
 type GroupRoleLabel struct {
-	RoleKey      string          `json:"role_key"`
-	DisplayLabel string          `json:"display_label"`
-	BadgeVariant string          `json:"badge_variant"`
-	ShowInChat   bool            `json:"show_in_chat"`
-	SortOrder    int             `json:"sort_order"`
-	IsCore       bool            `json:"is_core"`
-	Metadata     json.RawMessage `json:"metadata,omitempty"`
-	UpdatedBy    string          `json:"updated_by,omitempty"`
-	UpdatedAt    time.Time       `json:"updated_at,omitempty"`
+	RoleKey        string          `json:"role_key"`
+	DisplayLabel   string          `json:"display_label"`
+	DisplayLabelEN string          `json:"display_label_en,omitempty"`
+	BadgeVariant   string          `json:"badge_variant"`
+	ShowInChat     bool            `json:"show_in_chat"`
+	SortOrder      int             `json:"sort_order"`
+	IsCore         bool            `json:"is_core"`
+	Metadata       json.RawMessage `json:"metadata,omitempty"`
+	UpdatedBy      string          `json:"updated_by,omitempty"`
+	UpdatedAt      time.Time       `json:"updated_at,omitempty"`
 }
 
 // UpsertGroupRoleLabelInput adalah input tervalidasi untuk membuat atau memperbarui label role grup.
 type UpsertGroupRoleLabelInput struct {
-	RoleKey      string          `json:"role_key"`
-	DisplayLabel string          `json:"display_label"`
-	BadgeVariant string          `json:"badge_variant"`
-	ShowInChat   bool            `json:"show_in_chat"`
-	SortOrder    int             `json:"sort_order"`
-	Metadata     json.RawMessage `json:"metadata,omitempty"`
+	RoleKey      string `json:"role_key"`
+	DisplayLabel string `json:"display_label"`
+	// Nil pada update mempertahankan label lama. String kosong menghapus terjemahan.
+	DisplayLabelEN *string         `json:"display_label_en,omitempty"`
+	BadgeVariant   string          `json:"badge_variant"`
+	ShowInChat     bool            `json:"show_in_chat"`
+	SortOrder      int             `json:"sort_order"`
+	Metadata       json.RawMessage `json:"metadata,omitempty"`
 }
 
 // DefaultGroupRoleLabels mengembalikan daftar bawaan awal jika tabel masih kosong / fallback offline.
@@ -150,6 +154,13 @@ func ValidateGroupRoleLabelInput(in UpsertGroupRoleLabelInput) (UpsertGroupRoleL
 	if n < 1 || n > MaxGroupRoleLabelLength {
 		return in, ErrInvalidRoleLabel
 	}
+	if in.DisplayLabelEN != nil {
+		labelEN := SanitizeRoleDisplayLabel(*in.DisplayLabelEN)
+		if utf8.RuneCountInString(labelEN) > MaxGroupRoleLabelLength {
+			return in, ErrInvalidRoleLabelEN
+		}
+		in.DisplayLabelEN = &labelEN
+	}
 
 	in.BadgeVariant = strings.ToLower(strings.TrimSpace(in.BadgeVariant))
 	if in.BadgeVariant == "" {
@@ -183,10 +194,11 @@ type GroupRoleLabelStore struct {
 	db         *sql.DB
 	driverName string
 
-	cacheMu       sync.RWMutex
-	cachedItems   []GroupRoleLabel
-	cachedVersion string
-	cacheExpiry   time.Time
+	cacheMu         sync.RWMutex
+	cachedItems     []GroupRoleLabel
+	cachedVersion   string
+	cacheExpiry     time.Time
+	cacheGeneration uint64
 }
 
 // NewGroupRoleLabelStore membuat store baru dan memastikan seed bawaan tersedia secara idempoten.
@@ -221,6 +233,7 @@ func (s *GroupRoleLabelStore) invalidateCache() {
 	s.cachedItems = nil
 	s.cachedVersion = ""
 	s.cacheExpiry = time.Time{}
+	s.cacheGeneration++
 	s.cacheMu.Unlock()
 }
 
@@ -229,6 +242,7 @@ func computeRoleLabelsVersion(items []GroupRoleLabel) string {
 	type sig struct {
 		K string `json:"k"`
 		L string `json:"l"`
+		E string `json:"en,omitempty"`
 		V string `json:"v"`
 		S bool   `json:"s"`
 		O int    `json:"o"`
@@ -239,6 +253,7 @@ func computeRoleLabelsVersion(items []GroupRoleLabel) string {
 		payload = append(payload, sig{
 			K: it.RoleKey,
 			L: it.DisplayLabel,
+			E: it.DisplayLabelEN,
 			V: it.BadgeVariant,
 			S: it.ShowInChat,
 			O: it.SortOrder,
@@ -285,10 +300,11 @@ func (s *GroupRoleLabelStore) List(ctx context.Context) ([]GroupRoleLabel, strin
 		s.cacheMu.RUnlock()
 		return out, ver, nil
 	}
+	generation := s.cacheGeneration
 	s.cacheMu.RUnlock()
 
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT role_key, display_label, badge_variant, show_in_chat, sort_order, COALESCE(metadata, '{}'), COALESCE(updated_by, ''), updated_at
+		SELECT role_key, display_label, COALESCE(display_label_en, ''), badge_variant, show_in_chat, sort_order, COALESCE(metadata, '{}'), COALESCE(updated_by, ''), updated_at
 		FROM group_role_labels
 		ORDER BY sort_order ASC, role_key ASC;`)
 	if err != nil {
@@ -303,6 +319,7 @@ func (s *GroupRoleLabelStore) List(ctx context.Context) ([]GroupRoleLabel, strin
 		if err := rows.Scan(
 			&item.RoleKey,
 			&item.DisplayLabel,
+			&item.DisplayLabelEN,
 			&item.BadgeVariant,
 			&item.ShowInChat,
 			&item.SortOrder,
@@ -330,10 +347,12 @@ func (s *GroupRoleLabelStore) List(ctx context.Context) ([]GroupRoleLabel, strin
 
 	ver := computeRoleLabelsVersion(items)
 	s.cacheMu.Lock()
-	s.cachedItems = make([]GroupRoleLabel, len(items))
-	copy(s.cachedItems, items)
-	s.cachedVersion = ver
-	s.cacheExpiry = time.Now().Add(roleLabelCacheTTL)
+	if s.cacheGeneration == generation {
+		s.cachedItems = make([]GroupRoleLabel, len(items))
+		copy(s.cachedItems, items)
+		s.cachedVersion = ver
+		s.cacheExpiry = time.Now().Add(roleLabelCacheTTL)
+	}
 	s.cacheMu.Unlock()
 
 	return items, ver, nil
@@ -349,13 +368,14 @@ func (s *GroupRoleLabelStore) GetPublicConfig(ctx context.Context) ([]GroupRoleL
 	pub := make([]GroupRoleLabel, 0, len(items))
 	for _, it := range items {
 		pub = append(pub, GroupRoleLabel{
-			RoleKey:      it.RoleKey,
-			DisplayLabel: it.DisplayLabel,
-			BadgeVariant: it.BadgeVariant,
-			ShowInChat:   it.ShowInChat,
-			SortOrder:    it.SortOrder,
-			IsCore:       it.IsCore,
-			Metadata:     it.Metadata,
+			RoleKey:        it.RoleKey,
+			DisplayLabel:   it.DisplayLabel,
+			DisplayLabelEN: it.DisplayLabelEN,
+			BadgeVariant:   it.BadgeVariant,
+			ShowInChat:     it.ShowInChat,
+			SortOrder:      it.SortOrder,
+			IsCore:         it.IsCore,
+			Metadata:       it.Metadata,
 		})
 	}
 	return pub, ver
@@ -389,31 +409,35 @@ func (s *GroupRoleLabelStore) Upsert(ctx context.Context, raw UpsertGroupRoleLab
 
 	now := time.Now().UTC()
 	q := s.rebind(`
-		INSERT INTO group_role_labels (role_key, display_label, badge_variant, show_in_chat, sort_order, metadata, updated_by, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO group_role_labels (role_key, display_label, display_label_en, badge_variant, show_in_chat, sort_order, metadata, updated_by, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (role_key) DO UPDATE SET
 			display_label = excluded.display_label,
+			display_label_en = COALESCE(excluded.display_label_en, group_role_labels.display_label_en),
 			badge_variant = excluded.badge_variant,
 			show_in_chat  = excluded.show_in_chat,
 			sort_order    = excluded.sort_order,
 			metadata      = excluded.metadata,
 			updated_by    = excluded.updated_by,
-			updated_at    = excluded.updated_at;`)
-	if _, err := s.db.ExecContext(ctx, q, in.RoleKey, in.DisplayLabel, in.BadgeVariant, in.ShowInChat, in.SortOrder, string(in.Metadata), actorID, now); err != nil {
+			updated_at    = excluded.updated_at
+		RETURNING COALESCE(display_label_en, '');`)
+	var labelEN string
+	if err := s.db.QueryRowContext(ctx, q, in.RoleKey, in.DisplayLabel, in.DisplayLabelEN, in.BadgeVariant, in.ShowInChat, in.SortOrder, string(in.Metadata), actorID, now).Scan(&labelEN); err != nil {
 		return nil, fmt.Errorf("gagal menyimpan label role grup: %w", err)
 	}
 
 	s.invalidateCache()
 	return &GroupRoleLabel{
-		RoleKey:      in.RoleKey,
-		DisplayLabel: in.DisplayLabel,
-		BadgeVariant: in.BadgeVariant,
-		ShowInChat:   in.ShowInChat,
-		SortOrder:    in.SortOrder,
-		IsCore:       coreRoleKeys[in.RoleKey],
-		Metadata:     in.Metadata,
-		UpdatedBy:    actorID,
-		UpdatedAt:    now,
+		RoleKey:        in.RoleKey,
+		DisplayLabel:   in.DisplayLabel,
+		DisplayLabelEN: labelEN,
+		BadgeVariant:   in.BadgeVariant,
+		ShowInChat:     in.ShowInChat,
+		SortOrder:      in.SortOrder,
+		IsCore:         coreRoleKeys[in.RoleKey],
+		Metadata:       in.Metadata,
+		UpdatedBy:      actorID,
+		UpdatedAt:      now,
 	}, nil
 }
 
