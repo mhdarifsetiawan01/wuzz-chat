@@ -105,9 +105,9 @@ Sebelum mengeksekusi tugas, AI **HANYA PERLU MEMBACA** dokumen primer yang relev
   - **Feed Reader, Upload Hardening & Optimasi Gambar — Backlog 1.4 Fase 1–4 (`7e2a3f4`):** **100% SELESAI**, **terbukti live di VPS & HP fisik `RMX3506` ARM64** (`app-arm64-v8a-release.apk` `1.48.0 / 82`).
   - **Redesign Percakapan Grup Ala WhatsApp + Sentuhan WuzzChat (`38f5a0f`) & Fondasi Server-Driven UI Config + Manajemen Label Role Grup `/admin/roles` (`ad382fa`):** **100% SELESAI**, **terbukti live** di VPS produksi dan **terbukti di HP fisik `RMX3506` ARM64**.
   - **Baseline sebelum Wave 1:** Backend `go vet`/`go build`/`go test` PASS (OpenAPI valid, kedua salinan identik); `security-scan.sh` **`PASS=10 WARN=1 FAIL=0`**.
-  - **Google Play Console (24 Desember 2026):** `Changes in review` memuat full rollout Production **`1.51.0 (85)`**, penambahan Malaysia, Singapura, dan Thailand, serta listing `en-US`. Managed publishing aktif.
+  - **Google Play Console (24 Desember 2026):** Wave 1 **`1.51.0 (85)` sudah tayang di Production**. Negara target adalah Indonesia, Malaysia, Singapura, dan Thailand.
 
 ### Langkah Lanjutan Berikutnya
-0. **Publikasi Wave 1 (sisi pengguna):** setelah Google menyetujui perubahan, klik **Publish changes** di Publishing overview. Verifikasi distribusi Production, listing, serta ketersediaan dan harga Star di tiga negara baru. Lihat [paket listing Wave 1](docs/play-store/WAVE1_SEA_LISTING.md).
+0. **Verifikasi setelah Wave 1 tayang:** cek listing English, ketersediaan pemasangan, serta ketersediaan dan harga paket Star dengan akun Google Play di tiga negara baru. Lihat [paket listing Wave 1](docs/play-store/WAVE1_SEA_LISTING.md).
 1. **Uji silang 2 HP:** *mutual exclusion* Call ↔ Live, panggilan layar mati, panggilan ke-2 di background, dan QR transfer `#k=`.
 2. **Kandidat Task Sesi Berikutnya (pilih bersama pengguna):** perluasan `appConfigStore` (tema chat / tema grup / custom role per-grup), login Google di web (`/admin`), lanjutan audit OpenAPI (`B8`/`B9`), upgrade keamanan tautan Google Opsi 4B (`REQUIRE_PASSWORD_FOR_GOOGLE_LINK`), atau peningkatan `/admin/plans` (`F1–F3`).

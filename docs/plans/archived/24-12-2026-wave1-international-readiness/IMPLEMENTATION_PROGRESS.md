@@ -79,4 +79,4 @@
 
 - **Terbukti di RMX3506:** APK lokal 84 hasil rebuild menampilkan `Owner`, `Semantic` untuk kutipan balasan Semantic ke pesannya sendiri, dan `You` untuk kutipan pesan sendiri dari akun di HP. APK lokal ini memuat perbaikan sesudah AAB 84 diunggah.
 - **Dikonfirmasi pengguna:** build `1.51.0 (85)` sudah diuji melalui Internal testing.
-- **Terbukti di Play Console:** full rollout Production 85, tiga negara tambahan, dan listing `en-US` masuk `Changes in review`. Harga lokal paket Star tersimpan untuk tiga negara tersebut. Persetujuan, publikasi, dan verifikasi regional masih terbuka. Lihat [paket listing](../../../play-store/WAVE1_SEA_LISTING.md).
+- **Terbukti di Play Console:** Wave 1 diajukan bersama full rollout Production 85, tiga negara tambahan, dan listing `en-US`. Setelah disetujui dan dipublikasikan pada 24 Desember 2026, build 85 berstatus `Available on Google Play` dan keempat negara tampil sebagai `Targeted`. Harga lokal paket Star tersimpan. Verifikasi dengan akun Play negara baru masih terbuka. Lihat [paket listing](../../../play-store/WAVE1_SEA_LISTING.md).

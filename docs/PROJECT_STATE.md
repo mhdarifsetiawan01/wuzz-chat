@@ -43,7 +43,7 @@ Status eksplisit kapabilitas sistem berdasarkan implementasi aktual di codebase:
 
 | Capability | Status | Detail Implementasi Aktual |
 |---|---|---|
-| **International Readiness Wave 1 (SG, MY, TH)** | `IN REVIEW (Google Play)` | Build `1.51.0 (85)`, perluasan tiga negara, dan listing `en-US` sedang ditinjau. Empat halaman legal Inggris sudah tayang dan harga Star regional sudah tersimpan. Distribusi menunggu persetujuan Google dan publikasi oleh pengguna. [Handover Wave 1](plans/archived/24-12-2026-wave1-international-readiness/HANDOVER.md). |
+| **International Readiness Wave 1 (SG, MY, TH)** | `LIVE (Google Play)` | Build Production `1.51.0 (85)` tersedia di Google Play dengan empat negara target termasuk Indonesia. Halaman legal Inggris sudah tayang dan harga Star regional tersimpan. Cek dari akun Play negara baru masih terbuka. [Handover Wave 1](plans/archived/24-12-2026-wave1-international-readiness/HANDOVER.md). |
 | **Badge role grup dwibahasa** | `IMPLEMENTED (dev, rilis tertunda)` | Admin dapat memasang label English opsional untuk tiap role. Mobile memilih label sesuai bahasa di bubble chat dan Info Grup. Menunggu deploy backend dan frontend serta build mobile. |
 | **Identity & User Profiles** | `IMPLEMENTED` | Registrasi akun, avatar studio, kompresi WebP, verifikasi lencana centang biru (`is_verified`), bio/status message, UUID-first identity. |
 | **Authentication & Sessions** | `IMPLEMENTED` | JWT 30 hari + `POST /api/auth/refresh` (batas absolut sesi 365 hari), bcrypt, revocation blacklist (`token_blacklist`), tabel `sessions`, remote logout, revoke other devices. Detail: `domains/AUTH_SESSION.md`. |

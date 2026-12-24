@@ -5,8 +5,9 @@
 
 ## Wave 1 International Readiness — Verifikasi dan rilis
 
-- [ ] Tunggu persetujuan Google Play untuk full rollout Production `1.51.0 (85)`, penambahan Malaysia, Singapura, dan Thailand, serta listing `en-US`. Ketiganya masuk `Changes in review` pada 24 Desember 2026.
-- [ ] Setelah persetujuan, pengguna klik **Publish changes**. Verifikasi distribusi Production, listing, serta ketersediaan dan harga Star di tiga negara baru.
+Production `1.51.0 (85)` sudah tayang di Google Play sejak 24 Desember 2026. Indonesia, Malaysia, Singapura, dan Thailand tercantum sebagai negara target.
+
+- [ ] Verifikasi pemasangan, listing Inggris, serta ketersediaan dan harga Star dari akun Play di tiga negara baru.
 
 [Handover Wave 1](../archived/24-12-2026-wave1-international-readiness/HANDOVER.md) · [Paket listing](../../play-store/WAVE1_SEA_LISTING.md)
 

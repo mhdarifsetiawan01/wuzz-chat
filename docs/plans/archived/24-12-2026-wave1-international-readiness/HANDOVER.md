@@ -6,8 +6,8 @@
 
 - **Terbukti di perangkat:** sematan dan kutipan terkirim diuji pada APK 83. APK 84 hasil rebuild menampilkan `Owner`, `Semantic` pada kutipan balasan Semantic ke pesannya sendiri, dan `You` pada kutipan pesan sendiri dari akun di HP.
 - **Terbukti di produksi web:** empat halaman legal Inggris sudah tampil. Pengguna mengonfirmasi AAB `1.51.0 (85)` aman di Internal testing.
-- **Terbukti di Play Console:** `Changes in review` memuat full rollout Production `1.51.0 (85)`, penambahan Malaysia, Singapura, dan Thailand, serta terjemahan listing `en-US`. Ketiga paket Star sudah tersedia di konfigurasi pembelian untuk negara baru. Rincian ada di [paket listing dan harga Star](../../../play-store/WAVE1_SEA_LISTING.md).
-- **Tersisa:** tunggu persetujuan Google, pengguna klik **Publish changes** karena Managed publishing aktif, lalu verifikasi distribusi, listing, serta ketersediaan dan tampilan harga Star di negara baru.
+- **Terbukti di Play Console:** Production `1.51.0 (85)` berstatus `Available on Google Play` sejak 24 Desember 2026. Indonesia, Malaysia, Singapura, dan Thailand berstatus `Targeted`. Ketiga paket Star sudah tersedia di konfigurasi pembelian untuk negara baru. Rincian ada di [paket listing dan harga Star](../../../play-store/WAVE1_SEA_LISTING.md).
+- **Tersisa:** verifikasi pemasangan, listing Inggris, serta ketersediaan dan tampilan harga Star dari akun Play di tiga negara baru.
 
 Riwayat rencana dan gerbang verifikasi awal disimpan di bawah ini.
 

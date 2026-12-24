@@ -14,7 +14,7 @@ Dokumen ini mendefinisikan peta jalan (*strategic roadmap*), target arsitektur, 
 
 ### International Readiness Wave 1 — Singapura, Malaysia, Thailand
 
-Lokalisasi mobile ID/EN sudah diimplementasikan, empat halaman legal Inggris sudah tayang, dan harga Star regional sudah tersimpan. Google Play sedang meninjau build Production `1.51.0 (85)`, perluasan tiga negara, dan listing `en-US`. Setelah disetujui, pengguna menerbitkan perubahan melalui Managed publishing lalu memverifikasi ketersediaannya di negara baru. Lihat [handover Wave 1](plans/archived/24-12-2026-wave1-international-readiness/HANDOVER.md).
+Build Production `1.51.0 (85)` sudah tayang di Google Play untuk Indonesia, Malaysia, Singapura, dan Thailand, dengan lokalisasi mobile ID/EN dan listing `en-US` dalam pengajuan Wave 1. Halaman legal Inggris sudah tayang dan harga Star regional sudah tersimpan. Verifikasi dari akun Play negara baru masih terbuka. Lihat [handover Wave 1](plans/archived/24-12-2026-wave1-international-readiness/HANDOVER.md).
 
 Label English opsional pada badge role grup sudah disimpan lewat `/admin/roles`. Label English dan identitas pengirim kutipan sudah diperiksa di APK 84 hasil rebuild.
 

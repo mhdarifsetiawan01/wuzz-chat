@@ -2,7 +2,7 @@
 
 > **Target Countries (Wave 1):** Singapore (SG), Malaysia (MY), Thailand (TH) + English (`en-US`) Store Listing.
 >
-> **24 December 2026:** AAB `1.51.0 (85)` passed the owner's Internal testing. Publishing overview shows three changes in review: the Production full rollout, the addition of Malaysia, Singapore, and Thailand alongside Indonesia, and an English (`en-US`) translation of the main store listing. Indonesian remains the default language. Managed publishing is on. After approval, the owner must select **Publish changes** and verify availability in the new markets.
+> **24 December 2026:** Production displays `1.51.0 (85) - Wave 1` as `Available on Google Play`. Indonesia, Malaysia, Singapore, and Thailand are targeted. The release submission included the `en-US` translation of the main store listing. Indonesian remains the default language. Storefront and purchase checks with accounts in the three new markets are pending.
 > **Language Support in App:** Bahasa Indonesia (`id`) & English (`en`), auto-detected from device locale (`system` mode) with manual switcher in **Settings → Language**.
 
 ---
@@ -72,7 +72,8 @@ BUILT FOR PRIVACY & SAFETY
 ### A. Countries & Regions
 - [x] Submit the addition of Singapore (`SG`), Malaysia (`MY`), and Thailand (`TH`) under **Production → Countries/regions**.
 - [x] Submit the `en-US` store listing translation and keep Indonesian as the default.
-- [ ] Publish the approved changes and verify the Production release and store listing in the three new markets.
+- [x] Publish the approved Production changes.
+- [ ] Verify installation and the English store listing with Play accounts in the three new markets.
 
 ### B. Legal & Policy Compliance
 - [ ] **Privacy Policy URL:** Verify `https://chat.wuzzhub.id/en/privacy` is reachable (HTTP 200) and linked in Store Settings.
