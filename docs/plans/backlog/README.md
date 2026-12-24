@@ -5,9 +5,8 @@
 
 ## Wave 1 International Readiness — Verifikasi dan rilis
 
-- [ ] Uji spanduk sematan dan kutipan balasan terkirim pada APK arm64 `1.49.0 (83)` yang sudah terpasang di RMX3506.
-- [ ] Setelah frontend dideploy di Vercel, verifikasi Privacy Policy dan Terms of Service Inggris dari Pengaturan.
-- [ ] Setelah verifikasi, pengguna menaikkan versi, membangun AAB, dan mengurus listing Singapura, Malaysia, dan Thailand di Play Console.
+- [ ] Tunggu persetujuan Google Play untuk full rollout Production `1.51.0 (85)`, penambahan Malaysia, Singapura, dan Thailand, serta listing `en-US`. Ketiganya masuk `Changes in review` pada 24 Desember 2026.
+- [ ] Setelah persetujuan, pengguna klik **Publish changes**. Verifikasi distribusi Production, listing, serta ketersediaan dan harga Star di tiga negara baru.
 
 [Handover Wave 1](../archived/24-12-2026-wave1-international-readiness/HANDOVER.md) · [Paket listing](../../play-store/WAVE1_SEA_LISTING.md)
 

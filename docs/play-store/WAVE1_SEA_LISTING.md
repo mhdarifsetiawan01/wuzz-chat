@@ -1,6 +1,8 @@
 # Google Play Console — Wave 1 International Launch Pack (SG, MY, TH + Global English)
 
 > **Target Countries (Wave 1):** Singapore (SG), Malaysia (MY), Thailand (TH) + English (`en-US`) Store Listing.
+>
+> **24 December 2026:** AAB `1.51.0 (85)` passed the owner's Internal testing. Publishing overview shows three changes in review: the Production full rollout, the addition of Malaysia, Singapore, and Thailand alongside Indonesia, and an English (`en-US`) translation of the main store listing. Indonesian remains the default language. Managed publishing is on. After approval, the owner must select **Publish changes** and verify availability in the new markets.
 > **Language Support in App:** Bahasa Indonesia (`id`) & English (`en`), auto-detected from device locale (`system` mode) with manual switcher in **Settings → Language**.
 
 ---
@@ -68,11 +70,9 @@ BUILT FOR PRIVACY & SAFETY
 ## 3. Google Play Console Pre-Launch Checklist (SG, MY, TH)
 
 ### A. Countries & Regions
-- [ ] **Production → Countries/regions → Add countries/regions:**
-  - [ ] Singapore (`SG`)
-  - [ ] Malaysia (`MY`)
-  - [ ] Thailand (`TH`)
-- [ ] Ensure `en-US` is added as a Store Listing translation (and set as fallback/default for international users).
+- [x] Submit the addition of Singapore (`SG`), Malaysia (`MY`), and Thailand (`TH`) under **Production → Countries/regions**.
+- [x] Submit the `en-US` store listing translation and keep Indonesian as the default.
+- [ ] Publish the approved changes and verify the Production release and store listing in the three new markets.
 
 ### B. Legal & Policy Compliance
 - [ ] **Privacy Policy URL:** Verify `https://chat.wuzzhub.id/en/privacy` is reachable (HTTP 200) and linked in Store Settings.
@@ -91,11 +91,17 @@ Confirm all active SDKs & data flows match `/en/privacy`:
 - [ ] **No ads / no ad trackers / no data selling.**
 
 ### D. Monetization, Taxes & Local Currency Pricing (`star_*` IAP)
-- [ ] **Monetize → Products → In-app products (`star_*`):** Confirm Google Play auto-converts or set manual local prices for:
-  - [ ] Singapore Dollar (`SGD`)
-  - [ ] Malaysian Ringgit (`MYR`)
-  - [ ] Thai Baht (`THB`)
-  *(Note: The mobile app already renders Google Play's localized `displayPrice` automatically via `starBilling.ts` — no hardcoded `Rp` on purchase buttons.)*
+- [x] Save prices and availability for all three regional markets under **Monetize with Play → Products → One-time products → Purchase option `buy`**. Use Google Play's bulk conversion from the existing Indonesian price for each package.
+
+| Product | Indonesia (IDR) | Malaysia (MYR) | Singapore (SGD) | Thailand (THB) |
+| --- | ---: | ---: | ---: | ---: |
+| `star_50` | 5,000 | 0.99 | 0.48 | 10.00 |
+| `star_100` | 10,000 | 2.49 | 0.98 | 20.00 |
+| `star_500` | 50,000 | 11.99 | 3.98 | 99.00 |
+
+For a price-only update, edit each existing purchase option in Play Console. A new AAB is unnecessary. Bulk conversion runs once, so repeat it for selected markets if their prices should follow a later IDR change. The app displays Google's localized `displayPrice` via `starBilling.ts`. [Google Play one-time products](https://support.google.com/googleplay/android-developer/answer/16430488?hl=en)
+
+- [ ] Verify regional Star purchase availability and displayed prices after the Production rollout.
 - [ ] **Payments Profile & Tax Info:** Confirm tax compliance settings in Google Play Console for digital goods GST (SG), SST (MY), and VAT (TH) — Google Play acts as Merchant of Record for consumer digital taxes in these regions where applicable.
 
 ### E. App Access (Play Review Team)

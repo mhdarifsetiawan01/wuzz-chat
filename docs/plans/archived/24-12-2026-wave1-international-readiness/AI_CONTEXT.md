@@ -1,6 +1,6 @@
 # AI_CONTEXT.md — Wave 1 International Readiness (SG, MY, TH + Global English)
 
-> **Status:** Implementasi yang diuji telah ditutup pada 24 Desember 2026. Verifikasi perangkat tambahan, deploy frontend, dan rilis Play masih tercatat di [handover](HANDOVER.md).
+> **Status (24 Desember 2026):** Implementasi sudah diarsipkan. Wave 1 dengan build `1.51.0 (85)` sedang ditinjau Google Play. Lihat [handover](HANDOVER.md) untuk bukti verifikasi dan langkah tayang.
 > **Branch aktif:** `dev` (DILARANG bekerja atau commit di `main`).
 > **DO NOT TOUCH:** `mobile/app.json` dan `mobile/package.json` memiliki perubahan lokal bump versi `1.49.0 (83)` milik pengguna — JANGAN edit, revert, atau commit kedua file ini kecuali diminta eksplisit.
 

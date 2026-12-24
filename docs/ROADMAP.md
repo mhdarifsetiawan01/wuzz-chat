@@ -14,9 +14,9 @@ Dokumen ini mendefinisikan peta jalan (*strategic roadmap*), target arsitektur, 
 
 ### International Readiness Wave 1 — Singapura, Malaysia, Thailand
 
-Lokalisasi mobile ID/EN dan paket listing sudah diimplementasikan. AAB `1.50.0 (84)` tersedia di Internal testing, dan empat halaman legal Inggris sudah tampil di produksi. Distribusi regional menunggu verifikasi rilis. Lihat [handover Wave 1](plans/archived/24-12-2026-wave1-international-readiness/HANDOVER.md).
+Lokalisasi mobile ID/EN sudah diimplementasikan, empat halaman legal Inggris sudah tayang, dan harga Star regional sudah tersimpan. Google Play sedang meninjau build Production `1.51.0 (85)`, perluasan tiga negara, dan listing `en-US`. Setelah disetujui, pengguna menerbitkan perubahan melalui Managed publishing lalu memverifikasi ketersediaannya di negara baru. Lihat [handover Wave 1](plans/archived/24-12-2026-wave1-international-readiness/HANDOVER.md).
 
-Tindak lanjut badge role grup menambahkan label English opsional di `/admin/roles` dan pemilihan label sesuai bahasa aktif di mobile. Perubahan ini menunggu deploy dan build rilis.
+Label English opsional pada badge role grup sudah disimpan lewat `/admin/roles`. Label English dan identitas pengirim kutipan sudah diperiksa di APK 84 hasil rebuild.
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────────────────┐

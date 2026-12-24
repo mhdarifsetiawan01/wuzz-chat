@@ -3,7 +3,7 @@
 ### Editor label English di `/admin/roles` (24 Des 2026, `dev`)
 
 - Editor menampilkan label utama dan label English opsional, dengan pratinjau badge terang dan gelap untuk keduanya. Klien admin mengirim `display_label_en` dan mempertahankan metadata role saat menyimpan edit.
-- TypeScript dan build frontend lokal lulus. Build memakai API TypeScript Next.js dengan opsi sementara `experimental.useTypeScriptCli: false` karena jalur CLI gagal membaca keluaran `--showConfig`; opsi sementara sudah dikembalikan. Deploy Vercel dan pengisian label produksi masih menunggu.
+- TypeScript dan build frontend lokal lulus. Build memakai API TypeScript Next.js dengan opsi sementara `experimental.useTypeScriptCli: false` karena jalur CLI gagal membaca keluaran `--showConfig`; opsi sementara sudah dikembalikan. Pengguna telah menyimpan label Inggris di dashboard produksi. `/api/config` mengembalikan `Owner`, `Admin`, dan `Member`.
 
 Dokumen ini mencatat seluruh riwayat pengerjaan, status kapabilitas, dan rencana pengembangan pada layer **Web Frontend (Next.js 16)**.
 

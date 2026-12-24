@@ -11,7 +11,8 @@
 
 - Mobile memakai kamus ID/EN dengan mode Ikuti sistem. Empat padanan halaman legal Inggris tetap tampil saat web dijeda pada build lokal. Paket listing Singapura, Malaysia, dan Thailand tersedia di [WAVE1_SEA_LISTING.md](play-store/WAVE1_SEA_LISTING.md).
 - **Tes otomatis:** mobile TypeScript dan 63/63 berkas uji lulus, termasuk paritas 910 key. Build frontend dengan mode jeda aktif menghasilkan kedelapan halaman legal dan tetap menjeda beranda.
-- **Terbukti di RMX3506:** APK arm64 `1.49.0 (83)` terpasang dengan 0 crash selama uji utama. **Belum:** uji spanduk sematan dan kutipan terkirim, verifikasi legal Inggris setelah deploy Vercel, dan AAB Play Console. Lihat [handover](plans/archived/24-12-2026-wave1-international-readiness/HANDOVER.md).
+- **Terbukti di RMX3506 dan produksi web:** uji utama APK arm64 `1.49.0 (83)` mencatat 0 crash. Uji lanjutan mencakup sematan dan kutipan terkirim, lalu label pengirim diperiksa pada APK 84 hasil rebuild. Keempat halaman legal Inggris sudah tampil di produksi.
+- **Terbukti di Play Console:** per 24 Desember 2026, `Changes in review` memuat full rollout Production `1.51.0 (85)`, tambahan Malaysia, Singapura, dan Thailand, serta listing `en-US`. Pengguna mengonfirmasi uji internal build 85. Harga tiga paket Star untuk negara baru sudah tersimpan. **Belum:** persetujuan Google, publikasi oleh pengguna, dan verifikasi regional setelah tayang. Lihat [handover](plans/archived/24-12-2026-wave1-international-readiness/HANDOVER.md) dan [konfigurasi Play](play-store/WAVE1_SEA_LISTING.md).
 
 ### Group Permissions & Moderation Suite — Mute Member, Izin Member, Slow Mode & Hapus Pesan Admin (23 Desember 2026, di `main` `0e79a91`, **dideploy live di VPS & terbukti di HP fisik `RMX3506`**)
 

@@ -74,3 +74,9 @@
 - **Terbukti di APK lokal 83:** di Grup Tes Privat, `Pinned Messages` tampil dengan dua sematan. Sematan foto kedua dan kutipan foto dalam balasan terkirim menampilkan `Photo`. Pemeriksaan visual menunjukkan label `Anda` pada kutipan saat mode EN.
 - **Diperbaiki di dev:** label diri sendiri dilokalkan menjadi `You` di EN, termasuk pada balasan lama yang menyimpan `Anda`. Bila balasan dibuat oleh anggota lain, label lama tersebut menampilkan nama anggota itu jika tersedia. Badge peran `Pemilik` berasal dari konfigurasi server. `npx tsc --noEmit` dan `npm run test:unit` lulus (63/63 berkas).
 - **Status rilis:** keempat halaman legal Inggris tampil di produksi. Play Console menunjukkan AAB `1.50.0 (84)` tersedia untuk penguji internal. Perbaikan label pengirim kutipan belum termasuk di build 84 dan belum diuji pada APK baru.
+
+## Verifikasi lanjutan dan pengajuan Production (24 Desember 2026)
+
+- **Terbukti di RMX3506:** APK lokal 84 hasil rebuild menampilkan `Owner`, `Semantic` untuk kutipan balasan Semantic ke pesannya sendiri, dan `You` untuk kutipan pesan sendiri dari akun di HP. APK lokal ini memuat perbaikan sesudah AAB 84 diunggah.
+- **Dikonfirmasi pengguna:** build `1.51.0 (85)` sudah diuji melalui Internal testing.
+- **Terbukti di Play Console:** full rollout Production 85, tiga negara tambahan, dan listing `en-US` masuk `Changes in review`. Harga lokal paket Star tersimpan untuk tiga negara tersebut. Persetujuan, publikasi, dan verifikasi regional masih terbuka. Lihat [paket listing](../../../play-store/WAVE1_SEA_LISTING.md).

@@ -2,11 +2,12 @@
 
 > Implementasi ditutup pada 24 Desember 2026 setelah uji utama di RMX3506. Status pengujian terperinci ada di [log progres](IMPLEMENTATION_PROGRESS.md).
 
-## Verifikasi dan rilis yang tersisa
+## Status rilis per 24 Desember 2026
 
-1. Uji spanduk pesan sematan dan kutipan balasan terkirim di percakapan uji. APK arm64 lokal `1.49.0 (83)` sudah terpasang di RMX3506. Uji sebelumnya berhenti pada pratinjau balasan.
-2. Setelah kode web dipromosikan dan frontend dideploy ke Vercel, buka Privacy Policy dan Terms of Service dari Pengaturan dalam mode English. Pada pemeriksaan terakhir kedua URL benar, tetapi produksi menampilkan layar web dijeda.
-3. Setelah verifikasi, pengguna menaikkan versi/build number dan membangun AAB untuk Play Console. Paket listing Singapura, Malaysia, dan Thailand ada di [dokumen listing](../../../play-store/WAVE1_SEA_LISTING.md).
+- **Terbukti di perangkat:** sematan dan kutipan terkirim diuji pada APK 83. APK 84 hasil rebuild menampilkan `Owner`, `Semantic` pada kutipan balasan Semantic ke pesannya sendiri, dan `You` pada kutipan pesan sendiri dari akun di HP.
+- **Terbukti di produksi web:** empat halaman legal Inggris sudah tampil. Pengguna mengonfirmasi AAB `1.51.0 (85)` aman di Internal testing.
+- **Terbukti di Play Console:** `Changes in review` memuat full rollout Production `1.51.0 (85)`, penambahan Malaysia, Singapura, dan Thailand, serta terjemahan listing `en-US`. Ketiga paket Star sudah tersedia di konfigurasi pembelian untuk negara baru. Rincian ada di [paket listing dan harga Star](../../../play-store/WAVE1_SEA_LISTING.md).
+- **Tersisa:** tunggu persetujuan Google, pengguna klik **Publish changes** karena Managed publishing aktif, lalu verifikasi distribusi, listing, serta ketersediaan dan tampilan harga Star di negara baru.
 
 Riwayat rencana dan gerbang verifikasi awal disimpan di bawah ini.
 
