@@ -4,7 +4,8 @@
 
 - `group_role_labels.display_label_en` ditambahkan melalui migrasi idempoten. `/admin/roles` menyediakan isian dan pratinjau untuk label English. `GET /api/config` menyertakan label opsional dan mencerminkan perubahannya di `config_version`. Mobile memakai label sesuai bahasa di bubble grup dan Info Grup.
 - **Tes saja:** migrasi SQLite dan PostgreSQL lokal lulus, seluruh paket Go lulus setelah suite API dan store diulang dengan batas waktu lebih panjang, build frontend lulus dengan API TypeScript Next.js, dan mobile lulus TypeScript serta 63/63 berkas uji.
-- **Belum:** deploy backend dan frontend, pengisian label English di produksi, serta pengujian pada build mobile baru.
+- **Terbukti di VPS (`07a4326`):** migrasi PostgreSQL dan pemeriksaan health lulus. Setelah pengguna menyimpan label English di dashboard admin, `/api/config` mengembalikan `Pemilik` → `Owner`, `Admin` → `Admin`, dan `Anggota` → `Member`. Pengujian pada build mobile baru masih terbuka.
+- **Terbukti di RMX3506:** APK lokal hasil rebuild `1.50.0 (84)` berhasil dipasang sebagai pembaruan. Di Grup Tes Privat dalam mode English, badge Semantic tampil `Owner`, kutipan balasan Semantic ke pesannya sendiri tampil `Semantic`, dan kutipan pesan sendiri pada balasan milik akun di HP tampil `You`. Switch balik ke ID dan Info Grup masih perlu diuji pada build ini.
 
 ### International Readiness Wave 1 — ID/EN dan paket listing SEA (24 Desember 2026, `dev`)
 

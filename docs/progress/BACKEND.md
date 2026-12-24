@@ -3,7 +3,8 @@
 ### Label role grup English opsional (24 Des 2026, `dev`)
 
 - `group_role_labels.display_label_en` ditambahkan untuk PostgreSQL dan SQLite. `POST` dan `PUT` menyimpan label opsional dan mempertahankan edit lama ketika field tidak dikirim. `GET /api/config` menyertakan label bila terisi. `config_version` memperhitungkan label English.
-- **Tes lokal:** migrasi tabel lama, migrasi ulang, fallback, dan perubahan hash lulus pada SQLite dan PostgreSQL terisolasi. Tes izin admin, respons konfigurasi, dan sinkronisasi OpenAPI lulus. Deploy backend dan migrasi produksi masih menunggu.
+- **Tes lokal:** migrasi tabel lama, migrasi ulang, fallback, dan perubahan hash lulus pada SQLite dan PostgreSQL terisolasi. Tes izin admin, respons konfigurasi, dan sinkronisasi OpenAPI lulus.
+- **Terbukti di VPS, 24 Des 2026 13.46 WIB (`07a4326`):** deploy selesai, auto-migration PostgreSQL sukses, container `healthy` dengan 0 restart, dan `/health` mengembalikan `ok`. Setelah pengguna mengisi label English di dashboard admin, `/api/config` mengembalikan `Pemilik` → `Owner`, `Admin` → `Admin`, dan `Anggota` → `Member`. API publik sempat mengembalikan 502 saat container baru memulai koneksi dan migrasi.
 
 ### Group Permissions & Moderation Suite — Mute Member, Slow Mode, Link Guard & Moderator Delete (23 Des 2026, di `main` `0e79a91`, **dideploy & terbukti live di VPS**)
 
