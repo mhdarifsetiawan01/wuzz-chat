@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
+import { useI18n } from '../i18n';
 import { fetchAppUpdateInfo } from '../services/appUpdate';
 import {
   ForceUpdatePayload,
@@ -24,6 +25,7 @@ import { safeOpenOfficialUpdateUrl } from '../utils/linkUtils';
 
 export const ForceUpdateModal: React.FC = () => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const [updateInfo, setUpdateInfo] = useState<ForceUpdatePayload | null>(null);
 
@@ -79,23 +81,22 @@ export const ForceUpdateModal: React.FC = () => {
           </View>
 
           {/* Title & Subtitle */}
-          <Text style={styles.title}>Pembaruan Wajib Tersedia</Text>
+          <Text style={styles.title}>{t('global.forceUpdate.title')}</Text>
           <Text style={styles.message}>
-            {updateInfo.message ||
-              'Versi aplikasi yang Anda gunakan sudah tidak didukung oleh server. Silakan perbarui ke versi terbaru untuk melanjutkan.'}
+            {updateInfo.message || t('global.forceUpdate.defaultMessage')}
           </Text>
 
           {/* Version Info Badge Container */}
           <View style={styles.infoBox}>
             <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>Versi Saat Ini:</Text>
+              <Text style={styles.infoLabel}>{t('global.forceUpdate.currentVersion')}</Text>
               <Text style={styles.infoValue}>
                 v{appInfo.version} (Build {appInfo.buildNumber})
               </Text>
             </View>
             {Boolean(updateInfo.min_build) && (
               <View style={[styles.infoRow, { marginTop: spacing.xs }]}>
-                <Text style={styles.infoLabel}>Batas Minimal Didukung:</Text>
+                <Text style={styles.infoLabel}>{t('global.forceUpdate.minSupported')}</Text>
                 <Text style={[styles.infoValue, { color: colors.colorWarning }]}>
                   Build {updateInfo.min_build}+
                 </Text>
@@ -110,12 +111,12 @@ export const ForceUpdateModal: React.FC = () => {
             onPress={handleOpenStore}
           >
             <Text style={styles.primaryButtonText}>
-              Perbarui Aplikasi Sekarang
+              {t('global.forceUpdate.cta')}
             </Text>
           </TouchableOpacity>
 
           <Text style={styles.footerNote}>
-            WuzzChat memerlukan versi terbaru untuk menjaga enkripsi dan keamanan data Anda.
+            {t('global.forceUpdate.footer')}
           </Text>
         </View>
       </View>

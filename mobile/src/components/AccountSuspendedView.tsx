@@ -9,7 +9,8 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-nati
 import { radius, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
 import { Button } from './Button';
 import { Icon } from './Icon';
-import { accountSuspendedCopy as copy } from './accountSuspendedCopy';
+import { getAccountSuspendedCopy } from './accountSuspendedCopy';
+import { useI18n } from '../i18n';
 
 export interface AccountSuspendedViewProps {
   username?: string;
@@ -36,6 +37,8 @@ export const AccountSuspendedView: React.FC<AccountSuspendedViewProps> = ({
   onDelete,
 }) => {
   const { colors } = useTheme();
+  const { language } = useI18n();
+  const copy = getAccountSuspendedCopy(language);
   const styles = useThemedStyles(makeStyles);
   return (
     <ScrollView contentContainerStyle={styles.scrollContent}>

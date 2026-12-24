@@ -25,6 +25,7 @@ import { formatStars, newIdempotencyKey, starsApi } from '../api/stars';
 import { GroupDetails } from '../api/types';
 import { Avatar } from './Avatar';
 import { useTheme, useThemedStyles, ColorTokens } from '../theme';
+import { useI18n } from '../i18n';
 import { IconText } from './IconText';
 import { Icon } from './Icon';
 import { CollapsibleText } from './CollapsibleText';
@@ -46,6 +47,7 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
   onJoined,
 }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const [isLoading, setIsLoading] = useState(false);
@@ -88,7 +90,7 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
   const myBalance = activeGroup.my_balance;
   const enoughBalance = myBalance === undefined || myBalance >= priceStars;
   const memberCount = activeGroup.member_count ?? 1;
-  const title = activeGroup.title || (activeGroup as any).name || 'Grup Publik';
+  const title = activeGroup.title || (activeGroup as any).name || t('chats.new.publicGroupDefault');
 
   const runPublicPurchase = async () => {
     setIsLoading(true);
@@ -230,9 +232,9 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
       clearTimeout(timeoutId);
       console.warn('[GroupPreviewModal] Failed to join group:', err);
       if (err?.name === 'AbortError' || err?.status === 408) {
-        setErrorMessage('Koneksi timeout (15 detik). Periksa jaringan Anda dan coba lagi.');
+        setErrorMessage(t('groups.preview.timeout'));
       } else {
-        setErrorMessage(err?.detail || err?.message || 'Gagal bergabung ke grup publik.');
+        setErrorMessage(err?.detail || err?.message || t('groups.preview.joinFailed'));
       }
     } finally {
       setIsLoading(false);
@@ -240,35 +242,35 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
     }
   };
 
-  let noticeText = 'Grup ini bersifat publik dan dapat diikuti oleh siapa saja. Anda akan mendapatkan pembaruan pesan setelah bergabung.';
+  let noticeText = t('groups.preview.noticeDefault');
   if (isMember) {
-    noticeText = 'Anda sudah menjadi anggota grup publik ini. Tekan tombol di bawah untuk langsung membuka ruang obrolan.';
+    noticeText = t('groups.preview.noticeMember');
   } else if (isPending && (activeGroup.my_escrow_stars ?? 0) > 0) {
-    noticeText = `Menunggu persetujuan admin. ${formatStars(activeGroup.my_escrow_stars!)} ditahan aman di escrow dan otomatis kembali jika ditolak, dibatalkan, atau tidak ditanggapi dalam 7 hari.`;
+    noticeText = t('groups.preview.noticePendingEscrow', { price: formatStars(activeGroup.my_escrow_stars!) });
   } else if (isPending) {
-    noticeText = 'Permohonan bergabung Anda sedang menunggu persetujuan admin grup.';
+    noticeText = t('groups.preview.noticePending');
   } else if (isPaid && requireApproval) {
-    noticeText = `Grup publik berbayar (${formatStars(priceStars)}) + izin admin. Star ditahan di escrow sampai disetujui.${myBalance !== undefined ? ` Saldo Anda: ${formatStars(myBalance)}.` : ''}`;
+    noticeText = t('groups.preview.noticePaidApproval', { price: formatStars(priceStars) }) + (myBalance !== undefined ? t('groups.preview.balanceSuffix', { balance: formatStars(myBalance) }) : '');
   } else if (isPaid) {
-    noticeText = `Grup publik berbayar. Bayar sekali ${formatStars(priceStars)} untuk langsung masuk.${myBalance !== undefined ? ` Saldo Anda: ${formatStars(myBalance)}.` : ''}`;
+    noticeText = t('groups.preview.noticePaid', { price: formatStars(priceStars) }) + (myBalance !== undefined ? t('groups.preview.balanceSuffix', { balance: formatStars(myBalance) }) : '');
   } else if (requireApproval) {
-    noticeText = 'Grup publik ini memerlukan persetujuan admin sebelum Anda bisa masuk.';
+    noticeText = t('groups.preview.noticeApproval');
   }
 
-  let primaryLabel = 'Gabung ke Grup';
+  let primaryLabel = t('groups.preview.joinTitle');
   if (isMember) {
-    primaryLabel = 'Buka Obrolan';
+    primaryLabel = t('groups.preview.openChat');
   } else if (isPending) {
     primaryLabel =
       (activeGroup.my_escrow_stars ?? 0) > 0
-        ? 'Batalkan & Kembalikan Star'
-        : 'Batalkan Permohonan';
+        ? t('groups.preview.cancelAndRefund')
+        : t('groups.preview.cancelRequest');
   } else if (isPaid && requireApproval) {
-    primaryLabel = `Bayar ${formatStars(priceStars)} & Ajukan Gabung`;
+    primaryLabel = t('groups.preview.payAndRequest', { price: formatStars(priceStars) });
   } else if (isPaid) {
-    primaryLabel = `Bayar ${formatStars(priceStars)} & Gabung`;
+    primaryLabel = t('groups.preview.payAndJoin', { price: formatStars(priceStars) });
   } else if (requireApproval) {
-    primaryLabel = 'Ajukan Bergabung';
+    primaryLabel = t('groups.preview.requestJoin');
   }
 
   return (
@@ -314,16 +316,16 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
 
               <Text style={styles.groupMetaLine} numberOfLines={1}>
                 {group.group_username ? `@${group.group_username} · ` : ''}
-                {memberCount} anggota
+                {t('chats.new.membersCount', { count: memberCount })}
               </Text>
 
               <View style={styles.badgeRow}>
                 <View style={styles.publicBadge}>
-                  <Text style={styles.publicBadgeText}>Grup Publik</Text>
+                  <Text style={styles.publicBadgeText}>{t('groups.new.publicTitle')}</Text>
                 </View>
                 {requireApproval ? (
                   <View style={styles.membersBadge}>
-                    <Text style={styles.membersBadgeText}>Perlu Persetujuan Admin</Text>
+                    <Text style={styles.membersBadgeText}>{t('groups.settings.requireApproval')}</Text>
                   </View>
                 ) : null}
               </View>
@@ -338,7 +340,7 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
             {isPaid ? (
               <View style={styles.priceSummaryCard}>
                 <View style={styles.priceSummaryRow}>
-                  <Text style={styles.priceSummaryLabel}>Biaya Bergabung</Text>
+                  <Text style={styles.priceSummaryLabel}>{t('groups.preview.joinCost')}</Text>
                   <View style={styles.priceStarBadge}>
                     <Icon name="star" size={13} color={colors.colorWarning} active />
                     <Text style={styles.priceStarBadgeText}>{formatStars(priceStars)}</Text>
@@ -348,7 +350,7 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
                   <>
                     <View style={styles.priceSummaryDivider} />
                     <View style={styles.priceSummaryRow}>
-                      <Text style={styles.priceSummaryLabel}>Saldo Star Anda</Text>
+                      <Text style={styles.priceSummaryLabel}>{t('groups.preview.yourBalance')}</Text>
                       <Text style={styles.priceBalanceValue}>{formatStars(myBalance)}</Text>
                     </View>
                   </>
@@ -400,7 +402,7 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
               disabled={isLoading}
               activeOpacity={0.7}
             >
-              <Text style={styles.closeTextBtnLabel}>Tutup</Text>
+              <Text style={styles.closeTextBtnLabel}>{t('common.close')}</Text>
             </TouchableOpacity>
           </View>
         </View>

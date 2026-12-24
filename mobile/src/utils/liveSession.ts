@@ -180,14 +180,14 @@ export function isLiveRecapSystemMessage(content: string): boolean {
 
 export function parseLiveRecapCard(content: string): LiveRecapCardData | null {
   if (!isLiveRecapSystemMessage(content)) return null;
-  const body = content.trim().replace(/^🎥\s*Live selesai:\s*/, '');
-  const parts = body.split(' · ').map((s) => s.trim()).filter(Boolean);
-  if (parts.length < 3) return null;
+  const match = /^🎥 Live selesai:\s*(.+) · (Durasi \d+:\d{2}) · (Puncak \d+ penonton)(?: · (\d+ ⭐))?$/.exec(content.trim());
+  if (!match) return null;
+  const [, title, durationText, peakViewersText, starsText] = match;
   return {
-    title: parts[0],
-    durationText: parts[1],
-    peakViewersText: parts[2],
-    starsText: parts[3],
+    title,
+    durationText,
+    peakViewersText,
+    starsText,
   };
 }
 

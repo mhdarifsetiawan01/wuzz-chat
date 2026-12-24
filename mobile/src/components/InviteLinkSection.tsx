@@ -13,6 +13,7 @@ import { subgroupsApi } from '../api/subgroups';
 import { Icon } from './Icon';
 import { JoinRequestsModal } from './JoinRequestsModal';
 import { useTheme, useThemedStyles, ColorTokens } from '../theme';
+import { useI18n } from '../i18n';
 import { showAlert } from '../services/dialog';
 
 export interface InviteLinkSectionProps {
@@ -31,6 +32,7 @@ export const buildInviteShareMessage = (groupTitle: string, link: InviteLink): s
 
 export const InviteLinkSection: React.FC<InviteLinkSectionProps> = ({ groupId, groupTitle, onMembersChanged, refreshKey }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
 
   const [link, setLink] = useState<InviteLink | null>(null);
@@ -92,37 +94,37 @@ export const InviteLinkSection: React.FC<InviteLinkSectionProps> = ({ groupId, g
     if (!link) return;
     try {
       await Clipboard.setStringAsync(APP_LINK_CONFIG.getShortShareUrl(link.path));
-      showAlert('Tautan disalin', 'Tautan undangan sudah disalin ke papan klip.');
+      showAlert(t('groups.invite.copiedTitle'), t('groups.invite.copiedBody'));
     } catch {
-      showAlert('Gagal menyalin', 'Coba lagi.');
+      showAlert(t('groups.invite.copyFailedTitle'), t('common.retry'));
     }
   };
 
   const handleReset = () => {
-    showAlert('Reset Tautan?', 'Tautan lama langsung berhenti bekerja. Permohonan yang sudah masuk tetap menunggu keputusan Anda.', [
-      { text: 'Batal', style: 'cancel' },
+    showAlert(t('groups.invite.resetTitle'), t('groups.invite.resetBody'), [
+      { text: t('common.cancel'), style: 'cancel' },
       {
-        text: 'Reset',
+        text: t('groups.invite.resetBtn'),
         style: 'destructive',
         onPress: () =>
           runAction(async () => {
             setLink(await invitesApi.createLink(groupId, true));
-          }, 'Gagal mereset tautan'),
+          }, t('groups.settings.saveErrorTitle')),
       },
     ]);
   };
 
   const handleRevoke = () => {
-    showAlert('Matikan Tautan?', 'Tautan ini berhenti bekerja dan orang baru tidak bisa mengajukan bergabung sampai Anda membuat tautan lagi.', [
-      { text: 'Batal', style: 'cancel' },
+    showAlert(t('groups.invite.revokeTitle'), t('groups.invite.revokeBody'), [
+      { text: t('common.cancel'), style: 'cancel' },
       {
-        text: 'Matikan',
+        text: t('groups.invite.revokeBtn'),
         style: 'destructive',
         onPress: () =>
           runAction(async () => {
             await invitesApi.revokeLink(groupId);
             setLink(null);
-          }, 'Gagal mematikan tautan'),
+          }, t('groups.settings.saveErrorTitle')),
       },
     ]);
   };
@@ -133,20 +135,20 @@ export const InviteLinkSection: React.FC<InviteLinkSectionProps> = ({ groupId, g
     <View style={styles.card}>
       <View style={styles.titleRow}>
         <Icon name="link" size={18} color={colors.accentPrimary} />
-        <Text style={styles.title}>Tautan Undangan</Text>
+        <Text style={styles.title}>{t('groups.settings.inviteLink')}</Text>
         {isBusy ? <ActivityIndicator size="small" color={colors.accentPrimary} style={styles.busy} /> : null}
       </View>
       <Text style={styles.caption}>
         {link?.mode === 'paid'
-          ? 'Grup berbayar: orang yang membuka tautan ini membayar dengan Star lalu langsung masuk.'
-          : 'Orang yang membuka tautan ini bisa mengajukan bergabung. Anda yang menyetujui atau menolak.'}
+          ? t('groups.invite.captionPaid')
+          : t('groups.invite.captionApproval')}
       </Text>
 
       {isLoading ? (
         <ActivityIndicator size="small" color={colors.accentPrimary} style={styles.loader} />
       ) : loadFailed ? (
         <TouchableOpacity onPress={load} style={styles.retryBtn} accessibilityRole="button">
-          <Text style={styles.retryText}>Gagal memuat tautan. Ketuk untuk mencoba lagi.</Text>
+          <Text style={styles.retryText}>{t('groups.invite.loadFailed')}</Text>
         </TouchableOpacity>
       ) : link ? (
         <>
@@ -154,32 +156,32 @@ export const InviteLinkSection: React.FC<InviteLinkSectionProps> = ({ groupId, g
             {url}
           </Text>
           <View style={styles.actionsRow}>
-            <TouchableOpacity style={styles.actionBtn} onPress={handleShare} disabled={isBusy} accessibilityRole="button" accessibilityLabel="Bagikan tautan undangan">
+            <TouchableOpacity style={styles.actionBtn} onPress={handleShare} disabled={isBusy} accessibilityRole="button" accessibilityLabel={t('common.share')}>
               <Icon name="share" size={18} color={colors.accentPrimary} />
-              <Text style={styles.actionText}>Bagikan</Text>
+              <Text style={styles.actionText}>{t('common.share')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.actionBtn} onPress={handleCopy} disabled={isBusy} accessibilityRole="button" accessibilityLabel="Salin tautan undangan">
+            <TouchableOpacity style={styles.actionBtn} onPress={handleCopy} disabled={isBusy} accessibilityRole="button" accessibilityLabel={t('common.copy')}>
               <Icon name="copy" size={18} color={colors.accentPrimary} />
-              <Text style={styles.actionText}>Salin</Text>
+              <Text style={styles.actionText}>{t('common.copy')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.actionBtn} onPress={handleReset} disabled={isBusy} accessibilityRole="button" accessibilityLabel="Reset tautan undangan">
+            <TouchableOpacity style={styles.actionBtn} onPress={handleReset} disabled={isBusy} accessibilityRole="button" accessibilityLabel={t('groups.invite.resetBtn')}>
               <Icon name="broom" size={18} color={colors.accentPrimary} />
-              <Text style={styles.actionText}>Reset</Text>
+              <Text style={styles.actionText}>{t('groups.invite.resetBtn')}</Text>
             </TouchableOpacity>
           </View>
           <TouchableOpacity onPress={handleRevoke} disabled={isBusy} style={styles.revokeBtn} accessibilityRole="button">
-            <Text style={styles.revokeText}>Matikan tautan</Text>
+            <Text style={styles.revokeText}>{t('groups.invite.revokeLink')}</Text>
           </TouchableOpacity>
         </>
       ) : (
         <TouchableOpacity style={styles.createBtn} onPress={handleCreate} disabled={isBusy} accessibilityRole="button">
-          <Text style={styles.createText}>Buat Tautan Undangan</Text>
+          <Text style={styles.createText}>{t('groups.invite.createLink')}</Text>
         </TouchableOpacity>
       )}
 
-      <TouchableOpacity style={styles.requestsRow} onPress={() => setShowRequests(true)} accessibilityRole="button" accessibilityLabel="Permohonan bergabung">
+      <TouchableOpacity style={styles.requestsRow} onPress={() => setShowRequests(true)} accessibilityRole="button" accessibilityLabel={t('groups.invite.joinRequests')}>
         <Icon name="userPlus" size={18} color={colors.textSecondary} />
-        <Text style={styles.requestsText}>Permohonan bergabung</Text>
+        <Text style={styles.requestsText}>{t('groups.invite.joinRequests')}</Text>
         {pendingCount ? (
           <View style={styles.countBadge}>
             <Text style={styles.countText}>{pendingCount > 99 ? '99+' : pendingCount}</Text>

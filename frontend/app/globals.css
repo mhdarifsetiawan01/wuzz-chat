@@ -6373,7 +6373,33 @@ h4 { font-size: 1rem;   font-weight: 600; }
 }
 
 .legal-header { margin-bottom: var(--space-6); }
+.legal-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
 .legal-brand { color: var(--text-primary); font-weight: 700; text-decoration: none; }
+.legal-lang-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 0.8125rem;
+  flex-shrink: 0;
+}
+.legal-lang-switch a {
+  color: var(--text-muted);
+  text-decoration: none;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.legal-lang-switch a:hover { color: var(--text-primary); }
+.legal-lang-switch a.legal-lang-active {
+  color: var(--text-primary);
+  font-weight: 700;
+  background: var(--bg-elevated);
+}
+.legal-lang-sep { color: var(--border-strong); user-select: none; }
 .legal-header h1 { color: var(--text-primary); margin-top: var(--space-3); font-size: 1.75rem; }
 .legal-meta { color: var(--text-muted); font-size: 0.8125rem; margin-top: var(--space-1); }
 

@@ -30,6 +30,18 @@ export const MUTE_DURATION_OPTIONS: Array<{ code: MuteDurationCode; label: strin
   { code: 'permanent', label: 'Permanen', subtitle: 'Hingga dilepas secara manual oleh Admin' },
 ];
 
+export const MUTE_DURATION_OPTIONS_EN: Array<{ code: MuteDurationCode; label: string; subtitle: string }> = [
+  { code: '15m', label: '15 Minutes', subtitle: 'Short cooldown' },
+  { code: '1h', label: '1 Hour', subtitle: 'Mute for 1 hour' },
+  { code: '24h', label: '24 Hours', subtitle: 'Mute for 1 full day' },
+  { code: '7d', label: '7 Days', subtitle: 'Mute for 1 week' },
+  { code: 'permanent', label: 'Permanent', subtitle: 'Until manually unmuted by an Admin' },
+];
+
+export function getMuteDurationOptions(lang: 'id' | 'en' = 'id') {
+  return lang === 'en' ? MUTE_DURATION_OPTIONS_EN : MUTE_DURATION_OPTIONS;
+}
+
 export const SLOW_MODE_OPTIONS: Array<{ seconds: number; label: string }> = [
   { seconds: 0, label: 'Mati' },
   { seconds: 10, label: '10 detik' },
@@ -38,13 +50,28 @@ export const SLOW_MODE_OPTIONS: Array<{ seconds: number; label: string }> = [
   { seconds: 300, label: '5 menit' },
 ];
 
-export function formatSlowModeLabel(seconds?: number): string {
+export const SLOW_MODE_OPTIONS_EN: Array<{ seconds: number; label: string }> = [
+  { seconds: 0, label: 'Off' },
+  { seconds: 10, label: '10 seconds' },
+  { seconds: 30, label: '30 seconds' },
+  { seconds: 60, label: '1 minute' },
+  { seconds: 300, label: '5 minutes' },
+];
+
+export function getSlowModeOptions(lang: 'id' | 'en' = 'id') {
+  return lang === 'en' ? SLOW_MODE_OPTIONS_EN : SLOW_MODE_OPTIONS;
+}
+
+export function formatSlowModeLabel(seconds?: number, lang: 'id' | 'en' = 'id'): string {
   const sec = Number(seconds || 0);
-  const found = SLOW_MODE_OPTIONS.find((o) => o.seconds === sec);
+  const options = getSlowModeOptions(lang);
+  const found = options.find((o) => o.seconds === sec);
   if (found) return found.label;
-  if (sec <= 0) return 'Mati';
-  if (sec < 60) return `${sec} detik`;
-  return `${Math.round(sec / 60)} menit`;
+  const isEn = lang === 'en';
+  if (sec <= 0) return isEn ? 'Off' : 'Mati';
+  if (sec < 60) return isEn ? `${sec} seconds` : `${sec} detik`;
+  const mins = Math.round(sec / 60);
+  return isEn ? (mins === 1 ? '1 minute' : `${mins} minutes`) : `${mins} menit`;
 }
 
 export function isPermanentMuteTimestamp(mutedUntil?: string | null, isPermanent?: boolean): boolean {
@@ -70,22 +97,24 @@ export function isMemberCurrentlyMuted(
 export function formatMuteRemaining(
   mutedUntil?: string | null,
   isPermanent?: boolean,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  lang: 'id' | 'en' = 'id'
 ): string {
+  const isEn = lang === 'en';
   if (isPermanentMuteTimestamp(mutedUntil, isPermanent)) {
-    return 'Permanen';
+    return isEn ? 'Permanent' : 'Permanen';
   }
   if (!mutedUntil) return '';
   const ts = Date.parse(mutedUntil);
   if (Number.isNaN(ts) || ts <= nowMs) return '';
   const diffSec = Math.ceil((ts - nowMs) / 1000);
-  if (diffSec <= 60) return '< 1 menit';
+  if (diffSec <= 60) return isEn ? '< 1 minute' : '< 1 menit';
   const diffMin = Math.ceil(diffSec / 60);
-  if (diffMin < 60) return `${diffMin} menit`;
+  if (diffMin < 60) return isEn ? (diffMin === 1 ? '1 minute' : `${diffMin} minutes`) : `${diffMin} menit`;
   const diffHours = Math.ceil(diffMin / 60);
-  if (diffHours < 24) return `${diffHours} jam`;
+  if (diffHours < 24) return isEn ? (diffHours === 1 ? '1 hour' : `${diffHours} hours`) : `${diffHours} jam`;
   const diffDays = Math.ceil(diffHours / 24);
-  return `${diffDays} hari`;
+  return isEn ? (diffDays === 1 ? '1 day' : `${diffDays} days`) : `${diffDays} hari`;
 }
 
 export function canModerateDeleteGroupMessage(params: {

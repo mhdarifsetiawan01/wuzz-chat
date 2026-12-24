@@ -13,6 +13,7 @@ import type { MyForum } from '../../api/types';
 
 import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../../theme';
 import { formatTtlRemaining } from '../../utils/ttlCountdown';
+import { useI18n } from '../../i18n';
 import { Icon } from '../Icon';
 
 type RoleFilter = 'all' | 'admin' | 'member';
@@ -32,6 +33,7 @@ const isAdminRole = (role: MyForum['my_role']): boolean => role === 'admin' || r
 
 export const MyForumsView: React.FC<MyForumsViewProps> = ({ onOpenForum, onOpenMemory, onCreateForum, items, isLoading, failed, load, reviewOnly }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const [filter, setFilter] = useState<RoleFilter>('all');
 
@@ -89,7 +91,7 @@ export const MyForumsView: React.FC<MyForumsViewProps> = ({ onOpenForum, onOpenM
             accessibilityLabel={`Buka memori forum ${forum.title}`}
           >
             <Icon name="bulb" size={16} color={colors.accentPrimary} />
-            <Text style={styles.memoryBtnText}>{needsForumReview(forum) ? 'Tinjau' : 'Lihat Memori'}</Text>
+            <Text style={styles.memoryBtnText}>{needsForumReview(forum) ? t('groups.forum.reviewMemory') : t('groups.forum.viewMemory')}</Text>
           </TouchableOpacity>
         ) : null}
       </TouchableOpacity>
@@ -107,11 +109,11 @@ export const MyForumsView: React.FC<MyForumsViewProps> = ({ onOpenForum, onOpenM
   if (items.length === 0) {
     return (
       <View style={styles.centerWrap}>
-        <Text style={styles.emptyTitle}>{failed ? 'Gagal memuat forum' : 'Kamu belum punya forum'}</Text>
+        <Text style={styles.emptyTitle}>{failed ? t('groups.forum.myForumsLoadFailedTitle') : t('groups.forum.myForumsEmptyTitle')}</Text>
         <Text style={styles.emptyBody}>
           {failed
-            ? 'Periksa koneksi lalu coba lagi.'
-            : 'Buat forum untuk berdiskusi di grup. Riwayat tetap dapat dibaca setelah forum berakhir.'}
+            ? t('groups.requests.loadFailed')
+            : t('groups.forum.myForumsEmptyBody')}
         </Text>
         <TouchableOpacity
           style={styles.primaryBtn}
@@ -119,7 +121,7 @@ export const MyForumsView: React.FC<MyForumsViewProps> = ({ onOpenForum, onOpenM
           activeOpacity={0.85}
           accessibilityRole="button"
         >
-          <Text style={styles.primaryBtnText}>{failed ? 'Coba Lagi' : '+ Buat Forum Baru'}</Text>
+          <Text style={styles.primaryBtnText}>{failed ? t('common.retry') : t('groups.forum.createNewBtn')}</Text>
         </TouchableOpacity>
       </View>
     );

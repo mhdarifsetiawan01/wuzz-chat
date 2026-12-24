@@ -17,8 +17,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Input } from '../components';
 import { AgeConsentCheckbox } from '../components/AgeConsentCheckbox';
 import { useAuth } from '../context';
+import { useI18n } from '../i18n';
 import { radius, spacing, useThemedStyles, ColorTokens, makeTypography } from '../theme';
-import { validateAgeConfirmed } from '../utils/ageGate';
+import { MIN_AGE_YEARS, validateAgeConfirmed } from '../utils/ageGate';
 
 interface RegisterScreenProps {
   onNavigateToLogin: () => void;
@@ -26,6 +27,7 @@ interface RegisterScreenProps {
 
 export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onNavigateToLogin }) => {
   const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
   const { register } = useAuth();
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -41,28 +43,28 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onNavigateToLogi
     const cleanDisplayName = displayName.trim();
 
     if (!cleanUsername) {
-      setErrorMessage('Harap masukkan username.');
+      setErrorMessage(t('auth.register.errorUsernameRequired'));
       return;
     }
     if (cleanUsername.length < 3) {
-      setErrorMessage('Username minimal 3 karakter.');
+      setErrorMessage(t('auth.register.errorUsernameMin'));
       return;
     }
     if (!password) {
-      setErrorMessage('Harap masukkan password.');
+      setErrorMessage(t('auth.register.errorPasswordRequired'));
       return;
     }
     if (password.length < 6) {
-      setErrorMessage('Password minimal 6 karakter.');
+      setErrorMessage(t('auth.register.errorPasswordMin'));
       return;
     }
     if (password !== confirmPassword) {
-      setErrorMessage('Konfirmasi password tidak cocok.');
+      setErrorMessage(t('auth.register.errorPasswordMismatch'));
       return;
     }
     const ageError = validateAgeConfirmed(ageConfirmed);
     if (ageError) {
-      setErrorMessage(ageError);
+      setErrorMessage(t('auth.ageConsent.error', { age: MIN_AGE_YEARS }));
       return;
     }
 
@@ -77,7 +79,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onNavigateToLogi
       });
     } catch (err: any) {
       setErrorMessage(
-        err?.detail || err?.message || 'Pendaftaran gagal. Username mungkin sudah digunakan.'
+        err?.detail || err?.message || t('auth.register.errorFailed')
       );
     } finally {
       setIsLoading(false);
@@ -96,9 +98,9 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onNavigateToLogi
         >
           {/* Header */}
           <View style={styles.header}>
-            <Text style={styles.title}>Buat Akun Baru</Text>
+            <Text style={styles.title}>{t('auth.register.title')}</Text>
             <Text style={styles.subtitle}>
-              Bergabung dengan WuzzChat untuk obrolan aman & terenkripsi
+              {t('auth.register.subtitle')}
             </Text>
           </View>
 
@@ -111,8 +113,8 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onNavigateToLogi
             )}
 
             <Input
-              label="Username"
-              placeholder="pilih_username"
+              label={t('auth.login.usernameLabel')}
+              placeholder={t('auth.register.usernamePlaceholder')}
               autoCapitalize="none"
               autoCorrect={false}
               value={username}
@@ -123,15 +125,15 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onNavigateToLogi
             />
 
             <Input
-              label="Nama Tampilan (Opsional)"
-              placeholder="Contoh: Alice Smith"
+              label={t('auth.register.displayNameLabel')}
+              placeholder={t('auth.register.displayNamePlaceholder')}
               value={displayName}
               onChangeText={setDisplayName}
             />
 
             <Input
-              label="Password"
-              placeholder="Minimal 6 karakter"
+              label={t('auth.login.passwordLabel')}
+              placeholder={t('auth.register.passwordPlaceholder')}
               secureTextEntry
               value={password}
               onChangeText={(text) => {
@@ -141,8 +143,8 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onNavigateToLogi
             />
 
             <Input
-              label="Konfirmasi Password"
-              placeholder="Ulangi password"
+              label={t('auth.register.confirmPasswordLabel')}
+              placeholder={t('auth.register.confirmPasswordPlaceholder')}
               secureTextEntry
               value={confirmPassword}
               onChangeText={(text) => {
@@ -162,16 +164,16 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onNavigateToLogi
             />
 
             <Button
-              title="Daftar Akun"
+              title={t('auth.register.submit')}
               isLoading={isLoading}
               onPress={handleRegister}
               style={styles.submitButton}
             />
 
             <View style={styles.footer}>
-              <Text style={styles.footerText}>Sudah memiliki akun?</Text>
+              <Text style={styles.footerText}>{t('auth.register.hasAccount')}</Text>
               <TouchableOpacity onPress={onNavigateToLogin} activeOpacity={0.7}>
-                <Text style={styles.loginLink}>Masuk</Text>
+                <Text style={styles.loginLink}>{t('auth.login.submit')}</Text>
               </TouchableOpacity>
             </View>
           </View>

@@ -6,6 +6,7 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
+import { useI18n } from '../i18n';
 import { Icon } from './Icon';
 import type { LinkDeadlineState, LinkUrgency } from '../utils/googleLinkDeadline';
 
@@ -27,6 +28,7 @@ const toneColors = (colors: ColorTokens): Record<Exclude<LinkUrgency, 'none'>, {
 
 export const GoogleLinkBannerView: React.FC<GoogleLinkBannerViewProps> = ({ state, topInset, isLinking, onLink, onDismiss }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   if (state.urgency === 'none') return null;
   const tone = toneColors(colors)[state.urgency];
@@ -36,10 +38,10 @@ export const GoogleLinkBannerView: React.FC<GoogleLinkBannerViewProps> = ({ stat
         {state.message}
       </Text>
       <TouchableOpacity onPress={onLink} disabled={isLinking} hitSlop={8} accessibilityRole="button" accessibilityState={{ busy: isLinking }}>
-        <Text style={[styles.action, isLinking && styles.actionBusy]}>Hubungkan</Text>
+        <Text style={[styles.action, isLinking && styles.actionBusy]}>{t('auth.googleLink.connect')}</Text>
       </TouchableOpacity>
       {state.dismissible && (
-        <TouchableOpacity onPress={onDismiss} hitSlop={10} accessibilityRole="button" accessibilityLabel="Tutup">
+        <TouchableOpacity onPress={onDismiss} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('common.close')}>
           <Icon name="close" size={14} color={colors.textSecondary} />
         </TouchableOpacity>
       )}

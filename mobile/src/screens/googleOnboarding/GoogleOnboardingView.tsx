@@ -14,8 +14,8 @@ import { Input } from '../../components/Input';
 import { OptionCard } from '../../components/OptionCard';
 import { GoogleAccountChip } from '../../components/google/GoogleAccountChip';
 import { radius, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../../theme';
+import { useI18n } from '../../i18n';
 import type { UsernameHint } from '../../utils/usernameRules';
-import { onboardingCopy as copy } from './copy';
 
 export type OnboardingStep = 'choose' | 'new' | 'link';
 
@@ -40,16 +40,16 @@ export interface GoogleOnboardingViewProps {
   onOpenSupport: () => void;
 }
 
-const HEADER: Record<OnboardingStep, { title: string; subtitle: string }> = {
-  choose: copy.choose,
-  new: copy.newAccount,
-  link: copy.link,
-};
-
 export const GoogleOnboardingView: React.FC<GoogleOnboardingViewProps> = (p) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
-  const header = HEADER[p.step];
+  const header =
+    p.step === 'choose'
+      ? { title: t('auth.onboarding.choose.title'), subtitle: t('auth.onboarding.choose.subtitle') }
+      : p.step === 'new'
+        ? { title: t('auth.onboarding.new.title'), subtitle: t('auth.onboarding.new.subtitle') }
+        : { title: t('auth.onboarding.link.title'), subtitle: t('auth.onboarding.link.subtitle') };
   const showUsernameError = p.usernameHint.state === 'error';
 
   return (
@@ -61,16 +61,16 @@ export const GoogleOnboardingView: React.FC<GoogleOnboardingViewProps> = (p) => 
             disabled={p.isLoading}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 24 }}
             accessibilityRole="button"
-            accessibilityLabel={copy.back}
+            accessibilityLabel={t('common.back')}
             style={styles.backRow}
           >
             <Icon name="back" size={18} color={colors.accentHover} />
-            <Text style={styles.backText}>{copy.back}</Text>
+            <Text style={styles.backText}>{t('common.back')}</Text>
           </TouchableOpacity>
         )}
 
         <View style={styles.identity}>
-          <Text style={styles.eyebrow}>{copy.signedInAs}</Text>
+          <Text style={styles.eyebrow}>{t('auth.onboarding.signedInAs')}</Text>
           <GoogleAccountChip email={p.email} />
         </View>
 
@@ -87,18 +87,18 @@ export const GoogleOnboardingView: React.FC<GoogleOnboardingViewProps> = (p) => 
           <View style={styles.options}>
             <OptionCard
               icon="userPlus"
-              title={copy.choose.newOption.title}
-              description={copy.choose.newOption.description}
+              title={t('auth.onboarding.choose.newTitle')}
+              description={t('auth.onboarding.choose.newDesc')}
               onPress={() => p.onSelectStep('new')}
             />
             <OptionCard
               icon="link"
-              title={copy.choose.linkOption.title}
-              description={copy.choose.linkOption.description}
+              title={t('auth.onboarding.choose.linkTitle')}
+              description={t('auth.onboarding.choose.linkDesc')}
               onPress={() => p.onSelectStep('link')}
             />
             <TouchableOpacity onPress={p.onBack} style={styles.cancel} accessibilityRole="button">
-              <Text style={styles.cancelText}>{copy.cancel}</Text>
+              <Text style={styles.cancelText}>{t('common.cancel')}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -106,8 +106,8 @@ export const GoogleOnboardingView: React.FC<GoogleOnboardingViewProps> = (p) => 
         {p.step === 'new' && (
           <View style={styles.form}>
             <Input
-              label={copy.newAccount.usernameLabel}
-              placeholder={copy.newAccount.usernamePlaceholder}
+              label={t('auth.login.usernameLabel')}
+              placeholder={t('auth.register.usernamePlaceholder')}
               autoCapitalize="none"
               autoCorrect={false}
               maxLength={40}
@@ -117,8 +117,8 @@ export const GoogleOnboardingView: React.FC<GoogleOnboardingViewProps> = (p) => 
               hint={p.usernameHint.message}
             />
             <Input
-              label={copy.newAccount.displayNameLabel}
-              placeholder={copy.newAccount.displayNamePlaceholder}
+              label={t('auth.register.displayNameLabel')}
+              placeholder={t('auth.register.displayNamePlaceholder')}
               value={p.displayName}
               onChangeText={p.onChangeDisplayName}
             />
@@ -128,38 +128,38 @@ export const GoogleOnboardingView: React.FC<GoogleOnboardingViewProps> = (p) => 
               hasError={!!p.errorMessage && !p.ageConfirmed}
               onToggle={p.onToggleAgeConfirmed}
             />
-            <Button title={copy.newAccount.submit} isLoading={p.isLoading} onPress={p.onSubmitNew} />
+            <Button title={t('auth.onboarding.new.submit')} isLoading={p.isLoading} onPress={p.onSubmitNew} />
           </View>
         )}
 
         {p.step === 'link' && (
           <View style={styles.form}>
             <Input
-              label={copy.link.usernameLabel}
-              placeholder={copy.link.usernamePlaceholder}
+              label={t('auth.login.usernameLabel')}
+              placeholder={t('auth.login.usernamePlaceholder')}
               autoCapitalize="none"
               autoCorrect={false}
               value={p.username}
               onChangeText={p.onChangeUsername}
             />
             <Input
-              label={copy.link.passwordLabel}
-              placeholder={copy.link.passwordPlaceholder}
+              label={t('auth.login.passwordLabel')}
+              placeholder={t('auth.login.passwordPlaceholder')}
               secureTextEntry
               autoCapitalize="none"
               autoCorrect={false}
               value={p.password}
               onChangeText={p.onChangePassword}
             />
-            <Button title={copy.link.submit} isLoading={p.isLoading} onPress={p.onSubmitLink} />
+            <Button title={t('auth.onboarding.link.submit')} isLoading={p.isLoading} onPress={p.onSubmitLink} />
 
             <View style={styles.helpBox}>
               <Icon name="info" size={18} color={colors.textSecondary} />
               <View style={styles.helpTexts}>
-                <Text style={styles.helpTitle}>{copy.link.forgotTitle}</Text>
-                <Text style={styles.helpBody}>{copy.link.forgotBody}</Text>
+                <Text style={styles.helpTitle}>{t('auth.onboarding.link.forgotTitle')}</Text>
+                <Text style={styles.helpBody}>{t('auth.onboarding.link.forgotBody')}</Text>
                 <TouchableOpacity onPress={p.onOpenSupport} hitSlop={8} accessibilityRole="link">
-                  <Text style={styles.helpLink}>{copy.link.contactSupport}</Text>
+                  <Text style={styles.helpLink}>{t('auth.onboarding.link.contactSupport')}</Text>
                 </TouchableOpacity>
               </View>
             </View>

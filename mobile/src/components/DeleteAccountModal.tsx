@@ -8,6 +8,7 @@
 import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { radius, shadows, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
+import { useI18n } from '../i18n';
 import { formatStars, starsApi } from '../api/stars';
 import { Icon } from './Icon';
 import { Button } from './Button';
@@ -31,6 +32,7 @@ export interface DeleteAccountModalProps {
 export const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({ visible, onClose, onConfirm, hasPassword = true, googleLinked = false }) => {
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
+  const { t } = useI18n();
   const [password, setPassword] = useState('');
   // null = fitur Star mati atau belum dimuat (tanpa bagian Star).
   const [starBalance, setStarBalance] = useState<number | null>(null);
@@ -68,11 +70,11 @@ export const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({ visible,
 
   const handleConfirm = async () => {
     if (needsStarsAck && !starsAck) {
-      setError('Centang konfirmasi saldo Star untuk melanjutkan.');
+      setError(t('settings.deleteModal.errStarAck'));
       return;
     }
     if (usePassword && !password) {
-      setError('Masukkan kata sandi untuk melanjutkan.');
+      setError(t('settings.deleteModal.errPasswordRequired'));
       return;
     }
     setIsDeleting(true);
@@ -93,9 +95,9 @@ export const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({ visible,
       await onConfirm(proof);
     } catch (err: any) {
       if (usePassword && err?.status === 401) {
-        setError('Kata sandi salah.');
+        setError(t('settings.deleteModal.errWrongPassword'));
       } else {
-        setError(googleErrorMessage(err, 'Gagal menghapus akun. Periksa koneksi lalu coba lagi.'));
+        setError(googleErrorMessage(err, t('settings.deleteModal.errFailed')));
       }
       setIsDeleting(false);
     }
@@ -109,23 +111,27 @@ export const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({ visible,
             <View style={styles.iconContainer}>
               <IconText style={styles.icon}>⚠️</IconText>
             </View>
-            <Text style={styles.title}>Hapus Akun Permanen</Text>
+            <Text style={styles.title}>{t('settings.deleteModal.title')}</Text>
             <Text style={styles.description}>
-              Tindakan ini tidak dapat dibatalkan. Yang akan dihapus:
+              {t('settings.deleteModal.desc')}
             </Text>
             <View style={styles.list}>
-              <Text style={styles.listItem}>• Profil, {hasPassword ? 'kata sandi, ' : 'tautan akun Google, '}dan kunci enkripsi akun ini</Text>
-              <Text style={styles.listItem}>• Semua pesan yang Anda kirim, postingan, dan komentar</Text>
-              <Text style={styles.listItem}>• Daftar teman dan keanggotaan grup (kepemilikan grup dialihkan)</Text>
-              <Text style={styles.listItem}>• Riwayat chat dan media di perangkat ini</Text>
+              <Text style={styles.listItem}>
+                {t('settings.deleteModal.itemProfile', {
+                  authMethod: hasPassword ? t('settings.deleteModal.authPassword') : t('settings.deleteModal.authGoogle'),
+                })}
+              </Text>
+              <Text style={styles.listItem}>{t('settings.deleteModal.itemMessages')}</Text>
+              <Text style={styles.listItem}>{t('settings.deleteModal.itemSocial')}</Text>
+              <Text style={styles.listItem}>{t('settings.deleteModal.itemLocal')}</Text>
               {starBalance !== null ? (
-                <Text style={styles.listItem}>• Catatan transaksi Star tetap disimpan sampai 10 tahun (kewajiban pajak), tanpa profil Anda</Text>
+                <Text style={styles.listItem}>{t('settings.deleteModal.itemStarsTax')}</Text>
               ) : null}
             </View>
             {needsStarsAck ? (
               <View style={styles.starBox}>
-                <Text style={styles.starTitle}>Saldo Star Anda: {formatStars(starBalance!)}</Text>
-                <Text style={styles.starText}>Saldo ini akan hangus dan tidak dapat dipindahkan, dikembalikan, atau diuangkan.</Text>
+                <Text style={styles.starTitle}>{t('settings.deleteModal.starBalance', { balance: formatStars(starBalance!) })}</Text>
+                <Text style={styles.starText}>{t('settings.deleteModal.starForfeit')}</Text>
                 <TouchableOpacity
                   style={styles.ackRow}
                   onPress={() => {
@@ -136,12 +142,12 @@ export const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({ visible,
                   activeOpacity={0.7}
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: starsAck, disabled: isDeleting }}
-                  accessibilityLabel={`Saya mengerti saldo ${formatStars(starBalance!)} akan hangus`}
+                  accessibilityLabel={t('settings.deleteModal.starAck', { balance: formatStars(starBalance!) })}
                 >
                   <View style={[styles.ackBox, starsAck && styles.ackBoxChecked]}>
                     {starsAck ? <Icon name="check" size={16} color={colors.textOnAccent} /> : null}
                   </View>
-                  <Text style={styles.ackText}>Saya mengerti saldo {formatStars(starBalance!)} akan hangus.</Text>
+                  <Text style={styles.ackText}>{t('settings.deleteModal.starAck', { balance: formatStars(starBalance!) })}</Text>
                 </TouchableOpacity>
               </View>
             ) : null}

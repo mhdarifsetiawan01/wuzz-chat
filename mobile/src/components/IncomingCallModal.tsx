@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { useCall } from '../context';
+import { useI18n } from '../i18n';
 import { radius, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
 import { IconText } from './IconText';
 import { Icon } from './Icon';
@@ -22,6 +23,7 @@ import { Avatar } from './Avatar';
 
 export const IncomingCallModal: React.FC = () => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const { activeCall, acceptCall, rejectCall } = useCall();
   const isVisible = activeCall?.status === 'incoming_ringing';
@@ -74,7 +76,7 @@ export const IncomingCallModal: React.FC = () => {
               ]}
             />
             <Avatar
-              name={activeCall.peerNickname || 'Pengguna'}
+              name={activeCall.peerNickname || t('chat.input.defaultUser')}
               avatarUrl={activeCall.peerAvatar}
               size={96}
             />
@@ -82,11 +84,11 @@ export const IncomingCallModal: React.FC = () => {
 
           {/* Caller Details */}
           <Text style={styles.callerName} numberOfLines={1}>
-            {activeCall.peerNickname || 'Pengguna WuzzChat'}
+            {activeCall.peerNickname || t('calls.incoming.userFallback')}
           </Text>
           <View style={styles.callBadge}>
             <IconText style={styles.callBadgeIcon}>📞</IconText>
-            <Text style={styles.callBadgeText}>Panggilan Suara Masuk...</Text>
+            <Text style={styles.callBadgeText}>{t('calls.incoming.ringing')}</Text>
           </View>
 
           {/* Action Buttons */}
@@ -98,7 +100,7 @@ export const IncomingCallModal: React.FC = () => {
               activeOpacity={0.8}
             >
               <Icon name="close" size={20} color={colors.textPrimary} />
-              <Text style={styles.actionLabel}>Tolak</Text>
+              <Text style={styles.actionLabel}>{t('chats.friends.decline')}</Text>
             </TouchableOpacity>
 
             {/* Accept Button */}
@@ -108,7 +110,7 @@ export const IncomingCallModal: React.FC = () => {
               activeOpacity={0.8}
             >
               <IconText style={styles.actionIcon}>📞</IconText>
-              <Text style={styles.actionLabel}>Terima</Text>
+              <Text style={styles.actionLabel}>{t('chats.friends.accept')}</Text>
             </TouchableOpacity>
           </View>
         </View>

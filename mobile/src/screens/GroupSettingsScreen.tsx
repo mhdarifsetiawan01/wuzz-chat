@@ -29,9 +29,10 @@ import { AdminPermissions, GroupDetails, GroupMember, MemberPermissions } from '
 import {
   DEFAULT_ADMIN_PERMISSIONS,
   DEFAULT_MEMBER_PERMISSIONS,
-  SLOW_MODE_OPTIONS,
   formatSlowModeLabel,
+  getSlowModeOptions,
 } from '../utils/groupModeration';
+import { useI18n } from '../i18n';
 import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { InviteLinkSection } from '../components/InviteLinkSection';
@@ -58,6 +59,8 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
   onOpenLiveManagement,
 }) => {
   const { colors } = useTheme();
+  const { language, t } = useI18n();
+  const slowModeOptions = getSlowModeOptions(language);
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { user: currentUser } = useAuth();
@@ -159,8 +162,8 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
     const cleanUsername = isPublic ? groupUsername.trim().replace(/^@/, '') : '';
     if (cleanUsername && !GROUP_USERNAME_REGEX.test(cleanUsername)) {
       showAlert(
-        'Username tidak valid',
-        'Username grup harus 3–32 karakter (huruf, angka, atau garis bawah).',
+        t('groups.settings.invalidUsernameTitle'),
+        t('groups.settings.invalidUsernameBody'),
       );
       return;
     }
@@ -176,7 +179,7 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
       await loadData(false);
       setInviteRefreshKey((k) => k + 1);
     } catch (err: any) {
-      showAlert('Gagal menyimpan', err?.detail || err?.message || 'Periksa koneksi lalu coba lagi.');
+      showAlert(t('groups.settings.saveErrorTitle'), err?.detail || err?.message || t('groups.settings.saveErrorBody'));
     } finally {
       setIsSaving(false);
     }
@@ -195,19 +198,19 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
           onPress={onBack}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           accessibilityRole="button"
-          accessibilityLabel="Kembali"
+          accessibilityLabel={t('common.back')}
         >
           <Icon name="back" size={24} color={colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle} numberOfLines={1}>
-          Pengaturan & Izin Grup
+          {t('groups.settings.headerTitle')}
         </Text>
         <TouchableOpacity
           style={[styles.headerBtn, !isDirty && styles.headerBtnHidden]}
           onPress={handleSave}
           disabled={!isDirty || isSaving}
           accessibilityRole="button"
-          accessibilityLabel="Simpan Pengaturan"
+          accessibilityLabel={t('groups.settings.saveA11y')}
         >
           {isSaving ? (
             <ActivityIndicator size="small" color={colors.accentPrimary} />
@@ -240,17 +243,17 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
           >
             {/* Seksi 1: AKSES & MONETISASI */}
             <GroupedSection
-              title="AKSES & MONETISASI"
+              title={t('groups.settings.sectionAccess')}
               footer={
                 isPublic
-                  ? 'Grup publik dapat ditemukan di pencarian. Aktifkan "Perlu Persetujuan Admin" jika ingin menyaring anggota baru.'
-                  : 'Grup privat tersembunyi dari pencarian dan hanya bisa diakses lewat tautan undangan atau ditambahkan admin.'
+                  ? t('groups.settings.footerPublic')
+                  : t('groups.settings.footerPrivate')
               }
             >
               <GroupedRow
                 icon={isPublic ? 'globe' : 'lock'}
-                title="Grup Publik"
-                subtitle={isPublic ? 'Bisa dicari di pencarian publik' : 'Tersembunyi dari pencarian'}
+                title={t('groups.new.publicTitle')}
+                subtitle={isPublic ? t('groups.settings.publicSub') : t('groups.settings.privateSub')}
                 rightElement={
                   <Switch
                     value={isPublic}
@@ -270,7 +273,7 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                       style={styles.usernameInput}
                       value={groupUsername}
                       onChangeText={(t) => setGroupUsername(t.replace(/[^a-zA-Z0-9_]/g, ''))}
-                      placeholder="username_grup (opsional)"
+                      placeholder={t('groups.new.usernamePlaceholder')}
                       placeholderTextColor={colors.textMuted}
                       autoCapitalize="none"
                       autoCorrect={false}
@@ -284,11 +287,11 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
 
               <GroupedRow
                 icon="shield"
-                title="Perlu Persetujuan Admin"
+                title={t('groups.settings.requireApproval')}
                 subtitle={
                   isPaidEnabled
-                    ? 'Calon anggota menunggu persetujuan. Star ditahan di escrow.'
-                    : 'Calon anggota menunggu persetujuan admin sebelum masuk.'
+                    ? t('groups.settings.requireApprovalPaidSub')
+                    : t('groups.settings.requireApprovalSub')
                 }
                 isLast={!showPaidRow && !showInviteRow}
                 rightElement={
@@ -307,8 +310,8 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                   icon="star"
                   iconColor={colors.colorWarning}
                   iconBg={colors.tintWarning10}
-                  title="Grup Berbayar"
-                  value={isPaidEnabled ? formatStars(paidPrice) : 'Nonaktif'}
+                  title={t('groups.settings.paidGroup')}
+                  value={isPaidEnabled ? formatStars(paidPrice) : t('groups.settings.disabled')}
                   valueColor={isPaidEnabled ? colors.colorWarningText : colors.textSecondary}
                   onPress={() => setShowPaidSheet(true)}
                   isLast={!showInviteRow}
@@ -318,8 +321,8 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
               {showInviteRow ? (
                 <GroupedRow
                   icon="link"
-                  title="Tautan Undangan"
-                  value={inviteLink ? 'Aktif' : 'Belum dibuat'}
+                  title={t('groups.settings.inviteLink')}
+                  value={inviteLink ? t('groups.settings.active') : t('groups.settings.notCreated')}
                   valueColor={inviteLink ? colors.accentPrimary : colors.textSecondary}
                   onPress={() => setShowInviteSheet(true)}
                   isLast
@@ -338,7 +341,7 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                   {isSaving ? (
                     <ActivityIndicator size="small" color={colors.textOnAccent} />
                   ) : (
-                    <Text style={styles.saveBtnText}>Simpan Perubahan</Text>
+                    <Text style={styles.saveBtnText}>{t('groups.settings.saveChanges')}</Text>
                   )}
                 </TouchableOpacity>
               </View>
@@ -347,18 +350,18 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
             {/* Seksi 1A-2: IZIN ANGGOTA GRUP */}
             {isAdmin ? (
               <GroupedSection
-                title="IZIN ANGGOTA GRUP"
-                footer="Aturan ini berlaku untuk anggota biasa di ruang chat grup induk. Creator dan Admin tetap bebas, dan Forum Topik tetap dapat digunakan untuk berdiskusi."
+                title={t('groups.settings.sectionMemberPerms')}
+                footer={t('groups.settings.footerMemberPerms')}
               >
                 <GroupedRow
                   icon="chat"
                   iconColor={colors.accentPrimary}
                   iconBg={colors.tintAccent10}
-                  title="Izinkan Member Kirim Pesan"
+                  title={t('groups.settings.allowSendMessages')}
                   subtitle={
                     memberPerms.send_messages
-                      ? 'Semua anggota dapat mengirim pesan teks'
-                      : 'Mode pengumuman: hanya Admin yang bisa mengirim pesan'
+                      ? t('groups.settings.allowSendMessagesOn')
+                      : t('groups.settings.allowSendMessagesOff')
                   }
                   rightElement={
                     <Switch
@@ -393,8 +396,8 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                   icon="image"
                   iconColor={colors.accentPrimary}
                   iconBg={colors.tintAccent10}
-                  title="Izinkan Member Kirim Media"
-                  subtitle="Foto, video, pesan suara, dan dokumen"
+                  title={t('groups.settings.allowSendMedia')}
+                  subtitle={t('groups.settings.allowSendMediaSub')}
                   rightElement={
                     <Switch
                       value={memberPerms.send_media}
@@ -428,8 +431,8 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                   icon="link"
                   iconColor={colors.accentPrimary}
                   iconBg={colors.tintAccent10}
-                  title="Izinkan Member Kirim Tautan"
-                  subtitle="Matikan untuk mencegah tautan/URL dari anggota biasa"
+                  title={t('groups.settings.allowSendLinks')}
+                  subtitle={t('groups.settings.allowSendLinksSub')}
                   rightElement={
                     <Switch
                       value={memberPerms.send_links}
@@ -463,9 +466,9 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                   icon="clock"
                   iconColor={colors.colorWarning}
                   iconBg={colors.tintWarning10}
-                  title="Mode Lambat (Slow Mode)"
-                  subtitle="Jeda wajib antar pesan untuk anggota biasa"
-                  value={formatSlowModeLabel(memberPerms.slow_mode_seconds)}
+                  title={t('groups.settings.slowMode')}
+                  subtitle={t('groups.settings.slowModeSub')}
+                  value={formatSlowModeLabel(memberPerms.slow_mode_seconds, language)}
                   valueColor={memberPerms.slow_mode_seconds > 0 ? colors.colorWarningText : colors.textSecondary}
                   onPress={() => setShowSlowModeSheet(true)}
                   disabled={savingPerm}
@@ -477,15 +480,15 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
             {/* Seksi 1A-3: IZIN MODERASI ADMIN (Khusus Creator) */}
             {isCreator ? (
               <GroupedSection
-                title="IZIN MODERASI ADMIN"
-                footer="Atur hak moderasi bawaan untuk seluruh Admin grup. Creator selalu memiliki hak penuh."
+                title={t('groups.settings.sectionAdminPerms')}
+                footer={t('groups.settings.footerAdminPerms')}
               >
                 <GroupedRow
                   icon="mute"
                   iconColor={colors.colorWarning}
                   iconBg={colors.tintWarning10}
-                  title="Izinkan Admin Membisukan Member"
-                  subtitle="Admin dapat membisukan atau melepas bisukan anggota biasa"
+                  title={t('groups.settings.allowAdminMute')}
+                  subtitle={t('groups.settings.allowAdminMuteSub')}
                   rightElement={
                     <Switch
                       value={adminPerms.mute_members}
@@ -519,8 +522,8 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                   icon="trash"
                   iconColor={colors.colorError}
                   iconBg={colors.tintError10}
-                  title="Izinkan Admin Hapus Pesan Member"
-                  subtitle="Admin dapat menghapus pesan anggota biasa di grup dan forum"
+                  title={t('groups.settings.allowAdminDelete')}
+                  subtitle={t('groups.settings.allowAdminDeleteSub')}
                   isLast
                   rightElement={
                     <Switch
@@ -556,16 +559,16 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
             {/* Seksi 1B: LIVE STREAMING (hanya saat live_enabled aktif) */}
             {liveEnabled && isAdmin ? (
               <GroupedSection
-                title="LIVE STREAMING GRUP"
-                footer="Seluruh pendapatan Star tiket & Gift dari Live grup masuk ke akun Creator pemilik grup."
+                title={t('groups.settings.sectionLive')}
+                footer={t('groups.settings.footerLive')}
               >
                 {isCreator ? (
                   <GroupedRow
                     icon="video"
                     iconColor={colors.accentPrimary}
                     iconBg={colors.tintAccent10}
-                    title="Izinkan Admin Mulai Live"
-                    subtitle="Admin grup dapat menjadi Host Live Streaming"
+                    title={t('groups.settings.allowAdminLive')}
+                    subtitle={t('groups.settings.allowAdminLiveSub')}
                     isLast={!onOpenLiveManagement}
                     rightElement={
                       <Switch
@@ -601,8 +604,8 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                     icon="star"
                     iconColor={colors.colorWarning}
                     iconBg={colors.tintWarning10}
-                    title="Dashboard Manajemen Live"
-                    subtitle="Kelola sesi aktif, jeda, kuota slot & laporan per Host"
+                    title={t('groups.settings.liveDashboard')}
+                    subtitle={t('groups.settings.liveDashboardSub')}
                     onPress={onOpenLiveManagement}
                     isLast
                   />
@@ -611,7 +614,7 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
             ) : null}
 
             {/* Seksi 2: ADMIN GRUP */}
-            <GroupedSection title={`ADMIN GRUP (${admins.length})`}>
+            <GroupedSection title={t('groups.settings.sectionAdmins', { count: admins.length })}>
               {admins.map((m, idx) => {
                 const isLast = idx === admins.length - 1;
                 const isOwner = m.role === 'creator';
@@ -631,10 +634,10 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                       <View style={styles.adminBody}>
                         <Text style={styles.adminName} numberOfLines={1}>
                           {m.display_name || m.username}
-                          {m.user_id === currentUser?.id ? ' (Anda)' : ''}
+                          {m.user_id === currentUser?.id ? t('chats.new.meBadge') : ''}
                         </Text>
                         <Text style={styles.adminSub} numberOfLines={1}>
-                          {isOwner ? 'Pembuat · Akses Penuh' : 'Admin · Kelola anggota & topik'}
+                          {isOwner ? t('groups.settings.ownerRoleSub') : t('groups.settings.adminRoleSub')}
                         </Text>
                       </View>
                       {onOpenUserProfile ? (
@@ -674,11 +677,11 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
           >
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>Pengaturan Grup Berbayar</Text>
+              <Text style={styles.sheetTitle}>{t('groups.settings.paidSheetTitle')}</Text>
               <TouchableOpacity
                 onPress={() => setShowPaidSheet(false)}
                 style={styles.sheetCloseBtn}
-                accessibilityLabel="Tutup"
+                accessibilityLabel={t('common.close')}
               >
                 <Icon name="close" size={20} color={colors.textSecondary} />
               </TouchableOpacity>
@@ -728,17 +731,17 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
           >
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>Mode Lambat (Slow Mode)</Text>
+              <Text style={styles.sheetTitle}>{t('groups.settings.slowModeSheetTitle')}</Text>
               <TouchableOpacity
                 onPress={() => setShowSlowModeSheet(false)}
                 style={styles.sheetCloseBtn}
-                accessibilityLabel="Tutup"
+                accessibilityLabel={t('common.close')}
               >
                 <Icon name="close" size={20} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
             <ScrollView style={styles.sheetScroll} showsVerticalScrollIndicator={false}>
-              {SLOW_MODE_OPTIONS.map((opt, idx) => {
+              {slowModeOptions.map((opt, idx) => {
                 const active = memberPerms.slow_mode_seconds === opt.seconds;
                 return (
                   <GroupedRow
@@ -747,7 +750,7 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                     iconColor={active ? colors.accentPrimary : colors.textSecondary}
                     title={opt.label}
                     showChevron={false}
-                    isLast={idx === SLOW_MODE_OPTIONS.length - 1}
+                    isLast={idx === slowModeOptions.length - 1}
                     rightElement={
                       active ? <Icon name="check" size={18} color={colors.accentPrimary} /> : null
                     }
@@ -803,11 +806,11 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
           >
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>Tautan Undangan</Text>
+              <Text style={styles.sheetTitle}>{t('groups.settings.inviteSheetTitle')}</Text>
               <TouchableOpacity
                 onPress={() => setShowInviteSheet(false)}
                 style={styles.sheetCloseBtn}
-                accessibilityLabel="Tutup"
+                accessibilityLabel={t('common.close')}
               >
                 <Icon name="close" size={20} color={colors.textSecondary} />
               </TouchableOpacity>

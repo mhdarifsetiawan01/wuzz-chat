@@ -19,6 +19,7 @@ import { ActiveDeviceItem } from '../api/types';
 import { Button, DeviceLimitModal, Input } from '../components';
 import { GoogleSignInButton } from '../components/google';
 import { useAuth } from '../context';
+import { useI18n } from '../i18n';
 import { radius, spacing, useThemedStyles, ColorTokens, makeTypography } from '../theme';
 import { isGoogleSignInAvailable, GoogleAuthError } from '../services/googleAuth';
 import { GoogleFlowError, googleErrorMessage, googleIdTokenFromError, isDeviceLimitError } from '../utils/googleErrors';
@@ -35,6 +36,7 @@ interface LoginScreenProps {
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToRegister, onGoogleNotLinked, initialMessage }) => {
   const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
   const { login, loginWithGoogle } = useAuth();
   const googleAvailable = isGoogleSignInAvailable();
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
@@ -56,11 +58,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToRegister, 
 
   const handleLogin = async () => {
     if (!username.trim()) {
-      setErrorMessage('Harap masukkan username Anda.');
+      setErrorMessage(t('auth.login.errorUsernameRequired'));
       return;
     }
     if (!password) {
-      setErrorMessage('Harap masukkan password Anda.');
+      setErrorMessage(t('auth.login.errorPasswordRequired'));
       return;
     }
 
@@ -88,7 +90,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToRegister, 
         return;
       }
 
-      setErrorMessage(err?.detail || err?.message || 'Login gagal. Periksa username dan password Anda.');
+      setErrorMessage(err?.detail || err?.message || t('auth.login.errorFailed'));
     } finally {
       setIsLoading(false);
     }
@@ -117,7 +119,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToRegister, 
         return;
       }
       const message =
-        err instanceof GoogleAuthError ? err.message : googleErrorMessage(err as GoogleFlowError, 'Login dengan Google gagal. Silakan coba lagi.');
+        err instanceof GoogleAuthError ? err.message : googleErrorMessage(err as GoogleFlowError, t('auth.login.errorGoogleFailed'));
       setErrorMessage(message);
     } finally {
       setIsGoogleLoading(false);
@@ -130,7 +132,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToRegister, 
     try {
       if (!googleIdTokenRef.current && !username.trim()) {
         // Konflik datang dari login Google tetapi tokennya tidak tersedia: jangan memanggil login password kosong.
-        setDeviceLimitError('Sesi Google berakhir. Tutup dialog ini lalu ketuk "Lanjutkan dengan Google" lagi.');
+        setDeviceLimitError(t('auth.login.errorGoogleExpired'));
         return;
       }
       if (googleIdTokenRef.current) {
@@ -153,7 +155,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToRegister, 
       setDeviceLimitError(
         overrideErr?.detail ||
           overrideErr?.message ||
-          'Gagal mengeluarkan perangkat lama. Silakan coba lagi.'
+          t('auth.login.errorKickFailed')
       );
     } finally {
       setIsOverriding(false);
@@ -176,7 +178,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToRegister, 
               <Image source={require('../../assets/icon.png')} style={styles.logoImage} />
             </View>
             <Text style={styles.title}>WuzzChat</Text>
-            <Text style={styles.subtitle}>End-to-End Encrypted Messenger</Text>
+            <Text style={styles.subtitle}>{t('auth.login.subtitle')}</Text>
           </View>
 
           {/* Form Card */}
@@ -190,16 +192,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToRegister, 
             {googleAvailable && (
               <>
                 <GoogleSignInButton
-                  title="Lanjutkan dengan Google"
+                  title={t('auth.login.googleButton')}
                   isLoading={isGoogleLoading}
                   disabled={isLoading}
                   onPress={handleGoogle}
                 />
-                <Text style={styles.googleHint}>Akun baru dibuat lewat Google.</Text>
+                <Text style={styles.googleHint}>{t('auth.login.googleHint')}</Text>
                 {showUsernameForm ? (
                   <View style={styles.divider}>
                     <View style={styles.dividerLine} />
-                    <Text style={styles.dividerText}>atau masuk dengan username</Text>
+                    <Text style={styles.dividerText}>{t('auth.login.orUsername')}</Text>
                     <View style={styles.dividerLine} />
                   </View>
                 ) : (
@@ -210,7 +212,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToRegister, 
                     accessibilityRole="link"
                     style={styles.usernameLink}
                   >
-                    <Text style={styles.usernameLinkText}>Login menggunakan username</Text>
+                    <Text style={styles.usernameLinkText}>{t('auth.login.useUsernameLink')}</Text>
                   </TouchableOpacity>
                 )}
               </>
@@ -219,8 +221,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToRegister, 
             {showUsernameForm && (
               <>
                 <Input
-                  label="Username"
-                  placeholder="Masukkan username"
+                  label={t('auth.login.usernameLabel')}
+                  placeholder={t('auth.login.usernamePlaceholder')}
                   autoCapitalize="none"
                   autoCorrect={false}
                   value={username}
@@ -231,8 +233,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToRegister, 
                 />
 
                 <Input
-                  label="Password"
-                  placeholder="Masukkan password"
+                  label={t('auth.login.passwordLabel')}
+                  placeholder={t('auth.login.passwordPlaceholder')}
                   secureTextEntry
                   value={password}
                   onChangeText={(text) => {
@@ -242,7 +244,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToRegister, 
                 />
 
                 <Button
-                  title="Masuk"
+                  title={t('auth.login.submit')}
                   isLoading={isLoading}
                   onPress={handleLogin}
                   style={styles.submitButton}
@@ -252,9 +254,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToRegister, 
 
             {!googleAvailable && (
               <View style={styles.footer}>
-                <Text style={styles.footerText}>Belum memiliki akun?</Text>
+                <Text style={styles.footerText}>{t('auth.login.noAccount')}</Text>
                 <TouchableOpacity onPress={onNavigateToRegister} activeOpacity={0.7}>
-                  <Text style={styles.registerLink}>Daftar Sekarang</Text>
+                  <Text style={styles.registerLink}>{t('auth.login.registerNow')}</Text>
                 </TouchableOpacity>
               </View>
             )}

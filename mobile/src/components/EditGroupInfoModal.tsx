@@ -23,6 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { groupsApi } from '../api/groups';
 import { GroupDetails } from '../api/types';
 import { useTheme, useThemedStyles, ColorTokens } from '../theme';
+import { useI18n } from '../i18n';
 import { radius, shadows, spacing } from '../theme/spacing';
 import { Icon } from './Icon';
 
@@ -54,6 +55,7 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
   savingRef,
 }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState(group.title || '');
@@ -79,12 +81,12 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
     if (isSaving) return;
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
-      setErrorMessage('Nama grup wajib diisi');
+      setErrorMessage(t('groups.new.errorNameRequired'));
       return;
     }
     const cleanUsername = isPublic ? username.trim().replace(/^@/, '') : '';
     if (cleanUsername && !GROUP_USERNAME_REGEX.test(cleanUsername)) {
-      setErrorMessage('Username grup harus 3-32 karakter alfanumerik / underscore');
+      setErrorMessage(t('groups.new.errorUsernameInvalid'));
       return;
     }
 
@@ -103,7 +105,7 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
       onClose();
     } catch (err: any) {
       console.warn('[EditGroupInfoModal] Update failed:', err);
-      setErrorMessage(err?.message || 'Gagal menyimpan info grup');
+      setErrorMessage(err?.message || t('groups.edit.saveFailed'));
     } finally {
       savingRef.current = false;
       setIsSaving(false);
@@ -120,7 +122,7 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
       <View style={styles.backdrop}>
         <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
           <View style={styles.header}>
-            <Text style={styles.headerTitle}>Edit Info Grup</Text>
+            <Text style={styles.headerTitle}>{t('groups.edit.title')}</Text>
             <TouchableOpacity
               style={styles.closeBtn}
               onPress={handleClose}
@@ -143,21 +145,21 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
             ) : null}
 
             <View style={styles.labelRow}>
-              <Text style={styles.fieldLabelInline}>Nama Grup *</Text>
+              <Text style={styles.fieldLabelInline}>{t('groups.edit.nameLabel')}</Text>
               <Text style={styles.counterText}>{title.length}/128</Text>
             </View>
             <TextInput
               style={styles.textInput}
               value={title}
               onChangeText={setTitle}
-              placeholder="Nama grup"
+              placeholder={t('groups.edit.namePlaceholder')}
               placeholderTextColor={colors.textMuted}
               maxLength={128}
               editable={!isSaving}
             />
 
             <View style={[styles.labelRow, styles.fieldGap]}>
-              <Text style={styles.fieldLabelInline}>Deskripsi</Text>
+              <Text style={styles.fieldLabelInline}>{t('groups.edit.descLabel')}</Text>
               <Text style={styles.counterText}>{description.length}/500</Text>
             </View>
             <TextInput
@@ -167,7 +169,7 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
               selection={descSelection}
               onFocus={() => setDescSelection(undefined)}
               textAlignVertical="top"
-              placeholder="Deskripsi grup (opsional)"
+              placeholder={t('groups.new.descPlaceholder')}
               placeholderTextColor={colors.textMuted}
               maxLength={500}
               multiline
@@ -176,11 +178,9 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
 
             <View style={[styles.toggleRow, styles.fieldGap]}>
               <View style={styles.toggleInfo}>
-                <Text style={styles.toggleTitle}>{isPublic ? 'Grup Publik' : 'Grup Privat'}</Text>
+                <Text style={styles.toggleTitle}>{isPublic ? t('groups.new.publicTitle') : t('groups.new.privateTitle')}</Text>
                 <Text style={styles.toggleHint}>
-                  {isPublic
-                    ? 'Bisa ditemukan lewat pencarian dan tautan publik.'
-                    : 'Tersembunyi dari pencarian. Hanya lewat tautan undangan atau ditambahkan admin.'}
+                  {isPublic ? t('groups.edit.publicHint') : t('groups.edit.privateHint')}
                 </Text>
               </View>
               <Switch
@@ -194,11 +194,9 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
 
             <View style={[styles.toggleRow, styles.fieldGap]}>
               <View style={styles.toggleInfo}>
-                <Text style={styles.toggleTitle}>Perlu Persetujuan Admin</Text>
+                <Text style={styles.toggleTitle}>{t('groups.settings.requireApproval')}</Text>
                 <Text style={styles.toggleHint}>
-                  {requireApproval
-                    ? 'Calon anggota menunggu persetujuan admin sebelum masuk. Untuk grup berbayar, Star ditahan di escrow hingga disetujui.'
-                    : 'Calon anggota langsung masuk begitu memenuhi syarat (atau selesai membayar Star).'}
+                  {requireApproval ? t('groups.edit.approvalOnHint') : t('groups.edit.approvalOffHint')}
                 </Text>
               </View>
               <Switch
@@ -217,7 +215,7 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
                   style={styles.usernameInput}
                   value={username}
                   onChangeText={(t) => setUsername(t.replace(/[^a-zA-Z0-9_@]/g, ''))}
-                  placeholder="username_grup (opsional)"
+                  placeholder={t('groups.new.usernamePlaceholder')}
                   placeholderTextColor={colors.textMuted}
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -236,7 +234,7 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
               {isSaving ? (
                 <ActivityIndicator size="small" color="#ffffff" />
               ) : (
-                <Text style={styles.saveButtonText}>Simpan</Text>
+                <Text style={styles.saveButtonText}>{t('common.save')}</Text>
               )}
             </TouchableOpacity>
           </ScrollView>

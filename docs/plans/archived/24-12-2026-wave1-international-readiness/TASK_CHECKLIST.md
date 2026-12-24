@@ -1,0 +1,25 @@
+# TASK_CHECKLIST.md — Wave 1 International Readiness (22 Atomic Tasks)
+
+- [x] **M1 / T1.1:** `LegalPage.tsx` (`ID | EN` switcher) & klausul usia/lintas negara (4 halaman ID)
+- [x] **M1 / T1.2:** 4 halaman legal statis Bahasa Inggris (`/en/*`)
+- [x] **M2 / T2.1:** Engine `mobile/src/i18n/` + 11 namespace modular + `i18n.test.js`
+- [x] **M2 / T2.2:** `mobile/src/i18n/format.ts` + `getLegalUrls(lang)` + `i18n-format.test.js`
+- [x] **M2 / T2.3:** Wire `<LanguageProvider>` (`App.tsx`), picker Bahasa (`SettingsScreen`) & 4 tab (`MainTabNavigator`)
+- [x] **M3 / T3.1:** Login, Register, AgeConsent & GoogleSignInButton (`auth.ts`)
+- [x] **M3 / T3.2:** Google Onboarding/Link & Account Suspended (`auth.ts`)
+- [x] **M3 / T3.3:** RecentChats, ChatListItem, NewChat, Friends, Invite, DateSeparator (`chats.ts`)
+- [x] **M3 / T3.4:** Global Modals & Banners (`common.ts` / `chats.ts`)
+- [x] **M3 / T3.5:** Komponen Chat Room, Media Viewers & `groupModeration.ts` (`chat.ts`)
+- [x] **M3 / T3.6:** `ChatScreen.tsx` (task khusus layar ~128KB) (`chat.ts`)
+- [x] **M3 / T3.7:** `NewGroup`, `GroupInfo`, `GroupSettings` & Modal Grup (`groups.ts`)
+- [x] **M3 / T3.8:** Forum Topik & AI Memory Archive (`groups.ts`)
+- [x] **M4 / T4.1:** Feed Komunitas & Modal Postingan (`feed.ts`)
+- [x] **M4 / T4.2:** `UserProfileScreen`, `ReportModal` & `PrivateAccountNoticeModal` (`feed.ts`)
+- [x] **M4 / T4.3:** `SettingsScreen` lengkap & Modal Pengaturan/E2EE (`settings.ts`)
+- [x] **M4 / T4.4:** Panggilan Suara (`Calls`) & `AppErrorBoundary` (`calls.ts`)
+- [x] **M4 / T4.5:** Stars Wallet, Play Billing & `PaidGroupSection` (`stars.ts`)
+- [x] **M4 / T4.6:** Siaran Langsung Grup (`live.ts`)
+- [x] **M4 / T4.7:** Game Harian Wuzz Grid (`game.ts`)
+- [x] **M5 / T5.1:** `serverMessages.ts` + `server-messages.test.js` + integrasi preview/tombstone
+- [x] **M5 / T5.2:** `docs/play-store/WAVE1_SEA_LISTING.md` (Store Listing EN + checklist Play Console SG/MY/TH)
+- [x] **Final Gate:** Frontend build + Mobile tsc/unit tests + Security scan (`FAIL=0`) + Self-review

@@ -31,6 +31,7 @@ import { CallsHistoryScreen } from '../screens/CallsHistoryScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { FeedScreen } from '../screens/FeedScreen';
 import { spacing, radius, useTheme, useThemedStyles, ColorTokens } from '../theme';
+import { useI18n, type TranslationKey } from '../i18n';
 import { Icon } from '../components/Icon';
 import type { IconName } from '../components/icons/registry';
 import { useConversations } from '../context/ConversationContext';
@@ -51,15 +52,15 @@ type ChatsTabNavigationProp = CompositeNavigationProp<
 // ─────────────────────────────────────────────────────────────────────────────
 interface TabConfig {
   key: keyof TabParamList;
-  label: string;
+  labelKey: TranslationKey;
   icon: IconName;
 }
 
 const TAB_CONFIGS: TabConfig[] = [
-  { key: 'Chats',    label: 'Obrolan',    icon: 'chat' },
-  { key: 'Feed',     label: 'Feed',       icon: 'feed' },
-  { key: 'Calls',    label: 'Panggilan',  icon: 'call' },
-  { key: 'Settings', label: 'Pengaturan', icon: 'settings' },
+  { key: 'Chats',    labelKey: 'tabs.chats',    icon: 'chat' },
+  { key: 'Feed',     labelKey: 'tabs.feed',     icon: 'feed' },
+  { key: 'Calls',    labelKey: 'tabs.calls',    icon: 'call' },
+  { key: 'Settings', labelKey: 'tabs.settings', icon: 'settings' },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -67,6 +68,7 @@ const TAB_CONFIGS: TabConfig[] = [
 // ─────────────────────────────────────────────────────────────────────────────
 interface TabItemProps {
   cfg: TabConfig;
+  label: string;
   isFocused: boolean;
   badge: number;
   accessibilityLabel: string;
@@ -75,6 +77,7 @@ interface TabItemProps {
 
 const TabItem: React.FC<TabItemProps> = ({
   cfg,
+  label,
   isFocused,
   badge,
   accessibilityLabel,
@@ -141,7 +144,7 @@ const TabItem: React.FC<TabItemProps> = ({
         style={[styles.tabLabel, isFocused ? styles.tabLabelActive : styles.tabLabelInactive]}
         numberOfLines={1}
       >
-        {cfg.label}
+        {label}
       </Text>
     </Pressable>
   );
@@ -154,6 +157,7 @@ const TabItem: React.FC<TabItemProps> = ({
 // ─────────────────────────────────────────────────────────────────────────────
 function AuroraTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const { conversations } = useConversations();
   const [barWidth, setBarWidth] = useState(0);
@@ -218,13 +222,16 @@ function AuroraTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
             }
           };
 
+          const tabLabel = t(tabCfg.labelKey);
+
           return (
             <TabItem
               key={route.key}
               cfg={tabCfg}
+              label={tabLabel}
               isFocused={isFocused}
               badge={route.name === 'Chats' ? totalUnread : 0}
-              accessibilityLabel={options.tabBarAccessibilityLabel ?? tabCfg.label}
+              accessibilityLabel={options.tabBarAccessibilityLabel ?? tabLabel}
               onPress={onPress}
             />
           );

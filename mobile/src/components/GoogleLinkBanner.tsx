@@ -11,6 +11,7 @@ import { AppState, StyleSheet, View } from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GoogleLinkBannerView } from './GoogleLinkBannerView';
 import { useAuth, useCall } from '../context';
+import { useI18n } from '../i18n';
 import { useLinkGoogle } from '../hooks/useLinkGoogle';
 import { isGoogleSignInAvailable } from '../services/googleAuth';
 import { secureStorage } from '../services/secureStorage';
@@ -28,6 +29,7 @@ export interface GoogleLinkBannerLayoutProps {
 
 export const GoogleLinkBannerLayout: React.FC<GoogleLinkBannerLayoutProps> = ({ enabled, children }) => {
   const insets = useSafeAreaInsets();
+  const { language } = useI18n();
   const { user } = useAuth();
   const { activeCall } = useCall();
   const { link, isLinking } = useLinkGoogle();
@@ -60,8 +62,8 @@ export const GoogleLinkBannerLayout: React.FC<GoogleLinkBannerLayoutProps> = ({ 
   }, [userId]);
 
   const state = useMemo(
-    () => getLinkDeadlineState(user?.google_link_required_by, user?.google_linked, now),
-    [user?.google_link_required_by, user?.google_linked, now]
+    () => getLinkDeadlineState(user?.google_link_required_by, user?.google_linked, now, language),
+    [user?.google_link_required_by, user?.google_linked, now, language]
   );
 
   const inCall = !!activeCall && activeCall.status !== 'idle' && activeCall.status !== 'ended';

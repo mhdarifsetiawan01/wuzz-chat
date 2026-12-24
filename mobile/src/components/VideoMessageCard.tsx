@@ -9,6 +9,7 @@ import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'rea
 import { Image } from 'expo-image';
 import { Icon } from './Icon';
 import { useThemedStyles, ColorTokens } from '../theme';
+import { useI18n } from '../i18n';
 import { formatVideoSize, getVideoThumbnailUrl } from '../utils/videoMedia';
 
 export interface VideoMessageCardProps {
@@ -40,6 +41,7 @@ export const VideoMessageCard: React.FC<VideoMessageCardProps> = ({
   onLongPress,
 }) => {
   const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
   const [thumbFailed, setThumbFailed] = useState(false);
   const thumbUri = localThumbUri || getVideoThumbnailUrl(remoteUrl ?? videoUrl);
   const sizeLabel = formatVideoSize(fileSize);
@@ -54,8 +56,10 @@ export const VideoMessageCard: React.FC<VideoMessageCardProps> = ({
       accessibilityRole="button"
       accessibilityLabel={
         downloadProgress !== null
-          ? `Mengunduh video ${Math.round(downloadProgress * 100)} persen`
-          : `${needsDownload ? 'Unduh dan putar' : 'Putar'} video${sizeLabel ? `, ${sizeLabel}` : ''}`
+          ? t('chat.video.downloadingA11y', { pct: Math.round(downloadProgress * 100) })
+          : needsDownload
+            ? t('chat.video.downloadAndPlayA11y', { sizePart: sizeLabel ? `, ${sizeLabel}` : '' })
+            : t('chat.video.playA11y', { sizePart: sizeLabel ? `, ${sizeLabel}` : '' })
       }
     >
       {thumbUri && !thumbFailed ? (

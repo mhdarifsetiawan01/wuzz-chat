@@ -9,12 +9,12 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return (
-    <LegalPage title="Syarat Layanan">
+    <LegalPage title="Syarat Layanan" slug="terms">
       <p>Dengan membuat akun atau memakai Wuzz Chat, Anda menyetujui syarat berikut. Jika tidak setuju, mohon jangan menggunakan layanan.</p>
 
       <h2>1. Akun</h2>
       <ul>
-        <li>Anda berusia minimal 13 tahun dan memberi informasi yang benar.</li>
+        <li>Anda berusia minimal 13 tahun (atau usia minimum yang berlaku di negara Anda) dan memberi informasi yang benar.</li>
         <li>Anda menjaga kerahasiaan kata sandi dan bertanggung jawab atas aktivitas akun Anda.</li>
         <li>Satu akun dibatasi maksimal 2 perangkat aktif.</li>
       </ul>

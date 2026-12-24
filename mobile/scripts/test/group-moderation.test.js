@@ -22,6 +22,11 @@ test('formatSlowModeLabel handles allowlist and fallback', () => {
   assert.equal(formatSlowModeLabel(30), '30 detik');
   assert.equal(formatSlowModeLabel(60), '1 menit');
   assert.equal(formatSlowModeLabel(300), '5 menit');
+  // English locale assertions
+  assert.equal(formatSlowModeLabel(0, 'en'), 'Off');
+  assert.equal(formatSlowModeLabel(10, 'en'), '10 seconds');
+  assert.equal(formatSlowModeLabel(60, 'en'), '1 minute');
+  assert.equal(formatSlowModeLabel(300, 'en'), '5 minutes');
 });
 
 test('isMemberCurrentlyMuted & formatMuteRemaining handle temp, expired, and permanent', () => {
@@ -30,9 +35,12 @@ test('isMemberCurrentlyMuted & formatMuteRemaining handle temp, expired, and per
   assert.equal(isMemberCurrentlyMuted('2026-12-23T11:59:00Z', false, now), false);
   assert.equal(isMemberCurrentlyMuted('2026-12-23T12:15:00Z', false, now), true);
   assert.equal(formatMuteRemaining('2026-12-23T12:15:00Z', false, now), '15 menit');
+  assert.equal(formatMuteRemaining('2026-12-23T12:15:00Z', false, now, 'en'), '15 minutes');
   assert.equal(isMemberCurrentlyMuted('9999-12-31T23:59:59Z', false, now), true);
   assert.equal(formatMuteRemaining('9999-12-31T23:59:59Z', false, now), 'Permanen');
+  assert.equal(formatMuteRemaining('9999-12-31T23:59:59Z', false, now, 'en'), 'Permanent');
   assert.equal(formatMuteRemaining(null, true, now), 'Permanen');
+  assert.equal(formatMuteRemaining(null, true, now, 'en'), 'Permanent');
 });
 
 test('canModerateDeleteGroupMessage enforces strict RBAC hierarchy', () => {

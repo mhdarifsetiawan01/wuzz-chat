@@ -7,7 +7,11 @@ export const APP_DOWNLOAD_URL =
 
 export const IS_WEB_PAUSED = process.env.NEXT_PUBLIC_WEB_PAUSED === 'true'
 
-// Halaman legal publik (/privacy, /terms, /delete-account, /child-safety) wajib tetap terbuka untuk Play Console.
+// Halaman legal publik dalam bahasa Indonesia dan Inggris wajib tetap terbuka untuk Play Console.
 // /admin = alat moderasi internal (login sendiri, tidak memakai sesi chat; wajib tetap terbuka walau web pengguna dijeda).
 // Route landing deep link (termasuk /join undangan grup privat) dan /transfer/share (kirim kunci E2EE ke aplikasi mobile; halaman penerima /transfer tetap di-gate) tetap normal saat web dijeda
-export const WEB_PAUSED_EXEMPT_PREFIXES = ['/u', '/g', '/sub', '/room', '/join', '/transfer/share', '/privacy', '/terms', '/delete-account', '/child-safety', '/admin']
+export const WEB_PAUSED_EXEMPT_PREFIXES = [
+  '/u', '/g', '/sub', '/room', '/join', '/transfer/share', '/admin',
+  '/privacy', '/terms', '/delete-account', '/child-safety',
+  '/en/privacy', '/en/terms', '/en/delete-account', '/en/child-safety',
+]

@@ -40,6 +40,7 @@ import { MemoryDetailView } from './MemoryDetailView';
 import { MemoryReviewView } from './MemoryReviewView';
 import { validateMemoryDraftTarget, memoryDraftTargetError } from './memoryDraftTarget';
 import { formatMemoryDate } from './memoryFormat';
+import { useI18n } from '../../i18n';
 import { radius, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../../theme';
 
 export interface MemoryArchiveModalProps {
@@ -90,6 +91,7 @@ export const MemoryArchiveModal: React.FC<MemoryArchiveModalProps> = ({
     navigation.push('Chat', params);
   };
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const initialForumHandledRef = useRef(false);
   const initialDraftHandledRef = useRef(false);
@@ -147,7 +149,7 @@ export const MemoryArchiveModal: React.FC<MemoryArchiveModalProps> = ({
           if (initialMemoryId || hit) setView({ kind: 'detail', id: initialMemoryId || hit!.id });
         }
       } catch (err: any) {
-        if (!controller.signal.aborted) setError(initialDraftId ? memoryDraftTargetError(err) : err?.detail || 'Gagal memuat arsip memori.');
+        if (!controller.signal.aborted) setError(initialDraftId ? memoryDraftTargetError(err) : err?.detail || t('groups.memory.loadFailed'));
       } finally {
         if (!controller.signal.aborted) {
           setIsLoading(false);

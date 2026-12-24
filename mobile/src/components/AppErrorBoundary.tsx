@@ -8,6 +8,7 @@ import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { radius, spacing, ColorTokens, lightColors, makeTypography } from '../theme';
 import { recordNonFatal } from '../services/crashReporting';
+import { tStatic } from '../i18n';
 
 interface State {
   hasError: boolean;
@@ -30,12 +31,12 @@ export class AppErrorBoundary extends React.Component<{ children: React.ReactNod
     if (!this.state.hasError) return this.props.children;
     return (
       <View style={styles.container}>
-        <Text style={styles.title}>Terjadi kesalahan</Text>
+        <Text style={styles.title}>{tStatic('calls.errorBoundary.title')}</Text>
         <Text style={styles.message}>
-          Aplikasi mengalami masalah tak terduga. Pesan Anda aman. Laporan teknis dikirim otomatis tanpa isi pesan.
+          {tStatic('calls.errorBoundary.message')}
         </Text>
         <TouchableOpacity style={styles.button} onPress={this.reset} accessibilityRole="button">
-          <Text style={styles.buttonText}>Coba Lagi</Text>
+          <Text style={styles.buttonText}>{tStatic('common.retry')}</Text>
         </TouchableOpacity>
       </View>
     );

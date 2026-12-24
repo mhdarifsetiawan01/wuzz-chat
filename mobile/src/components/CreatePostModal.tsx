@@ -37,6 +37,7 @@ import { IconText } from './IconText';
 import { Icon } from './Icon';
 import { Avatar } from './Avatar';
 import { showAlert } from '../services/dialog';
+import { useI18n, type TranslationKey } from '../i18n';
 
 export interface CreatePostModalProps {
   visible: boolean;
@@ -53,11 +54,11 @@ interface LocalMediaItem {
 const MAX_CHARS = 1000;
 const MAX_MEDIA = 4;
 
-const POST_TYPES: { type: FeedPostType; label: string; icon: string }[] = [
-  { type: 'standard', label: 'Standar', icon: '📝' },
-  { type: 'announcement', label: 'Pengumuman Resmi', icon: '📢' },
-  { type: 'article', label: 'Artikel', icon: '📰' },
-  { type: 'sponsored', label: 'Sponsored', icon: '⭐' },
+const POST_TYPES: { type: FeedPostType; labelKey: TranslationKey; icon: string }[] = [
+  { type: 'standard', labelKey: 'feed.create.typeStandard', icon: '📝' },
+  { type: 'announcement', labelKey: 'feed.create.typeAnnouncement', icon: '📢' },
+  { type: 'article', labelKey: 'feed.create.typeArticle', icon: '📰' },
+  { type: 'sponsored', labelKey: 'feed.create.typeSponsored', icon: '⭐' },
 ];
 
 export const CreatePostModal: React.FC<CreatePostModalProps> = ({
@@ -66,6 +67,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
   onPostCreated,
 }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
@@ -95,14 +97,14 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
 
   const handlePickGallery = async () => {
     if (mediaList.length >= MAX_MEDIA) {
-      showAlert('Batas Media', `Maksimal lampiran adalah ${MAX_MEDIA} gambar.`);
+      showAlert(t('feed.create.mediaLimitTitle'), t('feed.create.mediaLimitBody', { max: MAX_MEDIA }));
       return;
     }
 
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        showAlert('Izin Ditolak', 'Izin galeri diperlukan untuk memilih foto.');
+        showAlert(t('feed.create.permDeniedTitle'), t('feed.create.permGalleryBody'));
         return;
       }
 
@@ -124,20 +126,20 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
       }
     } catch (err) {
       console.warn('[CreatePostModal] Error picking image:', err);
-      showAlert('Gagal', 'Terjadi kesalahan saat membuka galeri foto.');
+      showAlert(t('chats.recent.pinFailedTitle'), t('feed.create.galleryErrorBody'));
     }
   };
 
   const handleLaunchCamera = async () => {
     if (mediaList.length >= MAX_MEDIA) {
-      showAlert('Batas Media', `Maksimal lampiran adalah ${MAX_MEDIA} gambar.`);
+      showAlert(t('feed.create.mediaLimitTitle'), t('feed.create.mediaLimitBody', { max: MAX_MEDIA }));
       return;
     }
 
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
-        showAlert('Izin Ditolak', 'Izin kamera diperlukan untuk mengambil foto.');
+        showAlert(t('feed.create.permDeniedTitle'), t('feed.create.permCameraBody'));
         return;
       }
 
@@ -160,7 +162,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
       }
     } catch (err) {
       console.warn('[CreatePostModal] Error launching camera:', err);
-      showAlert('Gagal', 'Terjadi kesalahan saat membuka kamera.');
+      showAlert(t('chats.recent.pinFailedTitle'), t('feed.create.cameraErrorBody'));
     }
   };
 
@@ -171,12 +173,12 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
   const handleSubmit = async () => {
     const trimmed = content.trim();
     if (!trimmed) {
-      showAlert('Konten Kosong', 'Silakan tulis sesuatu untuk membagikan postingan.');
+      showAlert(t('feed.create.emptyTitle'), t('feed.create.emptyBody'));
       return;
     }
 
     if (trimmed.length > MAX_CHARS) {
-      showAlert('Konten Terlalu Panjang', `Maksimal adalah ${MAX_CHARS} karakter.`);
+      showAlert(t('feed.create.tooLongTitle'), t('feed.create.tooLongBody', { max: MAX_CHARS }));
       return;
     }
 
@@ -223,8 +225,8 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
     } catch (err: any) {
       console.warn('[CreatePostModal] Error creating post:', err);
       showAlert(
-        'Gagal Mempublikasikan',
-        err?.message || 'Terjadi kesalahan jaringan saat mempublikasikan postingan.'
+        t('feed.create.publishFailedTitle'),
+        err?.message || t('feed.create.publishFailedBody')
       );
     } finally {
       setIsSubmitting(false);
@@ -252,10 +254,10 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
           {/* Header */}
           <View style={styles.header}>
             <TouchableOpacity onPress={handleClose} disabled={isSubmitting} style={styles.closeBtn}>
-              <Text style={styles.closeText}>Batal</Text>
+              <Text style={styles.closeText}>{t('common.cancel')}</Text>
             </TouchableOpacity>
 
-            <Text style={styles.headerTitle}>Buat Postingan</Text>
+            <Text style={styles.headerTitle}>{t('feed.create.title')}</Text>
 
             <TouchableOpacity
               onPress={handleSubmit}
@@ -268,7 +270,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
               {isSubmitting ? (
                 <ActivityIndicator size="small" color="#ffffff" />
               ) : (
-                <Text style={styles.submitText}>Kirim</Text>
+                <Text style={styles.submitText}>{t('common.send')}</Text>
               )}
             </TouchableOpacity>
           </View>
@@ -302,15 +304,15 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
             {isAdmin && (
               <View style={styles.adminControlCard}>
                 <View style={styles.adminControlHeader}>
-                  <IconText style={styles.adminControlTitle}>⚙️ Pengaturan Admin</IconText>
+                  <IconText style={styles.adminControlTitle}>{t('feed.create.adminSettings')}</IconText>
                 </View>
 
                 {/* Sticky Pin Toggle */}
                 <View style={styles.settingRow}>
                   <View style={styles.settingLabelCol}>
-                    <Text style={styles.settingLabel}>Sematkan ke Puncak (Sticky Pin)</Text>
+                    <Text style={styles.settingLabel}>{t('feed.create.stickyPinTitle')}</Text>
                     <Text style={styles.settingSubLabel}>
-                      Postingan akan selalu berada di baris teratas linimasa.
+                      {t('feed.create.stickyPinSub')}
                     </Text>
                   </View>
                   <Switch
@@ -322,7 +324,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
                 </View>
 
                 {/* Post Type Selector */}
-                <Text style={styles.typeSelectorLabel}>Tipe Postingan:</Text>
+                <Text style={styles.typeSelectorLabel}>{t('feed.create.postTypeLabel')}</Text>
                 <View style={styles.typeSelectorRow}>
                   {POST_TYPES.map((pt) => {
                     const isSelected = postType === pt.type;
@@ -342,7 +344,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
                             isSelected && styles.typeChipTextSelected,
                           ]}
                         >
-                          {pt.label}
+                          {t(pt.labelKey)}
                         </Text>
                       </TouchableOpacity>
                     );
@@ -354,7 +356,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
             {/* Content Input */}
             <TextInput
               style={styles.textInput}
-              placeholder="Apa yang sedang terjadi di komunitasmu hari ini?..."
+              placeholder={t('feed.create.placeholder')}
               placeholderTextColor={colors.textMuted}
               multiline
               maxLength={MAX_CHARS}

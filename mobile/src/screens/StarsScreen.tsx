@@ -49,6 +49,7 @@ import {
 import { groupsApi } from '../api/groups';
 import { Icon } from '../components/Icon';
 import { showAlert } from '../services/dialog';
+import { formatShortDateTime, type ResolvedLanguage } from '../i18n';
 import { useTheme, useThemedStyles, ColorTokens } from '../theme';
 
 export interface StarsScreenProps {
@@ -59,14 +60,11 @@ type LoadError = 'unavailable' | 'network' | null;
 
 type BillingNotice = { kind: 'success' | 'info' | 'error'; text: string } | null;
 
-/** "14 Nov 2026, 09.30" — tanggal singkat untuk baris riwayat. */
-export function formatStarDate(iso: string): string {
+/** "14 Nov 2026, 09.30" (ID) / "14 Nov 2026, 09:30" (EN) — tanggal singkat untuk baris riwayat. */
+export function formatStarDate(iso: string, lang?: ResolvedLanguage): string {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}, ${hh}.${mm}`;
+  return formatShortDateTime(d, lang);
 }
 
 export const StarsScreen: React.FC<StarsScreenProps> = ({ onBack }) => {

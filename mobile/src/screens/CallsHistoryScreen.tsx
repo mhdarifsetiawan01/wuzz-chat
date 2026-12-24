@@ -32,16 +32,17 @@ import { LocalCallRecord } from '../services';
 import { radius, shadows, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
 import { IconText } from '../components/IconText';
 import { showAlert } from '../services/dialog';
+import { useI18n, type TranslationKey } from '../i18n';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers & Metadata
 // ─────────────────────────────────────────────────────────────────────────────
 type CallType = 'incoming' | 'outgoing' | 'missed';
 
-const CALL_META: Record<CallType, { icon: string; label: string; color: 'colorOnline' | 'accentPrimary' | 'colorError' }> = {
-  incoming: { icon: '↙️', label: 'Masuk', color: 'colorOnline' },
-  outgoing: { icon: '↗️', label: 'Keluar', color: 'accentPrimary' },
-  missed: { icon: '📵', label: 'Tak Terjawab', color: 'colorError' },
+const CALL_META: Record<CallType, { icon: string; labelKey: TranslationKey; color: 'colorOnline' | 'accentPrimary' | 'colorError' }> = {
+  incoming: { icon: '↙️', labelKey: 'calls.type.incoming', color: 'colorOnline' },
+  outgoing: { icon: '↗️', labelKey: 'calls.type.outgoing', color: 'accentPrimary' },
+  missed: { icon: '📵', labelKey: 'calls.type.missed', color: 'colorError' },
 };
 
 function formatDuration(seconds: number): string {
@@ -51,18 +52,19 @@ function formatDuration(seconds: number): string {
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
-function formatTimestamp(timestampMs: number): string {
+function formatTimestamp(timestampMs: number, lang: 'id' | 'en' = 'id'): string {
   if (!timestampMs) return '';
   const date = new Date(timestampMs);
   const now = new Date();
   const diff = now.getTime() - date.getTime();
   const dayMs = 86400000;
+  const locale = lang === 'en' ? 'en-US' : 'id-ID';
 
   if (diff < dayMs && now.getDate() === date.getDate()) {
-    return date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    return date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
   }
-  if (diff < 2 * dayMs) return 'Kemarin';
-  return date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+  if (diff < 2 * dayMs) return lang === 'en' ? 'Yesterday' : 'Kemarin';
+  return date.toLocaleDateString(locale, { day: 'numeric', month: 'short' });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -83,9 +85,10 @@ interface CallListItemProps {
 const CallListItem = React.memo<CallListItemProps>(
   ({ item, onPress, onLongPress, onCallback }) => {
     const { colors } = useTheme();
+    const { language, t } = useI18n();
     const styles = useThemedStyles(makeStyles);
     const meta = CALL_META[item.call_type] || CALL_META.missed;
-    const displayName = item.peer_display_name || item.peer_username || 'Kontak WuzzChat';
+    const displayName = item.peer_display_name || item.peer_username || t('calls.contactFallback');
 
     return (
       <TouchableOpacity
@@ -106,7 +109,7 @@ const CallListItem = React.memo<CallListItemProps>(
           <View style={styles.callMeta}>
             <IconText style={styles.callTypeIcon}>{meta.icon}</IconText>
             <Text style={[styles.callTypeLabel, { color: colors[meta.color] }]}>
-              {meta.label}
+              {t(meta.labelKey)}
             </Text>
             {item.call_type !== 'missed' && item.duration_seconds > 0 && (
               <Text style={styles.callDuration}>
@@ -114,10 +117,10 @@ const CallListItem = React.memo<CallListItemProps>(
               </Text>
             )}
             {item.status === 'rejected' && (
-              <Text style={styles.callStatusNotice}> · Ditolak</Text>
+              <Text style={styles.callStatusNotice}>{t('calls.status.rejected')}</Text>
             )}
             {item.status === 'busy' && (
-              <Text style={styles.callStatusNotice}> · Sibuk</Text>
+              <Text style={styles.callStatusNotice}>{t('calls.status.busy')}</Text>
             )}
           </View>
         </View>
@@ -125,7 +128,7 @@ const CallListItem = React.memo<CallListItemProps>(
         {/* Timestamp + callback button */}
         <View style={styles.callRight}>
           <Text style={styles.callTimestamp}>
-            {formatTimestamp(item.created_at)}
+            {formatTimestamp(item.created_at, language)}
           </Text>
           <TouchableOpacity
             style={styles.callbackButton}
@@ -147,6 +150,7 @@ const CallListItem = React.memo<CallListItemProps>(
 export const CallsHistoryScreen: React.FC = () => {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { conversations } = useConversations();
@@ -237,45 +241,47 @@ export const CallsHistoryScreen: React.FC = () => {
         conv?.name ||
         conv?.peer_nickname ||
         item.peer_username ||
-        'Kontak';
+        t('calls.history.contact');
       const avatarUrl = conv?.avatar_url || conv?.peer_avatar_url;
 
       await startCall(targetRoomId, targetPeerId, displayName, avatarUrl);
     },
-    [conversations, startCall]
+    [conversations, startCall, t]
   );
 
   // Tap on item: Prompt confirmation
   const handleItemPress = useCallback(
     (item: GroupedCallRecord) => {
-      const displayName = item.peer_display_name || item.peer_username || 'Kontak';
+      const name = item.peer_display_name || item.peer_username || t('calls.history.contact');
       showAlert(
-        'Panggilan Suara',
-        `Mulai panggilan suara ke ${displayName}?`,
+        t('calls.history.callTitle'),
+        t('calls.history.callPrompt', { name }),
         [
-          { text: 'Batal', style: 'cancel' },
+          { text: t('common.cancel'), style: 'cancel' },
           {
-            text: 'Panggil',
+            text: t('calls.history.callAction'),
             onPress: () => handleInitiateCall(item),
           },
         ]
       );
     },
-    [handleInitiateCall]
+    [handleInitiateCall, t]
   );
 
   // Long press on item: Delete confirmation (removes all records in the group)
   const handleItemLongPress = useCallback(
     (item: GroupedCallRecord) => {
-      const displayName = item.peer_display_name || item.peer_username || 'Kontak';
-      const countMsg = item.call_count > 1 ? ` (${item.call_count} panggilan)` : '';
+      const name = item.peer_display_name || item.peer_username || t('calls.history.contact');
+      const message = item.call_count > 1
+        ? t('calls.history.deleteGroupedPrompt', { name, count: item.call_count })
+        : t('calls.history.deletePrompt', { name });
       showAlert(
-        'Hapus Riwayat Panggilan',
-        `Hapus catatan panggilan dengan ${displayName}${countMsg}?`,
+        t('calls.history.deleteTitle'),
+        message,
         [
-          { text: 'Batal', style: 'cancel' },
+          { text: t('common.cancel'), style: 'cancel' },
           {
-            text: 'Hapus',
+            text: t('common.delete'),
             style: 'destructive',
             onPress: async () => {
               for (const id of item.raw_ids) {
@@ -286,25 +292,25 @@ export const CallsHistoryScreen: React.FC = () => {
         ]
       );
     },
-    [deleteCallRecord]
+    [deleteCallRecord, t]
   );
 
   // Clear all history
   const handleClearAll = useCallback(() => {
     if (callHistory.length === 0) return;
     showAlert(
-      'Bersihkan Riwayat Panggilan',
-      'Apakah Anda yakin ingin menghapus seluruh riwayat panggilan?',
+      t('calls.history.clearTitle'),
+      t('calls.history.clearPrompt'),
       [
-        { text: 'Batal', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Hapus Semua',
+          text: t('calls.history.deleteAllAction'),
           style: 'destructive',
           onPress: clearAllCallHistory,
         },
       ]
     );
-  }, [callHistory.length, clearAllCallHistory]);
+  }, [callHistory.length, clearAllCallHistory, t]);
 
   // Search users inside Dialer modal
   const handleSearchChange = useCallback((text: string) => {
@@ -363,27 +369,27 @@ export const CallsHistoryScreen: React.FC = () => {
     () => (
       <View style={styles.emptyContainer}>
         <IconText style={styles.emptyIcon}>📞</IconText>
-        <Text style={styles.emptyTitle}>Belum ada riwayat panggilan</Text>
+        <Text style={styles.emptyTitle}>{t('calls.history.emptyTitle')}</Text>
         <Text style={styles.emptySubtitle}>
-          Mulai panggilan suara WebRTC dengan menekan tombol telepon di bawah.
+          {t('calls.history.emptyBody')}
         </Text>
       </View>
     ),
-    []
+    [styles, t]
   );
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Panggilan</Text>
+        <Text style={styles.headerTitle}>{t('tabs.calls')}</Text>
         {groupedCallHistory.length > 0 && (
           <TouchableOpacity
             style={styles.clearHeaderBtn}
             onPress={handleClearAll}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Text style={styles.clearHeaderBtnText}>Bersihkan</Text>
+            <Text style={styles.clearHeaderBtnText}>{t('calls.history.clearAction')}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -392,7 +398,7 @@ export const CallsHistoryScreen: React.FC = () => {
       {isLoadingHistory && groupedCallHistory.length === 0 ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.accentPrimary} />
-          <Text style={styles.loadingText}>Memuat riwayat panggilan...</Text>
+          <Text style={styles.loadingText}>{t('calls.history.loading')}</Text>
         </View>
       ) : (
         /* Call History List */
@@ -438,7 +444,7 @@ export const CallsHistoryScreen: React.FC = () => {
           setSearchQuery('');
           setSearchResults([]);
         }}
-        title="Mulai Panggilan Suara"
+        title={t('calls.history.dialerTitle')}
         avoidKeyboard
       >
         <View style={styles.modalContent}>
@@ -447,7 +453,7 @@ export const CallsHistoryScreen: React.FC = () => {
             <IconText style={styles.searchIcon}>🔍</IconText>
             <TextInput
               style={styles.searchInput}
-              placeholder="Cari kontak atau username..."
+              placeholder={t('calls.history.searchPlaceholder')}
               placeholderTextColor={colors.textMuted}
               value={searchQuery}
               onChangeText={handleSearchChange}
@@ -467,10 +473,10 @@ export const CallsHistoryScreen: React.FC = () => {
           {/* Section: Search Results */}
           {searchQuery.trim().length > 0 ? (
             <View style={styles.pickerListContainer}>
-              <Text style={styles.sectionHeaderTitle}>Hasil Pencarian</Text>
+              <Text style={styles.sectionHeaderTitle}>{t('calls.history.searchResults')}</Text>
               {searchResults.length === 0 && !isSearching ? (
                 <Text style={styles.noResultsText}>
-                  Tidak ada pengguna ditemukan untuk &quot;{searchQuery}&quot;
+                  {t('calls.history.noResults', { query: searchQuery })}
                 </Text>
               ) : (
                 <FlatList
@@ -513,10 +519,10 @@ export const CallsHistoryScreen: React.FC = () => {
           ) : (
             /* Section: Existing Direct Contacts */
             <View style={styles.pickerListContainer}>
-              <Text style={styles.sectionHeaderTitle}>Kontak Percakapan</Text>
+              <Text style={styles.sectionHeaderTitle}>{t('calls.history.contacts')}</Text>
               {directContacts.length === 0 ? (
                 <Text style={styles.noResultsText}>
-                  Belum ada kontak percakapan. Ketik username di atas untuk mencari.
+                  {t('calls.history.noContacts')}
                 </Text>
               ) : (
                 <FlatList
@@ -529,7 +535,7 @@ export const CallsHistoryScreen: React.FC = () => {
                       (c as any).user_id ||
                       (c as any).peer_id ||
                       c.id;
-                    const peerName = c.title || (c as any).peer_nickname || 'Kontak';
+                    const peerName = c.title || (c as any).peer_nickname || t('calls.history.contact');
                     return (
                       <TouchableOpacity
                         style={styles.pickerItem}

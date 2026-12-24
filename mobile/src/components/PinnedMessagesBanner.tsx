@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { Message, PinnedMessage } from '../api/types';
 import { radius, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
+import { useI18n } from '../i18n';
 import { IconText } from './IconText';
 import { Icon } from './Icon';
 import { quotePreviewText } from '../utils/quotePreview';
@@ -32,6 +33,7 @@ export const PinnedMessagesBanner: React.FC<PinnedMessagesBannerProps> = ({
   canUnpin = true,
 }) => {
   const { colors } = useTheme();
+  const { language, t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const [currentIndex, setCurrentIndex] = useState(0);
 
@@ -68,15 +70,14 @@ export const PinnedMessagesBanner: React.FC<PinnedMessagesBannerProps> = ({
     if (item.message?.from) return item.message.from;
     if (item.nickname) return item.nickname;
     if (item.from) return item.from;
-    return 'Pesan';
+    return t('chat.pinned.defaultSender');
   };
 
   const getSnippet = () => {
     const item = activeItem as any;
     const msg = item.message || item;
     // Ringkasan bersama dengan kutipan balasan (suara, foto, postingan terbagi tidak tampil mentah)
-    const preview = quotePreviewText(msg || {});
-    return preview === 'Pesan' && !msg?.content ? 'Pesan Tersemat' : preview;
+    return quotePreviewText(msg || {}, language, 'chat.pinned.defaultSnippet');
   };
 
   return (
@@ -93,7 +94,7 @@ export const PinnedMessagesBanner: React.FC<PinnedMessagesBannerProps> = ({
         <View style={styles.infoCol}>
           <View style={styles.headerRow}>
             <Text style={styles.pinTitle}>
-              Pesan Disematkan {totalPins > 1 ? `(${currentIndex + 1}/${totalPins})` : ''}
+              {t('chat.pinned.title')} {totalPins > 1 ? `(${currentIndex + 1}/${totalPins})` : ''}
             </Text>
             <Text style={styles.senderText} numberOfLines={1}>
               • {getSenderName()}

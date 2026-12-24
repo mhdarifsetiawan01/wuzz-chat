@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
+import { useI18n } from '../i18n';
 import { Icon } from './Icon';
 import { AppUpdateInfo, fetchAppUpdateInfo, getLatestVersionLabel, isUpdateAvailable } from '../services/appUpdate';
 import { useCall } from '../context';
@@ -23,6 +24,7 @@ export interface UpdateBannerLayoutProps {
 
 export const UpdateBannerLayout: React.FC<UpdateBannerLayoutProps> = ({ enabled, children }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { activeCall } = useCall();
@@ -66,18 +68,20 @@ export const UpdateBannerLayout: React.FC<UpdateBannerLayoutProps> = ({ enabled,
       {visible && (
         <View style={[styles.banner, { paddingTop: insets.top + spacing.xs }]}>
           <Text style={styles.text} numberOfLines={1}>
-            {versionLabel ? `${versionLabel} tersedia` : 'Pembaruan tersedia'}
+            {versionLabel
+              ? t('global.updateBanner.versionAvailable', { version: versionLabel })
+              : t('global.updateBanner.available')}
           </Text>
           {!!info?.download_url && (
             <TouchableOpacity onPress={handleUpdate} hitSlop={8} accessibilityRole="button">
-              <Text style={styles.action}>Perbarui</Text>
+              <Text style={styles.action}>{t('global.updateBanner.cta')}</Text>
             </TouchableOpacity>
           )}
           <TouchableOpacity
             onPress={() => setDismissed(true)}
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel="Tutup"
+            accessibilityLabel={t('common.close')}
           >
             <Icon name="close" size={14} color={colors.textSecondary} />
           </TouchableOpacity>

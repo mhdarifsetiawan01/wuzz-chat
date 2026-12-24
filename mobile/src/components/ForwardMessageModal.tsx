@@ -21,6 +21,7 @@ import { Conversation, Message } from '../api/types';
 import { conversationsApi } from '../api/conversations';
 import { Avatar } from './Avatar';
 import { radius, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
+import { useI18n } from '../i18n';
 import { IconText } from './IconText';
 import { Icon } from './Icon';
 import { showAlert } from '../services/dialog';
@@ -41,6 +42,7 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
   onForward,
 }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -64,7 +66,7 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
       setConversations(list || []);
     } catch (err) {
       console.warn('[ForwardMessageModal] Error loading conversations:', err);
-      showAlert('Gagal Memuat Obrolan', 'Tidak dapat mengambil daftar obrolan tujuan.');
+      showAlert(t('chat.forward.loadErrorTitle'), t('chat.forward.loadErrorBody'));
     } finally {
       setIsLoading(false);
     }
@@ -84,7 +86,7 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
       setSelectedRoomIds((prev) => prev.filter((id) => id !== roomId));
     } else {
       if (selectedRoomIds.length >= 5) {
-        showAlert('Batas Maksimal', 'Anda hanya dapat meneruskan pesan ke maksimal 5 obrolan sekaligus.');
+        showAlert(t('chat.forward.maxLimitTitle'), t('chat.forward.maxLimitBody'));
         return;
       }
       setSelectedRoomIds((prev) => [...prev, roomId]);
@@ -100,7 +102,7 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
       onClose();
     } catch (err: any) {
       console.error('[ForwardMessageModal] Forward failed:', err);
-      showAlert('Gagal Meneruskan', err?.message || 'Terjadi kesalahan saat meneruskan pesan.');
+      showAlert(t('chat.forward.failedTitle'), err?.message || t('chat.forward.failedBody'));
     } finally {
       setIsSubmitting(false);
     }
@@ -123,10 +125,10 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.headerTitleRow}>
-              <Text style={styles.headerTitle}>Teruskan Pesan</Text>
+              <Text style={styles.headerTitle}>{t('chat.forward.title')}</Text>
               <View style={styles.counterBadge}>
                 <Text style={styles.counterText}>
-                  {selectedRoomIds.length}/5 dipilih
+                  {t('chat.forward.selectedCount', { count: selectedRoomIds.length })}
                 </Text>
               </View>
             </View>
@@ -142,15 +144,15 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
 
           {/* Snippet Preview */}
           <View style={styles.previewBox}>
-            <Text style={styles.previewLabel}>Pesan yang diteruskan:</Text>
+            <Text style={styles.previewLabel}>{t('chat.forward.previewLabel')}</Text>
             <IconText style={styles.previewContent} numberOfLines={2}>
               {message.media_type === 'audio'
-                ? '🎙️ Pesan Suara'
+                ? t('chats.item.voiceMessage')
                 : message.media_type === 'video'
-                ? '🎥 Video'
+                ? t('chats.item.video')
                 : message.media_url
-                ? '📷 Foto'
-                : message.content || 'Pesan'}
+                ? t('chats.item.photo')
+                : message.content || t('chat.pinned.defaultSender')}
             </IconText>
           </View>
 
@@ -159,7 +161,7 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
             <IconText style={styles.searchIcon}>🔍</IconText>
             <TextInput
               style={styles.searchInput}
-              placeholder="Cari obrolan atau grup..."
+              placeholder={t('chat.forward.searchPlaceholder')}
               placeholderTextColor={colors.textMuted}
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -172,7 +174,7 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
           {isLoading ? (
             <View style={styles.centerContainer}>
               <ActivityIndicator size="large" color={colors.accentPrimary} />
-              <Text style={styles.loadingText}>Memuat obrolan tujuan...</Text>
+              <Text style={styles.loadingText}>{t('chat.forward.loading')}</Text>
             </View>
           ) : (
             <FlatList
@@ -183,7 +185,7 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
               renderItem={({ item }) => {
                 const roomId = item.id || item.room_id || '';
                 const isSelected = selectedRoomIds.includes(roomId);
-                const title = item.title || item.peer_nickname || item.name || 'Obrolan';
+                const title = item.title || item.peer_nickname || item.name || t('chats.item.defaultName');
                 const isGroup = item.is_group || item.type === 'group' || item.type === 'subgroup';
 
                 return (
@@ -198,7 +200,7 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
                         {title}
                       </Text>
                       <Text style={styles.chatSubtitle} numberOfLines={1}>
-                        {isGroup ? 'Grup' : 'Obrolan Langsung'}
+                        {isGroup ? t('chats.item.groupTag') : t('chat.forward.directChat')}
                       </Text>
                     </View>
                     <View style={[styles.checkbox, isSelected && styles.checkboxActive]}>
@@ -209,7 +211,7 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
               }}
               ListEmptyComponent={
                 <View style={styles.emptyContainer}>
-                  <Text style={styles.emptyText}>Tidak ada obrolan ditemukan</Text>
+                  <Text style={styles.emptyText}>{t('chat.forward.empty')}</Text>
                 </View>
               }
             />
@@ -231,8 +233,8 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
               ) : (
                 <Text style={styles.submitBtnText}>
                   {selectedRoomIds.length > 0
-                    ? `Teruskan ke ${selectedRoomIds.length} Obrolan ↪`
-                    : 'Pilih Minimal 1 Obrolan'}
+                    ? t('chat.forward.submitCount', { count: selectedRoomIds.length })
+                    : t('chat.forward.submitEmpty')}
                 </Text>
               )}
             </TouchableOpacity>

@@ -7,6 +7,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useThemedStyles, ColorTokens } from '../theme';
 import { spacing } from '../theme/spacing';
+import { useI18n } from '../i18n';
 import { formatDayLabel } from '../utils/dayLabel';
 
 interface DateSeparatorProps {
@@ -15,7 +16,8 @@ interface DateSeparatorProps {
 
 export const DateSeparator: React.FC<DateSeparatorProps> = React.memo(({ timestamp }) => {
   const styles = useThemedStyles(makeStyles);
-  const label = formatDayLabel(timestamp);
+  const { language } = useI18n();
+  const label = formatDayLabel(timestamp, new Date(), language);
   if (!label) return null;
   return (
     <View style={styles.row} accessibilityRole="header">

@@ -26,6 +26,7 @@ import { searchUsers } from '../api/users';
 import { Conversation, User } from '../api/types';
 import { Avatar } from '../components/Avatar';
 import { useAuth } from '../context/AuthContext';
+import { useI18n } from '../i18n';
 import { radius, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
 import { IconText } from '../components/IconText';
 import { VerifiedBadge } from '../components/VerifiedBadge';
@@ -40,6 +41,7 @@ export interface NewGroupScreenProps {
 
 export const NewGroupScreen: React.FC<NewGroupScreenProps> = ({ onBack, onSelectChat }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const { user: currentUser } = useAuth();
   const [title, setTitle] = useState<string>('');
@@ -136,17 +138,17 @@ export const NewGroupScreen: React.FC<NewGroupScreenProps> = ({ onBack, onSelect
   const handleCreateGroup = async () => {
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
-      setErrorMessage('Nama grup wajib diisi');
+      setErrorMessage(t('groups.new.errorNameRequired'));
       return;
     }
     if (trimmedTitle.length > 128) {
-      setErrorMessage('Nama grup maksimal 128 karakter');
+      setErrorMessage(t('groups.new.errorNameMax'));
       return;
     }
 
     const cleanUsername = isPublic ? groupUsername.trim().replace(/^@/, '') : '';
     if (cleanUsername && !GROUP_USERNAME_REGEX.test(cleanUsername)) {
-      setErrorMessage('Username grup harus 3-32 karakter alfanumerik / underscore');
+      setErrorMessage(t('groups.new.errorUsernameInvalid'));
       return;
     }
 
@@ -180,11 +182,11 @@ export const NewGroupScreen: React.FC<NewGroupScreenProps> = ({ onBack, onSelect
           my_role: 'creator',
         });
       } else {
-        setErrorMessage('Gagal membuat grup');
+        setErrorMessage(t('groups.new.errorCreateFailed'));
       }
     } catch (err: any) {
       console.warn('[NewGroupScreen] Failed to create group:', err);
-      setErrorMessage(err?.message || 'Gagal membuat grup');
+      setErrorMessage(err?.message || t('groups.new.errorCreateFailed'));
     } finally {
       setIsSubmitting(false);
     }
@@ -242,11 +244,11 @@ export const NewGroupScreen: React.FC<NewGroupScreenProps> = ({ onBack, onSelect
           </TouchableOpacity>
 
           <View style={styles.headerTitleContainer}>
-            <Text style={styles.headerTitle}>Grup Baru</Text>
+            <Text style={styles.headerTitle}>{t('groups.new.title')}</Text>
             <Text style={styles.headerSubtitle}>
               {selectedUsers.length > 0
-                ? `${selectedUsers.length} anggota dipilih`
-                : 'Tambah info & pilih anggota'}
+                ? t('groups.new.selectedCount', { count: selectedUsers.length })
+                : t('groups.new.subtitleDefault')}
             </Text>
           </View>
 
@@ -262,7 +264,7 @@ export const NewGroupScreen: React.FC<NewGroupScreenProps> = ({ onBack, onSelect
             {isSubmitting ? (
               <ActivityIndicator size="small" color="#ffffff" />
             ) : (
-              <Text style={styles.createHeaderText}>Buat</Text>
+              <Text style={styles.createHeaderText}>{t('groups.new.createBtn')}</Text>
             )}
           </TouchableOpacity>
         </View>
@@ -277,13 +279,13 @@ export const NewGroupScreen: React.FC<NewGroupScreenProps> = ({ onBack, onSelect
         {/* Group Profile Form */}
         <View style={styles.formContainer}>
           <View style={styles.groupAvatarPlaceholder}>
-            <Avatar name={title.trim() || 'Grup'} size={56} isGroup={true} />
+            <Avatar name={title.trim() || t('chat.screen.groupDefault')} size={56} isGroup={true} />
           </View>
           <View style={styles.formInputs}>
             <View style={styles.inputRow}>
               <TextInput
                 style={styles.titleInput}
-                placeholder="Nama grup (wajib)"
+                placeholder={t('groups.new.namePlaceholder')}
                 placeholderTextColor={colors.textMuted}
                 value={title}
                 onChangeText={setTitle}
@@ -294,7 +296,7 @@ export const NewGroupScreen: React.FC<NewGroupScreenProps> = ({ onBack, onSelect
             </View>
             <TextInput
               style={styles.descInput}
-              placeholder="Deskripsi grup (opsional)"
+              placeholder={t('groups.new.descPlaceholder')}
               placeholderTextColor={colors.textMuted}
               value={description}
               onChangeText={setDescription}
@@ -313,12 +315,10 @@ export const NewGroupScreen: React.FC<NewGroupScreenProps> = ({ onBack, onSelect
           <View style={styles.visibilityRow}>
             <View style={styles.visibilityTextWrap}>
               <Text style={styles.visibilityTitle}>
-                {isPublic ? 'Grup Publik' : 'Grup Privat'}
+                {isPublic ? t('groups.new.publicTitle') : t('groups.new.privateTitle')}
               </Text>
               <Text style={styles.visibilityHint}>
-                {isPublic
-                  ? 'Bisa ditemukan lewat pencarian dan siapa pun dapat bergabung.'
-                  : 'Hanya anggota yang Anda tambahkan yang bisa masuk.'}
+                {isPublic ? t('groups.new.publicHint') : t('groups.new.privateHint')}
               </Text>
             </View>
             <Switch
@@ -334,7 +334,7 @@ export const NewGroupScreen: React.FC<NewGroupScreenProps> = ({ onBack, onSelect
               <Text style={styles.usernamePrefix}>@</Text>
               <TextInput
                 style={styles.usernameInput}
-                placeholder="username_grup (opsional)"
+                placeholder={t('groups.new.usernamePlaceholder')}
                 placeholderTextColor={colors.textMuted}
                 value={groupUsername}
                 onChangeText={(t) => setGroupUsername(t.replace(/[^a-zA-Z0-9_@]/g, ''))}
@@ -384,7 +384,7 @@ export const NewGroupScreen: React.FC<NewGroupScreenProps> = ({ onBack, onSelect
             <IconText style={styles.searchIcon}>🔍</IconText>
             <TextInput
               style={styles.searchInput}
-              placeholder="Cari anggota untuk ditambahkan..."
+              placeholder={t('groups.new.searchPlaceholder')}
               placeholderTextColor={colors.textMuted}
               value={searchQuery}
               onChangeText={handleQueryChange}
@@ -409,8 +409,8 @@ export const NewGroupScreen: React.FC<NewGroupScreenProps> = ({ onBack, onSelect
               <View style={styles.emptyContacts}>
                 <Text style={styles.emptyContactsText}>
                   {searchQuery.trim().length > 0
-                    ? `Tidak ada kontak cocok dengan "${searchQuery}".`
-                    : 'Tidak ada kontak ditemukan.'}
+                    ? t('groups.new.emptySearch', { query: searchQuery })
+                    : t('groups.new.emptyDefault')}
                 </Text>
               </View>
             ) : null

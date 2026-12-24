@@ -36,6 +36,7 @@ import {
 } from '../utils/entitlement';
 import { SubGroup, SubGroupTTL, CreateSubGroupRequest } from '../api/types';
 import { useTheme, useThemedStyles, ColorTokens } from '../theme';
+import { useI18n } from '../i18n';
 import { IconText } from './IconText';
 import { Icon } from './Icon';
 import { spacing, radius, shadows } from '../theme/spacing';
@@ -72,6 +73,7 @@ export const CreateSubGroupModal: React.FC<CreateSubGroupModalProps> = ({
   onCreated,
 }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
 
@@ -128,13 +130,13 @@ export const CreateSubGroupModal: React.FC<CreateSubGroupModalProps> = ({
 
   const handleSubmit = useCallback(async () => {
     if (!title.trim()) {
-      showAlert('Judul diperlukan', 'Masukkan judul topik forum.');
+      showAlert(t('groups.forum.titleRequiredTitle'), t('groups.forum.titleRequiredBody'));
       titleRef.current?.focus();
       return;
     }
     if (isSubmitting) return; // Double-action protection
     if (atLimit) {
-      showAlert('Batas Forum Tercapai', limitNotice!.text);
+      showAlert(t('groups.forum.limitReachedTitle'), limitNotice!.text);
       return;
     }
 
@@ -156,9 +158,9 @@ export const CreateSubGroupModal: React.FC<CreateSubGroupModalProps> = ({
       onCreated(res.group);
     } catch (err: any) {
       if (err?.name === 'AbortError') return;
-      const msg = (err as any)?.detail || 'Gagal membuat topik. Silakan coba lagi.';
+      const msg = (err as any)?.detail || t('groups.forum.createFailedTitle');
       const code = (err as any)?.code;
-      showAlert(code === 'forum_limit_reached' ? 'Batas Forum Tercapai' : 'Gagal Membuat Topik', msg);
+      showAlert(code === 'forum_limit_reached' ? t('groups.forum.limitReachedTitle') : t('groups.forum.createFailedTitle'), msg);
       if (code === 'forum_limit_reached' || code === 'duration_not_in_plan') {
         void loadEntitlement(); // sinkronkan jatah yang ditampilkan dengan keputusan server
       }
@@ -187,7 +189,7 @@ export const CreateSubGroupModal: React.FC<CreateSubGroupModalProps> = ({
             {/* Header */}
             <View style={styles.header}>
               <View style={styles.headerLeft}>
-                <Text style={styles.headerTitle}>Buat Topik Baru</Text>
+                <Text style={styles.headerTitle}>{t('groups.forum.createTitle')}</Text>
                 <IconText style={styles.headerSubtitle} numberOfLines={1}>
                   🏛️ {parentGroupTitle}
                 </IconText>
@@ -214,11 +216,11 @@ export const CreateSubGroupModal: React.FC<CreateSubGroupModalProps> = ({
               )}
 
               {/* Title input */}
-              <Text style={styles.fieldLabel}>Judul Topik *</Text>
+              <Text style={styles.fieldLabel}>{t('groups.forum.topicTitleLabel')}</Text>
               <TextInput
                 ref={titleRef}
                 style={styles.textInput}
-                placeholder="cth: rencana-sprint, desain-ui..."
+                placeholder={t('groups.forum.topicTitlePlaceholder')}
                 placeholderTextColor={colors.textMuted}
                 value={title}
                 onChangeText={setTitle}
@@ -230,12 +232,12 @@ export const CreateSubGroupModal: React.FC<CreateSubGroupModalProps> = ({
 
               {/* Description input */}
               <Text style={[styles.fieldLabel, { marginTop: spacing.lg }]}>
-                Deskripsi (Opsional)
+                {t('groups.forum.topicDescLabel')}
               </Text>
               <TextInput
                 ref={descRef}
                 style={[styles.textInput, styles.textArea]}
-                placeholder="Jelaskan tujuan topik ini..."
+                placeholder={t('groups.forum.topicDescPlaceholder')}
                 placeholderTextColor={colors.textMuted}
                 value={description}
                 onChangeText={setDescription}

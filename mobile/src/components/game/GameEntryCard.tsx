@@ -10,6 +10,7 @@ import { Icon } from '../Icon';
 import { useAuth } from '../../context';
 import { useGameToday } from '../../hooks/useGameToday';
 import { radius, spacing, useTheme, useThemedStyles, ColorTokens } from '../../theme';
+import { useI18n } from '../../i18n';
 import { formatDuration } from '../../utils/gameBoard';
 
 export interface GameEntryCardProps {
@@ -18,6 +19,7 @@ export interface GameEntryCardProps {
 
 export const GameEntryCard: React.FC<GameEntryCardProps> = ({ onPress }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const { user } = useAuth();
   const isFocused = useIsFocused();
@@ -39,12 +41,12 @@ export const GameEntryCard: React.FC<GameEntryCardProps> = ({ onPress }) => {
   const puzzle = data.puzzle;
 
   // Nomor bisa hilang dari respons server; jangan pernah menampilkan "#undefined".
-  const title = data.number ? `Wuzz Grid #${data.number}` : 'Wuzz Grid';
-  const streakText = streak > 0 ? `Streak ${streak} hari` : 'Mulai streak Anda';
+  const title = data.number ? `Wuzz Grid #${data.number}` : t('game.title');
+  const streakText = streak > 0 ? t('game.streakDays', { count: streak }) : t('game.startStreak');
   const subtitle = finished
-    ? `Selesai ${formatDuration(attempt?.duration_ms ?? 0)} · ${streakText}`
-    : `Puzzle hari ini · ${puzzle.size}×${puzzle.size} · ${streakText}`;
-  const cta = finished ? 'Lihat' : playing ? 'Lanjutkan' : 'Main';
+    ? t('game.solvedSub', { duration: formatDuration(attempt?.duration_ms ?? 0), streak: streakText })
+    : t('game.todaySub', { size: puzzle.size, streak: streakText });
+  const cta = finished ? t('game.ctaView') : playing ? t('game.ctaResume') : t('game.ctaPlay');
 
   return (
     <TouchableOpacity

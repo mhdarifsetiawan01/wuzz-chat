@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function DeleteAccountPage() {
   return (
-    <LegalPage title="Hapus Akun WuzzChat">
+    <LegalPage title="Hapus Akun WuzzChat" slug="delete-account">
       <p>Anda dapat menghapus akun dan data pribadi Anda kapan saja. Penghapusan bersifat <strong>permanen dan tidak dapat dibatalkan</strong>.</p>
 
       <h2>Cara 1: lewat aplikasi (tercepat)</h2>

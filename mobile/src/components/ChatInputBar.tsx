@@ -39,10 +39,11 @@ import {
 import { EmojiPicker } from './EmojiPicker';
 import { audioManager } from '../services';
 import { useTheme, useThemedStyles, ColorTokens } from '../theme';
+import { useI18n } from '../i18n';
 import { IconText } from './IconText';
 import { Icon } from './Icon';
 import { spacing } from '../theme/spacing';
-import { quotePreviewText } from '../utils/quotePreview';
+import { storedQuotePreviewText } from '../utils/quotePreview';
 import { showAlert } from '../services/dialog';
 
 export interface StagedMedia {
@@ -133,6 +134,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
   currentUserId = '',
 }) => {
   const { colors } = useTheme();
+  const { language, t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const [text, setText] = useState('');
   const [mentionTrigger, setMentionTrigger] = useState<MentionTrigger | null>(null);
@@ -342,8 +344,8 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
       const perm = await requestRecordingPermissionsAsync();
       if (!perm.granted) {
         showAlert(
-          'Izin Mikrofon Dibutuhkan',
-          'WuzzChat membutuhkan akses ke mikrofon untuk merekam dan mengirim pesan suara.'
+          t('chat.input.micPermissionTitle'),
+          t('chat.input.micPermissionBody')
         );
         return;
       }
@@ -363,7 +365,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
       }, 1000);
     } catch (err: any) {
       console.error('[ChatInputBar] Error starting recording:', err);
-      showAlert('Gagal Memulai Rekaman', err.message || 'Tidak dapat mengakses mikrofon.');
+      showAlert(t('chat.input.recordStartFailedTitle'), err.message || t('chat.input.recordStartFailedBody'));
     }
   };
 
@@ -402,7 +404,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
       await audioManager.configureAudioMode(false);
 
       if (!uri) {
-        showAlert('Gagal Mengambil Rekaman', 'Berkas rekaman audio tidak ditemukan.');
+        showAlert(t('chat.input.recordMissingTitle'), t('chat.input.recordMissingBody'));
         return;
       }
 
@@ -414,7 +416,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
       onSendAudio?.(uri, finalDuration);
     } catch (err: any) {
       console.error('[ChatInputBar] Error stopping and sending recording:', err);
-      showAlert('Gagal Mengirim Rekaman', err.message || 'Terjadi kesalahan saat memproses audio.');
+      showAlert(t('chat.input.recordSendFailedTitle'), err.message || t('chat.input.recordSendFailedBody'));
     }
   };
 
@@ -435,7 +437,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
           <View style={styles.editAccentBar} />
           <View style={styles.editInfo}>
             <IconText style={styles.editSender} numberOfLines={1}>
-              ✏️ Edit Pesan
+              {t('chat.input.editBannerTitle')}
             </IconText>
             <Text style={styles.editSnippet} numberOfLines={1}>
               {editingMessage.content}
@@ -485,17 +487,19 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
           <View style={styles.replyAccentBar} />
           <View style={styles.replyInfo}>
             <Text style={styles.replySender} numberOfLines={1}>
-              Membalas ke{' '}
-              {replySenderName ||
-                (replyTo.nickname &&
-                !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-                  replyTo.nickname
-                )
-                  ? replyTo.nickname
-                  : 'Pengguna')}
+              {t('chat.input.replyingTo', {
+                name:
+                  replySenderName ||
+                  (replyTo.nickname &&
+                  !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+                    replyTo.nickname
+                  )
+                    ? replyTo.nickname
+                    : t('chat.input.defaultUser')),
+              })}
             </Text>
             <IconText style={styles.replySnippet} numberOfLines={1}>
-              {quotePreviewText(replyTo)}
+              {storedQuotePreviewText(replyTo, language)}
             </IconText>
           </View>
           <TouchableOpacity
@@ -516,9 +520,9 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
             <ActivityIndicator size="small" color={colors.accentPrimary} />
           </View>
           <View style={styles.stagedInfo}>
-            <Text style={styles.stagedFileName} numberOfLines={1}>Menyiapkan video…</Text>
+            <Text style={styles.stagedFileName} numberOfLines={1}>{t('chat.input.preparingVideo')}</Text>
             <Text style={styles.stagedFileSize}>
-              {typeof mediaProgress === 'number' ? `${Math.round(mediaProgress * 100)}%` : 'Mengompres agar hemat kuota'}
+              {typeof mediaProgress === 'number' ? `${Math.round(mediaProgress * 100)}%` : t('chat.input.compressingHint')}
             </Text>
           </View>
         </View>
@@ -541,10 +545,10 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
           </View>
           <View style={styles.stagedInfo}>
             <Text style={styles.stagedFileName} numberOfLines={1}>
-              {stagedMedia.fileName || (stagedMedia.mediaType === 'video' ? 'Video Terlampir' : 'Foto Terlampir')}
+              {stagedMedia.fileName || (stagedMedia.mediaType === 'video' ? t('chat.input.attachedVideo') : t('chat.input.attachedPhoto'))}
             </Text>
             <Text style={styles.stagedFileSize}>
-              {formatFileSize(stagedMedia.fileSize) || (stagedMedia.mediaType === 'video' ? 'Video' : 'Gambar')}
+              {formatFileSize(stagedMedia.fileSize) || (stagedMedia.mediaType === 'video' ? t('chat.input.mediaVideo') : t('chat.input.mediaImage'))}
               {stagedMedia.mediaType === 'video' && stagedMedia.durationMs
                 ? ` · ${formatRecordingTimer(Math.round(stagedMedia.durationMs / 1000))}`
                 : ''}
@@ -555,8 +559,8 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
               <ActivityIndicator size="small" color={colors.accentPrimary} />
               <Text style={styles.uploadingText}>
                 {stagedMedia.mediaType === 'video' && typeof mediaProgress === 'number'
-                  ? `Mengunggah ${Math.round(mediaProgress * 100)}%`
-                  : 'Mengunggah...'}
+                  ? t('chat.input.uploadingPct', { pct: Math.round(mediaProgress * 100) })
+                  : t('chat.input.uploading')}
               </Text>
             </View>
           ) : (
@@ -582,7 +586,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
             <IconText style={styles.cancelRecordIcon}>🗑️</IconText>
-            <Text style={styles.cancelRecordText}>Batal</Text>
+            <Text style={styles.cancelRecordText}>{t('common.cancel')}</Text>
           </TouchableOpacity>
 
           <View style={styles.recordingCenter}>
@@ -630,10 +634,10 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
             style={styles.input}
             placeholder={
               editingMessage
-                ? 'Edit pesan...'
+                ? t('chat.input.placeholderEdit')
                 : stagedMedia
-                ? 'Tambah keterangan...'
-                : 'Ketik pesan...'
+                ? t('chat.input.placeholderCaption')
+                : t('chat.input.placeholderMessage')
             }
             placeholderTextColor={colors.textMuted}
             value={text}
@@ -667,7 +671,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
               onPress={startRecording}
               disabled={disabled || isUploading}
               activeOpacity={0.7}
-              accessibilityLabel="Rekam pesan suara"
+              accessibilityLabel={t('chat.input.recordVoiceA11y')}
             >
               <Icon name="mic" size={22} color={colors.textSecondary} />
             </TouchableOpacity>
@@ -694,7 +698,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
         <Pressable style={styles.modalBackdrop} onPress={() => setShowAttachModal(false)}>
           <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Lampirkan Media</Text>
+              <Text style={styles.modalTitle}>{t('chat.input.attachModalTitle')}</Text>
               <TouchableOpacity
                 onPress={() => setShowAttachModal(false)}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -712,7 +716,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
                 <View style={[styles.optionIconCircle, styles.cameraCircle]}>
                   <Icon name="camera" size={28} color={colors.accentHover} />
                 </View>
-                <Text style={styles.optionLabel}>Kamera</Text>
+                <Text style={styles.optionLabel}>{t('chat.input.attachCamera')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -723,7 +727,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
                 <View style={[styles.optionIconCircle, styles.cameraCircle]}>
                   <Icon name="video" size={28} color={colors.accentHover} />
                 </View>
-                <Text style={styles.optionLabel}>Video</Text>
+                <Text style={styles.optionLabel}>{t('chat.input.attachVideo')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -734,7 +738,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
                 <View style={[styles.optionIconCircle, styles.galleryCircle]}>
                   <Icon name="image" size={28} color={colors.accentHover} />
                 </View>
-                <Text style={styles.optionLabel}>Galeri</Text>
+                <Text style={styles.optionLabel}>{t('chat.input.attachGallery')}</Text>
               </TouchableOpacity>
             </View>
           </Pressable>

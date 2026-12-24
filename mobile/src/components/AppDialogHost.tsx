@@ -21,11 +21,11 @@ type Tone = 'danger' | 'success' | 'warning' | 'info';
 function resolveTone(request: DialogRequest): { tone: Tone; icon: string } {
   const title = request.title.toLowerCase();
   if (request.buttons.some((b) => b.style === 'destructive')) return { tone: 'danger', icon: '⚠️' };
-  if (/^(gagal|error|kesalahan|tidak (dapat|bisa|ditemukan))|gagal/.test(title)) {
+  if (/^(gagal|error|kesalahan|tidak (dapat|bisa|ditemukan)|failed|cannot|not found)|gagal|failed/.test(title)) {
     return { tone: 'danger', icon: '❌' };
   }
-  if (/sukses|berhasil|terkirim|tersimpan/.test(title)) return { tone: 'success', icon: '✅' };
-  if (/izin|perhatian|peringatan|penuh|batas/.test(title)) return { tone: 'warning', icon: '⚠️' };
+  if (/sukses|berhasil|terkirim|tersimpan|success|sent|saved/.test(title)) return { tone: 'success', icon: '✅' };
+  if (/izin|perhatian|peringatan|penuh|batas|permission|warning|notice|full|limit/.test(title)) return { tone: 'warning', icon: '⚠️' };
   return { tone: 'info', icon: 'ℹ️' };
 }
 

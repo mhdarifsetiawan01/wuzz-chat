@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { ActiveDeviceItem } from '../api/types';
 import { radius, shadows, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
+import { useI18n } from '../i18n';
 import { IconText } from './IconText';
 import { Icon } from './Icon';
 
@@ -75,21 +76,24 @@ export function parseUserAgent(ua?: string, fallbackName?: string) {
   return { name: `${browser} di ${os}`, icon };
 }
 
-export function formatRelativeTime(isoDate?: string): string {
-  if (!isoDate) return 'Waktu tidak diketahui';
+export function formatRelativeTime(isoDate?: string, lang: 'id' | 'en' = 'id'): string {
+  const isEn = lang === 'en';
+  if (!isoDate) return isEn ? 'Unknown time' : 'Waktu tidak diketahui';
   try {
     const date = new Date(isoDate);
     const diffMs = Date.now() - date.getTime();
     const diffMin = Math.floor(diffMs / 60000);
-    if (diffMin < 1) return 'Baru saja aktif';
-    if (diffMin < 60) return `Aktif ${diffMin} mnt lalu`;
+    if (diffMin < 1) return isEn ? 'Active just now' : 'Baru saja aktif';
+    if (diffMin < 60) return isEn ? `Active ${diffMin}m ago` : `Aktif ${diffMin} mnt lalu`;
     const diffHour = Math.floor(diffMin / 60);
-    if (diffHour < 24) return `Aktif ${diffHour} jam lalu`;
+    if (diffHour < 24) return isEn ? `Active ${diffHour}h ago` : `Aktif ${diffHour} jam lalu`;
     const diffDay = Math.floor(diffHour / 24);
-    if (diffDay < 7) return `Aktif ${diffDay} hari lalu`;
-    return `Aktif ${date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}`;
+    if (diffDay < 7) return isEn ? `Active ${diffDay}d ago` : `Aktif ${diffDay} hari lalu`;
+    const locale = isEn ? 'en-US' : 'id-ID';
+    const dateStr = date.toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+    return isEn ? `Active ${dateStr}` : `Aktif ${dateStr}`;
   } catch {
-    return 'Waktu tidak diketahui';
+    return isEn ? 'Unknown time' : 'Waktu tidak diketahui';
   }
 }
 
@@ -102,6 +106,7 @@ export const DeviceLimitModal: React.FC<DeviceLimitModalProps> = ({
   errorMessage = null,
 }) => {
   const { colors } = useTheme();
+  const { language, t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   // Default pilih perangkat terakhir (perangkat terlama / FIFO)
   const defaultSelectedId =
@@ -143,14 +148,14 @@ export const DeviceLimitModal: React.FC<DeviceLimitModalProps> = ({
           <View style={styles.header}>
             <View style={styles.headerTitleRow}>
               <IconText style={styles.warningEmoji}>⚠️</IconText>
-              <Text style={styles.title}>Batas Perangkat Tercapai</Text>
+              <Text style={styles.title}>{t('global.deviceLimit.title')}</Text>
             </View>
             {!isLoading && (
               <TouchableOpacity
                 style={styles.closeBtn}
                 onPress={onClose}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                accessibilityLabel="Tutup dialog"
+                accessibilityLabel={t('global.deviceLimit.closeA11y')}
               >
                 <Icon name="close" size={20} color={colors.textMuted} />
               </TouchableOpacity>
@@ -159,7 +164,7 @@ export const DeviceLimitModal: React.FC<DeviceLimitModalProps> = ({
 
           {/* Description */}
           <Text style={styles.description}>
-            Akun Anda saat ini sudah aktif di <Text style={styles.boldText}>2 perangkat</Text> (batas maksimal). Silakan pilih salah satu perangkat lama yang ingin dikeluarkan untuk melanjutkan login di HP ini.
+            {t('global.deviceLimit.descPrefix')}<Text style={styles.boldText}>{t('global.deviceLimit.descBold')}</Text>{t('global.deviceLimit.descSuffix')}
           </Text>
 
           {/* Error Message Box */}
@@ -179,7 +184,7 @@ export const DeviceLimitModal: React.FC<DeviceLimitModalProps> = ({
               const isSelected = dev.id === selectedId;
               const isOldest = idx === activeDevices.length - 1;
               const info = parseUserAgent(dev.user_agent, dev.name);
-              const timeStr = formatRelativeTime(dev.last_seen_at || dev.created_at);
+              const timeStr = formatRelativeTime(dev.last_seen_at || dev.created_at, language);
 
               return (
                 <TouchableOpacity
@@ -209,7 +214,7 @@ export const DeviceLimitModal: React.FC<DeviceLimitModalProps> = ({
                         </Text>
                         {isOldest && (
                           <View style={styles.oldestBadge}>
-                            <Text style={styles.oldestBadgeText}>Paling Lama</Text>
+                            <Text style={styles.oldestBadgeText}>{t('global.deviceLimit.oldestBadge')}</Text>
                           </View>
                         )}
                       </View>
@@ -234,7 +239,7 @@ export const DeviceLimitModal: React.FC<DeviceLimitModalProps> = ({
           {/* Info Notice */}
           <View style={styles.noticeBox}>
             <IconText style={styles.noticeText}>
-              💡 Perangkat yang dikeluarkan akan langsung terputus dari sesi chat.
+              {t('global.deviceLimit.notice')}
             </IconText>
           </View>
 
@@ -246,7 +251,7 @@ export const DeviceLimitModal: React.FC<DeviceLimitModalProps> = ({
               disabled={isLoading}
               activeOpacity={0.7}
             >
-              <Text style={styles.btnCancelText}>Batal</Text>
+              <Text style={styles.btnCancelText}>{t('common.cancel')}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -258,7 +263,7 @@ export const DeviceLimitModal: React.FC<DeviceLimitModalProps> = ({
               {isLoading ? (
                 <ActivityIndicator size="small" color={colors.textOnAccent} />
               ) : (
-                <Text style={styles.btnConfirmText}>Keluarkan & Masuk</Text>
+                <Text style={styles.btnConfirmText}>{t('global.deviceLimit.confirm')}</Text>
               )}
             </TouchableOpacity>
           </View>

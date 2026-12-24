@@ -3,6 +3,14 @@
 > Diperbarui 21 Nov 2026 (serah terima sesi 21 Nov: bagian 0a; sesi 14-15 Nov: bagian 0). Sumber kebenaran sisa pekerjaan untuk sesi AI mana pun. Berkas selesai ada di `../archived/28-10-2026-backlog-selesai/`. Aturan kerja ada di `PROMPT.md`; runbook operasional di `docs/OPERATIONS.md`.
 > **Kerjakan hanya yang diminta pengguna.** Memiliki item di sini bukan izin implementasi.
 
+## Wave 1 International Readiness — Verifikasi dan rilis
+
+- [ ] Uji spanduk sematan dan kutipan balasan terkirim pada APK arm64 `1.49.0 (83)` yang sudah terpasang di RMX3506.
+- [ ] Setelah frontend dideploy di Vercel, verifikasi Privacy Policy dan Terms of Service Inggris dari Pengaturan.
+- [ ] Setelah verifikasi, pengguna menaikkan versi, membangun AAB, dan mengurus listing Singapura, Malaysia, dan Thailand di Play Console.
+
+[Handover Wave 1](../archived/24-12-2026-wave1-international-readiness/HANDOVER.md) · [Paket listing](../../play-store/WAVE1_SEA_LISTING.md)
+
 ## 0a. Serah terima sesi 21 Nov 2026 (BACA DULU)
 
 **Keadaan:** `main` = `c5b0f23` **dideploy** 21 Nov ±02.42 WIB (cek pasca-deploy bersih). `dev` di depan `main` dengan commit dokumen saja (belum di-push). Build 1.46.0 (78) tayang di Produksi; `MIN_MOBILE_BUILD` dan `LATEST_MOBILE_*` = 78/1.46.0.

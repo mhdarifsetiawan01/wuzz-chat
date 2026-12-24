@@ -31,10 +31,11 @@ import { formatStars, PaidGroupSettings, starsApi } from '../api/stars';
 import { subgroupsApi } from '../api/subgroups';
 import { Conversation, GroupDetails, GroupMember, MuteDurationCode, User } from '../api/types';
 import {
-  MUTE_DURATION_OPTIONS,
   formatMuteRemaining,
+  getMuteDurationOptions,
   isMemberCurrentlyMuted,
 } from '../utils/groupModeration';
+import { useI18n } from '../i18n';
 import { searchUsers } from '../api/users';
 import { Avatar } from '../components/Avatar';
 import { ChatMediaGalleryModal } from '../components/ChatMediaGalleryModal';
@@ -92,6 +93,8 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
   onEnterSubGroup,
 }) => {
   const { colors } = useTheme();
+  const { language, t } = useI18n();
+  const muteDurationOptions = getMuteDurationOptions(language);
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { user: currentUser } = useAuth();
@@ -428,9 +431,9 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
       await groupsApi.unmuteGroupMember(groupId, member.user_id);
       setSelectedMember(null);
       await loadGroupData(false);
-      showAlert('Sukses', `Pembisuan ${member.display_name || member.username} telah dilepas.`);
+      showAlert(t('common.success'), t('groups.info.unmutedSuccess', { name: member.display_name || member.username }));
     } catch (err: any) {
-      showAlert('Gagal', err?.message || 'Tidak dapat melepas bisukan anggota.');
+      showAlert(t('chats.recent.pinFailedTitle'), err?.message || t('groups.info.unmuteFailed'));
     } finally {
       setIsActionLoading(false);
     }
@@ -445,9 +448,9 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
       setMuteTarget(null);
       setMuteReason('');
       await loadGroupData(false);
-      showAlert('Anggota Dibisukan', `${name} telah dibisukan di grup ini.`);
+      showAlert(t('groups.info.mutedTitle'), t('groups.info.mutedSuccess', { name }));
     } catch (err: any) {
-      showAlert('Gagal Membisukan', err?.message || 'Tidak dapat membisukan anggota.');
+      showAlert(t('groups.info.muteFailedTitle'), err?.message || t('groups.info.muteFailed'));
     } finally {
       setIsMuting(false);
     }
@@ -711,7 +714,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
         <View style={styles.tabBar}>
           {(
             [
-              { key: 'members', label: `Anggota (${members.length})` },
+              { key: 'members', label: t('groups.info.tabMembers', { count: members.length }) },
               { key: 'media', label: 'Media' },
               { key: 'forum', label: 'Forum' },
             ] as const
@@ -800,7 +803,9 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
                           <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2, gap: 4 }}>
                             <Icon name="mute" size={12} color={colors.colorWarningText} />
                             <Text style={{ fontSize: 11, color: colors.colorWarningText, fontWeight: '600' }} numberOfLines={1}>
-                              Dibisukan · {formatMuteRemaining(item.muted_until, item.is_muted_permanent)}
+                              {t('groups.info.mutedBadge', {
+                                remaining: formatMuteRemaining(item.muted_until, item.is_muted_permanent, Date.now(), language),
+                              })}
                             </Text>
                           </View>
                         ) : null}
@@ -835,7 +840,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
 
               {filteredMembers.length === 0 ? (
                 <View style={styles.emptyTabBox}>
-                  <Text style={styles.emptyTabText}>Anggota tidak ditemukan.</Text>
+                  <Text style={styles.emptyTabText}>{t('groups.info.membersNotFound')}</Text>
                 </View>
               ) : null}
             </View>
@@ -1149,7 +1154,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
               {isCreator && selectedMember?.role === 'member' ? (
                 <GroupedRow
                   icon="shield"
-                  title="Jadikan Admin Grup"
+                  title={t('groups.info.makeAdmin')}
                   onPress={() => handleChangeRole('admin')}
                   disabled={isActionLoading}
                 />
@@ -1158,7 +1163,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
               {isCreator && selectedMember?.role === 'admin' ? (
                 <GroupedRow
                   icon="userMinus"
-                  title="Turunkan dari Admin"
+                  title={t('groups.info.removeAdmin')}
                   onPress={() => handleChangeRole('member')}
                   disabled={isActionLoading}
                 />
@@ -1170,8 +1175,10 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
                     icon="volume"
                     iconColor={colors.accentPrimary}
                     iconBg={colors.tintAccent10}
-                    title="Lepas Bisukan"
-                    subtitle={`Status: Dibisukan (${formatMuteRemaining(selectedMember.muted_until, selectedMember.is_muted_permanent)})`}
+                    title={t('groups.info.unmuteMember')}
+                    subtitle={t('groups.info.unmuteSub', {
+                      remaining: formatMuteRemaining(selectedMember.muted_until, selectedMember.is_muted_permanent, Date.now(), language),
+                    })}
                     onPress={() => handleUnmuteMember(selectedMember)}
                     disabled={isActionLoading}
                   />
@@ -1180,8 +1187,8 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
                     icon="mute"
                     iconColor={colors.colorWarning}
                     iconBg={colors.tintWarning10}
-                    title="Bisukan Anggota"
-                    subtitle="Batasi kirim pesan di grup & forum topik"
+                    title={t('groups.info.muteMember')}
+                    subtitle={t('groups.info.muteMemberSub')}
                     onPress={() => {
                       const target = selectedMember;
                       setSelectedMember(null);
@@ -1196,7 +1203,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
 
               <GroupedRow
                 icon="ban"
-                title="Keluarkan dari Grup"
+                title={t('groups.info.kickMember')}
                 destructive
                 showChevron={false}
                 onPress={handleKickMember}
@@ -1210,7 +1217,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
               onPress={() => setSelectedMember(null)}
               activeOpacity={0.75}
             >
-              <Text style={styles.sheetCancelText}>Batal</Text>
+              <Text style={styles.sheetCancelText}>{t('common.cancel')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -1233,12 +1240,12 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
               <Text style={styles.sheetTitle} numberOfLines={1}>
-                Bisukan {muteTarget?.display_name || muteTarget?.username}
+                {t('groups.info.muteSheetTitle', { name: muteTarget?.display_name || muteTarget?.username || '' })}
               </Text>
               <TouchableOpacity
                 onPress={() => !isMuting && setMuteTarget(null)}
                 style={styles.sheetCloseBtn}
-                accessibilityLabel="Tutup"
+                accessibilityLabel={t('common.close')}
               >
                 <Icon name="close" size={20} color={colors.textSecondary} />
               </TouchableOpacity>
@@ -1248,7 +1255,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
-              {MUTE_DURATION_OPTIONS.map((opt, idx) => {
+              {muteDurationOptions.map((opt, idx) => {
                 const selected = muteDuration === opt.code;
                 return (
                   <GroupedRow
@@ -1258,7 +1265,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
                     title={opt.label}
                     subtitle={opt.subtitle}
                     showChevron={false}
-                    isLast={idx === MUTE_DURATION_OPTIONS.length - 1}
+                    isLast={idx === muteDurationOptions.length - 1}
                     rightElement={
                       selected ? <Icon name="check" size={18} color={colors.accentPrimary} /> : null
                     }
@@ -1268,12 +1275,12 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
               })}
               <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.md }}>
                 <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textSecondary, marginBottom: 6 }}>
-                  Alasan (opsional)
+                  {t('groups.info.muteReasonLabel')}
                 </Text>
                 <TextInput
                   value={muteReason}
                   onChangeText={setMuteReason}
-                  placeholder="Mis. spam tautan berulang"
+                  placeholder={t('groups.info.muteReasonPlaceholder')}
                   placeholderTextColor={colors.textMuted}
                   maxLength={200}
                   style={{
@@ -1304,7 +1311,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
                     <ActivityIndicator size="small" color={colors.textOnAccent} />
                   ) : (
                     <Text style={{ color: colors.textOnAccent, fontSize: 15, fontWeight: '700' }}>
-                      Bisukan Anggota
+                      {t('groups.info.muteSubmit')}
                     </Text>
                   )}
                 </TouchableOpacity>

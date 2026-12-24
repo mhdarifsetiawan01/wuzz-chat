@@ -55,6 +55,7 @@ import { createNotificationNavigationQueue, NotificationTarget } from './src/ser
 import { notificationService } from './src/services/notificationService';
 import { appConfigStore } from './src/services/appConfigStore';
 import { colors, ThemeProvider, useTheme } from './src/theme';
+import { LanguageProvider } from './src/i18n';
 import { AppDialogHost } from './src/components/AppDialogHost';
 import { showAlert } from './src/services/dialog';
 
@@ -580,6 +581,7 @@ export default function App() {
   return (
     <AppErrorBoundary>
     <SafeAreaProvider>
+      <LanguageProvider>
       <ThemeProvider>
         <DeviceProvider>
           <AuthProvider>
@@ -600,6 +602,7 @@ export default function App() {
         </DeviceProvider>
         <AppDialogHost />
       </ThemeProvider>
+      </LanguageProvider>
     </SafeAreaProvider>
     </AppErrorBoundary>
   );

@@ -16,6 +16,7 @@ import {
   View,
 } from 'react-native';
 import { radius, shadows, spacing, useThemedStyles, ColorTokens, makeTypography } from '../theme';
+import { useI18n } from '../i18n';
 import { IconText } from './IconText';
 import { ConnectionStatus } from '../api/types';
 import { Avatar } from './Avatar';
@@ -50,19 +51,20 @@ export const PrivateAccountNoticeModal: React.FC<PrivateAccountNoticeModalProps>
   onAddFriend,
 }) => {
   const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
   if (!visible) return null;
 
-  const displayName = targetUser?.display_name || 'Pengguna ini';
+  const displayName = targetUser?.display_name || t('feed.private.userFallback');
   const isCall = mode === 'call';
 
-  const defaultTitle = isCall ? 'Panggilan Dibatasi' : 'Akun Bersifat Privat';
+  const defaultTitle = isCall ? t('feed.private.callTitle') : t('feed.private.accountTitle');
 
   const defaultDescription =
     connectionStatus === 'pending'
-      ? `Permintaan pertemanan telah dikirim ke ${displayName} dan sedang menunggu persetujuan.`
+      ? t('feed.private.pendingDesc', { name: displayName })
       : isCall
-      ? `${displayName} membatasi panggilan suara dan video hanya untuk teman terhubung. Kirim permohonan pertemanan untuk mulai terhubung.`
-      : `${displayName} mengaktifkan mode akun privat. Pesan langsung hanya dapat dikirim setelah kalian saling terhubung sebagai teman.`;
+      ? t('feed.private.callDesc', { name: displayName })
+      : t('feed.private.chatDesc', { name: displayName });
 
   return (
     <Modal
@@ -117,14 +119,14 @@ export const PrivateAccountNoticeModal: React.FC<PrivateAccountNoticeModalProps>
             {connectionStatus === 'none' && onAddFriend ? (
               <>
                 <Button
-                  title="+ Tambah Teman"
+                  title={t('feed.private.addFriendBtn')}
                   variant="primary"
                   isLoading={isAddingFriend}
                   onPress={onAddFriend}
                   style={styles.primaryBtn}
                 />
                 <Button
-                  title="Nanti Saja"
+                  title={t('feed.private.laterBtn')}
                   variant="secondary"
                   disabled={isAddingFriend}
                   onPress={onClose}
@@ -133,7 +135,7 @@ export const PrivateAccountNoticeModal: React.FC<PrivateAccountNoticeModalProps>
               </>
             ) : (
               <Button
-                title="Mengerti"
+                title={t('common.understand')}
                 variant="primary"
                 onPress={onClose}
                 style={styles.primaryBtn}

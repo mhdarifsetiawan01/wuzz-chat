@@ -5,7 +5,8 @@
 
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { LEGAL_URLS } from '../api/config';
+import { getLegalUrls } from '../api/config';
+import { useI18n } from '../i18n';
 import { radius, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
 import { MIN_AGE_YEARS } from '../utils/ageGate';
 import { safeOpenUrl } from '../utils/linkUtils';
@@ -24,7 +25,9 @@ const open = (url: string) => {
 
 export const AgeConsentCheckbox: React.FC<AgeConsentCheckboxProps> = ({ checked, onToggle, disabled = false, hasError = false }) => {
   const { colors } = useTheme();
+  const { language, t } = useI18n();
   const styles = useThemedStyles(makeStyles);
+  const legalUrls = getLegalUrls(language);
   return (
     <View style={styles.row}>
       <TouchableOpacity
@@ -34,19 +37,19 @@ export const AgeConsentCheckbox: React.FC<AgeConsentCheckboxProps> = ({ checked,
         activeOpacity={0.7}
         accessibilityRole="checkbox"
         accessibilityState={{ checked, disabled }}
-        accessibilityLabel={`Saya berusia ${MIN_AGE_YEARS} tahun atau lebih`}
+        accessibilityLabel={t('auth.ageConsent.a11y', { age: MIN_AGE_YEARS })}
         style={[styles.box, checked && styles.boxChecked, hasError && !checked && styles.boxError]}
       >
         {checked && <Icon name="check" size={16} color={colors.textOnAccent} />}
       </TouchableOpacity>
       <Text style={styles.text}>
-        Saya berusia {MIN_AGE_YEARS} tahun atau lebih, dan menyetujui{' '}
-        <Text style={styles.link} onPress={() => open(LEGAL_URLS.terms)} accessibilityRole="link">
-          Syarat Layanan
-        </Text>{' '}
-        dan{' '}
-        <Text style={styles.link} onPress={() => open(LEGAL_URLS.privacy)} accessibilityRole="link">
-          Kebijakan Privasi
+        {t('auth.ageConsent.prefix', { age: MIN_AGE_YEARS })}
+        <Text style={styles.link} onPress={() => open(legalUrls.terms)} accessibilityRole="link">
+          {t('auth.ageConsent.terms')}
+        </Text>
+        {t('auth.ageConsent.and')}
+        <Text style={styles.link} onPress={() => open(legalUrls.privacy)} accessibilityRole="link">
+          {t('auth.ageConsent.privacy')}
         </Text>
         .
       </Text>

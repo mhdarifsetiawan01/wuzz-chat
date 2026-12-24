@@ -33,6 +33,7 @@ import { IconText } from '../components/IconText';
 import { Icon } from '../components/Icon';
 import { ForumBubble } from '../components/forum/ForumBubble';
 import { showAlert } from '../services/dialog';
+import { useI18n } from '../i18n';
 
 export interface RecentChatsScreenProps {
   onSelectChat?: (conversation: Conversation) => void;
@@ -52,6 +53,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
   onEnterForum,
 }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { user, logout } = useAuth();
@@ -115,23 +117,23 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
     try {
       await updateConversationPin(roomId, !(chat.is_pinned || chat.pinned));
     } catch (err: any) {
-      showAlert('Gagal', err?.message || 'Gagal mengubah status sematan obrolan.');
+      showAlert(t('chats.recent.pinFailedTitle'), err?.message || t('chats.recent.pinFailedBody'));
     }
-  }, [chatMenuTarget, updateConversationPin]);
+  }, [chatMenuTarget, updateConversationPin, t]);
 
   const handleDeleteChatFromMenu = useCallback(() => {
     const chat = chatMenuTarget;
     const roomId = chat?.id || chat?.room_id;
     setChatMenuTarget(null);
     if (!chat || !roomId) return;
-    const name = chat.title || chat.peer_nickname || chat.name || 'obrolan ini';
+    const name = chat.title || chat.peer_nickname || chat.name || t('chats.recent.thisChat');
     showAlert(
-      'Hapus Percakapan?',
-      `Seluruh riwayat dengan ${name} dihapus dari akun Anda. Lawan bicara tetap menyimpan pesannya, dan percakapan muncul lagi bila ada pesan baru.`,
+      t('chats.recent.deleteTitle'),
+      t('chats.recent.deleteBody', { name }),
       [
-        { text: 'Batal', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Hapus',
+          text: t('common.delete'),
           style: 'destructive',
           onPress: async () => {
             try {
@@ -139,13 +141,13 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
               clearRoomCache(roomId);
               if (favoriteIds.includes(roomId)) toggleFavorite(roomId);
             } catch (err: any) {
-              showAlert('Gagal', err?.message || 'Gagal menghapus percakapan.');
+              showAlert(t('chats.recent.pinFailedTitle'), err?.message || t('chats.recent.deleteFailed'));
             }
           },
         },
       ]
     );
-  }, [chatMenuTarget, clearConversation, clearRoomCache, favoriteIds, toggleFavorite]);
+  }, [chatMenuTarget, clearConversation, clearRoomCache, favoriteIds, toggleFavorite, t]);
 
   useEffect(() => {
     // Stale-While-Revalidate: revalidate silently if conversations already present in context
@@ -310,12 +312,12 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
   const handleConfirmLogout = () => {
     setIsActionMenuOpen(false);
     showAlert(
-      'Keluar Akun',
-      'Apakah Anda yakin ingin keluar dari akun ini? Kunci E2EE tetap tersimpan dengan aman di perangkat ini.',
+      t('chats.recent.logoutTitle'),
+      t('chats.recent.logoutBody'),
       [
-        { text: 'Batal', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Keluar',
+          text: t('chats.recent.logoutConfirm'),
           style: 'destructive',
           onPress: logout,
         },
@@ -328,16 +330,16 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
       return (
         <View style={styles.emptyContainer}>
           <IconText style={styles.emptyIcon}>🔍</IconText>
-          <Text style={styles.emptyTitle}>Tidak Ada Hasil</Text>
+          <Text style={styles.emptyTitle}>{t('chats.recent.emptySearchTitle')}</Text>
           <Text style={styles.emptySubtitle}>
-            Tidak ada obrolan yang cocok dengan &quot;{searchQuery}&quot;. Periksa ejaan atau coba kata kunci lain.
+            {t('chats.recent.emptySearchSubtitle', { query: searchQuery })}
           </Text>
           <TouchableOpacity
             style={styles.clearFilterBtn}
             onPress={() => setSearchQuery('')}
             activeOpacity={0.8}
           >
-            <Text style={styles.clearFilterBtnText}>Hapus Pencarian</Text>
+            <Text style={styles.clearFilterBtnText}>{t('chats.recent.clearFilter')}</Text>
           </TouchableOpacity>
         </View>
       );
@@ -347,16 +349,16 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
       return (
         <View style={styles.emptyContainer}>
           <IconText style={styles.emptyIcon}>✅</IconText>
-          <Text style={styles.emptyTitle}>Semua Sudah Dibaca</Text>
+          <Text style={styles.emptyTitle}>{t('chats.recent.emptyUnreadTitle')}</Text>
           <Text style={styles.emptySubtitle}>
-            Tidak ada obrolan yang belum dibaca.
+            {t('chats.recent.emptyUnreadSubtitle')}
           </Text>
           <TouchableOpacity
             style={styles.clearFilterBtn}
             onPress={() => setActiveFilter('all')}
             activeOpacity={0.8}
           >
-            <Text style={styles.clearFilterBtnText}>Tampilkan Semua Obrolan</Text>
+            <Text style={styles.clearFilterBtnText}>{t('chats.recent.showAllChats')}</Text>
           </TouchableOpacity>
         </View>
       );
@@ -366,9 +368,9 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
       return (
         <View style={styles.emptyContainer}>
           <IconText style={styles.emptyIcon}>👥</IconText>
-          <Text style={styles.emptyTitle}>Belum Ada Grup</Text>
+          <Text style={styles.emptyTitle}>{t('chats.recent.emptyGroupsTitle')}</Text>
           <Text style={styles.emptySubtitle}>
-            Anda belum bergabung atau membuat grup.
+            {t('chats.recent.emptyGroupsSubtitle')}
           </Text>
           {onStartNewGroup && (
             <TouchableOpacity
@@ -376,7 +378,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
               onPress={onStartNewGroup}
               activeOpacity={0.85}
             >
-              <Text style={styles.startChatBtnText}>+ Grup Baru</Text>
+              <Text style={styles.startChatBtnText}>{t('chats.recent.newGroupBtn')}</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -386,9 +388,9 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
     return (
       <View style={styles.emptyContainer}>
         <IconText style={styles.emptyIcon}>💬</IconText>
-        <Text style={styles.emptyTitle}>Belum Ada Pesan</Text>
+        <Text style={styles.emptyTitle}>{t('chats.recent.emptyAllTitle')}</Text>
         <Text style={styles.emptySubtitle}>
-          Obrolan dan kontak terbaru Anda akan tampil di sini.
+          {t('chats.recent.emptyAllSubtitle')}
         </Text>
         {onStartNewChat && (
           <TouchableOpacity
@@ -396,7 +398,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
             onPress={onStartNewChat}
             activeOpacity={0.85}
           >
-            <Text style={styles.startChatBtnText}>+ Mulai Obrolan</Text>
+            <Text style={styles.startChatBtnText}>{t('chats.recent.startChatBtn')}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -441,7 +443,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
           <Icon name="search" size={18} color={colors.textMuted} style={{ marginRight: 8 }} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Cari pesan..."
+            placeholder={t('chats.recent.searchPlaceholder')}
             placeholderTextColor={colors.textMuted}
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -454,7 +456,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
               onPress={() => setSearchQuery('')}
               style={styles.clearSearchButton}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              accessibilityLabel="Hapus pencarian"
+              accessibilityLabel={t('chats.recent.clearSearch')}
             >
               <Icon name="close" size={16} color={colors.textMuted} />
             </TouchableOpacity>
@@ -464,10 +466,10 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
 
       {/* Kontak Favorit — dipilih pengguna lewat tekan-tahan di daftar obrolan (disimpan lokal) */}
       <View style={styles.favoritesSection}>
-        <Text style={styles.favoritesSectionTitle}>KONTAK FAVORIT</Text>
+        <Text style={styles.favoritesSectionTitle}>{t('chats.recent.favoritesTitle')}</Text>
         {favoriteContacts.length === 0 ? (
           <Text style={styles.favoritesEmptyHint}>
-            Tekan-tahan sebuah obrolan lalu pilih Favorit untuk menaruhnya di sini.
+            {t('chats.recent.favoritesEmpty')}
           </Text>
         ) : (
           <ScrollView
@@ -512,7 +514,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
               activeFilter === 'all' && styles.filterChipTextActive,
             ]}
           >
-            Semua
+            {t('chats.recent.filterAll')}
           </Text>
         </TouchableOpacity>
 
@@ -527,7 +529,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
               activeFilter === 'unread' && styles.filterChipTextActive,
             ]}
           >
-            Belum Dibaca
+            {t('chats.recent.filterUnread')}
           </Text>
           {unreadCount > 0 && (
             <View style={styles.filterBadge}>
@@ -547,7 +549,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
               activeFilter === 'groups' && styles.filterChipTextActive,
             ]}
           >
-            Grup
+            {t('chats.recent.filterGroups')}
           </Text>
           {groupsCount > 0 && (
             <View style={styles.filterCountTag}>
@@ -563,7 +565,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
           {showLoadingSpinner && (
             <>
               <ActivityIndicator size="large" color={colors.accentPrimary} />
-              <Text style={styles.loadingText}>Loading messages...</Text>
+              <Text style={styles.loadingText}>{t('chats.recent.loading')}</Text>
             </>
           )}
         </View>
@@ -610,35 +612,35 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
               chatMenuTarget?.title ||
               chatMenuTarget?.peer_nickname ||
               chatMenuTarget?.name ||
-              'Obrolan'
+              t('chats.item.defaultName')
             }
           >
             <View style={styles.actionMenuList}>
               <ActionMenuItem
                 icon="⭐"
-                label={isFavorite ? 'Hapus dari Favorit' : 'Tambah ke Favorit'}
+                label={isFavorite ? t('chats.recent.menuFavRemove') : t('chats.recent.menuFavAdd')}
                 subtitle={
                   isFull
-                    ? `Batas ${maxFavorites} favorit tercapai, hapus salah satu dulu`
+                    ? t('chats.recent.menuFavFull', { max: maxFavorites })
                     : isFavorite
-                      ? 'Keluarkan dari bar Kontak Favorit'
-                      : 'Tampilkan di bar Kontak Favorit'
+                      ? t('chats.recent.menuFavRemoveSub')
+                      : t('chats.recent.menuFavAddSub')
                 }
                 onPress={isFull ? () => {} : handleToggleFavoriteFromMenu}
               />
               <ActionMenuItem
                 icon="📌"
-                label={isPinned ? 'Lepas Sematan' : 'Sematkan Obrolan'}
+                label={isPinned ? t('chats.recent.menuUnpin') : t('chats.recent.menuPin')}
                 subtitle={
-                  isPinned ? 'Kembalikan ke urutan biasa' : 'Taruh di daftar teratas'
+                  isPinned ? t('chats.recent.menuUnpinSub') : t('chats.recent.menuPinSub')
                 }
                 onPress={handleTogglePinFromMenu}
               />
               {isDirect && (
                 <ActionMenuItem
                   icon="🗑️"
-                  label="Hapus Percakapan"
-                  subtitle="Hapus riwayat dari akun Anda saja"
+                  label={t('chats.recent.menuDelete')}
+                  subtitle={t('chats.recent.menuDeleteSub')}
                   destructive
                   onPress={handleDeleteChatFromMenu}
                 />
@@ -652,7 +654,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
       <BottomSheetModal
         visible={isActionMenuOpen}
         onClose={() => setIsActionMenuOpen(false)}
-        title="Menu & Akun"
+        title={t('chats.recent.accountMenuTitle')}
       >
         {user && (
           <View style={styles.actionProfileCard}>
@@ -663,7 +665,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
               </Text>
               <Text style={styles.actionProfileUsername}>@{user.username || 'user'}</Text>
               <View style={styles.actionE2eeBadge}>
-                <IconText style={styles.actionE2eeText}>🛡️ E2EE Terenkripsi Aktif</IconText>
+                <IconText style={styles.actionE2eeText}>{t('chats.recent.e2eeActiveBadge')}</IconText>
               </View>
             </View>
           </View>
@@ -673,8 +675,8 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
           {onStartNewGroup && (
             <ActionMenuItem
               icon="👥"
-              label="Buat Grup Baru"
-              subtitle="Mulai percakapan grup terenkripsi"
+              label={t('chats.recent.menuCreateGroup')}
+              subtitle={t('chats.recent.menuCreateGroupSub')}
               onPress={() => {
                 setIsActionMenuOpen(false);
                 onStartNewGroup();
@@ -684,8 +686,8 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
 
           <ActionMenuItem
             icon="💻"
-            label="Transfer Kunci ke Perangkat Lain"
-            subtitle="Bagikan kunci enkripsi melalui QR atau kode"
+            label={t('chats.recent.menuTransferKey')}
+            subtitle={t('chats.recent.menuTransferKeySub')}
             onPress={() => {
               setIsActionMenuOpen(false);
               setIsDeviceTransferModalOpen(true);
@@ -694,8 +696,8 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
 
           <ActionMenuItem
             icon="🔔"
-            label="Notifikasi & Suara"
-            subtitle="Preferensi pemberitahuan & push FCM"
+            label={t('chats.recent.menuNotifications')}
+            subtitle={t('chats.recent.menuNotificationsSub')}
             onPress={() => {
               setIsActionMenuOpen(false);
               setIsNotificationModalOpen(true);
@@ -704,8 +706,8 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
 
           <ActionMenuItem
             icon="🚪"
-            label="Keluar Akun"
-            subtitle="Akhiri sesi di perangkat ini"
+            label={t('chats.recent.menuLogout')}
+            subtitle={t('chats.recent.menuLogoutSub')}
             destructive
             onPress={handleConfirmLogout}
           />
@@ -743,7 +745,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
           ]}
           onPress={onStartNewChat}
           activeOpacity={0.82}
-          accessibilityLabel="Mulai obrolan baru"
+          accessibilityLabel={t('chats.recent.fabStartNewChat')}
           accessibilityRole="button"
         >
           <IconText style={styles.fabIcon}>💬</IconText>

@@ -6,6 +6,7 @@
 import React from 'react';
 import { Modal, StyleSheet, Text, View } from 'react-native';
 import { radius, shadows, spacing, useThemedStyles, ColorTokens, makeTypography } from '../theme';
+import { useI18n } from '../i18n';
 import { IconText } from './IconText';
 import { Button } from './Button';
 
@@ -21,6 +22,7 @@ export const SessionAlertModal: React.FC<SessionAlertModalProps> = ({
   onDismiss,
 }) => {
   const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
   if (!visible) return null;
 
   return (
@@ -36,15 +38,14 @@ export const SessionAlertModal: React.FC<SessionAlertModalProps> = ({
             <IconText style={styles.icon}>⚠️</IconText>
           </View>
 
-          <Text style={styles.title}>Sesi Dihentikan</Text>
+          <Text style={styles.title}>{t('global.sessionAlert.title')}</Text>
 
           <Text style={styles.description}>
-            {message ||
-              'Akun WuzzChat Anda sedang aktif di perangkat lain. Sesi pada perangkat ini telah dinonaktifkan secara otomatis untuk menjaga keamanan akun Anda.'}
+            {message || t('global.sessionAlert.defaultMessage')}
           </Text>
 
           <Button
-            title="Masuk Kembali"
+            title={t('global.sessionAlert.cta')}
             variant="primary"
             style={styles.button}
             onPress={onDismiss}

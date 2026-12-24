@@ -31,6 +31,7 @@ import { ReportModal } from '../components/ReportModal';
 import { connectionsApi } from '../api/connections';
 import { generateSafetyNumber, isContactSafetyVerified } from '../services/e2eeService';
 import { useAuth } from '../context/AuthContext';
+import { useI18n } from '../i18n';
 import { useCall } from '../context/CallContext';
 import { useConnection } from '../context/ConnectionContext';
 import { radius, shadows, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
@@ -55,6 +56,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   onStartChat,
 }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { user: currentUser, updateCurrentUser, e2eeKeyPair } = useAuth();
@@ -680,7 +682,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
             <QuickActionBar style={styles.modernActionBar}>
               <QuickActionTile
                 icon="edit"
-                label="Edit Profil"
+                label={t('settings.editProfileA11y')}
                 variant="primary"
                 onPress={() => {
                   setEditModalSection('main');
@@ -689,12 +691,12 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
               />
               <QuickActionTile
                 icon="share"
-                label="Bagikan"
+                label={t('common.share')}
                 onPress={handleShareProfile}
               />
               <QuickActionTile
                 icon="lock"
-                label="Privasi"
+                label={t('settings.sectionPrivacy')}
                 onPress={() => {
                   setEditModalSection('privacy');
                   setShowEditModal(true);
@@ -705,12 +707,12 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
             <QuickActionBar style={styles.modernActionBar}>
               <QuickActionTile
                 icon="chat"
-                label="Pesan"
+                label={t('chat.pinned.defaultSender')}
                 variant="primary"
                 onPress={handleSendMessage}
                 isLoading={isStartingChat}
               />
-              <QuickActionTile icon="call" label="Telepon" onPress={handleStartCall} />
+              <QuickActionTile icon="call" label={t('tabs.calls')} onPress={handleStartCall} />
               <QuickActionTile
                 icon={friendTileMeta.icon}
                 label={friendTileMeta.label}
@@ -718,14 +720,14 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                 disabled={!friendTileMeta.onPress}
                 isLoading={isConnActionLoading}
               />
-              <QuickActionTile icon="share" label="Bagikan" onPress={handleShareProfile} />
+              <QuickActionTile icon="share" label={t('common.share')} onPress={handleShareProfile} />
             </QuickActionBar>
           ) : (
             <View style={styles.privateHeroWrap}>
               <View style={styles.modernPrivateBanner}>
                 <Icon name="lock" size={16} color={colors.accentPrimary} />
                 <Text style={styles.modernPrivateBannerText}>
-                  Akun ini privat. Pesan dan panggilan hanya terbuka untuk teman terhubung.
+                  {t('feed.private.callDesc', { name: user?.display_name || user?.username || t('feed.private.userFallback') })}
                 </Text>
               </View>
               <QuickActionBar style={styles.modernActionBar}>
@@ -733,14 +735,14 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                   <>
                     <QuickActionTile
                       icon="check"
-                      label="Terima"
+                      label={t('chats.friends.accept')}
                       variant="primary"
                       onPress={handleAcceptRequest}
                       isLoading={isConnActionLoading}
                     />
                     <QuickActionTile
                       icon="close"
-                      label="Tolak"
+                      label={t('chats.friends.decline')}
                       variant="danger"
                       onPress={handleDeclineRequest}
                       isLoading={isConnActionLoading}
@@ -749,14 +751,14 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                 ) : (
                   <QuickActionTile
                     icon={friendTileMeta.icon}
-                    label={connStatus?.status === 'pending' ? 'Menunggu' : 'Tambah Teman'}
+                    label={connStatus?.status === 'pending' ? t('feed.profile.pending') : t('feed.profile.addFriend')}
                     variant={connStatus?.status === 'pending' ? 'default' : 'primary'}
                     onPress={friendTileMeta.onPress}
                     disabled={!friendTileMeta.onPress}
                     isLoading={isConnActionLoading}
                   />
                 )}
-                <QuickActionTile icon="share" label="Bagikan" onPress={handleShareProfile} />
+                <QuickActionTile icon="share" label={t('common.share')} onPress={handleShareProfile} />
               </QuickActionBar>
             </View>
           )}
@@ -914,8 +916,8 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                 icon="ban"
                 title={
                   isBlockedByMe
-                    ? `Buka Blokir ${user.display_name || user.username}`
-                    : `Blokir ${user.display_name || user.username}`
+                    ? t('feed.profile.unblockAction', { name: user.display_name || user.username })
+                    : t('feed.profile.blockAction', { name: user.display_name || user.username })
                 }
                 destructive={!isBlockedByMe}
                 showChevron={false}
@@ -923,7 +925,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
               />
               <GroupedRow
                 icon="alert"
-                title="Laporkan Pengguna"
+                title={t('feed.profile.reportUser')}
                 destructive
                 showChevron={false}
                 onPress={() => setShowReport(true)}
@@ -995,13 +997,13 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
         visible={showBlockConfirm}
         onClose={() => setShowBlockConfirm(false)}
         onConfirm={confirmBlockToggle}
-        title={isBlockedByMe ? 'Buka Blokir' : 'Blokir Pengguna'}
+        title={isBlockedByMe ? t('feed.profile.unblockTitle') : t('feed.profile.blockTitle')}
         description={
           isBlockedByMe
-            ? `${user?.display_name || 'Pengguna ini'} akan bisa mengirim pesan dan permintaan pertemanan lagi.`
-            : `${user?.display_name || 'Pengguna ini'} tidak akan bisa mengirim pesan atau permintaan pertemanan kepadamu, dan pertemanan kalian diputus.`
+            ? `${user?.display_name || t('feed.private.userFallback')} — ${t('common.unblock')}`
+            : `${user?.display_name || t('feed.private.userFallback')} — ${t('common.block')}`
         }
-        confirmTitle={isBlockedByMe ? 'Buka Blokir' : 'Blokir'}
+        confirmTitle={isBlockedByMe ? t('common.unblock') : t('common.block')}
         confirmVariant={isBlockedByMe ? 'primary' : 'danger'}
         isLoading={isConnActionLoading}
         icon="🚫"
@@ -1010,7 +1012,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
 
       <ReportModal
         visible={showReport}
-        target={user ? { type: 'user', id: user.id, userId: user.id, label: user.display_name || 'pengguna' } : null}
+        target={user ? { type: 'user', id: user.id, userId: user.id, label: user.display_name || t('chat.input.defaultUser') } : null}
         onClose={() => setShowReport(false)}
       />
 
@@ -1019,10 +1021,10 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
         visible={showUnfriendConfirm}
         onClose={() => setShowUnfriendConfirm(false)}
         onConfirm={confirmUnfriend}
-        title="Hapus Pertemanan"
-        description={`Apakah kamu yakin ingin menghapus ${user?.display_name || 'pengguna ini'} dari daftar teman kamu?`}
-        confirmTitle="Hapus Teman"
-        cancelTitle="Batal"
+        title={t('chats.friends.unfriendTitle')}
+        description={t('chats.friends.unfriendBody', { name: user?.display_name || t('feed.private.userFallback') })}
+        confirmTitle={t('feed.profile.removeFriend')}
+        cancelTitle={t('common.cancel')}
         confirmVariant="danger"
         isLoading={isConnActionLoading}
         icon="👤❌"

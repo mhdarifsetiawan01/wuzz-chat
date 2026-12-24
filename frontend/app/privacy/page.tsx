@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Kebijakan Privasi">
+    <LegalPage title="Kebijakan Privasi" slug="privacy">
       <p>
         Kebijakan ini menjelaskan data yang diproses aplikasi dan layanan Wuzz Chat (&ldquo;kami&rdquo;), untuk apa data
         itu dipakai, dan pilihan yang Anda miliki. Dengan membuat akun, Anda menyetujui kebijakan ini.
@@ -66,6 +66,7 @@ export default function PrivacyPage() {
         <li>Penyedia server (VPS) tempat aplikasi backend kami berjalan.</li>
       </ul>
       <p>Penyedia di atas hanya memproses data atas perintah kami. Kami dapat berganti penyedia, termasuk penyedia model bahasa dan pemindahan data ke server kami sendiri; daftar ini mencerminkan penyedia saat ini dan akan diperbarui, bersama tanggal berlaku, bila berubah. Kami dapat mengungkapkan data bila diwajibkan hukum yang berlaku.</p>
+      <p><strong>Transfer data lintas negara:</strong> karena server kami dan penyedia infrastruktur pihak ketiga di atas (seperti Google/Firebase, Cloudflare, Supabase, Upstash, LiveKit, dan Groq) beroperasi di berbagai wilayah, data Anda dapat diproses dan disimpan di luar negara tempat tinggal Anda. Kami menerapkan perlindungan akses, enkripsi transmisi (HTTPS/WSS), dan langkah pengamanan standar untuk melindungi data tersebut sesuai hukum perlindungan data yang berlaku.</p>
 
       <h2>5. Penyimpanan dan penghapusan</h2>
       <ul>
@@ -92,7 +93,7 @@ export default function PrivacyPage() {
       </p>
 
       <h2>8. Anak-anak</h2>
-      <p>Wuzz Chat ditujukan untuk pengguna berusia 13 tahun ke atas. Kami tidak dengan sengaja mengumpulkan data anak di bawah usia tersebut; hubungi kami agar akunnya dihapus. Tampil di papan publik Wuzz Grid adalah pilihan yang mati secara bawaan dan hanya menampilkan @username serta waktu.</p>
+      <p>Wuzz Chat ditujukan untuk pengguna berusia minimal 13 tahun (atau usia minimum yang berlaku di negara Anda). Kami tidak dengan sengaja mengumpulkan data anak di bawah usia tersebut; hubungi kami agar akunnya dihapus. Tampil di papan publik Wuzz Grid adalah pilihan yang mati secara bawaan dan hanya menampilkan @username serta waktu.</p>
 
       <h2>9. Perubahan kebijakan</h2>
       <p>Perubahan material akan diumumkan di aplikasi atau halaman ini, dengan tanggal berlaku yang diperbarui.</p>

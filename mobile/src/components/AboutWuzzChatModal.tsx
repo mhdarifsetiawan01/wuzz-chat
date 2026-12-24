@@ -8,6 +8,7 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import { BottomSheetModal } from './BottomSheetModal';
 import { Button } from './Button';
 import { radius, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
+import { useI18n } from '../i18n';
 import { IconText } from './IconText';
 import { getAppVersionInfo } from '../utils/appVersion';
 
@@ -21,11 +22,12 @@ export const AboutWuzzChatModal: React.FC<AboutWuzzChatModalProps> = ({
   onClose,
 }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const appVersion = getAppVersionInfo();
 
   return (
-    <BottomSheetModal visible={visible} onClose={onClose} title="Tentang WuzzChat">
+    <BottomSheetModal visible={visible} onClose={onClose} title={t('settings.about')}>
       <View style={styles.container}>
         {/* App Logo & Title */}
         <View style={styles.headerBlock}>
@@ -37,7 +39,7 @@ export const AboutWuzzChatModal: React.FC<AboutWuzzChatModalProps> = ({
             <Text style={{ color: colors.monoAmber }}>Chat</Text>
           </Text>
           <Text style={styles.tagline}>
-            Actionable Knowledge Messaging Engine
+            {t('settings.aboutModal.tagline')}
           </Text>
         </View>
 
@@ -45,7 +47,7 @@ export const AboutWuzzChatModal: React.FC<AboutWuzzChatModalProps> = ({
         <View style={styles.missionCard}>
           <IconText style={styles.missionIcon}>💡</IconText>
           <Text style={styles.missionText}>
-            WuzzChat adalah aplikasi percakapan untuk individu, tim, dan komunitas: pesan langsung terenkripsi ujung-ke-ujung, grup dengan topik forum, dan panggilan suara.
+            {t('settings.aboutModal.mission')}
           </Text>
         </View>
 
@@ -54,9 +56,9 @@ export const AboutWuzzChatModal: React.FC<AboutWuzzChatModalProps> = ({
           <View style={styles.pillarItem}>
             <IconText style={styles.pillarIcon}>🛡️</IconText>
             <View style={styles.pillarContent}>
-              <Text style={styles.pillarTitle}>Zero-Knowledge E2EE</Text>
+              <Text style={styles.pillarTitle}>{t('settings.aboutModal.e2eeTitle')}</Text>
               <Text style={styles.pillarDesc}>
-                Enkripsi ujung-ke-ujung NIST P-256 ECDH + AES-GCM. Kunci privat tidak pernah meninggalkan perangkat Anda.
+                {t('settings.aboutModal.e2eeDesc')}
               </Text>
             </View>
           </View>
@@ -64,9 +66,9 @@ export const AboutWuzzChatModal: React.FC<AboutWuzzChatModalProps> = ({
           <View style={styles.pillarItem}>
             <Text style={styles.pillarIcon}>🧠</Text>
             <View style={styles.pillarContent}>
-              <Text style={styles.pillarTitle}>Knowledge Memory (segera hadir)</Text>
+              <Text style={styles.pillarTitle}>{t('settings.aboutModal.memoryTitle')}</Text>
               <Text style={styles.pillarDesc}>
-                Rencana: merangkum intisari percakapan terbuka agar dapat dicari dan diingat kembali, dengan validasi manusia. Fitur ini belum tersedia di aplikasi.
+                {t('settings.aboutModal.memoryDesc')}
               </Text>
             </View>
           </View>
@@ -74,9 +76,9 @@ export const AboutWuzzChatModal: React.FC<AboutWuzzChatModalProps> = ({
           <View style={styles.pillarItem}>
             <IconText style={styles.pillarIcon}>⚡</IconText>
             <View style={styles.pillarContent}>
-              <Text style={styles.pillarTitle}>Cepat & Andal</Text>
+              <Text style={styles.pillarTitle}>{t('settings.aboutModal.fastTitle')}</Text>
               <Text style={styles.pillarDesc}>
-                Koneksi WebSocket real-time ringan, cache offline SQLite lokal, dan antarmuka modern yang responsif.
+                {t('settings.aboutModal.fastDesc')}
               </Text>
             </View>
           </View>
@@ -85,13 +87,13 @@ export const AboutWuzzChatModal: React.FC<AboutWuzzChatModalProps> = ({
         {/* Version & Build */}
         <View style={styles.versionRow}>
           <Text style={styles.versionText}>
-            Versi {appVersion.version} (Build {appVersion.buildNumber}) · Aurora Engine
+            {t('settings.aboutModal.versionLine', { version: appVersion.version, build: appVersion.buildNumber })}
           </Text>
         </View>
 
         {/* Action Button */}
         <Button
-          title="Tutup"
+          title={t('common.close')}
           variant="primary"
           onPress={onClose}
           style={styles.closeBtn}

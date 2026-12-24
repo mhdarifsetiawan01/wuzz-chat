@@ -43,13 +43,14 @@ export class TypingTracker {
 }
 
 /** Teks status untuk header: DM tanpa nama, grup menyebut nama (1-2 orang) atau jumlahnya. */
-export function describeTypers(names: string[], isDirect: boolean): string {
+export function describeTypers(names: string[], isDirect: boolean, lang: 'id' | 'en' = 'id'): string {
   if (names.length === 0) return '';
-  if (isDirect) return 'sedang mengetik';
-  const shown = names.map((n) => n || 'Seseorang');
-  if (shown.length === 1) return `${shown[0]} sedang mengetik`;
-  if (shown.length === 2) return `${shown[0]} dan ${shown[1]} sedang mengetik`;
-  return `${shown.length} orang sedang mengetik`;
+  const isEn = lang === 'en';
+  if (isDirect) return isEn ? 'typing' : 'sedang mengetik';
+  const shown = names.map((n) => n || (isEn ? 'Someone' : 'Seseorang'));
+  if (shown.length === 1) return isEn ? `${shown[0]} is typing` : `${shown[0]} sedang mengetik`;
+  if (shown.length === 2) return isEn ? `${shown[0]} and ${shown[1]} are typing` : `${shown[0]} dan ${shown[1]} sedang mengetik`;
+  return isEn ? `${shown.length} people are typing` : `${shown.length} orang sedang mengetik`;
 }
 
 /**

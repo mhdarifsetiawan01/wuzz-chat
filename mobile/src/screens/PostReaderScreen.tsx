@@ -24,6 +24,7 @@ import { Icon } from '../components/Icon';
 import { formatPostTime } from '../utils/feedTime';
 import { extractFirstUrl } from '../utils/linkUtils';
 import { showAlert } from '../services/dialog';
+import { useI18n } from '../i18n';
 
 export interface PostReaderScreenProps {
   postId: string;
@@ -34,6 +35,7 @@ export interface PostReaderScreenProps {
 
 export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, initialPost, onBack }) => {
   const styles = useThemedStyles(makeStyles);
+  const { language, t } = useI18n();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { posts, toggleLike, deletePost } = useFeed();
@@ -54,7 +56,7 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, init
       <View style={[styles.container, { paddingTop: insets.top }]}>
         <Header onBack={onBack} />
         <View style={styles.missing}>
-          <Text style={styles.missingText}>Postingan tidak tersedia atau sudah dihapus.</Text>
+          <Text style={styles.missingText}>{t('feed.reader.missing')}</Text>
         </View>
       </View>
     );
@@ -69,10 +71,10 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, init
       user!.system_role === 'wuzz_moderator');
 
   const handleDelete = () => {
-    showAlert('Hapus Postingan', 'Apakah Anda yakin ingin menghapus postingan ini dari linimasa komunitas?', [
-      { text: 'Batal', style: 'cancel' },
+    showAlert(t('feed.deletePostTitle'), t('feed.deletePostBody'), [
+      { text: t('common.cancel'), style: 'cancel' },
       {
-        text: 'Hapus',
+        text: t('common.delete'),
         style: 'destructive',
         onPress: async () => {
           try {
@@ -105,7 +107,7 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, init
             </View>
             <Text style={styles.meta}>
               {post.author?.role ? `${post.author.role} • ` : ''}
-              {formatPostTime(post.created_at)}
+              {formatPostTime(post.created_at, Date.now(), language)}
             </Text>
           </View>
         </View>
@@ -129,10 +131,10 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, init
           </TouchableOpacity>
           <TouchableOpacity style={styles.actionBtn} onPress={() => setCommentsOpen(true)} activeOpacity={0.7}>
             <IconText style={styles.actionIcon}>💬</IconText>
-            <Text style={styles.actionCount}>{post.comments_count} Komentar</Text>
+            <Text style={styles.actionCount}>{t('feed.reader.commentsCount', { count: post.comments_count })}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.shareBtn} onPress={() => setShareOpen(true)} activeOpacity={0.7}>
-            <IconText style={styles.shareText}>↗️ Bagikan</IconText>
+            <IconText style={styles.shareText}>{t('feed.reader.shareBtn')}</IconText>
           </TouchableOpacity>
         </View>
       </ScrollView>

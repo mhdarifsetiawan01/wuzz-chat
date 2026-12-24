@@ -17,6 +17,7 @@ import { LinkPreview } from '../api/types';
 import { fetchLinkPreview } from '../api/linkPreview';
 import { safeOpenUrl } from '../utils/linkUtils';
 import { useTheme, useThemedStyles, ColorTokens, ResolvedScheme } from '../theme';
+import { useI18n } from '../i18n';
 import { getBubblePalette } from '../theme/bubblePalette';
 import { IconText } from './IconText';
 import { spacing } from '../theme/spacing';
@@ -30,6 +31,7 @@ interface LinkPreviewCardProps {
 
 export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({ url, isSelf = false, onLongPress }) => {
   const { colors, scheme } = useTheme();
+  const { t } = useI18n();
   const bubblePalette = getBubblePalette(scheme);
   const styles = useThemedStyles(makeStyles);
   const [preview, setPreview] = useState<LinkPreview | null>(null);
@@ -67,7 +69,7 @@ export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({ url, isSelf = 
       <View style={[styles.skeletonContainer, isSelf ? styles.skeletonSelf : styles.skeletonOther]}>
         <ActivityIndicator size="small" color={isSelf ? bubblePalette.self.textSecondary : colors.accentPrimary} />
         <Text style={[styles.skeletonText, isSelf && styles.skeletonTextSelf]}>
-          Memuat pratinjau...
+          {t('chat.linkPreview.loading')}
         </Text>
       </View>
     );

@@ -21,6 +21,7 @@ import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { useTheme, useThemedStyles, ColorTokens } from '../theme';
 import { showAlert } from '../services/dialog';
+import { useI18n } from '../i18n';
 
 export interface InviteScreenProps {
   token: string;
@@ -33,15 +34,21 @@ export interface InviteScreenProps {
 
 type LoadError = 'invalid' | 'network' | null;
 
-/** "sekitar 5 jam" / "sekitar 20 menit" untuk sisa jeda pengajuan ulang. */
-export function formatRetryAfter(seconds?: number): string {
-  if (!seconds || seconds <= 0) return 'sebentar lagi';
-  if (seconds < 3600) return `sekitar ${Math.max(1, Math.ceil(seconds / 60))} menit lagi`;
-  return `sekitar ${Math.ceil(seconds / 3600)} jam lagi`;
+/** "sekitar 5 jam" / "in about 5 hours" untuk sisa jeda pengajuan ulang. */
+export function formatRetryAfter(seconds?: number, lang: 'id' | 'en' = 'id'): string {
+  const isEn = lang === 'en';
+  if (!seconds || seconds <= 0) return isEn ? 'shortly' : 'sebentar lagi';
+  if (seconds < 3600) {
+    const mins = Math.max(1, Math.ceil(seconds / 60));
+    return isEn ? `in about ${mins} minutes` : `sekitar ${mins} menit lagi`;
+  }
+  const hrs = Math.ceil(seconds / 3600);
+  return isEn ? `in about ${hrs} hours` : `sekitar ${hrs} jam lagi`;
 }
 
 export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpenGroup, onOpenStars }) => {
   const { colors } = useTheme();
+  const { language, t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
 
@@ -145,12 +152,12 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
         // Grup baru saja dijadikan berbayar: muat ulang agar harga tampil.
         load(true);
       } else if (err?.code === 'too_many_pending') {
-        setNotice('Grup ini sedang menerima terlalu banyak permohonan. Coba lagi nanti.');
+        setNotice(t('chats.invite.tooManyPending'));
       } else if (err?.status === 429) {
-        setNotice('Terlalu banyak percobaan. Coba lagi beberapa saat lagi.');
+        setNotice(t('chats.invite.rateLimited'));
       } else {
         // Timeout/jaringan: server mungkin sudah mencatat pengajuan; POST idempoten sehingga aman dicoba lagi.
-        setNotice(err?.detail || 'Gagal mengirim permohonan. Periksa koneksi lalu coba lagi.');
+        setNotice(err?.detail || t('chats.invite.requestFailed'));
       }
     } finally {
       setIsActing(false);
@@ -182,21 +189,21 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
       const definitive = err?.status >= 400 && err?.status < 500 && err?.status !== 408 && err?.status !== 429;
       if (definitive) payIntentRef.current = null;
       if (err?.code === 'stars_debt') {
-        setNotice('Ada pembelian Star yang dibatalkan dan perlu dilunasi dulu. Buka Saldo Star untuk rinciannya.');
+        setNotice(t('chats.invite.starsDebt'));
       } else if (err?.code === 'insufficient_stars') {
-        setNotice('Saldo Star Anda tidak cukup untuk masuk grup ini.');
+        setNotice(t('chats.invite.insufficientStars'));
         load(true);
       } else if (err?.code === 'price_changed') {
-        setNotice('Harga grup baru saja berubah. Periksa harga terbaru lalu coba lagi.');
+        setNotice(t('chats.invite.priceChanged'));
         load(true);
       } else if (err?.status === 404) {
         // Token dicabut atau grup tidak lagi berbayar: muat ulang untuk menampilkan keadaan terbaru.
         load();
       } else if (err?.status === 429) {
-        setNotice('Terlalu banyak percobaan. Coba lagi beberapa saat lagi.');
+        setNotice(t('chats.invite.rateLimited'));
       } else {
         // Timeout/jaringan: server mungkin sudah memproses; mencoba lagi memakai kunci yang sama sehingga tidak terpotong dua kali.
-        setNotice('Pembayaran belum terkonfirmasi. Periksa koneksi lalu ketuk lagi; Star tidak akan terpotong dua kali.');
+        setNotice(t('chats.invite.payUnconfirmed'));
       }
     } finally {
       setIsActing(false);
@@ -206,16 +213,17 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
   const handlePay = () => {
     if (isActing || !preview || preview.price_stars == null) return;
     const price = preview.price_stars;
+    const priceLabel = formatStars(price);
     const isEscrow = preview.mode === 'paid_approval';
     const msg = isEscrow
-      ? `${formatStars(price)} akan ditahan sementara (escrow) hingga admin grup menyetujui permohonan Anda. Star otomatis dikembalikan penuh bila ditolak, Anda batalkan, atau tidak ditanggapi dalam 7 hari.`
-      : `${formatStars(price)} akan dipotong dari Saldo Star Anda dan Anda langsung masuk ke grup ini. Akses berlaku selama Anda tidak dikeluarkan dari grup.`;
+      ? t('chats.invite.payEscrowMsg', { price: priceLabel })
+      : t('chats.invite.payDirectMsg', { price: priceLabel });
     showAlert(
-      `Bayar ${formatStars(price)}?`,
+      t('chats.invite.payTitle', { price: priceLabel }),
       msg,
       [
-        { text: 'Batal', style: 'cancel' },
-        { text: isEscrow ? 'Bayar & Ajukan' : 'Bayar & Masuk', onPress: () => void doPay(price) },
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: isEscrow ? t('chats.invite.payAndRequest') : t('chats.invite.payAndJoin'), onPress: () => void doPay(price) },
       ]
     );
   };
@@ -224,12 +232,12 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
     if (isActing || !preview) return;
     const hasEscrow = (preview.my_escrow_stars ?? 0) > 0;
     const msg = hasEscrow
-      ? `Permohonan dibatalkan dan ${formatStars(preview.my_escrow_stars!)} yang ditahan akan langsung dikembalikan ke Saldo Star Anda.`
-      : 'Admin tidak akan melihat permohonan Anda lagi. Anda bisa mengajukan ulang kapan saja.';
-    showAlert('Batalkan Permohonan?', msg, [
-      { text: 'Tidak', style: 'cancel' },
+      ? t('chats.invite.cancelEscrowMsg', { price: formatStars(preview.my_escrow_stars!) })
+      : t('chats.invite.cancelRegularMsg');
+    showAlert(t('chats.invite.cancelTitle'), msg, [
+      { text: t('common.no'), style: 'cancel' },
       {
-        text: hasEscrow ? 'Batalkan & Kembalikan Star' : 'Batalkan',
+        text: hasEscrow ? t('chats.invite.cancelAndRefund') : t('chats.invite.cancelConfirm'),
         style: 'destructive',
         onPress: async () => {
           setIsActing(true);
@@ -244,7 +252,7 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
             if (err?.code === 'request_not_found') {
               load(true);
             } else {
-              setNotice(err?.detail || 'Gagal membatalkan permohonan. Coba lagi.');
+              setNotice(err?.detail || t('chats.invite.cancelFailed'));
             }
           } finally {
             setIsActing(false);
@@ -269,7 +277,7 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
             <Icon name="star" size={18} color={colors.accentPrimary} />
             <Text style={styles.priceText}>{formatStars(price)}</Text>
           </View>
-          <Text style={styles.balanceText}>Saldo Star Anda: {formatStars(balance)}</Text>
+          <Text style={styles.balanceText}>{t('chats.invite.balanceLabel', { balance: formatStars(balance) })}</Text>
         </View>
 
         {isPendingEscrow ? (
@@ -277,29 +285,29 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
             <View style={styles.pendingBadge}>
               <Icon name="hourglass" size={16} color={colors.colorWarningText} />
               <Text style={styles.pendingText}>
-                Menunggu persetujuan · {formatStars(preview.my_escrow_stars ?? price)} ditahan
+                {t('chats.invite.pendingEscrowBadge', { price: formatStars(preview.my_escrow_stars ?? price) })}
               </Text>
             </View>
             <Text style={styles.statusText}>
-              Star Anda aman ditahan di escrow sampai admin menyetujui. Otomatis dikembalikan bila ditolak, dibatalkan, atau tidak ditanggapi.
+              {t('chats.invite.pendingEscrowInfo')}
             </Text>
             <TouchableOpacity style={[styles.secondaryBtn, isActing && styles.btnDisabled]} onPress={() => load()} disabled={isActing} accessibilityRole="button">
-              <Text style={styles.secondaryBtnText}>Periksa Status</Text>
+              <Text style={styles.secondaryBtnText}>{t('chats.invite.checkStatus')}</Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={handleCancel} disabled={isActing} accessibilityRole="button" style={styles.linkBtn}>
-              <Text style={styles.dangerLinkText}>Batalkan & Kembalikan Star</Text>
+              <Text style={styles.dangerLinkText}>{t('chats.invite.cancelAndRefund')}</Text>
             </TouchableOpacity>
           </>
         ) : (
           <>
             <Text style={styles.statusText}>
               {isEscrow
-                ? 'Grup ini berbayar dan memerlukan persetujuan admin. Star ditahan sementara di escrow hingga disetujui.'
-                : 'Grup ini berbayar. Bayar sekali dengan Star untuk langsung masuk; akses berlaku selama Anda tidak dikeluarkan dari grup.'}
+                ? t('chats.invite.paidEscrowInfo')
+                : t('chats.invite.paidDirectInfo')}
             </Text>
             {preview.my_status === 'rejected' ? (
               <Text style={styles.statusText}>
-                Permohonan sebelumnya ditolak admin. Anda bisa mengajukan lagi {formatRetryAfter(preview.retry_after_seconds)}.
+                {t('chats.invite.rejectedInfo', { retry: formatRetryAfter(preview.retry_after_seconds, language) })}
               </Text>
             ) : (
               <>
@@ -314,14 +322,16 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
                     <ActivityIndicator color={colors.textOnAccent} />
                   ) : (
                     <Text style={styles.primaryBtnText}>
-                      {isEscrow ? `Bayar ${formatStars(price)} & Ajukan` : `Bayar ${formatStars(price)} & Masuk`}
+                      {isEscrow
+                        ? t('chats.invite.payAndRequestPrice', { price: formatStars(price) })
+                        : t('chats.invite.payAndJoinPrice', { price: formatStars(price) })}
                     </Text>
                   )}
                 </TouchableOpacity>
-                {!enough ? <Text style={styles.statusText}>Saldo Star Anda belum cukup untuk masuk grup ini.</Text> : null}
+                {!enough ? <Text style={styles.statusText}>{t('chats.invite.notEnoughStars')}</Text> : null}
                 {!enough && canTopUp && onOpenStars ? (
                   <TouchableOpacity style={styles.secondaryBtn} onPress={onOpenStars} accessibilityRole="button">
-                    <Text style={styles.secondaryBtnText}>Tambah Star</Text>
+                    <Text style={styles.secondaryBtnText}>{t('chats.invite.addStars')}</Text>
                   </TouchableOpacity>
                 ) : null}
               </>
@@ -344,9 +354,9 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
       return (
         <View style={styles.center}>
           <Icon name="link" size={40} color={colors.textMuted} />
-          <Text style={styles.stateTitle}>Tautan undangan tidak berlaku</Text>
+          <Text style={styles.stateTitle}>{t('chats.invite.invalidTitle')}</Text>
           <Text style={styles.stateText}>
-            Tautan ini mungkin sudah direset atau dimatikan admin grup. Minta tautan baru kepada admin.
+            {t('chats.invite.invalidText')}
           </Text>
         </View>
       );
@@ -355,16 +365,16 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
       return (
         <View style={styles.center}>
           <Icon name="alert" size={40} color={colors.textMuted} />
-          <Text style={styles.stateTitle}>Gagal memuat undangan</Text>
-          <Text style={styles.stateText}>Periksa koneksi internet Anda lalu coba lagi.</Text>
+          <Text style={styles.stateTitle}>{t('chats.invite.loadErrorTitle')}</Text>
+          <Text style={styles.stateText}>{t('chats.invite.loadErrorText')}</Text>
           <TouchableOpacity style={styles.secondaryBtn} onPress={() => load()} accessibilityRole="button">
-            <Text style={styles.secondaryBtnText}>Coba Lagi</Text>
+            <Text style={styles.secondaryBtnText}>{t('common.retry')}</Text>
           </TouchableOpacity>
         </View>
       );
     }
 
-    const title = preview.title || 'Grup Privat';
+    const title = preview.title || t('chats.invite.privateGroup');
     const isPaid = (preview.mode === 'paid' || preview.mode === 'paid_approval') && preview.price_stars != null;
     const isDirect = preview.mode === 'direct';
     return (
@@ -375,18 +385,18 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
         </Text>
         <View style={styles.metaRow}>
           <Icon name="lock" size={14} color={colors.textSecondary} />
-          <Text style={styles.metaText}>Grup Privat · {preview.member_count} anggota</Text>
+          <Text style={styles.metaText}>{t('chats.invite.meta', { count: preview.member_count })}</Text>
         </View>
 
         {preview.my_status === 'member' && (
           <>
-            <Text style={styles.statusText}>Anda sudah menjadi anggota grup ini.</Text>
+            <Text style={styles.statusText}>{t('chats.invite.alreadyMember')}</Text>
             <TouchableOpacity
               style={styles.primaryBtn}
               onPress={() => onOpenGroup({ id: preview.group_id, title, avatarUrl: preview.avatar_url })}
               accessibilityRole="button"
             >
-              <Text style={styles.primaryBtnText}>Buka Grup</Text>
+              <Text style={styles.primaryBtnText}>{t('chats.invite.openGroup')}</Text>
             </TouchableOpacity>
           </>
         )}
@@ -397,8 +407,8 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
           <>
             <Text style={styles.statusText}>
               {isDirect
-                ? 'Anda diundang ke grup privat ini. Ketuk tombol di bawah untuk langsung masuk.'
-                : 'Anda diundang ke grup privat ini. Admin grup akan meninjau permohonan Anda sebelum Anda bisa masuk.'}
+                ? t('chats.invite.directInfo')
+                : t('chats.invite.approvalInfo')}
             </Text>
             <TouchableOpacity
               style={[styles.primaryBtn, isActing && styles.btnDisabled]}
@@ -409,7 +419,7 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
               {isActing ? (
                 <ActivityIndicator color={colors.textOnAccent} />
               ) : (
-                <Text style={styles.primaryBtnText}>{isDirect ? 'Masuk Grup' : 'Ajukan Bergabung'}</Text>
+                <Text style={styles.primaryBtnText}>{isDirect ? t('chats.invite.joinGroup') : t('chats.invite.requestJoin')}</Text>
               )}
             </TouchableOpacity>
           </>
@@ -419,10 +429,10 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
           <>
             <View style={styles.pendingBadge}>
               <Icon name="hourglass" size={16} color={colors.colorWarningText} />
-              <Text style={styles.pendingText}>Menunggu persetujuan admin</Text>
+              <Text style={styles.pendingText}>{t('chats.invite.pendingBadge')}</Text>
             </View>
             <Text style={styles.statusText}>
-              Anda akan menerima notifikasi saat permohonan diputuskan. Grup akan muncul di daftar obrolan bila disetujui.
+              {t('chats.invite.pendingInfo')}
             </Text>
             <TouchableOpacity
               style={[styles.secondaryBtn, isActing && styles.btnDisabled]}
@@ -430,17 +440,17 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
               disabled={isActing}
               accessibilityRole="button"
             >
-              <Text style={styles.secondaryBtnText}>Periksa Status</Text>
+              <Text style={styles.secondaryBtnText}>{t('chats.invite.checkStatus')}</Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={handleCancel} disabled={isActing} accessibilityRole="button" style={styles.linkBtn}>
-              <Text style={styles.dangerLinkText}>Batalkan Permohonan</Text>
+              <Text style={styles.dangerLinkText}>{t('chats.invite.cancelRequest')}</Text>
             </TouchableOpacity>
           </>
         )}
 
         {!isPaid && preview.my_status === 'rejected' && (
           <Text style={styles.statusText}>
-            Permohonan Anda sebelumnya ditolak admin. Anda bisa mengajukan lagi {formatRetryAfter(preview.retry_after_seconds)}.
+            {t('chats.invite.rejectedInfo', { retry: formatRetryAfter(preview.retry_after_seconds, language) })}
           </Text>
         )}
 
@@ -452,10 +462,10 @@ export const InviteScreen: React.FC<InviteScreenProps> = ({ token, onBack, onOpe
   return (
     <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={onBack} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityLabel="Kembali">
+        <TouchableOpacity onPress={onBack} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityLabel={t('common.back')}>
           <Icon name="back" size={24} color={colors.textPrimary} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Undangan Grup</Text>
+        <Text style={styles.headerTitle}>{t('chats.invite.headerTitle')}</Text>
         <View style={styles.headerSpacer} />
       </View>
       {renderBody()}

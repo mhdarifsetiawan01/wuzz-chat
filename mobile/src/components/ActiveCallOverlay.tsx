@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCall } from '../context';
+import { useI18n } from '../i18n';
 import { radius, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
 import { IconText } from './IconText';
 import { Avatar } from './Avatar';
@@ -29,6 +30,7 @@ function formatCallDuration(seconds: number): string {
 
 export const ActiveCallOverlay: React.FC = () => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const {
@@ -51,17 +53,17 @@ export const ActiveCallOverlay: React.FC = () => {
   const getStatusText = () => {
     switch (activeCall.status) {
       case 'outgoing_calling':
-        return 'Memanggil...';
+        return t('calls.active.calling');
       case 'connecting':
-        return 'Menghubungkan...';
+        return t('calls.active.connecting');
       case 'connected':
         // Status sinyal "connected" hanya berarti panggilan dijawab; timer baru jalan bila media WebRTC tersambung.
         if (activeCall.mediaState === 'connected') return formatCallDuration(callDuration);
-        if (activeCall.mediaState === 'failed') return 'Koneksi audio gagal';
-        if (activeCall.mediaState === 'disconnected') return 'Koneksi terputus, mencoba menyambung...';
-        return 'Menyambungkan audio...';
+        if (activeCall.mediaState === 'failed') return t('calls.active.audioFailed');
+        if (activeCall.mediaState === 'disconnected') return t('calls.active.reconnecting');
+        return t('calls.active.connectingAudio');
       case 'ended':
-        return activeCall.endReason || 'Panggilan Berakhir';
+        return activeCall.endReason || t('calls.active.ended');
       default:
         return '';
     }
@@ -109,13 +111,13 @@ export const ActiveCallOverlay: React.FC = () => {
         <View style={styles.profileSection}>
           <View style={styles.avatarWrapper}>
             <Avatar
-              name={activeCall.peerNickname || 'Pengguna'}
+              name={activeCall.peerNickname || t('chat.input.defaultUser')}
               avatarUrl={activeCall.peerAvatar}
               size={120}
             />
           </View>
           <Text style={styles.peerName} numberOfLines={1}>
-            {activeCall.peerNickname || 'Pengguna WuzzChat'}
+            {activeCall.peerNickname || t('calls.incoming.userFallback')}
           </Text>
           <View style={styles.statusBadge}>
             {activeCall.status === 'connected' && activeCall.mediaState === 'connected' && (

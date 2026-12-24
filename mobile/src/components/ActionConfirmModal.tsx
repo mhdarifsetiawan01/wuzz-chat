@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { radius, shadows, spacing, useThemedStyles, ColorTokens, makeTypography } from '../theme';
+import { useI18n } from '../i18n';
 import { IconText } from './IconText';
 import { Button } from './Button';
 
@@ -37,14 +38,17 @@ export const ActionConfirmModal: React.FC<ActionConfirmModalProps> = ({
   onConfirm,
   title,
   description,
-  confirmTitle = 'Konfirmasi',
-  cancelTitle = 'Batal',
+  confirmTitle,
+  cancelTitle,
   confirmVariant = 'danger',
   isLoading = false,
   icon = '⚠️',
   iconBgVariant = 'warning',
 }) => {
   const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
+  const resolvedConfirmTitle = confirmTitle ?? t('common.confirm');
+  const resolvedCancelTitle = cancelTitle ?? t('common.cancel');
   if (!visible) return null;
 
   const getIconBgStyle = () => {
@@ -82,14 +86,14 @@ export const ActionConfirmModal: React.FC<ActionConfirmModalProps> = ({
           {/* Action Buttons */}
           <View style={styles.actionContainer}>
             <Button
-              title={confirmTitle}
+              title={resolvedConfirmTitle}
               variant={confirmVariant}
               isLoading={isLoading}
               onPress={onConfirm}
               style={styles.primaryBtn}
             />
             <Button
-              title={cancelTitle}
+              title={resolvedCancelTitle}
               variant="secondary"
               disabled={isLoading}
               onPress={onClose}

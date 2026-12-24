@@ -5,6 +5,9 @@
  */
 
 import { parseSharedPost } from './feedShare';
+import { localizeConversationPreview } from '../i18n/serverMessages';
+import { translate } from '../i18n/translate';
+import type { ResolvedLanguage } from '../i18n/types';
 
 interface QuoteSource {
   media_type?: string | null;
@@ -12,10 +15,28 @@ interface QuoteSource {
   content?: string | null;
 }
 
-export function quotePreviewText(source: QuoteSource): string {
-  if (source.media_type === 'audio') return '🎙️ Pesan Suara';
-  if (source.media_type === 'video') return '🎥 Video';
-  if (source.media_url) return '📷 Foto';
-  if (parseSharedPost(source.content)) return '📢 Postingan Komunitas';
-  return source.content || 'Pesan';
+export function quotePreviewText(
+  source: QuoteSource,
+  language: ResolvedLanguage = 'id',
+  emptyLabel: 'chat.quote.message' | 'chat.pinned.defaultSnippet' = 'chat.quote.message',
+): string {
+  if (source.media_type === 'audio') return translate(language, 'chats.item.voiceMessage');
+  if (source.media_type === 'video') return translate(language, 'chats.item.video');
+  if (source.media_type === 'file') return translate(language, 'chats.item.file');
+  if (source.media_type === 'image' || source.media_url) return translate(language, 'chats.item.photo');
+  if (parseSharedPost(source.content)) return translate(language, 'chats.item.communityPost');
+  return source.content || translate(language, emptyLabel);
+}
+
+// Riwayat balasan lama dapat menyimpan teks ringkasan tanpa metadata sumber.
+export function storedQuotePreviewText(source: QuoteSource, language: ResolvedLanguage): string {
+  let { content } = source;
+  if (content === '📢 Postingan Komunitas') {
+    content = translate(language, 'chats.item.communityPost');
+  } else if (content === '🔒 Pesan terenkripsi') {
+    content = translate(language, 'chats.item.encryptedMessage');
+  } else if (content) {
+    content = localizeConversationPreview(content, language);
+  }
+  return quotePreviewText({ ...source, content }, language);
 }

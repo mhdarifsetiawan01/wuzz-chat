@@ -31,6 +31,7 @@ import { IconText } from '../components/IconText';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { Icon } from '../components/Icon';
 import { showAlert } from '../services/dialog';
+import { useI18n } from '../i18n';
 
 export interface NewChatScreenProps {
   onBack: () => void;
@@ -60,6 +61,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
   onNavigateToFriends,
 }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const { user: currentUser } = useAuth();
   const { friends, sendFriendRequest } = useConnection();
@@ -120,14 +122,14 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
         setPublicGroupResults(groups);
       } catch (err: any) {
         console.warn('[NewChatScreen] Search failed:', err);
-        setErrorMessage(err?.message || 'Gagal mencari kontak atau grup');
+        setErrorMessage(err?.message || t('chats.new.searchError'));
         setUserResults([]);
         setPublicGroupResults([]);
       } finally {
         setIsSearching(false);
       }
     }, 300);
-  }, []);
+  }, [t]);
 
   const handleQueryChange = (text: string) => {
     setSearchQuery(text);
@@ -153,18 +155,18 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
     const isFriend = friends.some((f) => f.id === targetUser.id);
     if (targetUser.is_private_account && !isFriend) {
       showAlert(
-        'Akun Privat',
-        `${targetUser.display_name || targetUser.username} menggunakan akun privat. Kirim permintaan pertemanan untuk dapat mengirim pesan langsung.`,
+        t('chats.new.privateTitle'),
+        t('chats.new.privateBody', { name: targetUser.display_name || targetUser.username }),
         [
-          { text: 'Batal', style: 'cancel' },
+          { text: t('common.cancel'), style: 'cancel' },
           {
-            text: 'Tambah Teman',
+            text: t('chats.new.addFriend'),
             onPress: async () => {
               try {
                 await sendFriendRequest(targetUser.id);
-                showAlert('Terkirim', 'Permintaan pertemanan telah dikirim.');
+                showAlert(t('chats.new.requestSentTitle'), t('chats.new.requestSentBody'));
               } catch (err: any) {
-                showAlert('Gagal', err?.message || 'Gagal mengirim permintaan pertemanan.');
+                showAlert(t('chats.recent.pinFailedTitle'), err?.message || t('chats.new.requestFailed'));
               }
             },
           },
@@ -189,7 +191,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
           type: 'direct',
         });
       } else {
-        setErrorMessage('Gagal membuka percakapan');
+        setErrorMessage(t('chats.new.openFailed'));
       }
     } catch (err: any) {
       console.warn('[NewChatScreen] Failed to start conversation:', err);
@@ -197,25 +199,25 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
         err?.message?.toLowerCase().includes('private') || err?.status === 403;
       if (isPrivateError) {
         showAlert(
-          'Akun Privat',
-          `${targetUser.display_name || targetUser.username} menggunakan akun privat. Anda harus berteman terlebih dahulu.`,
+          t('chats.new.privateTitle'),
+          t('chats.new.privateBodyMustFriend', { name: targetUser.display_name || targetUser.username }),
           [
-            { text: 'Batal', style: 'cancel' },
+            { text: t('common.cancel'), style: 'cancel' },
             {
-              text: 'Tambah Teman',
+              text: t('chats.new.addFriend'),
               onPress: async () => {
                 try {
                   await sendFriendRequest(targetUser.id);
-                  showAlert('Terkirim', 'Permintaan pertemanan telah dikirim.');
+                  showAlert(t('chats.new.requestSentTitle'), t('chats.new.requestSentBody'));
                 } catch (reqErr: any) {
-                  showAlert('Gagal', reqErr?.message || 'Gagal mengirim permintaan.');
+                  showAlert(t('chats.recent.pinFailedTitle'), reqErr?.message || t('chats.new.requestFailed'));
                 }
               },
             },
           ]
         );
       } else {
-        setErrorMessage(err?.message || 'Gagal memulai percakapan');
+        setErrorMessage(err?.message || t('chats.new.startFailed'));
       }
     } finally {
       setStartingUserId(null);
@@ -235,8 +237,8 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
     onSelectChat({
       id: joinedGroup.id,
       room_id: joinedGroup.id,
-      title: joinedGroup.title || (joinedGroup as any).name || 'Grup Publik',
-      peer_nickname: joinedGroup.title || (joinedGroup as any).name || 'Grup Publik',
+      title: joinedGroup.title || (joinedGroup as any).name || t('chats.new.publicGroupDefault'),
+      peer_nickname: joinedGroup.title || (joinedGroup as any).name || t('chats.new.publicGroupDefault'),
       avatar_url: joinedGroup.avatar_url,
       is_group: true,
       type: 'group',
@@ -272,7 +274,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
               </IconText>
             )}
             {isMe && (
-              <Text style={styles.meBadge}> (Anda)</Text>
+              <Text style={styles.meBadge}>{t('chats.new.meBadge')}</Text>
             )}
           </View>
           <Text style={styles.subText} numberOfLines={1}>
@@ -295,7 +297,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
   };
 
   const renderGroupItem = (item: GroupDetails) => {
-    const title = item.title || (item as any).name || 'Grup Publik';
+    const title = item.title || (item as any).name || t('chats.new.publicGroupDefault');
     const memberCount = item.member_count ?? 1;
 
     return (
@@ -316,7 +318,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
               {title}
             </Text>
             <View style={styles.publicBadgeSmall}>
-              <IconText style={styles.publicBadgeSmallText}>🌐 Publik</IconText>
+              <IconText style={styles.publicBadgeSmallText}>{t('chats.new.publicBadge')}</IconText>
             </View>
             {item.is_paid && (item.price_stars ?? 0) > 0 ? (
               <View style={styles.publicBadgeSmall}>
@@ -332,7 +334,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
               </Text>
             ) : null}
             <Text style={styles.membersCountText}>
-              {memberCount} anggota
+              {t('chats.new.membersCount', { count: memberCount })}
             </Text>
           </View>
 
@@ -352,14 +354,14 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
   const sections: SearchSection[] = [];
   if (publicGroupResults.length > 0) {
     sections.push({
-      title: 'Grup Publik',
+      title: t('chats.new.sectionPublicGroups'),
       type: 'groups',
       data: publicGroupResults,
     });
   }
   if (userResults.length > 0) {
     sections.push({
-      title: 'Kontak & Pengguna',
+      title: t('chats.new.sectionContacts'),
       type: 'users',
       data: userResults,
     });
@@ -382,8 +384,8 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
         </TouchableOpacity>
 
         <View style={styles.headerTitleContainer}>
-          <Text style={styles.headerTitle}>Mulai Chat Baru</Text>
-          <Text style={styles.headerSubtitle}>Cari kontak atau jelajahi grup publik</Text>
+          <Text style={styles.headerTitle}>{t('chats.new.title')}</Text>
+          <Text style={styles.headerSubtitle}>{t('chats.new.subtitle')}</Text>
         </View>
       </View>
 
@@ -393,7 +395,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
           <IconText style={styles.searchIcon}>🔍</IconText>
           <TextInput
             style={styles.searchInput}
-            placeholder="Cari nama, @username, atau grup..."
+            placeholder={t('chats.new.searchPlaceholder')}
             placeholderTextColor={colors.textMuted}
             value={searchQuery}
             onChangeText={handleQueryChange}
@@ -455,8 +457,8 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
                     <IconText style={styles.newGroupIcon}>👥</IconText>
                   </View>
                   <View style={styles.newGroupInfo}>
-                    <Text style={styles.newGroupTitle}>Grup Baru</Text>
-                    <Text style={styles.newGroupSubtitle}>Buat obrolan grup bersama rekan</Text>
+                    <Text style={styles.newGroupTitle}>{t('chats.new.newGroupTitle')}</Text>
+                    <Text style={styles.newGroupSubtitle}>{t('chats.new.newGroupSubtitle')}</Text>
                   </View>
                   <Text style={styles.chevron}>›</Text>
                 </TouchableOpacity>
@@ -477,11 +479,11 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
                     <Text style={styles.newGroupIcon}>🤝</Text>
                   </View>
                   <View style={styles.newGroupInfo}>
-                    <Text style={styles.newGroupTitle}>Daftar Teman</Text>
+                    <Text style={styles.newGroupTitle}>{t('chats.new.friendsListTitle')}</Text>
                     <Text style={styles.newGroupSubtitle}>
                       {friends.length > 0
-                        ? `${friends.length} teman terhubung`
-                        : 'Kelola koneksi & permintaan'}
+                        ? t('chats.new.friendsConnected', { count: friends.length })
+                        : t('chats.new.manageConnections')}
                     </Text>
                   </View>
                   <Text style={styles.chevron}>›</Text>
@@ -498,13 +500,13 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
               </IconText>
               <Text style={styles.emptyTitle}>
                 {isSearchActive
-                  ? 'Tidak Ditemukan'
-                  : 'Cari Kontak atau Grup Publik'}
+                  ? t('chats.new.emptySearchTitle')
+                  : t('chats.new.emptyDefaultTitle')}
               </Text>
               <Text style={styles.emptySubtitle}>
                 {isSearchActive
-                  ? `Tidak ada kontak atau grup yang cocok dengan "${searchQuery}".`
-                  : 'Ketik username, nama kontak, atau nama grup publik untuk mulai mengobrol.'}
+                  ? t('chats.new.emptySearchSubtitle', { query: searchQuery })
+                  : t('chats.new.emptyDefaultSubtitle')}
               </Text>
             </View>
           ) : null

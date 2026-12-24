@@ -7,6 +7,7 @@ import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { ActiveLiveInfo } from '../../api/live';
 import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../../theme';
+import { useI18n } from '../../i18n';
 import { Icon } from '../Icon';
 
 export interface LiveBannerProps {
@@ -21,6 +22,7 @@ export const LiveBanner: React.FC<LiveBannerProps> = ({
   onPressResume,
 }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const { session, has_ticket, can_manage } = activeInfo;
 
@@ -36,14 +38,14 @@ export const LiveBanner: React.FC<LiveBannerProps> = ({
         <View style={styles.leftRow}>
           <View style={[styles.badge, styles.pausedBadge]}>
             <Icon name="pause" size={12} color={colors.textPrimary} />
-            <Text style={styles.pausedBadgeText}>JEDA</Text>
+            <Text style={styles.pausedBadgeText}>{t('live.banner.paused')}</Text>
           </View>
           <View style={styles.textWrap}>
             <Text style={styles.title} numberOfLines={1}>
               {session.title}
             </Text>
             <Text style={styles.subtitle} numberOfLines={1}>
-              Live dijeda · 0% beban media · tiket penonton tetap berlaku
+              {t('live.banner.pausedSub')}
             </Text>
           </View>
         </View>
@@ -52,9 +54,9 @@ export const LiveBanner: React.FC<LiveBannerProps> = ({
           onPress={onPressResume || onPressJoin}
           activeOpacity={0.85}
           accessibilityRole="button"
-          accessibilityLabel="Lanjutkan siaran Live"
+          accessibilityLabel={t('live.banner.resumeA11y')}
         >
-          <Text style={styles.resumeBtnText}>Lanjutkan</Text>
+          <Text style={styles.resumeBtnText}>{t('live.banner.resume')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -66,12 +68,12 @@ export const LiveBanner: React.FC<LiveBannerProps> = ({
       onPress={onPressJoin}
       activeOpacity={0.9}
       accessibilityRole="button"
-      accessibilityLabel={`Gabung siaran Live ${session.title}`}
+      accessibilityLabel={t('live.banner.joinA11y', { title: session.title })}
     >
       <View style={styles.leftRow}>
         <View style={[styles.badge, styles.liveBadge]}>
           <View style={styles.liveDot} />
-          <Text style={styles.liveBadgeText}>LIVE</Text>
+          <Text style={styles.liveBadgeText}>{t('live.banner.live')}</Text>
         </View>
         <View style={styles.textWrap}>
           <Text style={styles.title} numberOfLines={1}>
@@ -80,7 +82,7 @@ export const LiveBanner: React.FC<LiveBannerProps> = ({
           <View style={styles.metaRow}>
             <Icon name="users" size={12} color={colors.textSecondary} />
             <Text style={styles.subtitle}>
-              {session.current_viewers} penonton
+              {t('live.banner.viewers', { count: session.current_viewers })}
               {session.is_paid && !has_ticket ? ` · ${session.ticket_price_stars} Star` : ''}
             </Text>
           </View>
@@ -88,7 +90,7 @@ export const LiveBanner: React.FC<LiveBannerProps> = ({
       </View>
       <View style={styles.joinPill}>
         <Text style={styles.joinPillText}>
-          {session.is_paid && !has_ticket ? 'Tiket' : 'Gabung'}
+          {session.is_paid && !has_ticket ? t('live.banner.ticket') : t('live.banner.join')}
         </Text>
       </View>
     </TouchableOpacity>

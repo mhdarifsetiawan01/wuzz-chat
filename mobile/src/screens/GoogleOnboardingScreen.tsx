@@ -11,9 +11,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActiveDeviceItem } from '../api/types';
 import { DeviceLimitModal } from '../components';
 import { useAuth } from '../context';
+import { useI18n } from '../i18n';
 import { SUPPORT_EMAIL } from '../api/config';
 import { useThemedStyles, ColorTokens } from '../theme';
-import { validateAgeConfirmed } from '../utils/ageGate';
+import { MIN_AGE_YEARS, validateAgeConfirmed } from '../utils/ageGate';
 import { safeOpenMailto } from '../utils/linkUtils';
 import { getUsernameHint } from '../utils/usernameRules';
 import { GoogleOnboardingView } from './googleOnboarding/GoogleOnboardingView';
@@ -42,6 +43,7 @@ type Step = 'choose' | 'new' | 'link';
 
 export const GoogleOnboardingScreen: React.FC<GoogleOnboardingScreenProps> = ({ pending, onCancel }) => {
   const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
   const { registerWithGoogle, linkGoogleToExistingAccount, loginWithGoogle } = useAuth();
   const [step, setStep] = useState<Step>('choose');
   const [username, setUsername] = useState('');
@@ -100,12 +102,12 @@ export const GoogleOnboardingScreen: React.FC<GoogleOnboardingScreenProps> = ({ 
   const handleCreate = async () => {
     const cleanUsername = username.trim().toLowerCase();
     if (cleanUsername.length < 3) {
-      setErrorMessage('Username minimal 3 karakter.');
+      setErrorMessage(t('auth.register.errorUsernameMin'));
       return;
     }
     const ageError = validateAgeConfirmed(ageConfirmed);
     if (ageError) {
-      setErrorMessage(ageError);
+      setErrorMessage(t('auth.ageConsent.error', { age: MIN_AGE_YEARS }));
       return;
     }
     setErrorMessage(null);
@@ -119,7 +121,7 @@ export const GoogleOnboardingScreen: React.FC<GoogleOnboardingScreenProps> = ({ 
         })
       );
     } catch (err) {
-      fail(err, 'Pendaftaran gagal. Silakan coba lagi.');
+      fail(err, t('auth.onboarding.errorRegisterFailed'));
       setIsLoading(false);
     }
     // Sukses: AuthProvider mengganti layar, komponen ini ikut dilepas.
@@ -138,11 +140,11 @@ export const GoogleOnboardingScreen: React.FC<GoogleOnboardingScreenProps> = ({ 
 
   const handleLink = async () => {
     if (!username.trim()) {
-      setErrorMessage('Harap masukkan username akun Wuzz Anda.');
+      setErrorMessage(t('auth.onboarding.errorLinkUsername'));
       return;
     }
     if (!password) {
-      setErrorMessage('Harap masukkan password akun Wuzz Anda.');
+      setErrorMessage(t('auth.onboarding.errorLinkPassword'));
       return;
     }
     setErrorMessage(null);
@@ -156,7 +158,7 @@ export const GoogleOnboardingScreen: React.FC<GoogleOnboardingScreenProps> = ({ 
         setDeviceLimitError(null);
         setDeviceLimitOpen(true);
       } else {
-        fail(err, 'Gagal menautkan akun. Periksa username dan password Anda.');
+        fail(err, t('auth.onboarding.errorLinkFailed'));
       }
       setIsLoading(false);
     }
@@ -169,7 +171,7 @@ export const GoogleOnboardingScreen: React.FC<GoogleOnboardingScreenProps> = ({ 
       await attemptLink({ confirm_override: true, kick_device_id: kickDeviceId });
       setDeviceLimitOpen(false);
     } catch (err) {
-      setDeviceLimitError(googleErrorMessage(err as GoogleFlowError, 'Gagal mengeluarkan perangkat lama. Silakan coba lagi.'));
+      setDeviceLimitError(googleErrorMessage(err as GoogleFlowError, t('auth.login.errorKickFailed')));
     } finally {
       setIsOverriding(false);
     }

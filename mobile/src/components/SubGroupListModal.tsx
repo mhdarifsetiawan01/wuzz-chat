@@ -39,6 +39,7 @@ import { Avatar } from './Avatar';
 import { CreateSubGroupModal } from './CreateSubGroupModal';
 import { JoinRequestsModal } from './JoinRequestsModal';
 import { useTheme, useThemedStyles, ColorTokens } from '../theme';
+import { useI18n } from '../i18n';
 import { IconText } from './IconText';
 import { Icon } from './Icon';
 import { spacing, radius, shadows } from '../theme/spacing';
@@ -81,6 +82,7 @@ export const SubGroupListModal: React.FC<SubGroupListModalProps> = ({
   onEnterSubGroup,
 }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
 
@@ -327,7 +329,7 @@ export const SubGroupListModal: React.FC<SubGroupListModalProps> = ({
               </Text>
               <View style={[styles.accessBadge, !sub.is_public && styles.accessBadgePrivate]}>
                 <IconText style={styles.accessBadgeText}>
-                  {sub.is_public ? '🌐 Terbuka' : '🔒 Privat'}
+                  {sub.is_public ? t('groups.forum.publicBadge') : t('groups.forum.privateBadge')}
                 </IconText>
               </View>
             </View>
@@ -350,12 +352,12 @@ export const SubGroupListModal: React.FC<SubGroupListModalProps> = ({
           {/* Footer: member count + action */}
           <View style={styles.cardFooter}>
             <IconText style={styles.memberCount}>
-              👥 {sub.member_count} anggota
+              👥 {t('chats.new.membersCount', { count: sub.member_count })}
             </IconText>
 
             {expired && !sub.is_member ? (
               <View style={styles.expiredChip}>
-                <IconText style={styles.expiredChipText}>🔒 Terkunci</IconText>
+                <IconText style={styles.expiredChipText}>{t('groups.forum.lockedChip')}</IconText>
               </View>
             ) : sub.is_member ? (
               // Already a member → open directly
@@ -364,7 +366,7 @@ export const SubGroupListModal: React.FC<SubGroupListModalProps> = ({
                 onPress={() => handleOpenMember(sub)}
                 activeOpacity={0.8}
               >
-                <Text style={styles.actionBtnPrimaryText}>{expired ? 'Buka Riwayat' : 'Buka Chat'}</Text>
+                <Text style={styles.actionBtnPrimaryText}>{expired ? t('groups.forum.openHistory') : t('groups.forum.openChat')}</Text>
               </TouchableOpacity>
             ) : sub.is_public !== false ? (
               // Public topic → join directly
@@ -377,13 +379,13 @@ export const SubGroupListModal: React.FC<SubGroupListModalProps> = ({
                 {isJoining ? (
                   <ActivityIndicator size="small" color={colors.textOnAccent} />
                 ) : (
-                  <Text style={styles.actionBtnPrimaryText}>Gabung & Buka</Text>
+                  <Text style={styles.actionBtnPrimaryText}>{t('groups.forum.joinAndOpen')}</Text>
                 )}
               </TouchableOpacity>
             ) : sub.has_pending_request ? (
               // Private + pending request
               <View style={[styles.actionBtn, styles.actionBtnPending]}>
-                <IconText style={styles.actionBtnPendingText}>⏳ Menunggu Izin</IconText>
+                <IconText style={styles.actionBtnPendingText}>{t('groups.forum.pendingPermission')}</IconText>
               </View>
             ) : (
               // Private + no request yet → request to join
@@ -396,7 +398,7 @@ export const SubGroupListModal: React.FC<SubGroupListModalProps> = ({
                 {isRequesting ? (
                   <ActivityIndicator size="small" color={colors.accentPrimary} />
                 ) : (
-                  <IconText style={styles.actionBtnSecondaryText}>🔒 Minta Izin Gabung</IconText>
+                  <IconText style={styles.actionBtnSecondaryText}>{t('groups.forum.requestPermission')}</IconText>
                 )}
               </TouchableOpacity>
             )}

@@ -29,6 +29,7 @@ import { Avatar } from './Avatar';
 import { BottomSheetModal } from './BottomSheetModal';
 import { buildSharedPostMessage } from '../utils/feedShare';
 import { showAlert } from '../services/dialog';
+import { useI18n } from '../i18n';
 
 export interface SharePostToChatModalProps {
   visible: boolean;
@@ -46,6 +47,7 @@ export const SharePostToChatModal: React.FC<SharePostToChatModalProps> = ({
   onShared,
 }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -68,7 +70,7 @@ export const SharePostToChatModal: React.FC<SharePostToChatModalProps> = ({
       setConversations(list || []);
     } catch (err) {
       console.warn('[SharePostToChatModal] Error loading conversations:', err);
-      showAlert('Gagal Memuat Obrolan', 'Tidak dapat mengambil daftar obrolan tujuan.');
+      showAlert(t('chat.forward.loadErrorTitle'), t('chat.forward.loadErrorBody'));
     } finally {
       setIsLoading(false);
     }
@@ -89,8 +91,8 @@ export const SharePostToChatModal: React.FC<SharePostToChatModalProps> = ({
     } else {
       if (selectedRoomIds.length >= MAX_TARGETS) {
         showAlert(
-          'Batas Maksimal',
-          `Anda dapat membagikan ke maksimal ${MAX_TARGETS} obrolan sekaligus.`
+          t('chat.forward.maxLimitTitle'),
+          t('feed.share.maxTargetsBody', { max: MAX_TARGETS })
         );
         return;
       }
@@ -113,12 +115,12 @@ export const SharePostToChatModal: React.FC<SharePostToChatModalProps> = ({
       onShared?.(selectedRoomIds);
       onClose();
       showAlert(
-        'Berhasil Dibagikan',
-        `Postingan berhasil dibagikan ke ${selectedRoomIds.length} obrolan!`
+        t('feed.share.successTitle'),
+        t('feed.share.successBody', { count: selectedRoomIds.length })
       );
     } catch (err: any) {
       console.error('[SharePostToChatModal] Share failed:', err);
-      showAlert('Gagal Membagikan', err?.message || 'Terjadi kesalahan saat membagikan.');
+      showAlert(t('feed.share.failedTitle'), err?.message || t('feed.share.failedBody'));
     } finally {
       setIsSubmitting(false);
     }
@@ -130,19 +132,19 @@ export const SharePostToChatModal: React.FC<SharePostToChatModalProps> = ({
     <BottomSheetModal
       visible={visible}
       onClose={onClose}
-      title="Bagikan ke Obrolan"
+      title={t('feed.shareToChat')}
       avoidKeyboard
     >
       <View style={styles.body}>
         <View style={styles.counterBadge}>
           <Text style={styles.counterText}>
-            {selectedRoomIds.length}/{MAX_TARGETS} dipilih
+            {selectedRoomIds.length}/{MAX_TARGETS}
           </Text>
         </View>
 
         {/* Snippet Preview */}
         <View style={styles.previewBox}>
-          <Text style={styles.previewLabel}>Cuplikan yang akan dikirim:</Text>
+          <Text style={styles.previewLabel}>{t('feed.share.snippetLabel')}</Text>
           <IconText style={styles.previewContent} numberOfLines={2}>
             📢 @{post.author?.username || post.author?.display_name}: {post.content}
           </IconText>
@@ -153,7 +155,7 @@ export const SharePostToChatModal: React.FC<SharePostToChatModalProps> = ({
           <IconText style={styles.searchIcon}>🔍</IconText>
           <TextInput
             style={styles.searchInput}
-            placeholder="Cari kontak atau grup..."
+            placeholder={t('feed.share.searchPlaceholder')}
             placeholderTextColor={colors.textMuted}
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -166,12 +168,12 @@ export const SharePostToChatModal: React.FC<SharePostToChatModalProps> = ({
         {isLoading ? (
           <View style={styles.centerContainer}>
             <ActivityIndicator size="large" color={colors.accentPrimary} />
-            <Text style={styles.loadingText}>Memuat daftar obrolan...</Text>
+            <Text style={styles.loadingText}>{t('feed.share.loadingChats')}</Text>
           </View>
         ) : filteredConversations.length === 0 ? (
           <View style={styles.centerContainer}>
             <IconText style={styles.emptyIcon}>💬</IconText>
-            <Text style={styles.emptyText}>Tidak ada obrolan ditemukan</Text>
+            <Text style={styles.emptyText}>{t('feed.share.emptyChats')}</Text>
           </View>
         ) : (
           <FlatList
@@ -183,7 +185,7 @@ export const SharePostToChatModal: React.FC<SharePostToChatModalProps> = ({
             renderItem={({ item }) => {
               const roomId = item.id || item.room_id || '';
               const isSelected = selectedRoomIds.includes(roomId);
-              const title = item.title || item.peer_nickname || item.name || 'Obrolan';
+              const title = item.title || item.peer_nickname || item.name || t('chats.item.defaultName');
               const isGroup = item.is_group || item.type === 'group';
 
               return (
@@ -206,16 +208,16 @@ export const SharePostToChatModal: React.FC<SharePostToChatModalProps> = ({
                       </Text>
                       {isGroup && (
                         <View style={styles.groupBadge}>
-                          <Text style={styles.groupBadgeText}>Grup</Text>
+                          <Text style={styles.groupBadgeText}>{t('chats.item.groupTag')}</Text>
                         </View>
                       )}
                     </View>
                     <Text style={styles.convSub} numberOfLines={1}>
                       {isGroup
                         ? item.member_count
-                          ? `${item.member_count} anggota`
-                          : 'Grup'
-                        : 'Obrolan pribadi'}
+                          ? t('chats.new.membersCount', { count: item.member_count })
+                          : t('chats.item.groupTag')
+                        : t('feed.share.directChat')}
                     </Text>
                   </View>
 
@@ -250,8 +252,8 @@ export const SharePostToChatModal: React.FC<SharePostToChatModalProps> = ({
             ) : (
               <Text style={styles.sendBtnText}>
                 {selectedRoomIds.length > 0
-                  ? `Kirim (${selectedRoomIds.length})`
-                  : 'Pilih Obrolan Tujuan'}
+                  ? t('feed.share.sendCount', { count: selectedRoomIds.length })
+                  : t('feed.share.selectTarget')}
               </Text>
             )}
           </TouchableOpacity>

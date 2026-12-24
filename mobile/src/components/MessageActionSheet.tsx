@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Message } from '../api/types';
 import { QUICK_REACTIONS } from '../constants/emojis';
 import { useThemedStyles, ColorTokens } from '../theme';
+import { useI18n } from '../i18n';
 import { IconText } from './IconText';
 import { spacing } from '../theme/spacing';
 import { showAlert } from '../services/dialog';
@@ -57,6 +58,7 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
   onDelete,
 }) => {
   const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
@@ -78,7 +80,7 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
   const handleCopy = async () => {
     if (message.content) {
       await Clipboard.setStringAsync(message.content);
-      showAlert('Disalin', 'Teks pesan disalin ke papan klip.');
+      showAlert(t('chat.action.copiedTitle'), t('chat.action.copiedBody'));
     }
     onClose();
   };
@@ -137,13 +139,13 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
           {showDeleteConfirm ? (
             /* WhatsApp-Style Delete Confirmation View */
             <View style={styles.deleteConfirmBox}>
-              <Text style={styles.deleteConfirmTitle}>Hapus Pesan?</Text>
+              <Text style={styles.deleteConfirmTitle}>{t('chat.action.deleteTitle')}</Text>
               <Text style={styles.deleteConfirmSubtitle}>
                 {isSender
-                  ? 'Pilih apakah Anda ingin menghapus pesan untuk diri sendiri atau menarik untuk semua orang.'
+                  ? t('chat.action.deleteSubSender')
                   : canModerateDelete
-                  ? 'Anda dapat menghapus pesan ini untuk semua anggota grup sebagai Admin, atau hanya untuk diri sendiri.'
-                  : 'Hapus pesan ini dari perangkat Anda?'}
+                  ? t('chat.action.deleteSubAdmin')
+                  : t('chat.action.deleteSubSelfOnly')}
               </Text>
 
               {/* 1. Hapus untuk Semua Orang (Khusus Pengirim atau Moderator Grup) */}
@@ -167,15 +169,15 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
                           !canDeleteForEveryone && styles.deleteTextDisabled,
                         ]}
                       >
-                        Hapus untuk Semua Orang
+                        {t('chat.action.deleteForEveryone')}
                       </Text>
                       {canDeleteForEveryone ? (
                         <Text style={styles.deleteCountdownText}>
-                          Tersisa {remainingDeleteSeconds} detik
+                          {t('chat.action.deleteCountdown', { seconds: remainingDeleteSeconds })}
                         </Text>
                       ) : (
                         <Text style={styles.deleteExpiredText}>
-                          Batas waktu penarikan (1 menit) telah berakhir
+                          {t('chat.action.deleteExpired')}
                         </Text>
                       )}
                     </View>
@@ -191,10 +193,10 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
                     <IconText style={styles.deleteOptionIcon}>🗑️</IconText>
                     <View style={styles.deleteOptionTextWrap}>
                       <Text style={styles.deleteForEveryoneText}>
-                        Hapus untuk Semua (Admin)
+                        {t('chat.action.deleteForEveryoneAdmin')}
                       </Text>
                       <Text style={styles.deleteCountdownText}>
-                        Pesan akan dihapus bagi seluruh anggota grup
+                        {t('chat.action.deleteForEveryoneAdminSub')}
                       </Text>
                     </View>
                   </View>
@@ -210,9 +212,9 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
                 <View style={styles.deleteOptionContent}>
                   <IconText style={styles.deleteOptionIcon}>👤</IconText>
                   <View style={styles.deleteOptionTextWrap}>
-                    <Text style={styles.deleteForMeText}>Hapus untuk Saya</Text>
+                    <Text style={styles.deleteForMeText}>{t('chat.action.deleteForMe')}</Text>
                     <Text style={styles.deleteOptionSubtext}>
-                      Hanya menghapus salinan pesan di perangkat ini
+                      {t('chat.action.deleteForMeSub')}
                     </Text>
                   </View>
                 </View>
@@ -224,7 +226,7 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
                 onPress={() => setShowDeleteConfirm(false)}
                 activeOpacity={0.7}
               >
-                <Text style={styles.cancelOptionText}>Batal</Text>
+                <Text style={styles.cancelOptionText}>{t('common.cancel')}</Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -255,7 +257,7 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
                   activeOpacity={0.7}
                 >
                   <IconText style={styles.actionMenuIcon}>↩️</IconText>
-                  <Text style={styles.actionMenuLabel}>Balas Pesan</Text>
+                  <Text style={styles.actionMenuLabel}>{t('chat.action.reply')}</Text>
                 </TouchableOpacity>
 
                 {/* 2. Edit Message (15-min window, own text message) */}
@@ -269,7 +271,7 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
                     activeOpacity={0.7}
                   >
                     <IconText style={styles.actionMenuIcon}>✏️</IconText>
-                    <Text style={styles.actionMenuLabel}>Edit Pesan</Text>
+                    <Text style={styles.actionMenuLabel}>{t('chat.action.edit')}</Text>
                   </TouchableOpacity>
                 ) : null}
 
@@ -284,7 +286,7 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
                     activeOpacity={0.7}
                   >
                     <IconText style={styles.actionMenuIcon}>↪️</IconText>
-                    <Text style={styles.actionMenuLabel}>Teruskan Pesan</Text>
+                    <Text style={styles.actionMenuLabel}>{t('chat.action.forward')}</Text>
                   </TouchableOpacity>
                 ) : null}
 
@@ -300,7 +302,7 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
                   >
                     <IconText style={styles.actionMenuIcon}>📌</IconText>
                     <Text style={styles.actionMenuLabel}>
-                      {message.is_pinned ? 'Lepas Sematan' : 'Sematkan Pesan'}
+                      {message.is_pinned ? t('chat.action.unpin') : t('chat.action.pin')}
                     </Text>
                   </TouchableOpacity>
                 ) : null}
@@ -313,7 +315,7 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
                     activeOpacity={0.7}
                   >
                     <IconText style={styles.actionMenuIcon}>📋</IconText>
-                    <Text style={styles.actionMenuLabel}>Salin Teks</Text>
+                    <Text style={styles.actionMenuLabel}>{t('chat.action.copy')}</Text>
                   </TouchableOpacity>
                 ) : null}
 
@@ -328,7 +330,7 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
                     activeOpacity={0.7}
                   >
                     <IconText style={styles.actionMenuIcon}>🚩</IconText>
-                    <Text style={styles.actionMenuLabel}>Laporkan Pesan</Text>
+                    <Text style={styles.actionMenuLabel}>{t('chat.action.report')}</Text>
                   </TouchableOpacity>
                 ) : null}
 
@@ -341,7 +343,7 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
                   >
                     <IconText style={styles.actionMenuIcon}>🗑️</IconText>
                     <Text style={[styles.actionMenuLabel, styles.deleteMenuLabel]}>
-                      Hapus Pesan
+                      {t('chat.action.delete')}
                     </Text>
                   </TouchableOpacity>
                 ) : null}

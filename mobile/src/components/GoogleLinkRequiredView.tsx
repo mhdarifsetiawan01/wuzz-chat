@@ -6,6 +6,7 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { radius, spacing, useThemedStyles, ColorTokens, makeTypography } from '../theme';
+import { useI18n } from '../i18n';
 import { Button } from './Button';
 import { GoogleSignInButton } from './google/GoogleSignInButton';
 
@@ -27,22 +28,23 @@ export const GoogleLinkRequiredView: React.FC<GoogleLinkRequiredViewProps> = ({
   onDelete,
 }) => {
   const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
   return (
     <ScrollView contentContainerStyle={styles.scrollContent}>
       <View style={styles.card}>
-        <Text style={styles.title}>Hubungkan akun Google untuk melanjutkan</Text>
+        <Text style={styles.title}>{t('auth.googleLink.requiredTitle')}</Text>
         <Text style={styles.body}>
-          Batas waktu menautkan akun Google sudah lewat, sehingga akun{username ? ` @${username}` : ''} dibatasi sementara.
+          {t('auth.googleLink.requiredBody', { usernamePart: username ? ` @${username}` : '' })}
         </Text>
         <Text style={styles.body}>
-          Pesan, teman, dan data Anda aman dan tidak dihapus. Hubungkan akun Google untuk membuka kembali akun Anda.
+          {t('auth.googleLink.requiredSafe')}
         </Text>
 
-        <GoogleSignInButton title="Hubungkan Akun Google" isLoading={isLinking} onPress={onLink} style={styles.button} />
-        <Button title="Keluar" variant="ghost" disabled={isLinking || isLoggingOut} onPress={onLogout} style={styles.button} />
+        <GoogleSignInButton title={t('auth.googleLink.connectButton')} isLoading={isLinking} onPress={onLink} style={styles.button} />
+        <Button title={t('auth.googleLink.logout')} variant="ghost" disabled={isLinking || isLoggingOut} onPress={onLogout} style={styles.button} />
 
         <TouchableOpacity onPress={onDelete} activeOpacity={0.7} style={styles.deleteLink} disabled={isLinking}>
-          <Text style={styles.deleteLinkText}>Hapus akun saya</Text>
+          <Text style={styles.deleteLinkText}>{t('auth.googleLink.deleteAccount')}</Text>
         </TouchableOpacity>
       </View>
     </ScrollView>

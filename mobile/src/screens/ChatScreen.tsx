@@ -42,6 +42,7 @@ import { websocketClient } from '../services/websocket';
 import { mediaCache } from '../services/mediaCache';
 import { acknowledgeCachedMedia } from '../services/mediaReceipt';
 import { useAuth, useCall, useConversations, useMessageActions, useRoomMessages } from '../context';
+import { useI18n } from '../i18n';
 import { useConnection } from '../context/ConnectionContext';
 import {
   deriveRoomAESKey,
@@ -167,6 +168,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   onOpenStarsWallet,
 }) => {
   const { colors } = useTheme();
+  const { language, t } = useI18n();
   const styles = useThemedStyles(makeStyles);
 
   const insets = useSafeAreaInsets();
@@ -629,12 +631,12 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     if (!isCurrentUserMuted) return '';
     const mutedUntil = myMuteStatus ? myMuteStatus.muted_until : groupDetails?.my_muted_until;
     const isPerm = myMuteStatus ? myMuteStatus.is_permanent : groupDetails?.my_is_muted_permanent;
-    const rem = formatMuteRemaining(mutedUntil, isPerm);
+    const rem = formatMuteRemaining(mutedUntil, isPerm, Date.now(), language);
     const reason = (myMuteStatus ? myMuteStatus.reason : groupDetails?.my_mute_reason) || '';
     return reason
-      ? `Anda dibisukan di grup ini (${rem}) · Alasan: ${reason}`
-      : `Anda dibisukan di grup ini (${rem}).`;
-  }, [isCurrentUserMuted, myMuteStatus, groupDetails?.my_muted_until, groupDetails?.my_is_muted_permanent, groupDetails?.my_mute_reason]);
+      ? t('chat.screen.mutedWithReason', { remaining: rem, reason })
+      : t('chat.screen.mutedUntilBanner', { remaining: rem });
+  }, [isCurrentUserMuted, myMuteStatus, groupDetails?.my_muted_until, groupDetails?.my_is_muted_permanent, groupDetails?.my_mute_reason, language, t]);
 
   const isAdminOnlyLocked = isParentGroup && isOrdinaryGroupMember && !groupMemberPerms.send_messages;
   const isMediaBlockedForMember = isParentGroup && isOrdinaryGroupMember && !groupMemberPerms.send_media;
@@ -682,7 +684,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   }, [isSubGroup, isForumExpired, isAccessDenied, roomId]);
 
   const title =
-    groupDetails?.title || conversation.title || conversation.peer_nickname || 'Obrolan';
+    groupDetails?.title || conversation.title || conversation.peer_nickname || t('chats.item.defaultName');
   const avatarUrl =
     groupDetails?.avatar_url || conversation.avatar_url || conversation.peer_avatar_url;
 
@@ -754,11 +756,11 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   // Subjudul header bebas nested ternary
   const headerSubtitleText = useMemo(() => {
     if (isDirect) {
-      const presenceLabel = isPeerOnline ? 'Online' : 'Offline';
+      const presenceLabel = isPeerOnline ? t('common.online') : t('common.offline');
       return roomAESKey ? `${presenceLabel} · 🔒 E2EE` : presenceLabel;
     }
-    return memberCount > 0 ? `${memberCount} anggota` : 'Grup';
-  }, [isDirect, isPeerOnline, roomAESKey, memberCount]);
+    return memberCount > 0 ? t('chat.screen.membersCount', { count: memberCount }) : t('chat.screen.groupDefault');
+  }, [isDirect, isPeerOnline, roomAESKey, memberCount, t]);
 
   // Load connection status with peer for 1-on-1 Direct Chat (Milestone M-Mobile-10)
   useEffect(() => {
@@ -1456,19 +1458,19 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       const trimmedText = text.trim();
       if (!trimmedText && !media) return;
       if (isCurrentUserMuted) {
-        showAlert('Anda Dibisukan', activeMuteLabel || 'Anda sedang dibisukan di grup ini.');
+        showAlert(t('chat.screen.mutedTitle'), activeMuteLabel || t('chat.screen.mutedError'));
         return;
       }
       if (isAdminOnlyLocked) {
-        showAlert('Mode Pengumuman', 'Hanya Admin yang dapat mengirim pesan di grup ini.');
+        showAlert(t('chat.screen.announcementTitle'), t('chat.screen.adminOnlyBanner'));
         return;
       }
       if (isMediaBlockedForMember && media) {
-        showAlert('Media Dibatasi', 'Admin membatasi pengiriman media di grup ini.');
+        showAlert(t('chat.screen.mediaRestrictedTitle'), t('chat.screen.mediaDisabledError'));
         return;
       }
       if (isParentGroup && isOrdinaryGroupMember && slowModeRemainingSec > 0) {
-        showAlert('Mode Lambat', `Harap tunggu ${slowModeRemainingSec} detik lagi sebelum mengirim pesan.`);
+        showAlert(t('chat.screen.slowModeTitle'), t('chat.screen.slowModeWait', { seconds: slowModeRemainingSec }));
         return;
       }
       if (isParentGroup && isOrdinaryGroupMember && groupMemberPerms.slow_mode_seconds > 0) {
@@ -2662,7 +2664,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                       {'↖ '}
                       {parentGroupName ? `${parentGroupName} • ` : ''}
                       {'Forum'}
-                      {memberCount > 0 ? ` • ${memberCount} anggota` : ''}
+                      {memberCount > 0 ? ` • ${t('chat.screen.membersCount', { count: memberCount })}` : ''}
                     </IconText>
                   ) : (
                     <IconText style={styles.headerSubtitle} numberOfLines={1}>
@@ -2739,7 +2741,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                 hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }}
                 activeOpacity={0.75}
                 accessibilityRole="button"
-                accessibilityLabel="Mulai Live Streaming Grup"
+                accessibilityLabel={t('chat.screen.startLiveA11y')}
               >
                 <Icon name="video" size={20} color={colors.accentPrimary} />
               </TouchableOpacity>
@@ -2788,8 +2790,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             <Icon name="lock" size={16} color={colors.textSecondary} />
             <Text style={styles.privatePeerBannerText} numberOfLines={2}>
               {peerConnStatus?.status === 'pending'
-                ? 'Permintaan pertemanan sedang menunggu persetujuan.'
-                : 'Akun ini privat. Tambah teman untuk mengaktifkan panggilan suara & video.'}
+                ? t('chat.screen.privatePendingBanner')
+                : t('chat.screen.privateCallBanner')}
             </Text>
             {peerConnStatus?.status === 'none' && (
               <TouchableOpacity
@@ -2801,7 +2803,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                 {isAddingFriend ? (
                   <ActivityIndicator size="small" color="#FFFFFF" />
                 ) : (
-                  <Text style={styles.privatePeerBannerBtnText}>+ Teman</Text>
+                  <Text style={styles.privatePeerBannerBtnText}>{t('chat.screen.addFriendShort')}</Text>
                 )}
               </TouchableOpacity>
             )}
@@ -2812,7 +2814,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         {isForumExpired && (
           <View style={styles.expiredBanner}>
             <IconText style={styles.expiredBannerText}>
-              🔒 Forum telah berakhir. Riwayat diskusi tetap dapat dibaca.
+              {t('chat.screen.forumEndedBanner')}
             </IconText>
           </View>
         )}
@@ -2825,7 +2827,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         ) : !isForumExpired && isAdminOnlyLocked ? (
           <View style={styles.expiredBanner}>
             <Text style={styles.expiredBannerText}>
-              Mode pengumuman: hanya Admin yang dapat mengirim pesan di grup ini.
+              {t('chat.screen.announcementBanner')}
             </Text>
           </View>
         ) : !isForumExpired && isParentGroup && isOrdinaryGroupMember && (groupMemberPerms.slow_mode_seconds > 0 || !groupMemberPerms.send_links || !groupMemberPerms.send_media) ? (
@@ -2834,11 +2836,11 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
               {[
                 groupMemberPerms.slow_mode_seconds > 0
                   ? slowModeRemainingSec > 0
-                    ? `Mode lambat: tunggu ${slowModeRemainingSec} dtk`
-                    : `Mode lambat: ${formatSlowModeLabel(groupMemberPerms.slow_mode_seconds)}`
+                    ? t('chat.screen.slowModeWaitShort', { seconds: slowModeRemainingSec })
+                    : t('chat.screen.slowModeLabel', { label: formatSlowModeLabel(groupMemberPerms.slow_mode_seconds, language) })
                   : null,
-                !groupMemberPerms.send_media ? 'Media dibatasi' : null,
-                !groupMemberPerms.send_links ? 'Tautan dibatasi' : null,
+                !groupMemberPerms.send_media ? t('chat.screen.mediaRestrictedShort') : null,
+                !groupMemberPerms.send_links ? t('chat.screen.linksRestrictedShort') : null,
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -2849,21 +2851,21 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         {/* Message Timeline */}
         {sourceMessageId && !sourceDismissed ? (
           <View style={styles.loadingOlderContainer}>
-            <Text style={styles.loadingText}>{sourceError || (sourceLoading ? 'Memuat konteks pesan…' : 'Konteks pesan sumber')}</Text>
-            {sourceError && sourceError !== SOURCE_UNAVAILABLE ? <Button title="Coba Lagi" variant="ghost" onPress={() => setSourceAttempt(n => n + 1)} /> : null}
-            <Button title="Kembali ke Pesan Terbaru" variant="ghost" onPress={() => setSourceDismissed(true)} />
+            <Text style={styles.loadingText}>{sourceError || (sourceLoading ? t('chat.screen.loadingSource') : t('chat.screen.sourceContext'))}</Text>
+            {sourceError && sourceError !== SOURCE_UNAVAILABLE ? <Button title={t('common.retry')} variant="ghost" onPress={() => setSourceAttempt(n => n + 1)} /> : null}
+            <Button title={t('chat.screen.backToLatest')} variant="ghost" onPress={() => setSourceDismissed(true)} />
           </View>
         ) : null}
         {isLoading ? (
           <View style={styles.centerContainer}>
             <ActivityIndicator size="large" color={colors.accentPrimary} />
-            <Text style={styles.loadingText}>Memuat pesan...</Text>
+            <Text style={styles.loadingText}>{t('chat.screen.loadingMessages')}</Text>
           </View>
         ) : messages.length === 0 ? (
           <View style={styles.centerContainer}>
             <IconText style={styles.emptyIcon}>💬</IconText>
-            <Text style={styles.emptyTitle}>Belum ada pesan</Text>
-            <Text style={styles.emptySubtitle}>Kirim pesan pertama Anda untuk memulai percakapan.</Text>
+            <Text style={styles.emptyTitle}>{t('chat.screen.emptyTitle')}</Text>
+            <Text style={styles.emptySubtitle}>{t('chat.screen.emptySubtitle')}</Text>
           </View>
         ) : (
           <FlatList

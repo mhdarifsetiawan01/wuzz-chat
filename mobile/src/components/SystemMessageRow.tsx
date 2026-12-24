@@ -6,6 +6,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { ColorTokens, radius, useTheme, useThemedStyles } from '../theme';
+import { localizeGroupSystemMessage, localizeLiveRecapDetails, useI18n } from '../i18n';
 import { spacing } from '../theme/spacing';
 import { parseLiveRecapCard } from '../utils/liveSession';
 import { Icon } from './Icon';
@@ -16,10 +17,12 @@ interface SystemMessageRowProps {
 
 export const SystemMessageRow: React.FC<SystemMessageRowProps> = React.memo(({ text }) => {
   const { colors } = useTheme();
+  const { language, t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const recap = parseLiveRecapCard(text);
 
   if (recap) {
+    const { durationText, peakViewersText } = localizeLiveRecapDetails(recap, language);
     return (
       <View style={styles.row}>
         <View style={styles.recapCard}>
@@ -28,16 +31,16 @@ export const SystemMessageRow: React.FC<SystemMessageRowProps> = React.memo(({ t
               <Icon name="video" size={16} color={colors.accentPrimary} />
             </View>
             <View style={styles.recapTitleWrap}>
-              <Text style={styles.recapEyebrow}>SIARAN LIVE SELESAI</Text>
+              <Text style={styles.recapEyebrow}>{t('chat.system.liveRecapEyebrow')}</Text>
               <Text style={styles.recapTitle} numberOfLines={2}>
                 {recap.title}
               </Text>
             </View>
           </View>
           <View style={styles.recapMetaRow}>
-            <Text style={styles.recapMeta}>{recap.durationText}</Text>
+            <Text style={styles.recapMeta}>{durationText}</Text>
             <Text style={styles.recapDot}>·</Text>
-            <Text style={styles.recapMeta}>{recap.peakViewersText}</Text>
+            <Text style={styles.recapMeta}>{peakViewersText}</Text>
             {recap.starsText ? (
               <>
                 <Text style={styles.recapDot}>·</Text>
@@ -53,7 +56,7 @@ export const SystemMessageRow: React.FC<SystemMessageRowProps> = React.memo(({ t
   return (
     <View style={styles.row}>
       <View style={styles.pill}>
-        <Text style={styles.text}>{text}</Text>
+        <Text style={styles.text}>{localizeGroupSystemMessage(text, language)}</Text>
       </View>
     </View>
   );

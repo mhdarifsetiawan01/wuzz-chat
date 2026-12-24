@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function ChildSafetyPage() {
   return (
-    <LegalPage title="Standar Keselamatan Anak">
+    <LegalPage title="Standar Keselamatan Anak" slug="child-safety">
       <p>
         Wuzz Chat tidak menoleransi eksploitasi dan pelecehan seksual terhadap anak (<em>child sexual abuse and exploitation</em>, CSAE),
         termasuk materi pelecehan seksual anak (CSAM). Halaman ini menjelaskan standar kami, cara melaporkan pelanggaran, dan tindakan yang kami ambil.
@@ -26,7 +26,7 @@ export default function ChildSafetyPage() {
 
       <h2>2. Batas usia</h2>
       <p>
-        Wuzz Chat ditujukan untuk pengguna berusia <strong>13 tahun ke atas</strong> (lihat <a href="/terms">Syarat Layanan</a>).
+        Wuzz Chat ditujukan untuk pengguna berusia <strong>minimal 13 tahun (atau usia minimum yang berlaku di negara Anda)</strong> (lihat <a href="/terms">Syarat Layanan</a>).
         Akun yang diketahui dimiliki anak di bawah usia tersebut akan kami hapus.
       </p>
 

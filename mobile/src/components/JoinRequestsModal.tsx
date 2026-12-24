@@ -26,6 +26,7 @@ import { JoinRequest } from '../api/types';
 import { formatStars } from '../api/stars';
 import { Avatar } from './Avatar';
 import { useTheme, useThemedStyles, ColorTokens } from '../theme';
+import { useI18n } from '../i18n';
 import { IconText } from './IconText';
 import { Icon } from './Icon';
 import { spacing, radius, shadows } from '../theme/spacing';
@@ -52,6 +53,7 @@ export const JoinRequestsModal: React.FC<JoinRequestsModalProps> = ({
   onRequestActioned,
 }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
 
@@ -77,7 +79,7 @@ export const JoinRequestsModal: React.FC<JoinRequestsModalProps> = ({
       setRequests(pending);
     } catch (err: any) {
       if (err?.name !== 'AbortError') {
-        showAlert('Gagal memuat permohonan', 'Silakan coba lagi.');
+        showAlert(t('groups.requests.loadFailed'), t('common.retry'));
       }
     } finally {
       clearTimeout(timer);
@@ -111,11 +113,11 @@ export const JoinRequestsModal: React.FC<JoinRequestsModalProps> = ({
         if (err?.code === 'request_processed' || err?.code === 'request_not_found') {
           // Sudah diputuskan admin lain atau pemohon membatalkan: buang dari daftar, tidak perlu dicoba lagi.
           setRequests((prev) => prev.filter((r) => r.id !== requestId));
-          showAlert('Permohonan sudah diproses', 'Permohonan ini sudah diputuskan admin lain atau dibatalkan pemohon.');
+          showAlert(t('groups.requests.alreadyProcessedTitle'), t('groups.requests.alreadyProcessedBody'));
         } else if (err?.name !== 'AbortError') {
           showAlert(
-            approve ? 'Gagal menyetujui' : 'Gagal menolak',
-            'Silakan coba lagi.'
+            approve ? t('groups.requests.approveFailed') : t('groups.requests.rejectFailed'),
+            t('common.retry')
           );
         }
       } finally {
@@ -147,7 +149,7 @@ export const JoinRequestsModal: React.FC<JoinRequestsModalProps> = ({
             </Text>
             {item.escrow_stars && item.escrow_stars > 0 ? (
               <Text style={styles.escrowTag} numberOfLines={1}>
-                ⭐ {formatStars(item.escrow_stars)} ditahan (escrow)
+                {t('groups.requests.escrowHeld', { price: formatStars(item.escrow_stars) })}
               </Text>
             ) : null}
           </View>
@@ -162,7 +164,7 @@ export const JoinRequestsModal: React.FC<JoinRequestsModalProps> = ({
                   activeOpacity={0.75}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 4 }}
                 >
-                  <IconText style={styles.approveBtnText}>✓ Setujui</IconText>
+                  <IconText style={styles.approveBtnText}>{t('groups.requests.approve')}</IconText>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.actionBtn, styles.rejectBtn]}
@@ -170,7 +172,7 @@ export const JoinRequestsModal: React.FC<JoinRequestsModalProps> = ({
                   activeOpacity={0.75}
                   hitSlop={{ top: 8, bottom: 8, left: 4, right: 8 }}
                 >
-                  <IconText style={styles.rejectBtnText}>✗ Tolak</IconText>
+                  <IconText style={styles.rejectBtnText}>{t('groups.requests.reject')}</IconText>
                 </TouchableOpacity>
               </>
             )}
@@ -184,7 +186,7 @@ export const JoinRequestsModal: React.FC<JoinRequestsModalProps> = ({
   const ListEmpty = (
     <View style={styles.emptyContainer}>
       <Text style={styles.emptyIcon}>📭</Text>
-      <Text style={styles.emptyText}>Tidak ada permohonan yang menunggu</Text>
+      <Text style={styles.emptyText}>{t('groups.requests.empty')}</Text>
     </View>
   );
 
@@ -203,7 +205,7 @@ export const JoinRequestsModal: React.FC<JoinRequestsModalProps> = ({
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.headerLeft}>
-              <Text style={styles.headerTitle}>Permohonan Izin</Text>
+              <Text style={styles.headerTitle}>{t('groups.requests.title')}</Text>
               <IconText style={styles.headerSubtitle} numberOfLines={1}>
                 🔒 {subGroupTitle}
               </IconText>

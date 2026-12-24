@@ -23,6 +23,10 @@ Dokumen ini adalah spesifikasi definitif untuk domain **Perpesanan Langsung (Dir
 5. **Penerusan Pesan (*Forward Message*)**:
    - Dapat diteruskan ke 1 hingga 5 ruang obrolan sekaligus (`POST /api/messages/forward`).
    - Menampilkan label `↪ Diteruskan` jika `is_forwarded: true`.
+6. **Pratinjau Media di Daftar Obrolan Mobile**:
+   - Saat `last_message` berupa string, klien mencocokkan label bawaan server untuk foto, pesan suara, video, dan berkas tanpa nama secara persis lalu menampilkannya dalam bahasa aktif. Caption dan nama berkas dengan teks tambahan tetap ditampilkan apa adanya.
+   - Saat `last_message` berupa objek, klien menggunakan metadata media dan kamus lokal untuk membentuk label pratinjau.
+   - Kotak balasan dan spanduk pesan sematan memakai `quotePreviewText` dengan bahasa aktif. Riwayat balasan yang hanya menyimpan ringkasan teks dikenali dari label media dan postingan yang persis sama dengan label bawaan. Format penyimpanan dan enkripsi balasan tetap menggunakan kontrak yang sudah ada.
 
 ---
 

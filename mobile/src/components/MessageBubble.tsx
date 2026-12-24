@@ -36,6 +36,7 @@ import { VideoMessageCard } from './VideoMessageCard';
 import { VideoPlayerModal } from './VideoPlayerModal';
 import { isVideoMessage } from '../utils/videoMedia';
 import { useTheme, useThemedStyles, ColorTokens, ResolvedScheme } from '../theme';
+import { useI18n, localizeServerMessage } from '../i18n';
 import { getBubblePalette } from '../theme/bubblePalette';
 import { getDeletedBubblePalette } from '../theme/deletedBubble';
 import { IconText } from './IconText';
@@ -44,7 +45,7 @@ import { spacing } from '../theme/spacing';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { SharedPostCard } from './SharedPostCard';
 import { parseSharedPost } from '../utils/feedShare';
-import { quotePreviewText } from '../utils/quotePreview';
+import { storedQuotePreviewText } from '../utils/quotePreview';
 import { splitMentions } from '../utils/mentionUtils';
 import {
   UNDECRYPTABLE_INFO_BODY,
@@ -210,6 +211,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   onRetry,
 }) => {
   const { colors, scheme } = useTheme();
+  const { language, t } = useI18n();
   const bubblePalette = getBubblePalette(scheme);
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
@@ -450,7 +452,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   };
 
   const formatFileSize = (bytes?: number): string => {
-    if (!bytes || bytes <= 0) return 'Dokumen';
+    if (!bytes || bytes <= 0) return t('chat.bubble.document');
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -474,10 +476,13 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       if (!isSelf) onMediaLoaded?.(message);
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(localUri, {
-          dialogTitle: message.file_name || 'Buka Dokumen',
+          dialogTitle: message.file_name || t('chat.bubble.openDocument'),
         });
       } else {
-        showAlert('Dokumen Tersimpan', `Berkas tersimpan di perangkat: ${message.file_name || 'Dokumen'}`);
+        showAlert(
+          t('chat.bubble.documentSavedTitle'),
+          t('chat.bubble.documentSavedBody', { name: message.file_name || t('chat.bubble.document') })
+        );
       }
     } catch (err) {
       if (!current()) return;
@@ -539,7 +544,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           disabled={!onPressSender}
           activeOpacity={0.7}
           accessibilityRole="button"
-          accessibilityLabel={`Lihat profil ${senderName}`}
+          accessibilityLabel={t('chat.bubble.viewProfileA11y', { name: senderName })}
           style={[
             styles.senderHeaderRow,
             isImage || isVideo ? styles.senderHeaderRowMedia : null,
@@ -591,7 +596,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         disabled={!onPressSender}
         activeOpacity={0.75}
         accessibilityRole="button"
-        accessibilityLabel={`Lihat profil ${senderName || 'pengirim'}`}
+        accessibilityLabel={t('chat.bubble.viewProfileA11y', { name: senderName || t('chat.bubble.senderFallback') })}
         style={[styles.groupAvatarRing, styles[getRoleRingStyleKey(roleBadge?.variant)]]}
       >
         <Avatar
@@ -648,7 +653,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           {message.is_forwarded && !isDeleted ? (
             <View style={styles.forwardedRow}>
               <IconText style={[styles.forwardedIcon, { color: subColor }]}>↪</IconText>
-              <Text style={[styles.forwardedText, { color: subColor }]}>Diteruskan</Text>
+              <Text style={[styles.forwardedText, { color: subColor }]}>{t('chat.bubble.forwarded')}</Text>
             </View>
           ) : null}
 
@@ -656,7 +661,11 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           {isDeleted ? (
             <View style={styles.deletedRow}>
               <IconText style={styles.deletedIcon}>🚫</IconText>
-              <Text style={styles.deletedText}>Pesan ini telah dihapus</Text>
+              <Text style={styles.deletedText}>
+                {typeof message.content === 'string' && message.content.includes('Admin')
+                  ? t('chat.bubble.deletedByAdmin')
+                  : localizeServerMessage(message.content, language).replace(/^🚫\s*/, '') || t('chat.bubble.deleted')}
+              </Text>
             </View>
           ) : (
             <>
@@ -677,10 +686,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                         message.reply_to.nickname
                       )
                         ? message.reply_to.nickname
-                        : 'Pengguna'}
+                        : t('chat.input.defaultUser')}
                     </Text>
                     <IconText style={[styles.quoteText, isSelf && styles.quoteTextSelf]} numberOfLines={2}>
-                      {quotePreviewText(message.reply_to)}
+                      {storedQuotePreviewText(message.reply_to, language)}
                     </IconText>
                   </View>
                 </TouchableOpacity>
@@ -691,8 +700,8 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 <View style={styles.expiredBox}>
                   <IconText style={styles.expiredIcon}>⌛</IconText>
                   <View style={styles.expiredTextCol}>
-                    <Text style={styles.expiredTitle}>Media telah kedaluwarsa</Text>
-                    <Text style={styles.expiredSubtitle}>File sudah tidak tersedia di server</Text>
+                    <Text style={styles.expiredTitle}>{t('chat.bubble.mediaExpiredTitle')}</Text>
+                    <Text style={styles.expiredSubtitle}>{t('chat.bubble.mediaExpiredSubtitle')}</Text>
                   </View>
                 </View>
               ) : null}
@@ -780,12 +789,12 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                       ]}
                       numberOfLines={1}
                     >
-                      {message.file_name || 'Lampiran Dokumen'}
+                      {message.file_name || t('chat.bubble.documentAttachment')}
                     </Text>
                     <Text style={[styles.documentSub, { color: subColor }]} numberOfLines={1}>
                       {documentDownloading
-                        ? 'Mengunduh berkas...'
-                        : `${formatFileSize(message.file_size)} · Ketuk untuk buka`}
+                        ? t('chat.bubble.downloadingFile')
+                        : t('chat.bubble.tapToOpen', { size: formatFileSize(message.file_size) })}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -798,10 +807,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                   activeOpacity={0.7}
                   onPress={() => showAlert(UNDECRYPTABLE_INFO_TITLE, UNDECRYPTABLE_INFO_BODY)}
                   accessibilityRole="button"
-                  accessibilityLabel="Pesan tidak dapat dibuka karena kunci enkripsi berubah. Ketuk untuk info"
+                  accessibilityLabel={t('chat.bubble.undecryptableA11y')}
                 >
                   <Icon name="lock" size={14} color={subColor} />
-                  <Text style={[styles.undecryptableTitle, { color: isSelf ? bubblePalette.self.text : bubblePalette.other.text }]}>Pesan tidak dapat dibuka</Text>
+                  <Text style={[styles.undecryptableTitle, { color: isSelf ? bubblePalette.self.text : bubblePalette.other.text }]}>{t('chat.bubble.undecryptableTitle')}</Text>
                   <Icon name="info" size={14} color={subColor} />
                 </TouchableOpacity>
               ) : isE2EE && message.decrypt_failed ? (
@@ -812,15 +821,15 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 >
                   <Icon name="lock" size={14} color={subColor} />
                   <Text style={[styles.messageText, styles.e2eeText, { color: subColor }]}>
-                    Pesan terenkripsi gagal dibuka.{' '}
-                    <Text style={[styles.e2eeRetryText, { color: isSelf ? bubblePalette.self.link : bubblePalette.other.link }]}>Ketuk untuk coba lagi</Text>
+                    {t('chat.bubble.decryptFailed')}
+                    <Text style={[styles.e2eeRetryText, { color: isSelf ? bubblePalette.self.link : bubblePalette.other.link }]}>{t('chat.bubble.tapToRetry')}</Text>
                   </Text>
                 </TouchableOpacity>
               ) : isE2EE ? (
                 <View style={styles.e2eeRow}>
                   <Icon name="lock" size={14} color={subColor} />
                   <Text style={[styles.messageText, styles.e2eeText, { color: subColor }]}>
-                    Pesan terenkripsi (sedang menyinkronkan kunci...)
+                    {t('chat.bubble.syncingKey')}
                   </Text>
                 </View>
               ) : sharedPost ? (

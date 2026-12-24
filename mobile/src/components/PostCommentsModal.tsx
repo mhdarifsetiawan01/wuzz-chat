@@ -36,6 +36,7 @@ import { Icon } from './Icon';
 import { Avatar } from './Avatar';
 import { LinkifiedText } from './LinkifiedText';
 import { showAlert } from '../services/dialog';
+import { useI18n } from '../i18n';
 
 export interface PostCommentsModalProps {
   visible: boolean;
@@ -51,6 +52,7 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
   onClose,
 }) => {
   const { colors } = useTheme();
+  const { language, t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { updatePostCommentsCount } = useFeed();
@@ -133,7 +135,7 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
     if (!trimmed) return;
 
     if (trimmed.length > MAX_COMMENT_CHARS) {
-      showAlert('Batas Karakter', `Maksimal komentar adalah ${MAX_COMMENT_CHARS} karakter.`);
+      showAlert(t('feed.comments.charLimitTitle'), t('feed.comments.charLimitBody', { max: MAX_COMMENT_CHARS }));
       return;
     }
 
@@ -149,7 +151,7 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
       updatePostCommentsCount(post.id, newTotal);
     } catch (err: any) {
       console.warn('[PostCommentsModal] Error creating comment:', err);
-      showAlert('Gagal Mengirim', err?.message || 'Tidak dapat mengirim komentar saat ini.');
+      showAlert(t('feed.report.failedTitle'), err?.message || t('feed.comments.sendFailedBody'));
     } finally {
       setIsSubmitting(false);
     }
@@ -163,13 +165,13 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
       return (
         <View style={styles.footerLoader}>
           <ActivityIndicator size="small" color={colors.accentPrimary} />
-          <Text style={styles.footerLoaderText}>Memuat komentar lainnya...</Text>
+          <Text style={styles.footerLoaderText}>{t('feed.comments.loadingMore')}</Text>
         </View>
       );
     }
     if (!hasMore && comments.length > 0) {
       return (
-        <Text style={styles.footerEnd}>— Semua komentar sudah ditampilkan —</Text>
+        <Text style={styles.footerEnd}>{t('feed.comments.endOfList')}</Text>
       );
     }
     return null;
@@ -198,7 +200,7 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
             <View style={styles.headerIndicator} />
             <View style={styles.headerRow}>
               <Text style={styles.headerTitle}>
-                Komentar {headerCount > 0 ? `(${headerCount})` : ''}
+                {t('feed.comments.title')} {headerCount > 0 ? `(${headerCount})` : ''}
               </Text>
               <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
                 <Icon name="close" size={18} color={colors.textMuted} />
@@ -220,14 +222,14 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
           {isLoading ? (
             <View style={styles.loadingContainer}>
               <ActivityIndicator size="small" color={colors.accentPrimary} />
-              <Text style={styles.loadingText}>Memuat komentar...</Text>
+              <Text style={styles.loadingText}>{t('feed.comments.loading')}</Text>
             </View>
           ) : comments.length === 0 ? (
             <View style={styles.emptyContainer}>
               <IconText style={styles.emptyIcon}>💬</IconText>
-              <Text style={styles.emptyTitle}>Belum ada komentar</Text>
+              <Text style={styles.emptyTitle}>{t('feed.comments.emptyTitle')}</Text>
               <Text style={styles.emptySubtitle}>
-                Jadilah yang pertama mengomentari postingan ini!
+                {t('feed.comments.emptySub')}
               </Text>
             </View>
           ) : (
@@ -255,7 +257,7 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
                         <VerifiedBadge size={13} style={{ marginRight: spacing.xs }} />
                       )}
                       <Text style={styles.commentTime}>
-                        {formatPostTime(item.created_at)}
+                        {formatPostTime(item.created_at, Date.now(), language)}
                       </Text>
                       {(item.author?.id || item.user_id) !== currentUser?.id ? (
                         <TouchableOpacity
@@ -266,11 +268,11 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
                               id: item.id,
                               userId: item.author?.id || item.user_id,
                               evidence: item.content,
-                              label: 'komentar',
+                              label: t('feed.comments.reportLabel'),
                             })
                           }
                         >
-                          <Text style={styles.commentTime}>  ·  Laporkan</Text>
+                          <Text style={styles.commentTime}>  ·  {t('common.report')}</Text>
                         </TouchableOpacity>
                       ) : null}
                     </View>
@@ -285,7 +287,7 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
           <View style={styles.inputBar}>
             <TextInput
               style={styles.textInput}
-              placeholder="Tulis tanggapan atau komentar..."
+              placeholder={t('feed.comments.placeholder')}
               placeholderTextColor={colors.textMuted}
               value={commentText}
               onChangeText={setCommentText}

@@ -68,5 +68,16 @@ export { SUPPORT_EMAIL } from '../utils/supportContact';
 export const LEGAL_URLS = {
   privacy: 'https://chat.wuzzhub.id/privacy',
   terms: 'https://chat.wuzzhub.id/terms',
+  childSafety: 'https://chat.wuzzhub.id/child-safety',
   deleteAccount: 'https://chat.wuzzhub.id/delete-account',
 } as const;
+
+export function getLegalUrls(lang: 'id' | 'en' = 'id') {
+  const prefix = lang === 'en' ? '/en' : '';
+  return {
+    privacy: `https://chat.wuzzhub.id${prefix}/privacy`,
+    terms: `https://chat.wuzzhub.id${prefix}/terms`,
+    childSafety: `https://chat.wuzzhub.id${prefix}/child-safety`,
+    deleteAccount: `https://chat.wuzzhub.id${prefix}/delete-account`,
+  } as const;
+}

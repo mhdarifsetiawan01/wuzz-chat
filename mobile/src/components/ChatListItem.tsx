@@ -12,6 +12,10 @@ import { IconText } from './IconText';
 import { Avatar } from './Avatar';
 import { VerifiedBadge } from './VerifiedBadge';
 import { useAuth } from '../context';
+import {
+  useI18n, localizeConversationPreview, localizeGroupSystemMessage, localizeServerMessage,
+  type ResolvedLanguage, type TranslateFn,
+} from '../i18n';
 import { parseSharedPost } from '../utils/feedShare';
 import { formatChatListTime } from '../utils/dayLabel';
 
@@ -23,13 +27,20 @@ interface ChatListItemProps {
   decrypting?: boolean;
 }
 
-function getConversationName(conv: Conversation): string {
-  return conv.title || conv.peer_nickname || conv.name || conv.id || 'Obrolan';
+function getConversationName(conv: Conversation, t: TranslateFn): string {
+  return conv.title || conv.peer_nickname || conv.name || conv.id || t('chats.item.defaultName');
 }
 
-function getMessagePreview(conversation: Conversation, currentUserId?: string, decrypting = false): string {
+function getMessagePreview(
+  conversation: Conversation,
+  t: TranslateFn,
+  language: ResolvedLanguage,
+  currentUserId?: string,
+  decrypting = false
+): string {
+  const noMsgText = t('chats.item.noMessages');
   if (!conversation.last_message) {
-    return 'Belum ada pesan';
+    return noMsgText;
   }
 
   const isMsgObj = typeof conversation.last_message === 'object' && conversation.last_message !== null;
@@ -43,6 +54,11 @@ function getMessagePreview(conversation: Conversation, currentUserId?: string, d
     ? conversation.last_message
     : '';
 
+  const senderId = lastMsg?.sender_id || conversation.last_sender_id;
+  if (raw && (lastMsg?.type === 'system' || (senderId || lastMsg?.from) === 'server')) {
+    return `${t('chat.system.sender')}: ${localizeGroupSystemMessage(raw, language)}`;
+  }
+
   let body = '';
   if (
     mediaType !== 'video' &&
@@ -50,21 +66,21 @@ function getMessagePreview(conversation: Conversation, currentUserId?: string, d
     (mediaUrl && /\.(m4a|aac|mp3|wav|ogg|webm)$/i.test(mediaUrl)) ||
     (lastMsg?.file_name && /\.(m4a|aac|mp3|wav|ogg|webm)$/i.test(lastMsg.file_name)))
   ) {
-    body = '🎙️ Pesan Suara';
+    body = t('chats.item.voiceMessage');
   } else if (mediaType === 'video') {
-    body = raw && !raw.startsWith('e2ee:') ? `🎥 Video: ${raw}` : '🎥 Video';
+    body = raw && !raw.startsWith('e2ee:') ? t('chats.item.videoCaption', { caption: raw }) : t('chats.item.video');
   } else if (mediaUrl || mediaType === 'image') {
-    body = raw && !raw.startsWith('e2ee:') ? `📷 Foto: ${raw}` : '📷 Foto';
+    body = raw && !raw.startsWith('e2ee:') ? t('chats.item.photoCaption', { caption: raw }) : t('chats.item.photo');
   } else if (!raw) {
-    body = 'Belum ada pesan';
+    body = noMsgText;
   } else if (raw.startsWith('e2ee:')) {
-    body = decrypting ? 'Memuat pesan…' : '🔒 Pesan terenkripsi';
+    body = decrypting ? t('chats.item.loadingMessages') : t('chats.item.encryptedMessage');
   } else if (isUndecryptablePlaceholder(raw)) {
-    body = UNDECRYPTABLE_PREVIEW;
+    body = t('chats.item.undecryptable');
   } else if (parseSharedPost(raw)) {
-    body = '📢 Postingan Komunitas';
+    body = t('chats.item.communityPost');
   } else {
-    body = raw;
+    body = isMsgObj ? localizeServerMessage(raw, language) : localizeConversationPreview(raw, language);
   }
 
   const isGroup =
@@ -73,12 +89,11 @@ function getMessagePreview(conversation: Conversation, currentUserId?: string, d
     conversation.type === 'subgroup' ||
     (typeof conversation.id === 'string' && (conversation.id.startsWith('grp_') || conversation.id.startsWith('sub_')));
 
-  if (isGroup && body !== 'Belum ada pesan') {
-    const senderId = lastMsg?.sender_id || conversation.last_sender_id;
+  if (isGroup && body !== noMsgText) {
     const isSelf = Boolean(senderId && currentUserId && senderId === currentUserId);
     let senderName = '';
     if (isSelf) {
-      senderName = 'Anda';
+      senderName = t('common.you');
     } else {
       senderName =
         lastMsg?.nickname ||
@@ -101,16 +116,19 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
   decrypting = false,
 }) => {
   const styles = useThemedStyles(makeStyles);
+  const { language, t } = useI18n();
   const { user } = useAuth();
   const unreadCount = conversation.unread_count || 0;
   const hasUnread = unreadCount > 0;
   const timeFormatted = formatChatListTime(
     typeof conversation.last_message === 'object'
       ? conversation.last_message.created_at
-      : conversation.updated_at
+      : conversation.updated_at,
+    new Date(),
+    language
   );
-  const previewText = getMessagePreview(conversation, user?.id, decrypting);
-  const displayName = getConversationName(conversation);
+  const previewText = getMessagePreview(conversation, t, language, user?.id, decrypting);
+  const displayName = getConversationName(conversation, t);
   const avatarUrl = conversation.avatar_url || conversation.peer_avatar_url;
   const isGroup =
     conversation.is_group === true ||
@@ -150,7 +168,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
             {conversation.peer_is_verified && <VerifiedBadge size={14} />}
             {isGroup && (
               <View style={styles.groupTypeTag}>
-                <Text style={styles.groupTypeTagText}>Grup</Text>
+                <Text style={styles.groupTypeTagText}>{t('chats.item.groupTag')}</Text>
               </View>
             )}
           </View>

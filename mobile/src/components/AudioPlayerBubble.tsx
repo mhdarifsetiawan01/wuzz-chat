@@ -23,6 +23,7 @@ import { mediaCache } from '../services/mediaCache';
 import { mediaDownloadFeedback } from '../utils/mediaDownloadFeedback';
 import { showAlert } from '../services/dialog';
 import { useTheme, useThemedStyles, ColorTokens, ResolvedScheme } from '../theme';
+import { useI18n } from '../i18n';
 import { getBubblePalette } from '../theme/bubblePalette';
 import { IconText } from './IconText';
 
@@ -50,6 +51,7 @@ export const AudioPlayerBubble: React.FC<AudioPlayerBubbleProps> = ({
   onLoaded,
 }) => {
   const { colors, scheme } = useTheme();
+  const { t } = useI18n();
   const bubblePalette = getBubblePalette(scheme);
   const styles = useThemedStyles(makeStyles);
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
@@ -142,7 +144,7 @@ export const AudioPlayerBubble: React.FC<AudioPlayerBubbleProps> = ({
             player.release();
             if (playerRef.current === player) playerRef.current = null;
             audioManager.unregisterPlayer(audioUrl);
-            showAlert('Gagal Memutar Audio', 'Berkas audio tidak dapat dibuka. Ketuk untuk mencoba lagi.');
+            showAlert(t('chat.audio.playErrorTitle'), t('chat.audio.playErrorBody'));
             return;
           }
           setIsPlaying(status.playing);

@@ -22,7 +22,12 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { useAuth } from '../context/AuthContext';
 import { useConnection } from '../context/ConnectionContext';
-import { APP_LINK_CONFIG, LEGAL_URLS } from '../api/config';
+import { APP_LINK_CONFIG, getLegalUrls } from '../api/config';
+import {
+  LanguageMode,
+  SELECTABLE_LANGUAGE_MODES,
+  useI18n,
+} from '../i18n';
 import {
   ColorTokens,
   radius,
@@ -71,6 +76,8 @@ const THEME_MODE_LABEL: Record<ThemeMode, string> = {
 
 export const SettingsScreen: React.FC = () => {
   const { colors, mode: themeMode, scheme, setMode: setThemeMode } = useTheme();
+  const { mode: languageMode, language, setMode: setLanguageMode, t } = useI18n();
+  const legalUrls = getLegalUrls(language);
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -137,21 +144,21 @@ export const SettingsScreen: React.FC = () => {
   const handleLinkGoogle = async () => {
     if (user?.google_linked) {
       showAlert(
-        'Akun Google Terhubung',
+        t('settings.googleConnectedTitle'),
         user.google_email
-          ? `Akun ini tertaut ke ${user.google_email}. Anda dapat masuk dengan Google dari layar login menggunakan akun tersebut.`
-          : 'Akun ini sudah terhubung ke Google. Anda dapat masuk dengan Google dari layar login.',
+          ? t('settings.googleConnectedEmailBody', { email: user.google_email })
+          : t('settings.googleConnectedGenericBody'),
         [
-          { text: 'Tutup', style: 'cancel' },
+          { text: t('common.close'), style: 'cancel' },
           {
-            text: 'Ganti Akun Google',
+            text: t('settings.googleReplaceBtn'),
             onPress: () =>
               showAlert(
-                'Ganti Akun Google',
-                'Pilih akun Google yang saat ini tertaut sebagai bukti, lalu pilih akun Google yang baru. Setelah itu Anda masuk dengan akun yang baru.',
+                t('settings.googleReplaceBtn'),
+                t('settings.googleReplaceBody'),
                 [
-                  { text: 'Batal', style: 'cancel' },
-                  { text: 'Lanjut', onPress: () => void replaceGoogle() },
+                  { text: t('common.cancel'), style: 'cancel' },
+                  { text: t('common.next'), onPress: () => void replaceGoogle() },
                 ]
               ),
           },
@@ -164,12 +171,12 @@ export const SettingsScreen: React.FC = () => {
 
   const handleLogout = useCallback(() => {
     showAlert(
-      'Keluar Akun',
-      'Apakah kamu yakin ingin keluar? Sesi aktif di perangkat ini akan diakhiri.',
+      t('settings.logout'),
+      t('settings.logoutConfirmBody'),
       [
-        { text: 'Batal', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Keluar',
+          text: t('chats.recent.logoutConfirm'),
           style: 'destructive',
           onPress: async () => {
             setIsLoggingOut(true);
@@ -177,7 +184,7 @@ export const SettingsScreen: React.FC = () => {
               await logout();
             } catch (err) {
               console.error('[SettingsScreen] Logout failed:', err);
-              showAlert('Gagal', 'Terjadi kesalahan saat keluar. Coba lagi.');
+              showAlert(t('chats.recent.pinFailedTitle'), t('settings.logoutFailedBody'));
             } finally {
               setIsLoggingOut(false);
             }
@@ -185,9 +192,9 @@ export const SettingsScreen: React.FC = () => {
         },
       ]
     );
-  }, [logout]);
+  }, [logout, t]);
 
-  const displayName = user?.display_name ?? 'Pengguna';
+  const displayName = user?.display_name ?? t('chat.input.defaultUser');
   const username = user?.username ?? '';
   const appVersion = getAppVersionInfo();
 
@@ -197,66 +204,94 @@ export const SettingsScreen: React.FC = () => {
     const info = await fetchAppUpdateInfo(true);
     setIsCheckingUpdate(false);
     if (!info) {
-      showAlert('Gagal Memeriksa', 'Tidak dapat memeriksa pembaruan. Periksa koneksi lalu coba lagi.');
+      showAlert(t('settings.checkUpdateFailedTitle'), t('settings.checkUpdateFailedBody'));
       return;
     }
     if (!isUpdateAvailable(info)) {
-      showAlert('Sudah Terbaru', 'Anda sudah memakai versi WuzzChat terbaru.');
+      showAlert(t('settings.upToDateTitle'), t('settings.upToDateBody'));
       return;
     }
     const url = info.download_url;
     const versionLabel = getLatestVersionLabel(info);
     showAlert(
-      'Pembaruan Tersedia',
-      versionLabel ? `${versionLabel} sudah tersedia.` : 'Versi terbaru sudah tersedia.',
+      t('settings.updateAvailableTitle'),
+      versionLabel ? t('settings.updateVersionBody', { version: versionLabel }) : t('settings.updateGenericBody'),
       url
         ? [
-            { text: 'Nanti', style: 'cancel' },
-            { text: 'Perbarui', onPress: () => void safeOpenOfficialUpdateUrl(url) },
+            { text: t('common.later'), style: 'cancel' },
+            { text: t('global.updateBanner.cta'), onPress: () => void safeOpenOfficialUpdateUrl(url) },
           ]
-        : [{ text: 'OK' }]
+        : [{ text: t('common.ok') }]
     );
-  }, []);
+  }, [t]);
 
   const handleShareMyProfile = useCallback(async () => {
     if (!username) return;
     try {
       const shareUrl = APP_LINK_CONFIG.getProfileShareUrl(username);
       await Share.share({
-        message: `Kontak WuzzChat: ${displayName} (@${username})\n${shareUrl}`,
-        title: `Bagikan Profil WuzzChat: ${displayName}`,
+        message: t('settings.shareMessage', { name: displayName, username, url: shareUrl }),
+        title: t('settings.shareTitle', { name: displayName }),
       });
     } catch (err) {
       console.warn('[SettingsScreen] Failed to share profile:', err);
     }
-  }, [displayName, username]);
+  }, [displayName, username, t]);
 
   const getGoogleSubtitle = (): string => {
-    if (isLinkingGoogle) return 'Menghubungkan…';
-    if (isReplacingGoogle) return 'Mengganti…';
+    if (isLinkingGoogle) return t('settings.googleLinking');
+    if (isReplacingGoogle) return t('settings.googleReplacing');
     if (user?.google_linked) {
-      return user.google_email ?? 'Terhubung · bisa masuk dengan Google';
+      return user.google_email ?? t('settings.googleConnectedSub');
     }
     if (linkDeadline.urgency !== 'none' && user?.google_link_required_by) {
-      return `Hubungkan paling lambat ${formatDeadlineDate(new Date(user.google_link_required_by))}`;
+      return t('settings.googleDeadlineSub', { date: formatDeadlineDate(new Date(user.google_link_required_by), language) });
     }
-    return 'Hubungkan untuk masuk dengan Google';
+    return t('settings.googleConnectSub');
   };
   const googleSubtitle = getGoogleSubtitle();
 
+  const themeLabelFor = (m: ThemeMode): string => {
+    if (m === 'light') return t('settings.theme.light');
+    if (m === 'dark') return t('settings.theme.dark');
+    return t('settings.theme.system');
+  };
+
   const themeValue =
     themeMode === 'system'
-      ? `Sistem (${scheme === 'dark' ? 'Gelap' : 'Terang'})`
-      : THEME_MODE_LABEL[themeMode];
+      ? `${t('settings.theme.system')} (${scheme === 'dark' ? t('settings.theme.dark') : t('settings.theme.light')})`
+      : themeLabelFor(themeMode);
+
+  const languageLabelFor = (m: LanguageMode): string => {
+    if (m === 'system') return t('language.system');
+    if (m === 'id') return t('language.id');
+    return t('language.en');
+  };
+
+  const languageValue =
+    languageMode === 'system'
+      ? `${t('language.system')} (${language === 'id' ? t('language.id') : t('language.en')})`
+      : languageLabelFor(languageMode);
+
+  const handlePickLanguage = () => {
+    showAlert(t('language.title'), t('language.pickerMessage'), [
+      ...SELECTABLE_LANGUAGE_MODES.map((m) => ({
+        text: m === languageMode ? `${languageLabelFor(m)} ✓` : languageLabelFor(m),
+        emphasized: m === languageMode,
+        onPress: () => setLanguageMode(m),
+      })),
+      { text: t('common.cancel'), style: 'cancel' as const },
+    ]);
+  };
 
   const handlePickTheme = () => {
-    showAlert('Tema Tampilan', 'Pilih tema aplikasi.', [
+    showAlert(t('settings.theme.pickerTitle'), t('settings.theme.pickerMessage'), [
       ...SELECTABLE_THEME_MODES.map((m) => ({
-        text: m === themeMode ? `${THEME_MODE_LABEL[m]} ✓` : THEME_MODE_LABEL[m],
+        text: m === themeMode ? `${themeLabelFor(m)} ✓` : themeLabelFor(m),
         emphasized: m === themeMode,
         onPress: () => setThemeMode(m),
       })),
-      { text: 'Batal', style: 'cancel' as const },
+      { text: t('common.cancel'), style: 'cancel' as const },
     ]);
   };
 
@@ -273,7 +308,7 @@ export const SettingsScreen: React.FC = () => {
           activeOpacity={0.7}
           disabled={!username}
           accessibilityRole="button"
-          accessibilityLabel="Bagikan Profil Saya"
+          accessibilityLabel={t('settings.shareProfileA11y')}
         >
           <Icon name="qr" size={20} color={colors.textPrimary} />
         </TouchableOpacity>
@@ -283,9 +318,9 @@ export const SettingsScreen: React.FC = () => {
           onPress={() => openEditProfile('main')}
           activeOpacity={0.7}
           accessibilityRole="button"
-          accessibilityLabel="Edit Profil"
+          accessibilityLabel={t('settings.editProfileA11y')}
         >
-          <Text style={styles.topEditText}>Edit</Text>
+          <Text style={styles.topEditText}>{t('common.edit')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -302,7 +337,7 @@ export const SettingsScreen: React.FC = () => {
           activeOpacity={0.82}
           onPress={handleOpenMyProfile}
           accessibilityRole="button"
-          accessibilityLabel="Buka halaman profil saya"
+          accessibilityLabel={t('settings.openProfileA11y')}
         >
           <View style={styles.avatarRing}>
             <Avatar
@@ -331,7 +366,7 @@ export const SettingsScreen: React.FC = () => {
           <View style={styles.e2eePill}>
             <Icon name="shield" size={13} color={colors.colorOnline} />
             <Text style={styles.e2eePillText}>
-              {e2eeStatus === 'ready' ? 'E2EE Aktif' : `E2EE: ${e2eeStatus}`}
+              {e2eeStatus === 'ready' ? t('settings.e2eeActive') : `E2EE: ${e2eeStatus}`}
             </Text>
           </View>
         </TouchableOpacity>
@@ -342,8 +377,8 @@ export const SettingsScreen: React.FC = () => {
             icon="user"
             iconColor={colors.accentPrimary}
             iconBg={colors.tintAccent10}
-            title="Profil Saya"
-            subtitle="Lihat tampilan profil & tautan kontak"
+            title={t('settings.myProfile')}
+            subtitle={t('settings.myProfileSub')}
             onPress={handleOpenMyProfile}
           />
           {starBalance !== null ? (
@@ -351,7 +386,7 @@ export const SettingsScreen: React.FC = () => {
               icon="star"
               iconColor={colors.colorWarning}
               iconBg={colors.tintWarning10}
-              title="Saldo Star"
+              title={t('settings.starBalance')}
               value={formatStars(starBalance)}
               valueColor={colors.accentPrimary}
               onPress={() => navigation.navigate('Stars')}
@@ -362,8 +397,8 @@ export const SettingsScreen: React.FC = () => {
               icon="video"
               iconColor={colors.accentPrimary}
               iconBg={colors.tintAccent10}
-              title="Manajemen Live Streaming"
-              subtitle="Sesi aktif, jeda, slot & laporan per Host"
+              title={t('settings.liveManagement')}
+              subtitle={t('settings.liveManagementSub')}
               onPress={() => navigation.navigate('LiveManagement')}
             />
           ) : null}
@@ -371,46 +406,46 @@ export const SettingsScreen: React.FC = () => {
             icon="users"
             iconColor={colors.colorPurple}
             iconBg={colors.tintPurple10}
-            title="Teman & Permintaan"
+            title={t('settings.friendsAndRequests')}
             badge={pendingCount > 0 ? pendingCount : undefined}
-            value={pendingCount === 0 ? `${friends.length} teman` : undefined}
+            value={pendingCount === 0 ? t('settings.friendsCount', { count: friends.length }) : undefined}
             onPress={() => navigation.navigate('FriendsList')}
             isLast
           />
         </GroupedSection>
 
         {/* ── Seksi 2: Privasi & Keamanan ────────────────────────────────── */}
-        <GroupedSection title="Privasi & Keamanan">
+        <GroupedSection title={t('settings.sectionPrivacy')}>
           <GroupedRow
             icon="lock"
             iconColor={colors.colorPurple}
             iconBg={colors.tintPurple10}
-            title="Privasi Interaksi"
-            value={user?.is_private_account ? 'Privat' : 'Publik'}
+            title={t('settings.interactionPrivacy')}
+            value={user?.is_private_account ? t('settings.private') : t('settings.public')}
             onPress={() => openEditProfile('privacy')}
           />
           <GroupedRow
             icon="laptop"
             iconColor={colors.accentPrimary}
             iconBg={colors.tintAccent10}
-            title="Perangkat Tertaut"
-            subtitle="Kelola perangkat yang mengakses akun"
+            title={t('settings.linkedDevices')}
+            subtitle={t('settings.linkedDevicesSub')}
             onPress={() => setIsLinkedDevicesVisible(true)}
           />
           <GroupedRow
             icon="key"
             iconColor={colors.accentPrimary}
             iconBg={colors.tintAccent10}
-            title="Transfer Kunci"
-            subtitle="Bagikan kunci enkripsi lewat QR atau kode"
+            title={t('settings.keyTransfer')}
+            subtitle={t('settings.keyTransferSub')}
             onPress={() => setIsDeviceTransferVisible(true)}
           />
           <GroupedRow
             icon="shield"
             iconColor={colors.colorOnline}
             iconBg={colors.tintSuccess10}
-            title="Kunci & Keamanan E2EE"
-            value={e2eeStatus === 'ready' ? 'Aman' : e2eeStatus}
+            title={t('settings.e2eeSecurity')}
+            value={e2eeStatus === 'ready' ? t('settings.e2eeSafe') : e2eeStatus}
             valueColor={e2eeStatus === 'ready' ? colors.colorOnline : colors.colorWarning}
             onPress={() => setIsE2EEKeysVisible(true)}
             isLast={!googleAvailable}
@@ -420,7 +455,7 @@ export const SettingsScreen: React.FC = () => {
               icon="globe"
               iconColor={colors.textSecondary}
               iconBg={colors.bgInput}
-              title="Akun Google"
+              title={t('settings.googleAccount')}
               subtitle={googleSubtitle}
               onPress={handleLinkGoogle}
               isLast
@@ -429,65 +464,73 @@ export const SettingsScreen: React.FC = () => {
         </GroupedSection>
 
         {/* ── Seksi 3: Preferensi ────────────────────────────────────────── */}
-        <GroupedSection title="Preferensi">
+        <GroupedSection title={t('settings.sectionPreferences')}>
           <GroupedRow
             icon="contrast"
             iconColor={colors.accentPrimary}
             iconBg={colors.tintAccent10}
-            title="Tampilan"
+            title={t('settings.appearance')}
             value={themeValue}
             onPress={handlePickTheme}
+          />
+          <GroupedRow
+            icon="globe"
+            iconColor={colors.accentPrimary}
+            iconBg={colors.tintAccent10}
+            title={t('language.title')}
+            value={languageValue}
+            onPress={handlePickLanguage}
           />
           <GroupedRow
             icon="bell"
             iconColor={colors.colorWarning}
             iconBg={colors.tintWarning10}
-            title="Notifikasi & Suara"
-            subtitle="FCM v1, nada dering & hening"
+            title={t('settings.notifications')}
+            subtitle={t('settings.notificationsSub')}
             onPress={() => setIsNotificationsVisible(true)}
           />
           <GroupedRow
             icon="storage"
             iconColor={colors.colorOnline}
             iconBg={colors.tintSuccess10}
-            title="Penyimpanan & Data"
-            subtitle="Database lokal & cache media"
+            title={t('settings.storage')}
+            subtitle={t('settings.storageSub')}
             onPress={() => setIsStorageVisible(true)}
             isLast
           />
         </GroupedSection>
 
         {/* ── Seksi 4: Info & Legal ──────────────────────────────────────── */}
-        <GroupedSection title="Info & Legal">
+        <GroupedSection title={t('settings.sectionInfo')}>
           <GroupedRow
             icon="info"
             iconColor={colors.textSecondary}
             iconBg={colors.bgInput}
-            title="Tentang WuzzChat"
+            title={t('settings.about')}
             onPress={() => setIsAboutVisible(true)}
           />
           <GroupedRow
             icon="file"
             iconColor={colors.textSecondary}
             iconBg={colors.bgInput}
-            title="Kebijakan Privasi"
-            onPress={() => void safeOpenUrl(LEGAL_URLS.privacy)}
+            title={t('settings.privacyPolicy')}
+            onPress={() => void safeOpenUrl(legalUrls.privacy)}
           />
           <GroupedRow
             icon="file"
             iconColor={colors.textSecondary}
             iconBg={colors.bgInput}
-            title="Syarat Layanan"
-            onPress={() => void safeOpenUrl(LEGAL_URLS.terms)}
+            title={t('settings.termsOfService')}
+            onPress={() => void safeOpenUrl(legalUrls.terms)}
             isLast
           />
         </GroupedSection>
 
         {/* ── Seksi 5: Akun ──────────────────────────────────────────────── */}
-        <GroupedSection title="Akun">
+        <GroupedSection title={t('settings.sectionAccount')}>
           <GroupedRow
             icon="exit"
-            title={isLoggingOut ? 'Sedang keluar…' : 'Keluar Akun'}
+            title={isLoggingOut ? t('settings.loggingOut') : t('settings.logout')}
             onPress={handleLogout}
             isLoading={isLoggingOut}
             showChevron={false}
@@ -495,8 +538,8 @@ export const SettingsScreen: React.FC = () => {
           />
           <GroupedRow
             icon="trash"
-            title="Hapus Akun"
-            subtitle="Hapus akun dan semua data secara permanen"
+            title={t('settings.deleteAccount')}
+            subtitle={t('settings.deleteAccountSub')}
             onPress={() => setIsDeleteAccountVisible(true)}
             showChevron={false}
             destructive
@@ -507,13 +550,13 @@ export const SettingsScreen: React.FC = () => {
         {/* Footer */}
         <View style={styles.footer}>
           <Text style={styles.footerBrand}>WuzzChat</Text>
-          <Text style={styles.footerTagline}>Chat, grup, dan panggilan suara</Text>
+          <Text style={styles.footerTagline}>{t('settings.footerTagline')}</Text>
           <Text style={styles.footerVersion}>
             v{appVersion.version} (Build {appVersion.buildNumber}) · Aurora Build
           </Text>
           <TouchableOpacity onPress={handleCheckUpdate} disabled={isCheckingUpdate} hitSlop={8}>
             <Text style={styles.footerUpdateLink}>
-              {isCheckingUpdate ? 'Memeriksa...' : 'Cek pembaruan'}
+              {isCheckingUpdate ? t('settings.checkingUpdate') : t('settings.checkUpdate')}
             </Text>
           </TouchableOpacity>
         </View>

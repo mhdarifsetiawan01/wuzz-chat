@@ -10,6 +10,7 @@ import { Image } from 'expo-image';
 import { feedApi } from '../api/feedApi';
 import { FeedPost } from '../api/types';
 import { useTheme, useThemedStyles, ColorTokens, ResolvedScheme } from '../theme';
+import { useI18n } from '../i18n';
 import { getBubblePalette } from '../theme/bubblePalette';
 import { IconText } from './IconText';
 import { spacing } from '../theme/spacing';
@@ -48,6 +49,7 @@ interface SharedPostCardProps {
 
 export const SharedPostCard: React.FC<SharedPostCardProps> = ({ postId, text, isSelf = false, onPress, onLongPress }) => {
   const { colors, scheme } = useTheme();
+  const { t } = useI18n();
   const bubblePalette = getBubblePalette(scheme);
   const styles = useThemedStyles(makeStyles);
   const [state, setState] = useState<PostState | null>(postCache.get(postId) ?? null);
@@ -91,13 +93,13 @@ export const SharedPostCard: React.FC<SharedPostCardProps> = ({ postId, text, is
       <View style={styles.body}>
         <View style={styles.headerRow}>
           <IconText icon="megaphone" style={[styles.label, isSelf && styles.labelSelf]} numberOfLines={1}>
-            {authorName ? `Postingan @${authorName}` : 'Postingan Komunitas'}
+            {authorName ? t('feed.sharedCard.postBy', { name: authorName }) : t('feed.sharedCard.communityPost')}
           </IconText>
           {state === null ? <ActivityIndicator size="small" color={isSelf ? bubblePalette.self.textSecondary : colors.accentPrimary} /> : null}
         </View>
 
         {gone ? (
-          <Text style={[styles.goneText, isSelf && styles.textSelf]}>Postingan sudah dihapus</Text>
+          <Text style={[styles.goneText, isSelf && styles.textSelf]}>{t('feed.sharedCard.deleted')}</Text>
         ) : (
           <Text style={[styles.snippet, isSelf && styles.textSelf]} numberOfLines={4}>
             {snippetText}
@@ -105,7 +107,7 @@ export const SharedPostCard: React.FC<SharedPostCardProps> = ({ postId, text, is
         )}
 
         {!gone ? (
-          <Text style={[styles.cta, isSelf && styles.labelSelf]}>Ketuk untuk membaca</Text>
+          <Text style={[styles.cta, isSelf && styles.labelSelf]}>{t('feed.sharedCard.tapToRead')}</Text>
         ) : null}
       </View>
     </TouchableOpacity>

@@ -11,13 +11,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { SUPPORT_EMAIL } from '../api/config';
 import { DeleteAccountModal } from '../components';
 import { AccountSuspendedView } from '../components/AccountSuspendedView';
-import { accountSuspendedCopy } from '../components/accountSuspendedCopy';
+import { getAccountSuspendedCopy } from '../components/accountSuspendedCopy';
 import { useAuth } from '../context';
+import { useI18n } from '../i18n';
 import { useThemedStyles, ColorTokens } from '../theme';
 import { safeOpenMailto } from '../utils/linkUtils';
 
 export const AccountSuspendedScreen: React.FC = () => {
   const styles = useThemedStyles(makeStyles);
+  const { language } = useI18n();
+  const copy = getAccountSuspendedCopy(language);
   const { user, logout, deleteAccount, recheckAccountStatus } = useAuth();
   const [isDeleteVisible, setIsDeleteVisible] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -41,16 +44,16 @@ export const AccountSuspendedScreen: React.FC = () => {
     setStatusMessage(null);
     try {
       const restored = await recheckAccountStatus();
-      if (!restored) setStatusMessage(accountSuspendedCopy.stillSuspended);
+      if (!restored) setStatusMessage(copy.stillSuspended);
     } catch {
-      setStatusMessage(accountSuspendedCopy.checkFailed);
+      setStatusMessage(copy.checkFailed);
     } finally {
       setIsChecking(false);
     }
   };
 
   const handleAppeal = () => {
-    void safeOpenMailto(SUPPORT_EMAIL, accountSuspendedCopy.appealSubject(user?.username));
+    void safeOpenMailto(SUPPORT_EMAIL, copy.appealSubject(user?.username));
   };
 
   return (

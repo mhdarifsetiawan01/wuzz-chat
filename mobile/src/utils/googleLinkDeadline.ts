@@ -23,11 +23,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const NONE: LinkDeadlineState = { urgency: 'none', daysLeft: 0, message: '', dismissible: false, snoozeMs: 0 };
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** "31 Des 2026" menurut zona waktu perangkat, tanpa bergantung pada Intl (tidak lengkap di semua build Hermes). */
-export function formatDeadlineDate(d: Date): string {
-  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+/** "31 Des 2026" / "31 Dec 2026" menurut zona waktu perangkat, tanpa bergantung pada Intl. */
+export function formatDeadlineDate(d: Date, lang: 'id' | 'en' = 'id'): string {
+  const months = lang === 'en' ? MONTHS_EN : MONTHS_ID;
+  return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
 }
 
 /** Selisih hari KALENDER (zona waktu perangkat) dari `now` ke `deadline`: tanggal yang sama = 0, besok = 1. */
@@ -51,37 +53,52 @@ function calendarDaysUntil(deadline: Date, now: Date): number {
 export function getLinkDeadlineState(
   requiredBy: string | null | undefined,
   googleLinked: boolean | null | undefined,
-  now: Date
+  now: Date,
+  lang: 'id' | 'en' = 'id'
 ): LinkDeadlineState {
   if (googleLinked === true || !requiredBy) return NONE;
   const deadline = new Date(requiredBy);
   if (Number.isNaN(deadline.getTime())) return NONE;
 
+  const isEn = lang === 'en';
+
   if (deadline.getTime() - now.getTime() <= 0) {
     return {
       urgency: 'expired',
       daysLeft: 0,
-      message: 'Batas waktu menautkan akun Google sudah lewat. Hubungkan sekarang.',
+      message: isEn
+        ? 'The deadline to link your Google account has passed. Link it now.'
+        : 'Batas waktu menautkan akun Google sudah lewat. Hubungkan sekarang.',
       dismissible: false,
       snoozeMs: 0,
     };
   }
 
   const days = calendarDaysUntil(deadline, now);
-  const date = formatDeadlineDate(deadline);
+  const date = formatDeadlineDate(deadline, lang);
 
   if (days <= 0) {
     return {
       urgency: 'urgent',
       daysLeft: 0,
-      message: 'Batas waktu menautkan akun Google berakhir hari ini.',
+      message: isEn
+        ? 'The deadline to link your Google account ends today.'
+        : 'Batas waktu menautkan akun Google berakhir hari ini.',
       dismissible: false,
       snoozeMs: 0,
     };
   }
 
-  const remaining = days === 1 ? 'besok' : `${days} hari lagi`;
-  const message = `Hubungkan akun Google paling lambat ${date} (${remaining})`;
+  const remaining = isEn
+    ? days === 1
+      ? 'tomorrow'
+      : `${days} days left`
+    : days === 1
+      ? 'besok'
+      : `${days} hari lagi`;
+  const message = isEn
+    ? `Link your Google account by ${date} (${remaining})`
+    : `Hubungkan akun Google paling lambat ${date} (${remaining})`;
   if (days <= 2) return { urgency: 'urgent', daysLeft: days, message, dismissible: false, snoozeMs: 0 };
   if (days <= 7) return { urgency: 'warning', daysLeft: days, message, dismissible: true, snoozeMs: DAY_MS };
   if (days <= 30) return { urgency: 'info', daysLeft: days, message, dismissible: true, snoozeMs: 3 * DAY_MS };

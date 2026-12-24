@@ -8,18 +8,19 @@ import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, To
 import { CreateReportRequest, ReportReason, reportsApi } from '../api';
 import { radius, shadows, spacing, useThemedStyles, ColorTokens, makeTypography } from '../theme';
 import { showAlert } from '../services/dialog';
+import { useI18n, type TranslationKey } from '../i18n';
 import { Button } from './Button';
 import { Input } from './Input';
 
-const REASONS: { key: ReportReason; label: string }[] = [
-  { key: 'spam', label: 'Spam atau penipuan' },
-  { key: 'harassment', label: 'Pelecehan atau perundungan' },
-  { key: 'hate', label: 'Ujaran kebencian' },
-  { key: 'sexual', label: 'Konten seksual' },
-  { key: 'violence', label: 'Kekerasan atau ancaman' },
-  { key: 'illegal', label: 'Aktivitas ilegal' },
-  { key: 'impersonation', label: 'Meniru identitas orang lain' },
-  { key: 'other', label: 'Lainnya' },
+const REASONS: { key: ReportReason; labelKey: TranslationKey }[] = [
+  { key: 'spam', labelKey: 'feed.report.reason.spam' },
+  { key: 'harassment', labelKey: 'feed.report.reason.harassment' },
+  { key: 'hate', labelKey: 'feed.report.reason.hate' },
+  { key: 'sexual', labelKey: 'feed.report.reason.sexual' },
+  { key: 'violence', labelKey: 'feed.report.reason.violence' },
+  { key: 'illegal', labelKey: 'feed.report.reason.illegal' },
+  { key: 'impersonation', labelKey: 'feed.report.reason.impersonation' },
+  { key: 'other', labelKey: 'feed.report.reason.other' },
 ];
 
 export interface ReportTarget {
@@ -40,6 +41,7 @@ export interface ReportModalProps {
 
 export const ReportModal: React.FC<ReportModalProps> = ({ visible, target, onClose }) => {
   const styles = useThemedStyles(makeStyles);
+  const { t } = useI18n();
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [details, setDetails] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -67,10 +69,10 @@ export const ReportModal: React.FC<ReportModalProps> = ({ visible, target, onClo
         evidence: target.evidence ? target.evidence.slice(0, 2000) : undefined,
       });
       onClose();
-      showAlert('Laporan terkirim', 'Terima kasih. Tim kami akan meninjau laporan Anda.');
+      showAlert(t('feed.report.sentTitle'), t('feed.report.sentBody'));
     } catch (err: any) {
       setIsSending(false);
-      showAlert('Gagal mengirim', err?.detail || 'Periksa koneksi lalu coba lagi.');
+      showAlert(t('feed.report.failedTitle'), err?.detail || t('feed.report.failedBody'));
     }
   };
 
@@ -79,8 +81,8 @@ export const ReportModal: React.FC<ReportModalProps> = ({ visible, target, onClo
       <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <View style={styles.card}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-            <Text style={styles.title}>Laporkan {target.label}</Text>
-            <Text style={styles.description}>Pilih alasan yang paling sesuai.</Text>
+            <Text style={styles.title}>{t('feed.report.title', { label: target.label })}</Text>
+            <Text style={styles.description}>{t('feed.report.desc')}</Text>
             {REASONS.map((r) => {
               const selected = reason === r.key;
               return (
@@ -93,12 +95,12 @@ export const ReportModal: React.FC<ReportModalProps> = ({ visible, target, onClo
                   accessibilityState={{ selected }}
                 >
                   <View style={[styles.radio, selected && styles.radioSelected]} />
-                  <Text style={styles.optionText}>{r.label}</Text>
+                  <Text style={styles.optionText}>{t(r.labelKey)}</Text>
                 </TouchableOpacity>
               );
             })}
             <Input
-              placeholder="Keterangan tambahan (opsional)"
+              placeholder={t('feed.report.detailsPlaceholder')}
               value={details}
               onChangeText={setDetails}
               maxLength={500}
@@ -107,8 +109,8 @@ export const ReportModal: React.FC<ReportModalProps> = ({ visible, target, onClo
               containerStyle={styles.details}
             />
             <View style={styles.actions}>
-              <Button title="Kirim Laporan" isLoading={isSending} disabled={!reason} onPress={submit} style={styles.btn} />
-              <Button title="Batal" variant="secondary" disabled={isSending} onPress={onClose} style={styles.btn} />
+              <Button title={t('feed.report.submit')} isLoading={isSending} disabled={!reason} onPress={submit} style={styles.btn} />
+              <Button title={t('common.cancel')} variant="secondary" disabled={isSending} onPress={onClose} style={styles.btn} />
             </View>
           </ScrollView>
         </View>

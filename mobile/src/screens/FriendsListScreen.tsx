@@ -30,6 +30,7 @@ import { radius, shadows, spacing, useTheme, useThemedStyles, ColorTokens, makeT
 import { IconText } from '../components/IconText';
 import { Icon } from '../components/Icon';
 import { showAlert } from '../services/dialog';
+import { useI18n } from '../i18n';
 
 export interface FriendsListScreenProps {
   initialTab?: 'friends' | 'requests';
@@ -47,6 +48,7 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
   onNavigateToNewChat,
 }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const {
     friends,
@@ -111,37 +113,37 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
         onStartChat(conv);
       } catch (err: any) {
         console.warn('[FriendsListScreen] Start chat failed:', err);
-        showAlert('Gagal Memulai Chat', err?.message || 'Terjadi kesalahan jaringan.');
+        showAlert(t('chats.friends.startChatFailedTitle'), err?.message || t('chats.friends.networkError'));
       } finally {
         setStartingChatUserId(null);
       }
     },
-    [onStartChat]
+    [onStartChat, t]
   );
 
   // Confirm unfriend
   const handleConfirmUnfriend = useCallback(
     (friend: FriendItem) => {
       showAlert(
-        'Hapus Pertemanan',
-        `Apakah kamu yakin ingin menghapus ${friend.display_name} dari daftar teman?`,
+        t('chats.friends.unfriendTitle'),
+        t('chats.friends.unfriendBody', { name: friend.display_name }),
         [
-          { text: 'Batal', style: 'cancel' },
+          { text: t('common.cancel'), style: 'cancel' },
           {
-            text: 'Hapus',
+            text: t('common.delete'),
             style: 'destructive',
             onPress: async () => {
               try {
                 await unfriend(friend.id);
               } catch (err: any) {
-                showAlert('Gagal', err?.message || 'Gagal menghapus pertemanan.');
+                showAlert(t('chats.recent.pinFailedTitle'), err?.message || t('chats.friends.unfriendFailed'));
               }
             },
           },
         ]
       );
     },
-    [unfriend]
+    [unfriend, t]
   );
 
   // Respond to incoming request
@@ -152,14 +154,14 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
         await respondFriendRequest(req.id, action);
       } catch (err: any) {
         showAlert(
-          action === 'accept' ? 'Gagal Menerima' : 'Gagal Menolak',
-          err?.message || 'Terjadi kesalahan sistem.'
+          action === 'accept' ? t('chats.friends.acceptFailed') : t('chats.friends.declineFailed'),
+          err?.message || t('chats.friends.systemError')
         );
       } finally {
         setActingRequestId(null);
       }
     },
-    [respondFriendRequest]
+    [respondFriendRequest, t]
   );
 
   // Render friend item row
@@ -220,7 +222,7 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
               {isChatLoading ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <IconText style={styles.chatButtonText}>💬 Chat</IconText>
+                <IconText style={styles.chatButtonText}>{t('chats.friends.chatBtn')}</IconText>
               )}
             </TouchableOpacity>
 
@@ -232,15 +234,15 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
                   `@${item.username}`,
                   [
                     {
-                      text: 'Lihat Profil',
+                      text: t('chats.friends.viewProfile'),
                       onPress: () => onOpenUserProfile(item.id),
                     },
                     {
-                      text: 'Hapus Teman',
+                      text: t('chats.friends.removeFriend'),
                       style: 'destructive',
                       onPress: () => handleConfirmUnfriend(item),
                     },
-                    { text: 'Batal', style: 'cancel' },
+                    { text: t('common.cancel'), style: 'cancel' },
                   ]
                 );
               }}
@@ -298,7 +300,7 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
               {isActing ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <Text style={styles.acceptBtnText}>Terima</Text>
+                <Text style={styles.acceptBtnText}>{t('chats.friends.accept')}</Text>
               )}
             </TouchableOpacity>
 
@@ -308,7 +310,7 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
               disabled={isActing}
               activeOpacity={0.8}
             >
-              <Text style={styles.declineBtnText}>Tolak</Text>
+              <Text style={styles.declineBtnText}>{t('chats.friends.decline')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -347,7 +349,7 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
           </View>
 
           <View style={styles.pendingBadgeContainer}>
-            <IconText style={styles.pendingBadgeText}>⏳ Menunggu</IconText>
+            <IconText style={styles.pendingBadgeText}>{t('chats.friends.waiting')}</IconText>
           </View>
         </View>
       </View>
@@ -368,11 +370,11 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
         </TouchableOpacity>
 
         <View style={styles.navTitleContainer}>
-          <Text style={styles.navTitle}>Teman & Koneksi</Text>
+          <Text style={styles.navTitle}>{t('chats.friends.title')}</Text>
           <Text style={styles.navSubtitle}>
             {activeTab === 'friends'
-              ? `${friends.length} Teman Terhubung`
-              : `${incomingRequests.length} Permintaan Masuk`}
+              ? t('chats.friends.subtitleFriends', { count: friends.length })
+              : t('chats.friends.subtitleRequests', { count: incomingRequests.length })}
           </Text>
         </View>
 
@@ -398,7 +400,7 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
               activeTab === 'friends' && styles.tabTextActive,
             ]}
           >
-            Teman ({friends.length})
+            {t('chats.friends.tabFriends', { count: friends.length })}
           </Text>
         </TouchableOpacity>
 
@@ -414,7 +416,7 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
                 activeTab === 'requests' && styles.tabTextActive,
               ]}
             >
-              Permintaan
+              {t('chats.friends.tabRequests')}
             </Text>
             {pendingCount > 0 && (
               <View style={styles.badgeCount}>
@@ -435,7 +437,7 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
             <IconText style={styles.searchIcon}>🔍</IconText>
             <TextInput
               style={styles.searchInput}
-              placeholder="Cari teman berdasarkan nama atau @username..."
+              placeholder={t('chats.friends.searchPlaceholder')}
               placeholderTextColor={colors.textMuted}
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -482,18 +484,18 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
               isLoading ? (
                 <View style={styles.emptyContainer}>
                   <ActivityIndicator size="large" color={colors.accentPrimary} />
-                  <Text style={styles.emptyLoadingText}>Memuat daftar teman...</Text>
+                  <Text style={styles.emptyLoadingText}>{t('chats.friends.loading')}</Text>
                 </View>
               ) : (
                 <View style={styles.emptyContainer}>
                   <IconText style={styles.emptyIcon}>👥</IconText>
                   <Text style={styles.emptyTitle}>
-                    {searchQuery ? 'Teman Tidak Ditemukan' : 'Belum Ada Teman'}
+                    {searchQuery ? t('chats.friends.notFoundTitle') : t('chats.friends.emptyTitle')}
                   </Text>
                   <Text style={styles.emptySubtitle}>
                     {searchQuery
-                      ? `Tidak ada teman yang cocok dengan "${searchQuery}".`
-                      : 'Cari pengguna lain untuk saling terhubung dan mulai berkirim pesan dengan aman.'}
+                      ? t('chats.friends.notFoundSubtitle', { query: searchQuery })
+                      : t('chats.friends.emptySubtitle')}
                   </Text>
                   {!searchQuery && (
                     <TouchableOpacity
@@ -501,7 +503,7 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
                       onPress={onNavigateToNewChat}
                       activeOpacity={0.8}
                     >
-                      <Text style={styles.emptyActionBtnText}>+ Cari & Tambah Teman</Text>
+                      <Text style={styles.emptyActionBtnText}>{t('chats.friends.addFriendCta')}</Text>
                     </TouchableOpacity>
                   )}
                 </View>
@@ -528,7 +530,7 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
                   requestSubTab === 'incoming' && styles.subTabTextActive,
                 ]}
               >
-                Masuk ({incomingRequests.length})
+                {t('chats.friends.subIncoming', { count: incomingRequests.length })}
               </Text>
             </TouchableOpacity>
 
@@ -546,7 +548,7 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
                   requestSubTab === 'outgoing' && styles.subTabTextActive,
                 ]}
               >
-                Terkirim ({outgoingRequests.length})
+                {t('chats.friends.subOutgoing', { count: outgoingRequests.length })}
               </Text>
             </TouchableOpacity>
           </View>
@@ -575,13 +577,13 @@ export const FriendsListScreen: React.FC<FriendsListScreenProps> = ({
                 </IconText>
                 <Text style={styles.emptyTitle}>
                   {requestSubTab === 'incoming'
-                    ? 'Tidak Ada Permintaan Masuk'
-                    : 'Tidak Ada Permintaan Terkirim'}
+                    ? t('chats.friends.emptyIncomingTitle')
+                    : t('chats.friends.emptyOutgoingTitle')}
                 </Text>
                 <Text style={styles.emptySubtitle}>
                   {requestSubTab === 'incoming'
-                    ? 'Permintaan koneksi baru dari pengguna lain akan muncul di sini.'
-                    : 'Permintaan koneksi yang kamu kirimkan ke pengguna lain akan tercantum di sini.'}
+                    ? t('chats.friends.emptyIncomingSubtitle')
+                    : t('chats.friends.emptyOutgoingSubtitle')}
                 </Text>
               </View>
             }

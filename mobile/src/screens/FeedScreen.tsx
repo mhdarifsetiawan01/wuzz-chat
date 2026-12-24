@@ -45,11 +45,13 @@ import { VerifiedBadge } from '../components/VerifiedBadge';
 import { formatPostTime } from '../utils/feedTime';
 import { extractFirstUrl } from '../utils/linkUtils';
 import { showAlert } from '../services/dialog';
+import { useI18n } from '../i18n';
 
 const COLLAPSED_LINES = 6;
 
 export const FeedScreen: React.FC = () => {
   const { colors } = useTheme();
+  const { language, t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -94,12 +96,12 @@ export const FeedScreen: React.FC = () => {
 
   const handleDeletePress = (post: FeedPost) => {
     showAlert(
-      'Hapus Postingan',
-      'Apakah Anda yakin ingin menghapus postingan ini dari linimasa komunitas?',
+      t('feed.deletePostTitle'),
+      t('feed.deletePostBody'),
       [
-        { text: 'Batal', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Hapus',
+          text: t('common.delete'),
           style: 'destructive',
           onPress: async () => {
             try {
@@ -117,21 +119,21 @@ export const FeedScreen: React.FC = () => {
     if (post.post_type === 'announcement') {
       return (
         <View style={[styles.badgeBase, styles.announcementBadge]}>
-          <IconText style={styles.announcementBadgeText}>📢 Pengumuman Resmi</IconText>
+          <IconText style={styles.announcementBadgeText}>{t('feed.badge.announcement')}</IconText>
         </View>
       );
     }
     if (post.post_type === 'sponsored') {
       return (
         <View style={[styles.badgeBase, styles.sponsoredBadge]}>
-          <IconText style={styles.sponsoredBadgeText}>⭐ Sponsored</IconText>
+          <IconText style={styles.sponsoredBadgeText}>{t('feed.badge.sponsored')}</IconText>
         </View>
       );
     }
     if (post.post_type === 'article') {
       return (
         <View style={[styles.badgeBase, styles.articleBadge]}>
-          <IconText style={styles.articleBadgeText}>📰 Artikel</IconText>
+          <IconText style={styles.articleBadgeText}>{t('feed.badge.article')}</IconText>
         </View>
       );
     }
@@ -155,7 +157,7 @@ export const FeedScreen: React.FC = () => {
         {isPinned && (
           <View style={styles.pinnedHeader}>
             <IconText style={styles.pinnedIcon}>📌</IconText>
-            <Text style={styles.pinnedText}>Disematkan oleh Admin</Text>
+            <Text style={styles.pinnedText}>{t('feed.pinnedByAdmin')}</Text>
           </View>
         )}
 
@@ -180,7 +182,7 @@ export const FeedScreen: React.FC = () => {
               {roleText ? (
                 <Text style={styles.authorRole}>{roleText} • </Text>
               ) : null}
-              <Text style={styles.postTimeAgo}>{formatPostTime(item.created_at)}</Text>
+              <Text style={styles.postTimeAgo}>{formatPostTime(item.created_at, Date.now(), language)}</Text>
             </View>
           </View>
 
@@ -194,11 +196,11 @@ export const FeedScreen: React.FC = () => {
                   id: item.id,
                   userId: item.author?.id || item.user_id,
                   evidence: item.content,
-                  label: 'postingan',
+                  label: t('feed.reportPostLabel'),
                 })
               }
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              accessibilityLabel="Laporkan postingan"
+              accessibilityLabel={t('feed.reportPostA11y')}
             >
               <IconText style={styles.modDeleteText}>🚩</IconText>
             </TouchableOpacity>
@@ -272,7 +274,7 @@ export const FeedScreen: React.FC = () => {
             activeOpacity={0.7}
           >
             <IconText style={styles.actionIconShare}>↗️</IconText>
-            <Text style={styles.actionCountShare}>Bagikan ke Obrolan</Text>
+            <Text style={styles.actionCountShare}>{t('feed.shareToChat')}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -284,7 +286,7 @@ export const FeedScreen: React.FC = () => {
       return (
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color={colors.accentPrimary} />
-          <Text style={styles.centerText}>Memuat linimasa komunitas...</Text>
+          <Text style={styles.centerText}>{t('feed.loading')}</Text>
         </View>
       );
     }
@@ -292,15 +294,15 @@ export const FeedScreen: React.FC = () => {
     return (
       <View style={styles.emptyContainer}>
         <IconText style={styles.emptyIcon}>🌐</IconText>
-        <Text style={styles.emptyTitle}>Belum Ada Postingan</Text>
+        <Text style={styles.emptyTitle}>{t('feed.emptyTitle')}</Text>
         <Text style={styles.emptySubtitle}>
-          Jadilah yang pertama membagikan pembaruan atau ide di Komunitas WuzzChat!
+          {t('feed.emptySubtitle')}
         </Text>
         <TouchableOpacity
           style={styles.emptyCreateBtn}
           onPress={() => setIsCreateModalOpen(true)}
         >
-          <Text style={styles.emptyCreateBtnText}>+ Buat Postingan</Text>
+          <Text style={styles.emptyCreateBtnText}>{t('feed.emptyCreateBtn')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -311,8 +313,8 @@ export const FeedScreen: React.FC = () => {
       {/* Top Header */}
       <View style={styles.header}>
         <View>
-          <Text style={styles.headerTitle}>Komunitas</Text>
-          <Text style={styles.headerSubtitle}>Linimasa publik & pembaruan WuzzChat</Text>
+          <Text style={styles.headerTitle}>{t('feed.header.title')}</Text>
+          <Text style={styles.headerSubtitle}>{t('feed.header.subtitle')}</Text>
         </View>
 
         <TouchableOpacity
@@ -321,7 +323,7 @@ export const FeedScreen: React.FC = () => {
           activeOpacity={0.8}
         >
           <IconText style={styles.headerNewPostIcon}>✏️</IconText>
-          <Text style={styles.headerNewPostText}>Buat</Text>
+          <Text style={styles.headerNewPostText}>{t('feed.header.createBtn')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -338,7 +340,7 @@ export const FeedScreen: React.FC = () => {
               activeTab === 'latest' && styles.tabPillTextActive,
             ]}
           >
-            ⏱️ Terbaru
+            {t('feed.tab.latest')}
           </IconText>
         </TouchableOpacity>
 
@@ -353,7 +355,7 @@ export const FeedScreen: React.FC = () => {
               activeTab === 'explore' && styles.tabPillTextActive,
             ]}
           >
-            🎲 Jelajah
+            {t('feed.tab.explore')}
           </Text>
         </TouchableOpacity>
       </View>
