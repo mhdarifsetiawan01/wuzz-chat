@@ -187,10 +187,11 @@ mobile/
    cd mobile && npx tsc --noEmit
    ```
    **Uji unit logika (tanpa perangkat)**: `cd mobile && npm run test:unit` menjalankan `mobile/scripts/test/*.test.js` terhadap modul `src/` ASLI dengan modul native diganti tiruan dalam memori (`_harness.js`): penulisan pesan ke SQLite (`sqlite-storage`), kunci AES room (`room-key-store`), antrean tulis, store pesan, dan pengenal pesan terkunci. Jalankan setelah mengubah `sqliteStorage.ts`, `roomKeyStore.ts`, `crypto.ts`, `secureStorage.ts`, atau `messageStore.ts`. Skrip sandbox Python di `mobile/scripts/sandbox/` membuktikan perilaku SQLite (WAL, vacuum, biaya tulis).
-2. **Build Standalone Release APK (ABI Splits ~29 MB & ~26 MB)**:
+2. **Build APK uji tanpa bump (ABI splits ~29 MB & ~26 MB)**:
    ```bash
-   cd mobile/android && ./gradlew assembleRelease
+   cd mobile/android && ./gradlew assembleRelease -PskipSmartBump -x :app:uploadCrashlyticsMappingFileRelease
    ```
+   AI boleh menjalankan build ini jika pengguna memintanya secara eksplisit. Di laptop pengembangan, jalankan `./docs/local/build-apk-qa.py build` dari root repo agar signing memakai GNOME Keyring. Untuk build, instal, dan uji buka aplikasi, gunakan `./docs/local/build-apk-qa.py build --install --smoke`. Panduan signing lokal dan verifikasi versi ada di `docs/local/APK_BUILD_NO_BUMP.md`.
    *Output APK berlokasi di*: `mobile/android/app/build/outputs/apk/release/`
    - `app-arm64-v8a-release.apk` (29,2 MB — untuk 95%+ smartphone modern)
    - `app-armeabi-v7a-release.apk` (26,5 MB — cadangan HP lawas 32-bit)

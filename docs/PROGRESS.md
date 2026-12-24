@@ -1,5 +1,10 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+### Build APK uji tanpa bump dan signing lokal (24 Desember 2026, `dev`)
+
+- **Terbukti di laptop:** Gradle menghasilkan APK ARM64 dan ARM 32-bit `1.51.0 (85)`. Versi dan tanda tangan kedua APK terverifikasi dan isi `mobile/app.json` serta `mobile/package.json` sama dengan sebelum build. Alur uji berikutnya mengecualikan task upload mapping Crashlytics.
+- **Terverifikasi terpisah:** helper lokal dapat memeriksa signing melalui GNOME Keyring dan ADB mendeteksi HP USB ARM64. Rangkaian build–instal–smoke test melalui helper belum dijalankan. Izin eksekusi setelah pengguna meminta dan panduan lintas sesi ada di [runbook](OPERATIONS.md).
+
 ### Label role grup ID/EN (24 Desember 2026, `dev`)
 
 - `group_role_labels.display_label_en` ditambahkan melalui migrasi idempoten. `/admin/roles` menyediakan isian dan pratinjau untuk label English. `GET /api/config` menyertakan label opsional dan mencerminkan perubahannya di `config_version`. Mobile memakai label sesuai bahasa di bubble grup dan Info Grup.
