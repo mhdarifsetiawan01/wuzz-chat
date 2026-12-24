@@ -395,6 +395,33 @@ Format standar: `<type>(<optional scope>): <description>`
 2. **Sinkronkan `docs/PROGRESS.md`** jika ada hasil akhir atau catatan penting sesi yang belum tertulis.
 3. **Konfirmasi Commit Handover**: tawarkan atau commit pembaruan dokumen handover di branch `dev` (sesuai izin pengguna) agar repositori selalu bersih saat sesi baru dibuka.
 
+---
+
+## 🧩 Mandatory Model-Agnostic / Lower-Tier-Ready Implementation Plan Rule (MANDATORY)
+
+**Setiap rencana implementasi (`docs/plans/active/IMPLEMENTATION_PLAN.md` + `HANDOVER.md`) WAJIB disusun cukup detail, konkret, dan modular agar dapat dieksekusi dengan akurat oleh model standar atau model yang lebih rendah (mis. Gemini Neon Medium / Flash) pada sesi baru tanpa perlu menebak arsitektur.**
+
+### Aturan konkret:
+
+1. **Ukuran Task Ketat & Atomik**:
+   - Maksimal **3–6 file** per task, ATAU **1 file besar (>1.000 baris)** berdiri sendiri sebagai 1 task terpisah (mis. `ChatScreen.tsx`).
+   - Dilarang menggabungkan beberapa subsistem berbeda (mis. Stars + Live + Game) ke dalam satu task.
+
+2. **Arsitektur Modular (Anti File Monolitik)**:
+   - Pecah data/kamus/handler yang berpotensi tumbuh >500 baris menjadi file kecil per domain (mis. `locales/id/{common,auth,chat,groups,...}.ts`) agar aman diedit oleh model dengan jendela konteks atau presisi edit lebih kecil.
+
+3. **Kontrak Kode & Signature Eksak**:
+   - Cantumkan path file eksak, nama export, interface/type TypeScript atau struct Go, signature fungsi, storage key, konvensi penamaan, dan props komponen yang harus dibuat/diubah.
+
+4. **Pola Test Harness & Proteksi Test Lama**:
+   - Cantumkan perintah verifikasi eksak, contoh pola harness test proyek (mis. `loadFresh` di `mobile/scripts/test/_harness.js`), serta daftar test eksisting atau *invariant* (mis. default bahasa `'id'` di lingkungan Node test) yang wajib dijaga agar tidak regresi.
+
+5. **Daftar Larangan (*Do-Not-Touch*) & Jebakan (*Gotchas*)**:
+   - Tuliskan secara eksplisit file yang tidak boleh disentuh, batasan scope, serta jebakan teknis yang ditemukan saat investigasi kode agar eksekutor tidak mengulang kesalahan.
+
+6. **Handover Siap Jalan (`HANDOVER.md`)**:
+   - Sediakan urutan eksekusi langkah demi langkah dan kriteria berhenti/checkpoint yang jelas sehingga model eksekutor dapat langsung memulai dari Task 1.
+
 
 
 
