@@ -159,6 +159,31 @@ Sumber kebenaran: `/privacy` (bagian 1, 3, 5, 8) yang diperbarui bersamaan denga
 
 ## 4. Naskah halaman toko (Bahasa Indonesia, bahasa utama)
 
+### Pembaruan deskripsi Live Streaming Grup (24 Desember 2026)
+
+Play Console mencatat empat perubahan teks pada Default store listing, yaitu deskripsi singkat dan deskripsi lengkap untuk `id` dan `en-US`. Submission 25 disetujui dan berstatus **Published** pada 24 Desember 2026 pukul 15.34 WIB.
+
+| Bahasa | Deskripsi singkat yang disimpan |
+| --- | --- |
+| Indonesia (70/80) | Chat komunitas, topik forum, panggilan suara, dan live streaming grup. |
+| Inggris (68/80) | Community chat, forum topics, voice calls, and group live streaming. |
+
+Sesudah paragraf pembuka, deskripsi lengkap Indonesia mendapat bagian **LIVE STREAMING GRUP** (2.815/4.000 karakter):
+
+> Adakan sesi tanya jawab, diskusi, atau pertemuan komunitas langsung di dalam grup. Pemilik grup dan admin yang diberi izin dapat memulai siaran. Anggota bisa ikut sesi gratis atau menggunakan Star untuk masuk ke sesi bertiket.
+
+Bagian **GROUP LIVE STREAMING** ditambahkan pada deskripsi lengkap Inggris (1.144/4.000 karakter):
+
+> Host Q&As, discussions, or community meetups right inside your group. Group owners and authorized admins can go live. Members can join free sessions or use Stars to enter ticketed streams.
+
+### Pembaruan screenshot ponsel (24 Desember 2026)
+
+- Tiga PNG potret 1.080 × 1.920 per bahasa disimpan di Play Console dengan urutan **Live Streaming Grup**, **Topik Forum**, lalu **Pesan Pribadi**. Judul poster dilokalkan. Isi tangkapan forum dan pesan memakai data demo Indonesia pada kedua seri.
+- Tampilan kontrol Live berasal dari uji di HP RMX3506 di grup privat satu anggota. Dua sesi demo dibuat dan diakhiri. Area video pada poster menggunakan host ilustrasi. Keenam poster dideklarasikan sebagai aset yang dibuat atau diedit dengan AI karena memakai latar hasil ImageGen.
+- Submission 26 berisi dua perubahan screenshot, masing-masing satu untuk `id` dan `en-US`. Google menyetujuinya pukul 16.18 WIB dan Play Console mencatat status **Published** pada 24 Desember 2026 pukul 16.19 WIB.
+
+### Naskah Indonesia yang tayang sebelum pembaruan
+
 **Nama aplikasi** (8/30): `WuzzChat`
 
 **Deskripsi singkat** (75/80, dipasang 15 Nov 2026, menunggu review; sebelumnya "Chat, grup, dan panggilan suara. Pesan langsung terenkripsi ujung-ke-ujung."):
