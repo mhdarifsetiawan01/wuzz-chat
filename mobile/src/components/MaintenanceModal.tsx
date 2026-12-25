@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'r
 import { ActivityIndicator, AppState, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
+import { useAuth } from '../context/AuthContext';
+import { useCall } from '../context/CallContext';
+import { useLive } from '../context/LiveContext';
 import { appConfigStore } from '../services/appConfigStore';
 import { maintenanceStore } from '../services/maintenanceStore';
 import { ColorTokens, radius, shadows, spacing, useTheme, useThemedStyles } from '../theme';
@@ -13,9 +16,32 @@ export function MaintenanceModal() {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const status = useSyncExternalStore(maintenanceStore.subscribe, maintenanceStore.getSnapshot);
+  const { user, logout } = useAuth();
+  const { activeCall, endCall } = useCall();
+  const { activeRoom, leaveRoomLocal } = useLive();
+  const mode = status?.mode;
   const retryAt = status?.retryAt;
   const [now, setNow] = useState(Date.now);
   const [checking, setChecking] = useState(false);
+  const [switching, setSwitching] = useState(false);
+
+  useEffect(() => {
+    if (mode && activeCall && activeCall.status !== 'ended') endCall();
+  }, [mode, activeCall, endCall]);
+
+  useEffect(() => {
+    if (mode && activeRoom) leaveRoomLocal();
+  }, [mode, activeRoom, leaveRoomLocal]);
+
+  async function switchAccount() {
+    setSwitching(true);
+    try {
+      if (user) await logout();
+      maintenanceStore.leaveFeatureNotice();
+    } finally {
+      setSwitching(false);
+    }
+  }
 
   const check = useCallback(async () => {
     setChecking(true);
@@ -71,6 +97,10 @@ export function MaintenanceModal() {
               </View>
             ) : (
               <Button accessibilityRole="button" title={t('common.retry')} onPress={check} />
+            )}
+            {mode === 'feature' && (
+              <Button variant="secondary" title={t('global.maintenance.testerLogin')}
+                onPress={switchAccount} disabled={switching} />
             )}
             <View style={styles.reassurance}>
               <Icon name="shield" size={16} color={colors.textSecondary} />

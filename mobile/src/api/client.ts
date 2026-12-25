@@ -23,7 +23,12 @@ export async function apiClient<T>(
   endpoint: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  if (maintenanceStore.getSnapshot()) {
+  const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const maintenance = maintenanceStore.getSnapshot();
+  const authDuringFeature = maintenance?.mode === 'feature' && (
+    cleanEndpoint === '/api/auth/login' || cleanEndpoint === '/api/auth/google' || cleanEndpoint === '/api/auth/logout'
+  );
+  if (maintenance && !authDuringFeature) {
     throw { status: 503, title: MAINTENANCE_MODE, detail: 'Wuzz Chat sedang dalam pemeliharaan.', code: MAINTENANCE_MODE } satisfies ApiError;
   }
   const { timeoutMs = API_CONFIG.TIMEOUT_MS, skipAuth = false, headers = {}, signal, ...restOptions } = options;
@@ -35,7 +40,6 @@ export async function apiClient<T>(
   }, timeoutMs);
 
   const baseUrl = getBaseApiUrl();
-  const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const fullUrl = `${baseUrl}${cleanEndpoint}`;
 
   const appInfo = getAppVersionInfo();

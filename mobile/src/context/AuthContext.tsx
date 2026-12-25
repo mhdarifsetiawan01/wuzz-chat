@@ -24,6 +24,7 @@ import { isGoogleLinkRequiredError, onGoogleLinkRequired } from '../utils/linkFr
 import { isAccountSuspendedError, onAccountSuspended } from '../utils/accountSuspended';
 import { gameReminder } from '../services/gameReminder';
 import { mediaCache } from '../services/mediaCache';
+import { maintenanceStore } from '../services/maintenanceStore';
 import { resetMediaReceipts } from '../services/mediaReceipt';
 import { notificationService } from '../services/notificationService';
 import { secureStorage } from '../services/secureStorage';
@@ -516,6 +517,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         google_link_frozen: response.google_link_frozen ?? response.user.google_link_frozen,
       };
       await secureStorage.setAuthToken(response.token);
+      maintenanceStore.leaveFeatureNotice();
       await secureStorage.setUserData(sessionUser);
       await secureStorage.setCurrentUserId(sessionUser.id);
       await purgeStaleAccountData(sessionUser.id);

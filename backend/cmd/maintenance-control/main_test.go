@@ -8,17 +8,22 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/bms-del112/wuzz-chat/internal/maintenance"
 )
 
 func TestMaintenanceControl(t *testing.T) {
 	dir := t.TempDir()
 	healthy := true
+	ready := false
 	controller := &control{
 		key: strings.Repeat("a", 64), flagPath: filepath.Join(dir, "enabled"),
 		manualFlagPath: filepath.Join(dir, "manual"),
 		backendHealthy: func(context.Context) bool { return healthy },
+		featureReady:   func(context.Context) bool { return ready },
 	}
 	request := func(method, body string, authenticated bool) *httptest.ResponseRecorder {
 		t.Helper()
@@ -45,7 +50,16 @@ func TestMaintenanceControl(t *testing.T) {
 		rec := request(http.MethodGet, "", true)
 		code(rec, http.StatusOK)
 		var got status
-		if err := json.NewDecoder(rec.Body).Decode(&got); err != nil || got != want {
+		if want.Mode == "" {
+			want.Mode = maintenance.ModeNormal
+			if want.Enabled {
+				want.Mode = maintenance.ModeFull
+			}
+		}
+		if want.AccountIDs == nil {
+			want.AccountIDs = []string{}
+		}
+		if err := json.NewDecoder(rec.Body).Decode(&got); err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("status = %+v (%v), want %+v", got, err, want)
 		}
 	}
@@ -54,7 +68,7 @@ func TestMaintenanceControl(t *testing.T) {
 	code(request(http.MethodPut, `{"enabled":true}`, false), http.StatusUnauthorized)
 	for _, body := range []string{
 		`{}`, `{"enabled":null}`, `{"enabled":"yes"}`, `{"enabled":true,"command":"restart"}`,
-		`{"enabled":true}{}`, `{"enabled":true}` + strings.Repeat(" ", 1024),
+		`{"enabled":true}{}`, `{"enabled":true}` + strings.Repeat(" ", 8192),
 	} {
 		code(request(http.MethodPut, body, true), http.StatusBadRequest)
 	}
@@ -85,6 +99,27 @@ func TestMaintenanceControl(t *testing.T) {
 		t.Fatalf("managed flag should be gone: %v", err)
 	}
 	read(status{BackendHealthy: true})
+	const tester = "54bb72c8-e3fc-41d5-b03c-c5f3b0e21cdc"
+	feature := `{"mode":"feature","account_ids":["` + tester + `"],"account_labels":{"` + tester + `":"tester"}}`
+	code(request(http.MethodPut, feature, true), http.StatusConflict)
+	ready = true
+	code(request(http.MethodPut, `{"mode":"feature","account_ids":[]}`, true), http.StatusBadRequest)
+	code(request(http.MethodPut, feature, true), http.StatusOK)
+	gate := maintenance.Gate{Dir: dir}
+	if !gate.Allows(tester) || gate.Allows("blocked") {
+		t.Fatal("expected only the tester to have access")
+	}
+	read(status{Mode: maintenance.ModeFeature, Enabled: true, BackendHealthy: true, FeatureReady: true,
+		AccountIDs: []string{tester}, AccountLabels: map[string]string{tester: "tester"}})
+	code(request(http.MethodPut, `{"mode":"full"}`, true), http.StatusOK)
+	code(request(http.MethodPut, `{"mode":"feature"}`, true), http.StatusOK)
+	if !gate.Allows(tester) || gate.Allows("blocked") {
+		t.Fatal("full to feature transition should preserve the allowlist")
+	}
+	code(request(http.MethodPut, `{"mode":"normal"}`, true), http.StatusOK)
+	if !gate.Allows("blocked") {
+		t.Fatal("returning to normal should reopen access")
+	}
 }
 
 func TestCheckHealth(t *testing.T) {

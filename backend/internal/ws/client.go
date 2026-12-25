@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bms-del112/wuzz-chat/internal/maintenance"
 	"github.com/bms-del112/wuzz-chat/internal/store"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
@@ -180,6 +181,9 @@ func (c *Client) ReadPump() {
 			}
 			return
 		}
+		if !c.maintenanceAllowed() {
+			return
+		}
 
 		// Rate limit global inbound frame per koneksi (MED-13): cegah flood JSON/frame DB-heavy.
 		c.rateMu.Lock()
@@ -209,6 +213,12 @@ func (c *Client) ReadPump() {
 // WritePump menulis pesan dari channel send ke WebSocket connection.
 func (c *Client) WritePump() {
 	ticker := time.NewTicker(pingPeriod)
+	var maintenanceTick <-chan time.Time
+	if c.hub.maintenanceGate != nil {
+		check := time.NewTicker(2 * time.Second)
+		defer check.Stop()
+		maintenanceTick = check.C
+	}
 	defer func() {
 		ticker.Stop()
 		c.conn.Close()
@@ -217,6 +227,9 @@ func (c *Client) WritePump() {
 	for {
 		select {
 		case msg, ok := <-c.send:
+			if !c.maintenanceAllowed() {
+				return
+			}
 			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if !ok {
 				_ = c.conn.WriteMessage(websocket.CloseMessage, []byte{})
@@ -234,8 +247,21 @@ func (c *Client) WritePump() {
 				log.Printf("[Client %s] ping gagal, koneksi dianggap mati", c.ID)
 				return
 			}
+		case <-maintenanceTick:
+			if !c.maintenanceAllowed() {
+				return
+			}
 		}
 	}
+}
+
+func (c *Client) maintenanceAllowed() bool {
+	if c.hub.maintenanceGate == nil || c.hub.maintenanceGate(c.ID) {
+		return true
+	}
+	_ = c.conn.WriteControl(websocket.CloseMessage,
+		websocket.FormatCloseMessage(maintenance.CloseCode, maintenance.ResponseCode), time.Now().Add(time.Second))
+	return false
 }
 
 // handleMessage mendispatch event berdasarkan field Type.

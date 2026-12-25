@@ -294,6 +294,10 @@ class WebSocketClient {
         }
 
         this.setState('disconnected');
+        if (event.code === 1013 && event.reason === 'MAINTENANCE_MODE') {
+          // Probe immediately to identify the mode and obtain the server retry interval.
+          void appConfigStore.refresh(true);
+        }
 
         // Automatically reconnect with exponential backoff if not closed voluntarily
         if (!this.isExplicitlyClosed && !this.isTerminated && !this.destroyed) {

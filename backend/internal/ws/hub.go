@@ -124,7 +124,8 @@ type Hub struct {
 	accessGate func(userID, tenantID string) bool
 
 	// suspensionGate sama seperti accessGate tetapi untuk akun yang ditangguhkan moderator (nil = tidak ada penangguhan).
-	suspensionGate func(userID string) bool
+	suspensionGate  func(userID string) bool
+	maintenanceGate func(userID string) bool
 
 	// liveChatValidator memvalidasi pesan live_chat_message ephemeral (membership, mute/kick, tiket, rate-limit).
 	liveChatValidator LiveChatValidator
@@ -166,6 +167,10 @@ func (h *Hub) SetSuspensionGate(isSuspended func(userID string) bool) {
 // SetAccessGate memasang pemeriksa akses (nil = semua boleh). Dipakai untuk memutus koneksi akun yang dibekukan.
 func (h *Hub) SetAccessGate(gate func(userID, tenantID string) bool) {
 	h.accessGate = gate
+}
+
+func (h *Hub) SetMaintenanceGate(gate func(userID string) bool) {
+	h.maintenanceGate = gate
 }
 
 // NewHub membuat Hub baru dengan dependency yang disuntikkan.

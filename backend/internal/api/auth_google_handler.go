@@ -10,6 +10,7 @@ import (
 	"github.com/bms-del112/wuzz-chat/internal/auth"
 	"github.com/bms-del112/wuzz-chat/internal/authz"
 	"github.com/bms-del112/wuzz-chat/internal/authz/google"
+	"github.com/bms-del112/wuzz-chat/internal/maintenance"
 	sharederrors "github.com/bms-del112/wuzz-chat/internal/shared/errors"
 	sharedvalidator "github.com/bms-del112/wuzz-chat/internal/shared/validator"
 	"github.com/bms-del112/wuzz-chat/internal/store"
@@ -50,6 +51,8 @@ func writeAuthError(w http.ResponseWriter, status int, code, message string) {
 // writeGoogleError memetakan error domain/store ke respons HTTP. Error tak dikenal menjadi 500 generik (detail hanya di log).
 func writeGoogleError(w http.ResponseWriter, err error, context string) {
 	switch {
+	case errors.Is(err, maintenance.ErrUnavailable):
+		maintenance.Respond(w, maintenance.ModeFeature)
 	case errors.Is(err, authz.ErrAccountSuspended):
 		WriteAccountSuspended(w)
 	case errors.Is(err, google.ErrNotConfigured):

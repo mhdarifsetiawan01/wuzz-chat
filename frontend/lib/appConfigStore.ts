@@ -115,9 +115,10 @@ class WebAppConfigStore {
       const controller = new AbortController()
       const timer = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
       try {
-        const res = await fetch('/api/config', {
+        const token = localStorage.getItem('wuzz_auth_token')
+        const res = await fetch(token ? '/api/config' : '/api/config?maintenance_probe=login', {
           method: 'GET',
-          headers: { Accept: 'application/json' },
+          headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
           signal: controller.signal,
         })
         if (!res.ok) return

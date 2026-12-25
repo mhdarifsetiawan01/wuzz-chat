@@ -313,7 +313,11 @@ func (h *MediaHandler) Config(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "public, max-age=60")
+	if r.Header.Get("Authorization") != "" || r.URL.Query().Has("maintenance_probe") {
+		w.Header().Set("Cache-Control", "private, no-store")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=60")
+	}
 	_ = json.NewEncoder(w).Encode(AppConfigResponse{
 		FollowContactEnabled:  h.followContactEnabled,
 		ContactPolicyEnforced: h.contactPolicyEnforced,

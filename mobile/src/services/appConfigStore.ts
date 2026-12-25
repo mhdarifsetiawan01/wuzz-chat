@@ -17,6 +17,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { API_CONFIG, getBaseApiUrl } from '../api/config';
 import { readContactMode, type ContactMode } from './contactMode';
 import { maintenanceStore } from './maintenanceStore';
+import { secureStorage } from './secureStorage';
 import {
   DEFAULT_GROUP_ROLE_LABELS_MAP,
   GroupRoleLabelConfig,
@@ -181,16 +182,20 @@ class AppConfigStore {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
       try {
-        const res = await fetch(`${getBaseApiUrl()}/api/config`, {
+        const token = await secureStorage.getAuthToken();
+        const query = token ? '' : '?maintenance_probe=login';
+        const res = await fetch(`${getBaseApiUrl()}/api/config${query}`, {
           method: 'GET',
           headers: {
             Accept: 'application/json',
             'Cache-Control': 'no-cache',
             'X-Tenant-ID': API_CONFIG.TENANT_ID,
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
           signal: controller.signal,
         });
         const data = await res.json();
+        if (token !== await secureStorage.getAuthToken()) return;
         if (maintenanceStore.observe(request, res.status, data, res.headers.get('Retry-After'))) return;
         if (res.ok && data && typeof data === 'object' && !Array.isArray(data) &&
           (typeof data.media_upload_enabled === 'boolean' || readContactMode(data) !== undefined)) {

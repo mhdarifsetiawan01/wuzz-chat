@@ -13,6 +13,7 @@ let cachedWrite;
 let finishCache;
 let configListener;
 let releaseConfig;
+let sessionToken = null;
 
 const fileSystem = {
   cacheDirectory: 'file:///test/',
@@ -32,7 +33,7 @@ Module._load = function (request, ...rest) {
     API_CONFIG: { PLATFORM: 'android', TENANT_ID: 'default', TIMEOUT_MS: 1000 },
   };
   if (request === '../services/appConfigStore') return { appConfigStore: releaseConfig };
-  if (request === '../services/secureStorage') return { secureStorage: { getAuthToken: async () => null } };
+  if (request === '../services/secureStorage' || request === './secureStorage') return { secureStorage: { getAuthToken: async () => sessionToken } };
   if (request === '../utils/groupBubble') return {
     DEFAULT_GROUP_ROLE_LABELS_MAP: {}, normalizeRoleLabelsMap: () => ({}),
   };
@@ -61,7 +62,7 @@ const reply = (status, body, retryAfter = null) => ({
 });
 let result = reply(200, legacy);
 global.fetch = async (url, options) => {
-  calls.push({ url, method: options.method });
+  calls.push({ url, method: options.method, headers: options.headers });
   if (result instanceof Error) throw result;
   return result;
 };
@@ -71,6 +72,7 @@ global.fetch = async (url, options) => {
   appConfigStore.subscribe(p => modes.push(p.contactMode));
   appConfigStore.init();
   await appConfigStore.refresh(true);
+  assert.equal(new URL(calls[0].url).searchParams.get('maintenance_probe'), 'login');
   assert.equal(appConfigStore.getFollowEnabled(), false);
   assert.equal(cachedWrite.tenant, 'default');
   finishCache(JSON.stringify({ origin: 'https://test.wuzz.invalid', tenant: 'default', payload: follow }));
@@ -115,11 +117,22 @@ global.fetch = async (url, options) => {
   assert.equal(maintenanceStore.getSnapshot(), null, 'late 503 cannot reopen after recovery');
   assert.equal(appConfigStore.getFollowEnabled(), true);
 
+  sessionToken = 'fixture-session';
+  result = reply(503, { code: 'MAINTENANCE_MODE', maintenance_mode: 'feature' }, '60');
+  await appConfigStore.refresh(true);
+  assert.equal(calls.at(-1).headers.Authorization, 'Bearer fixture-session');
+  assert.equal(new URL(calls.at(-1).url).search, '');
+  assert.equal(maintenanceStore.getSnapshot().mode, 'feature');
+  await assert.rejects(apiClient('/api/auth/login', { method: 'POST', skipAuth: true }), { code: 'MAINTENANCE_MODE' });
+  assert.equal(new URL(calls.at(-1).url).pathname, '/api/auth/login', 'testers can authenticate during feature maintenance');
+  maintenanceStore.leaveFeatureNotice();
+  assert.equal(maintenanceStore.getSnapshot(), null);
+
   result = reply(426, { code: 'UPGRADE_REQUIRED', error: 'legacy contact mutation' });
   await assert.rejects(apiClient('/api/legacy', { skipAuth: true }), { code: 'UPGRADE_REQUIRED' });
   assert.equal(forceUpdates.length, 0);
-  assert(calls.at(-1).url.endsWith('/api/config'), 'legacy 426 requests fresh config');
   await appConfigStore.refresh(true);
+  assert.equal(new URL(calls.at(-1).url).pathname, '/api/config', 'legacy 426 requests fresh config');
   result = reply(426, { error: 'APP_UPDATE_REQUIRED', min_build: 87 });
   await assert.rejects(apiClient('/api/other', { skipAuth: true }));
   assert.equal(forceUpdates[0].min_build, 87);

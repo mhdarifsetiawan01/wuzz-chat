@@ -135,17 +135,38 @@ Kunci admin WuzzChat biasa tetap dipakai untuk menu dashboard lain.
 
 Panel menulis `/var/lib/wuzz-maintenance/enabled`. Flag manual di
 `/etc/nginx/wuzz-chat-maintenance.enabled` tetap dapat dipakai melalui SSH.
-Nginx mengaktifkan maintenance jika salah satu flag ada. Panel menolak membuka
+Nginx mengaktifkan Maintenance Penuh jika salah satu flag ada. Panel menolak membuka
 akses bila flag manual masih dipasang atau backend belum merespons pemeriksaan
 `http://127.0.0.1:8080/health`. Operator tetap memeriksa kesiapan database dan alur
 aplikasi sebelum membuka akses. Perubahan flag langsung berlaku untuk
-permintaan baru tanpa reload Nginx. Untuk menutup WebSocket yang sudah aktif
-sebelum cutover, hentikan backend seperti biasa.
+permintaan baru tanpa reload Nginx. Backend dengan mount maintenance juga
+memutus WebSocket ketika panel mengaktifkan Maintenance Penuh. Untuk cutover
+offline dengan sakelar manual, hentikan backend seperti biasa.
+
+**Maintenance Fitur.** Admin utama dapat mencari username lewat **Tambah Akun**
+dan menghapus akun dari daftar. Kebijakan akses memakai ID akun terverifikasi.
+Mode dan daftar disimpan secara atomik di `/var/lib/wuzz-maintenance/feature.json`
+tanpa tabel database baru. Docker Compose memasang direktori itu secara read-only
+untuk backend. Backend memeriksa login, API, WebSocket, dan penerima push, serta
+memutus koneksi WebSocket akun di luar whitelist. Akun penguji memakai build
+Android yang mengirim sesi ke pemeriksaan konfigurasi, termasuk saat pemulihan
+popup. Perbarui APK penguji sebelum mengaktifkan mode ini. Daftar tetap tersimpan
+ketika beralih ke **Normal** atau **Maintenance Penuh**. Maintenance Fitur hanya
+dapat diaktifkan jika backend dapat membaca kebijakan di mount dan whitelist
+berisi minimal satu akun.
 
 **Pemasangan awal di VPS.** Push frontend akan memicu build saat integrasi Git
 Vercel untuk branch tersebut aktif. Unit systemd dan konfigurasi Nginx dipasang
-sekali oleh operator VPS. Rilis dashboard ini memakai popup Android yang sudah
-ditangani aplikasi.
+sekali oleh operator VPS. Maintenance Penuh memakai popup yang sudah ada.
+Maintenance Fitur memerlukan rilis Android yang menyertakan perbaikan cek sesi.
+
+Untuk pemasangan dengan helper, siapkan binary bernama `wuzz-maintenance-control`,
+unit systemd, dan `backend/ops/install-maintenance-control.sh` dalam satu
+direktori privat di VPS. Operator menjalankan
+`sudo bash install-maintenance-control.sh [accounts.json]`. Argumen opsional
+berisi objek JSON dengan username sebagai key dan UUID akun sebagai value.
+Helper mencadangkan vhost, menguji konfigurasi Nginx, dan memasang daftar awal
+hanya saat mode **Normal**. File kunci tetap tersimpan di VPS dengan mode `0600`.
 
 1. Build controller dari `backend/` untuk arsitektur VPS dengan
    `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/wuzz-maintenance-control ./cmd/maintenance-control`.
@@ -160,8 +181,9 @@ ditangani aplikasi.
 3. Jalankan `sudo systemctl daemon-reload && sudo systemctl enable --now wuzz-maintenance-control`.
    Dari VPS, pastikan `http://127.0.0.1:18089/api/ops/maintenance` memberi
    `401` tanpa kunci.
-4. Cadangkan vhost API aktif. Gabungkan blok `location = /api/ops/maintenance`
-   dan pemeriksaan `/var/lib/wuzz-maintenance/enabled` dari
+4. Cadangkan vhost API aktif. Gabungkan blok `/api/ops/maintenance`, blok yang
+   menutup endpoint internal `/internal/maintenance/ready`, dan pemeriksaan
+   `/var/lib/wuzz-maintenance/enabled` dari
    [konfigurasi Nginx](../backend/nginx-wuzz.conf) ke vhost HTTPS yang sama.
    Jalankan `sudo nginx -t && sudo systemctl reload nginx`. Pertahankan aturan
    TLS, CORS, dan proxy lokal. Pastikan endpoint publik juga memberi `401`

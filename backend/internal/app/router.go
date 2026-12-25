@@ -34,6 +34,15 @@ func (a *Application) setupRouter() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"status":"ok","time":"%s"}`, time.Now().UTC().Format(time.RFC3339))
 	})
+	mux.HandleFunc("GET /internal/maintenance/ready", func(w http.ResponseWriter, _ *http.Request) {
+		if !a.Maintenance.Ready() {
+			http.Error(w, "maintenance state unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		fmt.Fprint(w, `{"status":"ok"}`)
+	})
 
 	// Info versi aplikasi mobile (publik, tanpa auth; dikecualikan dari gatekeeper versi)
 	if a.Config != nil {
@@ -626,6 +635,7 @@ func (a *Application) setupRouter() http.Handler {
 	// Selalu aktif: guard header/JWT tenant tidak boleh hilang hanya karena TenantService belum terpasang.
 	// Tanpa TenantService, middleware tetap menyuntikkan tenant context tetapi melewati validasi registry.
 	handler = api.NewTenantMiddleware(a.TenantService).Handler(handler)
+	handler = a.maintenanceMiddleware(handler)
 
 	// Batas ukuran body JSON global (512 KB, mengecualikan multipart & upload langsung).
 	handler = jsonBodyLimitMiddleware(512 << 10)(handler)

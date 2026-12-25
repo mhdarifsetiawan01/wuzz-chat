@@ -64,6 +64,7 @@ export const common = {
   'global.maintenance.checking': 'Sedang mengecek koneksi…',
   'global.maintenance.retryIn': 'Koneksi diperiksa lagi dalam {{seconds}} detik',
   'global.maintenance.reassurance': 'Sesi dan draf chat tetap tersimpan.',
+  'global.maintenance.testerLogin': 'Masuk dengan akun penguji',
   'global.forceUpdate.defaultMessage': 'Versi aplikasi yang Anda gunakan sudah tidak didukung oleh server. Silakan perbarui ke versi terbaru untuk melanjutkan.',
   'global.forceUpdate.currentVersion': 'Versi Saat Ini:',
   'global.forceUpdate.minSupported': 'Batas Minimal Didukung:',

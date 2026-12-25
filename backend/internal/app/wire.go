@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"testing"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 	groupinfra "github.com/bms-del112/wuzz-chat/internal/group/infra"
 	groupworker "github.com/bms-del112/wuzz-chat/internal/group/worker"
 	"github.com/bms-del112/wuzz-chat/internal/live"
+	"github.com/bms-del112/wuzz-chat/internal/maintenance"
 	"github.com/bms-del112/wuzz-chat/internal/memory"
 	"github.com/bms-del112/wuzz-chat/internal/messaging"
 	messaginginfra "github.com/bms-del112/wuzz-chat/internal/messaging/infra"
@@ -49,8 +51,9 @@ import (
 // Struct ini memegang seluruh referensi komponen (stores, services, handlers, workers, server)
 // dan mengelola siklus hidup aplikasi (startup, running, dan graceful shutdown).
 type Application struct {
-	Config *config.Config
-	Server *http.Server
+	Config      *config.Config
+	Server      *http.Server
+	Maintenance maintenance.Gate
 
 	// LinkFreeze membekukan akun yang belum menautkan Google setelah tenggat; nil bila tidak aktif.
 	LinkFreeze *authz.LinkFreezePolicy
@@ -143,7 +146,8 @@ func New(cfg *config.Config) (*Application, error) {
 	}
 
 	app := &Application{
-		Config: cfg,
+		Config:      cfg,
+		Maintenance: maintenance.Gate{Dir: os.Getenv("MAINTENANCE_STATE_DIR")},
 	}
 
 	// -------------------------------------------------------------------------
@@ -333,6 +337,7 @@ func New(cfg *config.Config) (*Application, error) {
 	if userStore != nil {
 		authRepo := authzinfra.NewSQLAuthRepository(userStore, sessionStore, deviceStore, tokenStore, transferStore)
 		authSvc := authz.NewAuthService(authRepo, nil)
+		authSvc.SetMaintenanceGate(app.Maintenance.Allows)
 		authSvc.SetSuspension(suspension)
 		if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok && cfg != nil && len(cfg.GoogleOAuthClientIDs) > 0 {
 			authSvc.SetGoogleAuth(
@@ -735,6 +740,9 @@ func New(cfg *config.Config) (*Application, error) {
 	// TAHAP 6 & 7: WebSocket Hub & Handlers Interconnection
 	// -------------------------------------------------------------------------
 	hub := ws.NewHub(clientStore, messageStore)
+	if app.Maintenance.Dir != "" {
+		hub.SetMaintenanceGate(app.Maintenance.Allows)
+	}
 	if messagingRepo != nil {
 		hub.SetRoomAuth(messagingRepo)
 		hub.SetMessageManager(messagingRepo)
@@ -768,17 +776,14 @@ func New(cfg *config.Config) (*Application, error) {
 		}
 	}
 	// Akun yang ditangguhkan moderator juga tidak menerima notifikasi push.
-	if freezeFilter != nil || suspension != nil {
+	if freezeFilter != nil || suspension != nil || app.Maintenance.Dir != "" {
 		pushService.SetRecipientFilter(func(userIDs []string) []string {
 			if freezeFilter != nil {
 				userIDs = freezeFilter(userIDs)
 			}
-			if suspension == nil {
-				return userIDs
-			}
 			allowed := make([]string, 0, len(userIDs))
 			for _, id := range userIDs {
-				if !suspension.IsSuspended(context.Background(), id) {
+				if app.Maintenance.Allows(id) && (suspension == nil || !suspension.IsSuspended(context.Background(), id)) {
 					allowed = append(allowed, id)
 				}
 			}

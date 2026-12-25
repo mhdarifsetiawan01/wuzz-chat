@@ -16,6 +16,7 @@ import (
 
 	"github.com/bms-del112/wuzz-chat/internal/auth"
 	"github.com/bms-del112/wuzz-chat/internal/authz/google"
+	"github.com/bms-del112/wuzz-chat/internal/maintenance"
 	sharederrors "github.com/bms-del112/wuzz-chat/internal/shared/errors"
 	tenantshared "github.com/bms-del112/wuzz-chat/internal/shared/tenant"
 	sharedvalidator "github.com/bms-del112/wuzz-chat/internal/shared/validator"
@@ -44,7 +45,8 @@ type AuthService struct {
 	now            func() time.Time // hanya untuk tes; nil = time.Now
 
 	// suspension menolak login/refresh akun yang ditangguhkan moderator (nil = tidak ada penangguhan).
-	suspension *SuspensionPolicy
+	suspension      *SuspensionPolicy
+	maintenanceGate func(userID string) bool
 }
 
 // NewAuthService membuat instance AuthService baru.
@@ -67,11 +69,14 @@ func (s *AuthService) SetSuspension(p *SuspensionPolicy) {
 	s.suspension = p
 }
 
+func (s *AuthService) SetMaintenanceGate(gate func(userID string) bool) {
+	s.maintenanceGate = gate
+}
+
 // SetRepository menyuntikkan atau memperbarui implementasi AuthRepository.
 func (s *AuthService) SetRepository(repo AuthRepository) {
 	s.repo = repo
 }
-
 
 // --- Register Use Case ---
 
@@ -232,6 +237,9 @@ type loginDevice struct {
 // finishLogin dijalankan setelah kredensial (password atau Google) terbukti sah: memeriksa kuota perangkat,
 // menerbitkan JWT, mencatat sesi, dan mendaftarkan perangkat. Dipakai bersama oleh semua metode login.
 func (s *AuthService) finishLogin(ctx context.Context, tenantID, userID, username, displayName string, dev loginDevice) (*LoginResult, *DeviceConflict, error) {
+	if s.maintenanceGate != nil && !s.maintenanceGate(userID) {
+		return nil, nil, maintenance.ErrUnavailable
+	}
 	reqDeviceID := dev.DeviceID
 
 	// Kredensial sudah terbukti sah; akun yang ditangguhkan tidak boleh mendapat token baru lewat jalur apa pun.
@@ -636,7 +644,6 @@ func (s *AuthService) GetUserProfile(ctx context.Context, userID, username strin
 
 	return nil, sharederrors.ErrInvalidInput
 }
-
 
 // --- Refresh Token Use Case (sliding renewal) ---
 

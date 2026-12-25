@@ -2,6 +2,7 @@ export const MAINTENANCE_MODE = 'MAINTENANCE_MODE';
 
 export interface MaintenanceSnapshot {
   retryAt: number;
+  mode: 'feature' | 'full';
 }
 
 const DEFAULT_RETRY_MS = 60_000;
@@ -46,7 +47,8 @@ class MaintenanceStore {
     this.lastMaintenanceRequest = Math.max(this.lastMaintenanceRequest, request);
     const now = Date.now();
     const retryAt = Math.max(this.snapshot?.retryAt ?? 0, now + retryDelay(retryAfter, now));
-    this.update({ retryAt });
+    const mode = 'maintenance_mode' in body && body.maintenance_mode === 'feature' ? 'feature' : 'full';
+    this.update({ retryAt, mode });
     return true;
   }
 
@@ -59,11 +61,15 @@ class MaintenanceStore {
 
   public deferProbe() {
     if (!this.snapshot || this.snapshot.retryAt > Date.now()) return;
-    this.update({ retryAt: Date.now() + PROBE_RETRY_MS });
+    this.update({ ...this.snapshot, retryAt: Date.now() + PROBE_RETRY_MS });
+  }
+
+  public leaveFeatureNotice() {
+    if (this.snapshot?.mode === 'feature') this.confirmHealthy(this.beginRequest());
   }
 
   private update(snapshot: MaintenanceSnapshot | null) {
-    if (this.snapshot?.retryAt === snapshot?.retryAt) return;
+    if (this.snapshot?.retryAt === snapshot?.retryAt && this.snapshot?.mode === snapshot?.mode) return;
     this.snapshot = snapshot;
     for (const listener of this.listeners) listener();
   }

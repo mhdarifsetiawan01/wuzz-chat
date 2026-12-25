@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/bms-del112/wuzz-chat/internal/maintenance"
 )
 
 const (
@@ -24,12 +26,37 @@ const (
 	flagPath       = "/var/lib/wuzz-maintenance/enabled"
 	manualFlagPath = "/etc/nginx/wuzz-chat-maintenance.enabled"
 	healthURL      = "http://127.0.0.1:8080/health"
+	readinessURL   = "http://127.0.0.1:8080/internal/maintenance/ready"
 )
 
 type status struct {
-	Enabled        bool `json:"enabled"`
-	ManualOverride bool `json:"manual_override"`
-	BackendHealthy bool `json:"backend_healthy"`
+	Enabled        bool              `json:"enabled"`
+	Mode           string            `json:"mode"`
+	ManualOverride bool              `json:"manual_override"`
+	BackendHealthy bool              `json:"backend_healthy"`
+	FeatureReady   bool              `json:"feature_ready"`
+	AccountIDs     []string          `json:"account_ids"`
+	AccountLabels  map[string]string `json:"account_labels,omitempty"`
+}
+
+type change struct {
+	Enabled       *bool             `json:"enabled"`
+	Mode          string            `json:"mode"`
+	AccountIDs    *[]string         `json:"account_ids"`
+	AccountLabels map[string]string `json:"account_labels"`
+}
+
+func (c change) targetMode() string {
+	if c.Enabled == nil {
+		return c.Mode
+	}
+	if c.Mode != "" {
+		return ""
+	}
+	if *c.Enabled {
+		return maintenance.ModeFull
+	}
+	return maintenance.ModeNormal
 }
 
 type control struct {
@@ -38,6 +65,7 @@ type control struct {
 	flagPath       string
 	manualFlagPath string
 	backendHealthy func(context.Context) bool
+	featureReady   func(context.Context) bool
 }
 
 func main() {
@@ -57,6 +85,7 @@ func main() {
 	handler := &control{
 		key: key, flagPath: flagPath, manualFlagPath: manualFlagPath,
 		backendHealthy: func(ctx context.Context) bool { return checkHealth(ctx, healthURL) },
+		featureReady:   func(ctx context.Context) bool { return checkHealth(ctx, readinessURL) },
 	}
 	server := &http.Server{
 		Addr: "127.0.0.1:18089", Handler: handler,
@@ -83,53 +112,116 @@ func (c *control) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var desired *bool
+	var desired change
 	if r.Method == http.MethodPut {
 		contentType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if contentType != "application/json" {
 			replyError(w, http.StatusUnsupportedMediaType, "Gunakan JSON.")
 			return
 		}
-		var input struct {
-			Enabled *bool `json:"enabled"`
-		}
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&input) != nil || input.Enabled == nil || dec.Decode(new(any)) != io.EOF {
+		if dec.Decode(&desired) != nil || desired.targetMode() == "" || dec.Decode(new(any)) != io.EOF {
 			replyError(w, http.StatusBadRequest, "Status maintenance tidak valid.")
 			return
 		}
-		desired = input.Enabled
 	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	manual, manualErr := flagExists(c.manualFlagPath)
-	enabled, flagErr := flagExists(c.flagPath)
-	if manualErr != nil || flagErr != nil {
+	full, flagErr := flagExists(c.flagPath)
+	dir := filepath.Dir(c.flagPath)
+	policy, policyErr := maintenance.ReadPolicy(dir)
+	initPolicy := errors.Is(policyErr, os.ErrNotExist)
+	if manualErr != nil || flagErr != nil || policyErr != nil && !initPolicy {
 		replyError(w, http.StatusInternalServerError, "Status maintenance gagal diperiksa.")
 		return
 	}
-	current := status{Enabled: enabled || manual, ManualOverride: manual, BackendHealthy: c.backendHealthy(r.Context())}
-	if desired == nil || *desired == current.Enabled {
+	if initPolicy {
+		if err := maintenance.WritePolicy(dir, policy); err != nil {
+			replyError(w, http.StatusInternalServerError, "Gagal menyiapkan pengaturan maintenance.")
+			return
+		}
+	}
+	if policy.AccountIDs == nil {
+		policy.AccountIDs = []string{}
+	}
+	current := status{
+		Mode: maintenance.ModeNormal, ManualOverride: manual, BackendHealthy: c.backendHealthy(r.Context()),
+		AccountIDs: policy.AccountIDs, AccountLabels: policy.AccountLabels,
+	}
+	if full || manual {
+		current.Mode = maintenance.ModeFull
+	} else if policy.Active {
+		current.Mode = maintenance.ModeFeature
+	}
+	current.Enabled = current.Mode != maintenance.ModeNormal
+	current.FeatureReady = c.featureReady != nil && current.BackendHealthy && c.featureReady(r.Context())
+	if r.Method == http.MethodGet {
 		_ = json.NewEncoder(w).Encode(current)
 		return
 	}
-	if !*desired && manual {
+
+	mode := desired.targetMode()
+	switch mode {
+	case maintenance.ModeNormal, maintenance.ModeFull, maintenance.ModeFeature:
+	default:
+		replyError(w, http.StatusBadRequest, "Mode maintenance tidak valid.")
+		return
+	}
+	if manual && mode != maintenance.ModeFull {
 		replyError(w, http.StatusConflict, "Sakelar manual VPS masih aktif. Matikan sakelar manual terlebih dahulu.")
 		return
 	}
-	if !*desired && !current.BackendHealthy {
+	if mode == maintenance.ModeFeature && !current.FeatureReady {
+		replyError(w, http.StatusConflict, "Backend belum siap untuk Maintenance Fitur.")
+		return
+	}
+	if mode != maintenance.ModeFull && current.Enabled && !current.BackendHealthy {
 		replyError(w, http.StatusConflict, "Backend belum merespons. Maintenance masih aktif.")
 		return
 	}
-	if err := setFlag(c.flagPath, *desired); err != nil {
-		replyError(w, http.StatusInternalServerError, "Status maintenance gagal diubah.")
+	if desired.AccountIDs != nil {
+		ids, err := maintenance.NormalizeAccounts(*desired.AccountIDs)
+		if err != nil {
+			replyError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		policy.AccountIDs = ids
+		policy.AccountLabels = maintenance.AccountLabels(ids, desired.AccountLabels)
+	}
+	policy.Active = mode == maintenance.ModeFeature
+	if policy.Active && len(policy.AccountIDs) == 0 {
+		replyError(w, http.StatusBadRequest, "Tambahkan minimal satu akun penguji.")
 		return
 	}
-	current.Enabled = *desired
-	log.Printf("maintenance changed: enabled=%t", current.Enabled)
+	if err := c.apply(dir, mode, full, policy); err != nil {
+		replyError(w, http.StatusInternalServerError, "Status maintenance gagal diubah. Periksa status terbaru.")
+		return
+	}
+	current.Mode, current.Enabled = mode, mode != maintenance.ModeNormal
+	current.AccountIDs, current.AccountLabels = policy.AccountIDs, policy.AccountLabels
+	log.Printf("maintenance updated: mode=%s tester_count=%d", mode, len(policy.AccountIDs))
 	_ = json.NewEncoder(w).Encode(current)
+}
+
+// Close public access first when entering full maintenance. Publish the feature
+// allowlist before leaving full maintenance so there is no public access gap.
+func (c *control) apply(dir, mode string, wasFull bool, policy maintenance.FeaturePolicy) error {
+	wantFull := mode == maintenance.ModeFull
+	if wantFull && !wasFull {
+		if err := setFlag(c.flagPath, true); err != nil {
+			return err
+		}
+	}
+	if err := maintenance.WritePolicy(dir, policy); err != nil {
+		return err
+	}
+	if !wantFull && wasFull {
+		return setFlag(c.flagPath, false)
+	}
+	return nil
 }
 
 func flagExists(path string) (bool, error) {

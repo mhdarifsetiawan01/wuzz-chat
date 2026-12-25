@@ -6,8 +6,11 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     env_file: .env
+    environment:
+      MAINTENANCE_STATE_DIR: /run/wuzz-maintenance
     volumes:
       - uploads:/app/uploads
+      - /var/lib/wuzz-maintenance:/run/wuzz-maintenance:ro
     cap_drop:
       - ALL
     security_opt:

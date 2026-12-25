@@ -1413,3 +1413,18 @@ dialog.adm-dialog::backdrop {
   .adm-save-bar { flex-direction: column; align-items: stretch; }
   .adm-save-bar-actions { justify-content: flex-end; }
 }
+
+.adm-maintenance-accounts {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+
+.adm-maintenance-accounts li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--adm-border);
+  padding: 6px 0;
+}

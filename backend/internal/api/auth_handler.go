@@ -15,6 +15,7 @@ import (
 	"github.com/bms-del112/wuzz-chat/internal/authz"
 	authzinfra "github.com/bms-del112/wuzz-chat/internal/authz/infra"
 	"github.com/bms-del112/wuzz-chat/internal/connection"
+	"github.com/bms-del112/wuzz-chat/internal/maintenance"
 	"github.com/bms-del112/wuzz-chat/internal/shared/ratelimit"
 	tenantshared "github.com/bms-del112/wuzz-chat/internal/shared/tenant"
 	"github.com/bms-del112/wuzz-chat/internal/store"
@@ -359,6 +360,10 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		UserAgent:       r.UserAgent(),
 		IP:              clientIP,
 	})
+	if errors.Is(err, maintenance.ErrUnavailable) {
+		maintenance.Respond(w, maintenance.ModeFeature)
+		return
+	}
 	if conflict != nil {
 		log.Printf("[Auth] ⚠️ Login conflict: username=%q reached max devices (2) from ip=%s", req.Username, clientIP)
 		var activeDevices []store.Device

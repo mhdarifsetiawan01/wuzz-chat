@@ -61,6 +61,7 @@ export const common: Record<keyof typeof idCommon, string> = {
   // Global Modals & Banners
   'global.forceUpdate.title': 'Required Update Available',
   'global.maintenance.title': 'WuzzChat will be right back',
+  'global.maintenance.testerLogin': 'Sign in with a tester account',
   'global.maintenance.body': "We're doing some maintenance. You can pick up where you left off once WuzzChat is back.",
   'global.maintenance.nextCheck': 'Automatic connection check',
   'global.maintenance.checking': 'Checking the connection…',

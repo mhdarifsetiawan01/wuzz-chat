@@ -594,6 +594,7 @@ export default function App() {
                     <FeedProvider>
                       <ConnectionProvider>
                         <AppContent />
+                        <MaintenanceModal />
                       </ConnectionProvider>
                     </FeedProvider>
                   </LiveProvider>
@@ -603,7 +604,6 @@ export default function App() {
           </AuthProvider>
         </DeviceProvider>
         <AppDialogHost />
-        <MaintenanceModal />
       </ThemeProvider>
       </LanguageProvider>
     </SafeAreaProvider>
