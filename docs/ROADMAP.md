@@ -3,8 +3,8 @@
 ### Pemantauan penyimpanan
 
 Dashboard Admin Utama menambah rincian Docker, pengukuran harian R2, dan
-kegagalan purge. Implementasi lokal menunggu verifikasi VPS dan Supabase
-produksi. [Panduan operasi](OPERATIONS.md#penyimpanan-di-dashboard-admin).
+kegagalan purge. Panel sudah tayang. Validasi angka R2 dan purge melalui sesi
+admin produksi masih terbuka. [Panduan operasi](OPERATIONS.md#penyimpanan-di-dashboard-admin).
 
 ### Follow dan privasi kontak
 

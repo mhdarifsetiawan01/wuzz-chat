@@ -2,10 +2,11 @@
 
 ## Pemantauan penyimpanan
 
-Implementasi lokal menambah `GET /api/admin/storage-status`, riwayat agregat
+Rilis `724c27d` menambah `GET /api/admin/storage-status`, riwayat agregat
 R2, dan catatan kegagalan purge. Tes integrasi SQLite dan PostgreSQL 16 lokal
 memeriksa riwayat harian, RLS dan pemulihan antrean saat pencatatan gagal.
-Produksi belum diverifikasi.
+VPS terverifikasi sehat dan endpoint menerapkan HTTP 401/405 untuk akses tanpa
+sesi dan permintaan tulis. Empat kategori Docker tersedia pada snapshot.
 
 ## Follow cutover dan Maintenance — 26 Desember 2026
 
