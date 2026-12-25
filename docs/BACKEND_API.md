@@ -1,5 +1,14 @@
 # Wuzz Chat — Backend API & Integration Reference
 
+## Status penyimpanan untuk Admin Utama
+
+`GET /api/admin/storage-status` memerlukan sesi bearer aktif dan peran
+`wuzz_admin` terkini pada tenant default. Mengembalikan `docker`,
+`bucket_configured`, `bucket`, dan `purge`. Bagian yang sedang tidak dapat
+dibaca bernilai `null`. Riwayat R2 berisi hingga 30 sampel harian. Riwayat purge
+mencakup jumlah kejadian 30 hari dan hingga 50 kejadian terbaru. HTTP dibatasi
+30 permintaan/menit per IP dan respons sukses memakai `private, no-store`.
+
 ## Kompatibilitas kontak P7 — aktif di produksi
 
 Sesudah seal cutover, POST `/api/connections/request`, POST `/api/connections/respond`, DELETE `/api/connections/{userId}` serta GET `/api/connections/pending` memberi HTTP 426 `{ "code": "UPGRADE_REQUIRED", "error": "Perbarui aplikasi untuk mengelola follow dan permintaan privat. Permintaan pertemanan lama telah diarsipkan." }`. Tidak mengubah follow/blokir/preferensi. GET friends tetap berbentuk legacy, sumber mutual accepted; status memakai can_send_dm/can_call server. Block/unblock tetap kompatibel.

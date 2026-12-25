@@ -100,6 +100,9 @@ type Application struct {
 	RoleLabelsHandler     *api.RoleLabelsHandler
 	UploadSettingsHandler *api.UploadSettingsHandler
 	VPSStatusHandler      *api.VPSStatusHandler
+	StorageStatusHandler  *api.StorageStatusHandler
+	storageHistory        func(context.Context)
+	stopStorageHistory    context.CancelFunc
 	EntitlementHandler    *api.EntitlementHandler
 	ShortLinkHandler      *api.ShortLinkHandler
 	// StarsHandler: Star & grup berbayar (V2 Tahap 2a). nil = STARS_ENABLED mati.
@@ -589,6 +592,16 @@ func New(cfg *config.Config) (*Application, error) {
 	app.Suspension = suspension
 	if dir := os.Getenv("VPS_STATUS_DIR"); moderationStore != nil && dir != "" {
 		app.VPSStatusHandler = api.NewVPSStatusHandler(dir, moderationStore, app.Maintenance.Mode, cfg.MinMobileBuild)
+		if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
+			queue := store.NewSQLMediaPurgeQueue(sqlStore.DB(), sqlStore.DriverName())
+			bucket, _ := mediaStorage.(*storage.R2Storage)
+			var scope string
+			if bucket != nil {
+				scope = bucket.BucketUsageScope()
+			}
+			app.StorageStatusHandler = api.NewStorageStatusHandler(dir, moderationStore, queue, scope)
+			app.storageHistory = func(ctx context.Context) { storage.RunStorageHistory(ctx, queue, bucket) }
+		}
 	}
 	// Selalu dipasang (juga nil) agar resolver instans lain/tes sebelumnya tidak tertinggal.
 	auth.SetRoleResolver(roleResolver)
@@ -902,6 +915,11 @@ func New(cfg *config.Config) (*Application, error) {
 // Run memulai background workers dan menyalakan HTTP & WebSocket server.
 func (a *Application) Run() error {
 	// 1. Jalankan seluruh background workers
+	if a.storageHistory != nil {
+		var ctx context.Context
+		ctx, a.stopStorageHistory = context.WithCancel(context.Background())
+		go a.storageHistory(ctx)
+	}
 	if a.PurgeWorker != nil {
 		a.PurgeWorker.Start()
 	}
@@ -934,6 +952,9 @@ func (a *Application) Run() error {
 // Shutdown mematikan HTTP server secara anggun dan menghentikan seluruh background workers.
 func (a *Application) Shutdown(ctx context.Context) error {
 	// 1. Matikan background workers terlebih dahulu
+	if a.stopStorageHistory != nil {
+		a.stopStorageHistory()
+	}
 	a.Notifier.Stop()
 	a.EvidenceWorker.Stop()
 	a.PlayBillingWorker.Stop()

@@ -1,5 +1,14 @@
 # Spesifikasi Desain Arsitektur & Database — Wuzz Chat
 
+## Tabel observabilitas penyimpanan
+
+Migrasi aditif membuat `media_purge_failures` (ID UUID, kategori, waktu dengan
+indeks, jumlah percobaan) dan `media_bucket_usage_daily` (kunci gabungan lingkup
+bucket dan tanggal UTC, ukuran, jumlah objek, waktu ukur). PostgreSQL memasang
+RLS tanpa kebijakan publik dan mencabut akses peran API Supabase dalam transaksi
+yang sama. Backend memakai koneksi database internal. SQLite memakai skema
+setara tanpa RLS. Riwayat dibatasi 30 hari.
+
 ## Skema metadata profil
 
 `users.metadata` dibuat sebagai JSONB pada PostgreSQL baru dan TEXT pada

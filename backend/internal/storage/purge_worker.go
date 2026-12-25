@@ -2,7 +2,10 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"log"
+	"net"
+	"os"
 	"time"
 
 	"github.com/bms-del112/wuzz-chat/internal/store"
@@ -30,7 +33,7 @@ const (
 	// queueBatchSize/queueMaxBatches membatasi kerja antrean per siklus agar database dan storage tidak terbebani.
 	queueBatchSize  = 100
 	queueMaxBatches = 10
-	// queueMaxAttempts: setelah sekian kali gagal berkas dibuang dari antrean dan dicatat di log.
+	// queueMaxAttempts: batas percobaan sebelum merekam kegagalan permanen.
 	queueMaxAttempts = 10
 )
 
@@ -134,18 +137,22 @@ func (w *PurgeWorker) DrainQueue(ctx context.Context) (done int) {
 		for _, u := range urls {
 			if err := w.deleteWithThumbnail(ctx, u); err != nil {
 				failed++
-				gaveUp, ferr := w.queue.Fail(ctx, u, queueMaxAttempts)
+				if ctx.Err() != nil {
+					return done
+				}
+				category := deleteFailureCategory(err)
+				gaveUp, ferr := w.queue.Fail(ctx, u, queueMaxAttempts, category)
 				if ferr != nil {
-					log.Printf("⚠️ [PurgeWorker] Gagal menjadwalkan ulang berkas antrean (%s): %v", u, ferr)
+					log.Print("⚠️ [PurgeWorker] Gagal memperbarui antrean hapus media")
 				}
 				if gaveUp {
 					gaveUpCount++
-					log.Printf("❌ [PurgeWorker] Menyerah menghapus berkas %s setelah %d percobaan: %v", u, queueMaxAttempts, err)
+					log.Printf("❌ [PurgeWorker] Penghapusan gagal permanen setelah %d percobaan (%s)", queueMaxAttempts, category)
 				}
 				continue
 			}
 			if err := w.queue.Complete(ctx, u); err != nil {
-				log.Printf("⚠️ [PurgeWorker] Berkas terhapus tapi gagal dibuang dari antrean (%s): %v", u, err)
+				log.Print("⚠️ [PurgeWorker] Berkas terhapus tapi gagal dibuang dari antrean")
 				continue
 			}
 			done++
@@ -195,7 +202,7 @@ func (w *PurgeWorker) PurgeOnce(ctx context.Context) int {
 			if !skipPhysicalDelete {
 				// Hapus berkas fisik dari storage
 				if err := w.deleteWithThumbnail(ctx, msg.MediaURL); err != nil {
-					log.Printf("⚠️ [PurgeWorker] Gagal menghapus berkas fisik (%s): %v", msg.MediaURL, err)
+					log.Printf("⚠️ [PurgeWorker] Gagal menghapus berkas fisik (%s)", deleteFailureCategory(err))
 					if w.queue == nil {
 						// Tanpa antrean retry, jangan tandai expired agar siklus berikutnya mencoba ulang.
 						continue
@@ -203,12 +210,12 @@ func (w *PurgeWorker) PurgeOnce(ctx context.Context) int {
 					// Jangan biarkan berkas yatim: serahkan ke antrean (dicoba ulang 1, 2, 4... jam, maks queueMaxAttempts).
 					if qerr := w.queue.Enqueue(ctx, msg.MediaURL); qerr != nil {
 						// Antrean pun gagal: biarkan status pesan apa adanya agar siklus berikutnya mencoba lagi.
-						log.Printf("⚠️ [PurgeWorker] Gagal memasukkan berkas ke antrean ulang (%s): %v", msg.MediaURL, qerr)
+						log.Print("⚠️ [PurgeWorker] Gagal memasukkan berkas ke antrean ulang")
 						continue
 					}
-					log.Printf("🔁 [PurgeWorker] Berkas dijadwalkan ulang lewat antrean: %s", msg.MediaURL)
+					log.Print("🔁 [PurgeWorker] Berkas dijadwalkan ulang lewat antrean")
 				} else {
-					log.Printf("🗑️ [PurgeWorker] Berkas media kedaluwarsa berhasil dihapus dari storage: %s", msg.MediaURL)
+					log.Print("🗑️ [PurgeWorker] Berkas media kedaluwarsa berhasil dihapus dari storage")
 				}
 			}
 
@@ -245,4 +252,23 @@ func (w *PurgeWorker) deleteWithThumbnail(ctx context.Context, mediaURL string) 
 		}
 	}
 	return nil
+}
+
+func deleteFailureCategory(err error) string {
+	var networkError net.Error
+	var providerError *r2DeleteError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &networkError) && networkError.Timeout():
+		return "timeout"
+	case errors.Is(err, os.ErrPermission):
+		return "permission"
+	case errors.As(err, &providerError):
+		switch {
+		case providerError.status == 401 || providerError.status == 403:
+			return "permission"
+		case providerError.status == 429 || providerError.status >= 500:
+			return "provider_unavailable"
+		}
+	}
+	return "delete_failed"
 }

@@ -28,6 +28,7 @@ export type AdminIconName =
   | 'activity'
   | 'bell'
   | 'upload'
+  | 'storage'
 
 export function AdminIcon({
   name,
@@ -52,6 +53,13 @@ export function AdminIcon({
   }
 
   switch (name) {
+    case 'storage':
+      return (
+        <svg {...common}>
+          <rect x="3" y="5" width="18" height="14" rx="3" />
+          <path d="M3 12h18M7 15.5h.01M10.5 15.5h.01" />
+        </svg>
+      )
     case 'dashboard':
       return (
         <svg {...common}>

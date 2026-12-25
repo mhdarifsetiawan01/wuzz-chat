@@ -1,5 +1,19 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Status penyimpanan untuk Admin Utama
+
+Implementasi lokal di `dev`. Halaman Penyimpanan menampilkan pemakaian Docker,
+hasil harian R2, antrean purge dan sampai 50 kegagalan permanen terbaru.
+Kedua panel membaca snapshot Docker yang sama. Bucket diukur terjadwal dengan
+batas durasi dan jumlah halaman. Pencatatan kegagalan permanen atomik dengan
+keluarnya entri dari antrean.
+
+**Tes saja:** build frontend, uji endpoint dan pencabutan sesi, kolektor Docker
+dengan keluaran contoh, paginasi R2 dengan server lokal, serta pencatatan dan
+rollback antrean dengan SQLite dan PostgreSQL 16 lokal. **Belum:** deploy panel
+baru, pengukuran pertama R2 produksi, dan pengukuran dampak di VPS produksi.
+[Runbook Penyimpanan](OPERATIONS.md#penyimpanan-di-dashboard-admin).
+
 ## Status VPS untuk Admin Utama
 
 Dashboard menampilkan snapshot VPS, tren CPU/RAM, cache build, backup,

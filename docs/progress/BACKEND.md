@@ -1,5 +1,12 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
+## Pemantauan penyimpanan
+
+Implementasi lokal menambah `GET /api/admin/storage-status`, riwayat agregat
+R2, dan catatan kegagalan purge. Tes integrasi SQLite dan PostgreSQL 16 lokal
+memeriksa riwayat harian, RLS dan pemulihan antrean saat pencatatan gagal.
+Produksi belum diverifikasi.
+
 ## Follow cutover dan Maintenance — 26 Desember 2026
 
 - Cutover produksi selesai pada 25 Desember setelah backup Supabase online

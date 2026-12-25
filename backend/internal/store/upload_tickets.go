@@ -220,7 +220,7 @@ func (w *UploadOrphanSweeper) Sweep(ctx context.Context) {
 			if w.mode != OrphanSweepOn {
 				continue // dry: tiket dibiarkan agar bisa dibandingkan lagi
 			}
-			if err := w.releaser.queue.Enqueue(ctx, u); err != nil {
+			if err := w.releaser.queue.Schedule(ctx, u); err != nil {
 				orphan--
 				skipped++
 				log.Printf("⚠️ [UploadSweep] Gagal mengantrekan %s: %v", u, err)

@@ -5524,6 +5524,36 @@ paths:
         '503':
           description: Authorization temporarily unavailable or application maintenance
 
+  /api/admin/storage-status:
+    get:
+      tags:
+        - Utility & Diagnostics
+      summary: Read storage metrics and media purge status
+      description: >
+        Read-only. Requires a current default-tenant Admin session.
+        The response contains aggregates and opaque failure event IDs.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Storage status, with null sections if their data cannot be read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminStorageStatus'
+        '401':
+          description: Missing, invalid, expired, or revoked bearer session
+        '403':
+          description: Current default-tenant Admin role required
+        '404':
+          description: Storage status is disabled
+        '405':
+          description: GET required
+        '429':
+          description: Rate limited
+        '503':
+          description: Authorization temporarily unavailable or application maintenance
+
   /api/ops/maintenance:
     get:
       tags:
@@ -6649,6 +6679,8 @@ components:
                 type: number
                 minimum: 0
                 maximum: 100
+        docker:
+          $ref: '#/components/schemas/DockerDiskUsage'
         build_cache:
           type: object
           required: [used_bytes, target_bytes]
@@ -6688,6 +6720,109 @@ components:
           type: string
           pattern: '^[a-f0-9]{12}$'
           description: Commit of the VPS checkout.
+    DockerDiskCategory:
+      type: object
+      required: [used_bytes, reclaimable_bytes]
+      properties:
+        used_bytes:
+          type: integer
+          minimum: 0
+        reclaimable_bytes:
+          type: integer
+          minimum: 0
+    DockerDiskUsage:
+      type: object
+      properties:
+        images:
+          $ref: '#/components/schemas/DockerDiskCategory'
+        containers:
+          $ref: '#/components/schemas/DockerDiskCategory'
+        volumes:
+          $ref: '#/components/schemas/DockerDiskCategory'
+        build_cache:
+          $ref: '#/components/schemas/DockerDiskCategory'
+    AdminStorageStatus:
+      type: object
+      required: [docker, bucket_configured, bucket, purge]
+      properties:
+        docker:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [collected_at, stale, disk, usage]
+              properties:
+                collected_at:
+                  type: string
+                  format: date-time
+                stale:
+                  type: boolean
+                disk:
+                  $ref: '#/components/schemas/VPSUsage'
+                usage:
+                  oneOf:
+                    - $ref: '#/components/schemas/DockerDiskUsage'
+                    - type: 'null'
+        bucket_configured:
+          type: boolean
+        bucket:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [history, stale]
+              properties:
+                history:
+                  type: array
+                  description: Complete daily samples, newest first.
+                  maxItems: 30
+                  items:
+                    type: object
+                    required: [collected_at, used_bytes, object_count]
+                    properties:
+                      collected_at:
+                        type: string
+                        format: date-time
+                      used_bytes:
+                        type: integer
+                        minimum: 0
+                      object_count:
+                        type: integer
+                        minimum: 0
+                stale:
+                  type: boolean
+                  description: The newest sample is more than 26 hours old.
+        purge:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [waiting, retrying, failed_last_30_days, recent_failures]
+              properties:
+                waiting:
+                  type: integer
+                retrying:
+                  type: integer
+                failed_last_30_days:
+                  type: integer
+                next_attempt_at:
+                  type: string
+                  format: date-time
+                recent_failures:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [id, attempts, category, failed_at]
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      attempts:
+                        type: integer
+                      category:
+                        type: string
+                        enum: [delete_failed, permission, timeout, provider_unavailable]
+                      failed_at:
+                        type: string
+                        format: date-time
     MaintenanceMode:
       type: string
       enum: [normal, feature, full]

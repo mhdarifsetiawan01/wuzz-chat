@@ -86,23 +86,36 @@ def nginx_status():
     }.get(result.stdout.strip(), "unknown")
 
 
-def build_cache():
-    result = run(DOCKER, "system", "df", "--format", "{{.Type}}|{{.Size}}")
+def docker_bytes(size):
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)(B|kB|MB|GB|TB|PB)", size)
+    if match is None:
+        raise ValueError("Unexpected Docker size")
+    multiplier = 1000 ** ("B", "kB", "MB", "GB", "TB", "PB").index(match[2])
+    return round(float(match[1]) * multiplier)
+
+
+def docker_usage():
+    result = run(DOCKER, "system", "df", "--format", "{{.Type}}|{{.Size}}|{{.Reclaimable}}")
     if result.returncode:
-        return None
+        return {}
+    fields = {
+        "Images": "images", "Containers": "containers",
+        "Local Volumes": "volumes", "Build Cache": "build_cache",
+    }
+    usage = {}
     for row in result.stdout.splitlines():
-        name, _, size = row.partition("|")
-        if name != "Build Cache":
+        columns = row.split("|")
+        if len(columns) != 3 or columns[0] not in fields:
             continue
-        match = re.fullmatch(r"(\d+(?:\.\d+)?)(B|kB|MB|GB|TB)", size)
-        if match is None:
-            return None
-        multiplier = 1000 ** ("B", "kB", "MB", "GB", "TB").index(match[2])
-        data = {"used_bytes": round(float(match[1]) * multiplier), "target_bytes": 8_000_000_000}
-        if CACHE_LOG.is_file():
-            data["last_prune_at"] = stamp(CACHE_LOG.stat().st_mtime)
-        return data
-    return None
+        name, used, reclaimable = columns
+        try:
+            usage[fields[name]] = {
+                "used_bytes": docker_bytes(used),
+                "reclaimable_bytes": docker_bytes(reclaimable.split()[0]),
+            }
+        except (ValueError, IndexError):
+            continue
+    return usage
 
 
 def newest_backup(previous):
@@ -177,8 +190,13 @@ def main():
             "coturn": optional(lambda: container_status("wuzz-coturn"), "unknown"),
         },
     }
-    cache = optional(build_cache)
-    if cache:
+    docker = optional(docker_usage, {})
+    if docker:
+        data["docker"] = docker
+    if "build_cache" in docker:
+        cache = {"used_bytes": docker["build_cache"]["used_bytes"], "target_bytes": 8_000_000_000}
+        if CACHE_LOG.is_file():
+            cache["last_prune_at"] = optional(lambda: stamp(CACHE_LOG.stat().st_mtime))
         data["build_cache"] = cache
     backup = optional(lambda: newest_backup(previous.get("backup")))
     if backup:

@@ -939,6 +939,10 @@ func (s *SQLMessageStore) autoMigrate() error {
 		}
 	}
 
+	if err := s.migrateStorageStatus(); err != nil {
+		return fmt.Errorf("migrasi status penyimpanan: %w", err)
+	}
+
 	if s.driverName == "postgres" {
 		if _, err := s.db.Exec(`ALTER TABLE group_role_labels ADD COLUMN IF NOT EXISTS display_label_en VARCHAR(32)`); err != nil {
 			return fmt.Errorf("gagal menambahkan display_label_en: %w", err)

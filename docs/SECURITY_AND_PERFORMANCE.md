@@ -1,5 +1,13 @@
 # Dokumentasi Keamanan & Performa Backend — Wuzz Chat
 
+## Pemantauan penyimpanan
+
+Status VPS dan Penyimpanan berbagi pemeriksaan bearer, pencabutan sesi, dan
+peran Admin Utama terkini. Kolektor host menjalankan satu pengukuran Docker
+untuk kedua panel. Backend hanya membaca snapshot sanitasi dan data agregat.
+Pengukuran bucket berjalan di latar belakang dengan batas jumlah halaman
+dan durasi. Riwayat purge menyimpan kategori galat dan ID kejadian acak.
+
 ## Akses Status VPS
 
 API Status VPS menerima GET dengan bearer sesi. Permintaan diperiksa untuk

@@ -1,5 +1,11 @@
 # 💻 Frontend Domain Context Primer — Wuzz Chat
 
+## Penyimpanan di dashboard Admin
+
+`app/admin/storage/page.tsx` menampilkan rincian Docker, pengukuran harian R2,
+dan status purge untuk Admin Utama. Halaman memuat data saat dibuka dan saat
+admin menekan Muat Ulang.
+
 ## Dashboard Maintenance produksi
 
 `/admin/maintenance` memakai controller VPS untuk mode Normal, Fitur, dan

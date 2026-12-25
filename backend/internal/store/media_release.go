@@ -139,7 +139,7 @@ func (r *MediaReleaser) Release(ctx context.Context, urls ...string) {
 		if used {
 			continue
 		}
-		if err := r.queue.Enqueue(ctx, u); err != nil {
+		if err := r.queue.Schedule(ctx, u); err != nil {
 			log.Printf("⚠️ [MediaRelease] Gagal mengantrekan %s: %v", u, err)
 			continue
 		}

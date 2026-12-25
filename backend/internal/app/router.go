@@ -543,6 +543,11 @@ func (a *Application) setupRouter() http.Handler {
 		mux.HandleFunc(api.VPSStatusPath, withCORS(vpsStatusLimit(a.VPSStatusHandler).ServeHTTP))
 	}
 
+	if a.StorageStatusHandler != nil {
+		storageStatusLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(30, time.Minute), "Terlalu banyak permintaan status penyimpanan.", 30)
+		mux.HandleFunc(api.StorageStatusPath, withCORS(storageStatusLimit(a.StorageStatusHandler).ServeHTTP))
+	}
+
 	// Tes notifikasi: sangat dibatasi supaya tidak bisa dipakai membanjiri chat moderator.
 	if a.ModerationHandler != nil {
 		testLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(5, time.Hour), "Terlalu banyak tes notifikasi, coba lagi nanti.", 3600)

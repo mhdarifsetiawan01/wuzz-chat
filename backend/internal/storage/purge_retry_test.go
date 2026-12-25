@@ -43,7 +43,10 @@ type failingEnqueueQueue struct{}
 func (failingEnqueueQueue) ClaimDue(context.Context, int) ([]string, error) { return nil, nil }
 func (failingEnqueueQueue) Enqueue(context.Context, string) error           { return errors.New("db down") }
 func (failingEnqueueQueue) Complete(context.Context, string) error          { return nil }
-func (failingEnqueueQueue) Fail(context.Context, string, int) (bool, error) { return false, nil }
+func (failingEnqueueQueue) Schedule(context.Context, string) error          { return errors.New("db down") }
+func (failingEnqueueQueue) Fail(context.Context, string, int, string) (bool, error) {
+	return false, nil
+}
 
 func saveOldVideo(t *testing.T, ms store.MessageStore, id, url string) {
 	t.Helper()

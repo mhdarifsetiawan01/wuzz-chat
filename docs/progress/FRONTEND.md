@@ -1,5 +1,11 @@
 # 💻 Frontend Progress Log — Wuzz Chat
 
+## Panel Penyimpanan Admin Utama
+
+Halaman `/admin/storage` menampilkan komponen Docker, riwayat R2 dan status
+purge. Tes build produksi lokal lolos. Penggunaan dengan sesi admin produksi
+belum diverifikasi.
+
 ## Dashboard Maintenance — 26 Desember 2026
 
 Panel produksi `/admin/maintenance` mendukung Normal, Maintenance Fitur dan

@@ -225,6 +225,30 @@ tersedia. Hasil `Daftar isi terbaca` memverifikasi daftar isi arsip. Pengujian
 restore adalah prosedur terpisah. Angka target cache berasal dari pengaturan
 cron 8 GB. Jadwal pengumpul dan jadwal penghapusan cache berjalan terpisah.
 
+### Penyimpanan di dashboard admin
+
+Buka **Sistem → Penyimpanan**. Deploy dashboard dan backend secara berdekatan.
+Kolektor sistem yang sudah terpasang membaca skrip dari checkout VPS sehingga
+mengambil rincian Docker pada siklus berikutnya setelah checkout diperbarui.
+Bila cron belum terpasang, ikuti [langkah Status VPS](#status-vps-di-dashboard-admin).
+Kedua halaman memakai pengukuran `docker system df` yang sama setiap dua menit.
+Ukuran Docker merupakan estimasi per kategori. Jangan menjumlahkannya untuk
+menghitung ruang fisik yang pasti karena layer dapat berbagi ruang.
+
+Kolektor backend mulai bekerja 20 detik setelah start dan mengecek setiap jam untuk menyimpan satu hasil lengkap per tanggal UTC. Ia memakai
+kredensial bucket backend yang sudah terpasang dengan izin daftar objek. Satu
+siklus memiliki batas 500 halaman dan tiga menit. Hasil yang berhasil disimpan
+hingga 30 hari. Bila belum ada pengukuran, cek log backend untuk
+`[StorageHistory]`, izin daftar objek, dan ukuran bucket. Sampel di atas 26 jam
+ditandai kedaluwarsa. Pengukuran R2 mengikuti konfigurasi `VPS_STATUS_DIR` yang
+sama dengan Status VPS.
+
+Pembacaan status purge dibatasi tiga detik dan hanya menampilkan maksimal 50
+kejadian permanen terbaru. Antrean memakai jadwal pemeriksaan worker yang sudah
+ada. Catatan kegagalan permanen mulai dikumpulkan sejak deploy backend. Periksa
+respons tanpa sesi (401), lalu verifikasi angka Docker, waktu pengukuran R2, dan
+bagian purge dari dashboard dengan sesi Admin Utama.
+
 ### Follow/privasi kontak P7 — cutover produksi selesai
 
 Operator melakukan cutover 25 Desember 2026 dengan backup online dan offline

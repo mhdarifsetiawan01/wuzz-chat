@@ -271,7 +271,7 @@ func (s *R2Storage) Delete(ctx context.Context, fileKey string) error {
 		if s.legacy != nil {
 			return s.legacy.Delete(ctx, fileKey)
 		}
-		return fmt.Errorf("URL bukan milik bucket R2: %q", fileKey)
+		return errors.New("URL bukan milik bucket R2")
 	}
 
 	signed := presignURL(presignParams{
@@ -286,19 +286,32 @@ func (s *R2Storage) Delete(ctx context.Context, fileKey string) error {
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, s.scheme+"://"+s.host+signed, nil)
 	if err != nil {
-		return fmt.Errorf("gagal membuat request hapus R2: %w", err)
+		return errors.New("gagal membuat request hapus R2")
 	}
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("gagal menghubungi R2: %w", err)
+		return &r2DeleteError{cause: err}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 || resp.StatusCode == http.StatusNotFound {
 		return nil
 	}
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-	return fmt.Errorf("R2 gagal menghapus objek (status %d): %s", resp.StatusCode, string(body))
+	return &r2DeleteError{status: resp.StatusCode}
 }
+
+type r2DeleteError struct {
+	status int
+	cause  error
+}
+
+func (e *r2DeleteError) Error() string {
+	if e.status == 0 {
+		return "gagal menghubungi R2 untuk menghapus objek"
+	}
+	return fmt.Sprintf("R2 gagal menghapus objek (status %d)", e.status)
+}
+
+func (e *r2DeleteError) Unwrap() error { return e.cause }
 
 // DriverName mengembalikan identifier driver.
 func (s *R2Storage) DriverName() string { return "r2" }

@@ -55,14 +55,15 @@ type vpsBackup struct {
 }
 
 type vpsSnapshot struct {
-	CollectedAt time.Time      `json:"collected_at"`
-	Disk        vpsUsage       `json:"disk"`
-	Memory      vpsUsage       `json:"memory"`
-	History     []vpsSample    `json:"history"`
-	BuildCache  *vpsBuildCache `json:"build_cache,omitempty"`
-	Services    vpsServices    `json:"services"`
-	Backup      *vpsBackup     `json:"backup,omitempty"`
-	Revision    string         `json:"checkout_revision,omitempty"`
+	CollectedAt time.Time        `json:"collected_at"`
+	Disk        vpsUsage         `json:"disk"`
+	Memory      vpsUsage         `json:"memory"`
+	History     []vpsSample      `json:"history"`
+	Docker      *dockerDiskUsage `json:"docker,omitempty"`
+	BuildCache  *vpsBuildCache   `json:"build_cache,omitempty"`
+	Services    vpsServices      `json:"services"`
+	Backup      *vpsBackup       `json:"backup,omitempty"`
+	Revision    string           `json:"checkout_revision,omitempty"`
 }
 
 // VPSStatusHandler serves an allowlisted host snapshot. The container reads the
@@ -79,48 +80,7 @@ func NewVPSStatusHandler(dir string, roles authz.RoleLookup, mode func() string,
 }
 
 func (h *VPSStatusHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if r.Method != http.MethodGet {
-		w.Header().Set("Allow", http.MethodGet)
-		writeRoleLabelError(w, http.StatusMethodNotAllowed, "method_not_allowed", "Gunakan GET")
-		return
-	}
-
-	header := r.Header.Values("Authorization")
-	if len(header) != 1 || !strings.HasPrefix(header[0], "Bearer ") || r.URL.Query().Has("token") {
-		writeRoleLabelError(w, http.StatusUnauthorized, "unauthorized", "Sesi admin diperlukan")
-		return
-	}
-	claims, err := auth.ValidateToken(strings.TrimSpace(strings.TrimPrefix(header[0], "Bearer ")))
-	if err != nil || claims.UserID == "" || claims.ID == "" || claims.IssuedAt == nil || claims.ExpiresAt == nil {
-		writeRoleLabelError(w, http.StatusUnauthorized, "unauthorized", "Sesi admin tidak valid")
-		return
-	}
-	if !store.IsAdmin(claims.SystemRole) || claims.TenantID != "" && claims.TenantID != "default" {
-		writeRoleLabelError(w, http.StatusForbidden, "admin_only", "Halaman ini khusus Admin Utama")
-		return
-	}
-	if auth.GetTokenChecker() == nil || h.roles == nil {
-		writeRoleLabelError(w, http.StatusServiceUnavailable, "auth_unavailable", "Akses admin belum dapat diverifikasi")
-		return
-	}
-	revocation, err := auth.CheckClaimsRevocation(claims)
-	if err != nil {
-		writeRoleLabelError(w, http.StatusServiceUnavailable, "auth_unavailable", "Akses admin belum dapat diverifikasi")
-		return
-	}
-	if revocation != auth.NotRevoked {
-		writeRoleLabelError(w, http.StatusUnauthorized, "unauthorized", "Sesi admin sudah berakhir")
-		return
-	}
-	role, err := h.roles.SystemRoleOf(r.Context(), claims.UserID)
-	if err != nil {
-		writeRoleLabelError(w, http.StatusServiceUnavailable, "auth_unavailable", "Akses admin belum dapat diverifikasi")
-		return
-	}
-	if !store.IsAdmin(role) {
-		writeRoleLabelError(w, http.StatusForbidden, "admin_only", "Halaman ini khusus Admin Utama")
+	if !requireAdminDiagnostics(w, r, h.roles) {
 		return
 	}
 
@@ -136,6 +96,56 @@ func (h *VPSStatusHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Snapshot: snapshot, Stale: snapshot != nil && now.Sub(snapshot.CollectedAt) > vpsStaleAfter,
 		MaintenanceMode: h.mode(), MinMobileBuild: h.minBuild,
 	})
+}
+
+// requireAdminDiagnostics rechecks the current role and revocation on each read.
+func requireAdminDiagnostics(w http.ResponseWriter, r *http.Request, roles authz.RoleLookup) bool {
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeRoleLabelError(w, http.StatusMethodNotAllowed, "method_not_allowed", "Gunakan GET")
+		return false
+	}
+
+	header := r.Header.Values("Authorization")
+	if len(header) != 1 || !strings.HasPrefix(header[0], "Bearer ") || r.URL.Query().Has("token") {
+		writeRoleLabelError(w, http.StatusUnauthorized, "unauthorized", "Sesi admin diperlukan")
+		return false
+	}
+	claims, err := auth.ValidateToken(strings.TrimSpace(strings.TrimPrefix(header[0], "Bearer ")))
+	if err != nil || claims.UserID == "" || claims.ID == "" || claims.IssuedAt == nil || claims.ExpiresAt == nil {
+		writeRoleLabelError(w, http.StatusUnauthorized, "unauthorized", "Sesi admin tidak valid")
+		return false
+	}
+	if !store.IsAdmin(claims.SystemRole) || claims.TenantID != "" && claims.TenantID != "default" {
+		writeRoleLabelError(w, http.StatusForbidden, "admin_only", "Halaman ini khusus Admin Utama")
+		return false
+	}
+	if auth.GetTokenChecker() == nil || roles == nil {
+		writeRoleLabelError(w, http.StatusServiceUnavailable, "auth_unavailable", "Akses admin belum dapat diverifikasi")
+		return false
+	}
+	revocation, err := auth.CheckClaimsRevocation(claims)
+	if err != nil {
+		writeRoleLabelError(w, http.StatusServiceUnavailable, "auth_unavailable", "Akses admin belum dapat diverifikasi")
+		return false
+	}
+	if revocation != auth.NotRevoked {
+		writeRoleLabelError(w, http.StatusUnauthorized, "unauthorized", "Sesi admin sudah berakhir")
+		return false
+	}
+	role, err := roles.SystemRoleOf(r.Context(), claims.UserID)
+	if err != nil {
+		writeRoleLabelError(w, http.StatusServiceUnavailable, "auth_unavailable", "Akses admin belum dapat diverifikasi")
+		return false
+	}
+	if !store.IsAdmin(role) {
+		writeRoleLabelError(w, http.StatusForbidden, "admin_only", "Halaman ini khusus Admin Utama")
+		return false
+	}
+
+	return true
 }
 
 func readVPSSnapshot(dir string, now time.Time) *vpsSnapshot {

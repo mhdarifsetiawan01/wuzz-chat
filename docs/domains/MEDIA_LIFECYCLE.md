@@ -1,5 +1,22 @@
 # 📦 Domain: Media & Attachment Lifecycle (`MEDIA_LIFECYCLE`)
 
+## Pemantauan penyimpanan oleh Admin Utama
+
+Antrean membedakan penghapusan yang belum dicoba (`Schedule`) dari percobaan
+ulang setelah galat (`Enqueue`). Entri lama dari pelepas media dapat memiliki
+angka percobaan 1 walau sebelumnya baru dijadwalkan. Saat mencapai batas
+percobaan, worker memindahkan kejadian ke `media_purge_failures` dalam transaksi
+yang sama dengan penghapusan entri antrean. Catatan menyimpan ID kejadian acak,
+kategori aman, waktu, dan jumlah percobaan. Riwayat 30 hari mulai terisi saat
+fitur aktif. Kejadian lama dari log tidak diimpor, dan keberhasilan berikutnya
+tidak menghapus riwayat kejadian sebelumnya.
+
+Kolektor penggunaan R2 menghitung ukuran dan jumlah objek yang terlihat melalui
+paginasi daftar objek secara berkala dari backend. Hanya agregat lengkap
+disimpan. Hasil merupakan pengukuran objek yang terdaftar selama pemindaian,
+sehingga dapat berbeda dari angka penagihan atau saat objek berubah di tengah
+pemindaian. [Panduan operasional](../OPERATIONS.md#penyimpanan-di-dashboard-admin).
+
 Dokumen ini adalah spesifikasi definitif untuk domain **Pengelolaan Berkas, Foto, Dokumen, Voice Notes, dan Siklus Hidup Media** pada Wuzz Chat.
 
 ---

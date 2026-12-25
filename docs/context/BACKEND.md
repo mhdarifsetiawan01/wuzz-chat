@@ -1,5 +1,12 @@
 # ⚙️ Backend Domain Context Primer — Wuzz Chat
 
+## Status penyimpanan
+
+`api/storage_status_handler.go` memakai pemeriksaan sesi dan peran yang sama
+dengan Status VPS. Snapshot Docker berasal dari kolektor host yang sama.
+`storage/bucket_usage.go` mengumpulkan angka R2 secara terjadwal, sementara
+`store/storage_status.go` membaca riwayat agregat dan kegagalan purge.
+
 ## Follow P7 dan Maintenance produksi
 
 Runner `cmd/follow-contact-migrate` melakukan pause, preflight, dan activate.
