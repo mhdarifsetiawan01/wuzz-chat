@@ -2983,10 +2983,12 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           </TouchableOpacity>
         )}
 
-        {followEnabled && isDirect && !selfDirect && dmRestricted ? <>
-          <Text style={{ color: colors.textSecondary, padding: spacing.sm }}>{t('follow.dmUnavailable')}</Text>
-          <FollowFeedback error={contact.error} loading={contact.loading} retry={contact.refresh} />
-          {!contact.loading && !contact.error ? <Button title={t('follow.retry')} variant="secondary" onPress={contact.refresh} /> : null}
+        {dmRestricted ? <>
+          {contact.data?.can_send_dm === false ? <>
+            <Text style={{ color: colors.textSecondary, padding: spacing.sm }}>{t('follow.dmUnavailable')}</Text>
+            <Button title={t('follow.retry')} variant="secondary" onPress={contact.refresh} />
+          </> : null}
+          <FollowFeedback error={contact.error} retry={contact.refresh} />
         </> : null}
         {/* Chat Input Bar — disabled when forum expired, muted, admin-only, or slow mode active */}
         <ChatInputBar
