@@ -264,7 +264,15 @@ func (s *MessageService) ForwardMessage(ctx context.Context, input ForwardMessag
 		}
 	}
 
-	forwardedMsgs, err := s.msgRepo.ForwardMessage(msgID, input.SenderID, senderNickname, input.TargetRoomIDs, input.PlaintextContent)
+	var forwardedMsgs []Message
+	var err error
+	if repo, ok := s.msgRepo.(interface {
+		ForwardMessageForTenant(string, string, string, string, []string, string) ([]Message, error)
+	}); ok {
+		forwardedMsgs, err = repo.ForwardMessageForTenant(tenantshared.MustFromContext(ctx).TenantID(), msgID, input.SenderID, senderNickname, input.TargetRoomIDs, input.PlaintextContent)
+	} else {
+		forwardedMsgs, err = s.msgRepo.ForwardMessage(msgID, input.SenderID, senderNickname, input.TargetRoomIDs, input.PlaintextContent)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -456,6 +464,9 @@ func (s *MessageService) StartDirectChat(ctx context.Context, user1ID, user2ID s
 
 // ClearConversation membersihkan riwayat obrolan untuk user yang meminta.
 func (s *MessageService) ClearConversation(ctx context.Context, conversationID, userID string) error {
+	if repo, ok := s.msgRepo.(DMContactRepository); ok && repo.DMContactPolicyEnabled() {
+		return repo.ClearOwnConversation(ctx, tenantshared.MustFromContext(ctx).TenantID(), strings.TrimSpace(conversationID), userID)
+	}
 	convID := strings.TrimSpace(conversationID)
 	if convID == "" {
 		return errors.New("parameter id atau conversation_id wajib diisi")
@@ -503,6 +514,7 @@ func (s *MessageService) SaveIncomingMessage(ctx context.Context, msg Message) e
 	if strings.TrimSpace(msg.Content) == "" && strings.TrimSpace(msg.MediaURL) == "" {
 		return errors.New("konten pesan atau lampiran media tidak boleh kosong")
 	}
+	msg.TenantID = tenantshared.MustFromContext(ctx).TenantID()
 	return s.msgRepo.SaveMessage(msg)
 }
 

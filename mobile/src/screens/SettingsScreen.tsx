@@ -1,3 +1,4 @@
+import { FOLLOW_CONTACT_ENABLED } from '../api/config';
 /**
  * WuzzChat Mobile UI — SettingsScreen
  * Tab Pengaturan & Profil bergaya Telegram modern:
@@ -406,9 +407,9 @@ export const SettingsScreen: React.FC = () => {
             icon="users"
             iconColor={colors.colorPurple}
             iconBg={colors.tintPurple10}
-            title={t('settings.friendsAndRequests')}
-            badge={pendingCount > 0 ? pendingCount : undefined}
-            value={pendingCount === 0 ? t('settings.friendsCount', { count: friends.length }) : undefined}
+            title={FOLLOW_CONTACT_ENABLED ? t('follow.requests') : t('settings.friendsAndRequests')}
+            badge={!FOLLOW_CONTACT_ENABLED && pendingCount > 0 ? pendingCount : undefined}
+            value={!FOLLOW_CONTACT_ENABLED && pendingCount === 0 ? t('settings.friendsCount', { count: friends.length }) : undefined}
             onPress={() => navigation.navigate('FriendsList')}
             isLast
           />
@@ -421,7 +422,8 @@ export const SettingsScreen: React.FC = () => {
             iconColor={colors.colorPurple}
             iconBg={colors.tintPurple10}
             title={t('settings.interactionPrivacy')}
-            value={user?.is_private_account ? t('settings.private') : t('settings.public')}
+            subtitle={FOLLOW_CONTACT_ENABLED ? t('follow.privateHint') : undefined}
+            value={FOLLOW_CONTACT_ENABLED ? undefined : user?.is_private_account ? t('settings.private') : t('settings.public')}
             onPress={() => openEditProfile('privacy')}
           />
           <GroupedRow

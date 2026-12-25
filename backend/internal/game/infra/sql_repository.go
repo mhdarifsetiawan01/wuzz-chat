@@ -15,13 +15,20 @@ import (
 
 // SQLRepository mengimplementasikan game.Repository dengan database SQL (PostgreSQL & SQLite).
 type SQLRepository struct {
-	db         *sql.DB
-	driverName string
+	db                  *sql.DB
+	driverName          string
+	followRelationships bool
 }
 
 // NewSQLRepository membuat instance baru SQLRepository.
 func NewSQLRepository(db *sql.DB, driverName string) *SQLRepository {
 	return &SQLRepository{db: db, driverName: driverName}
+}
+
+// NewFollowSQLRepository selects mutual follow pairs. Application cutover is P7;
+// the legacy constructor remains active until all contact enforcement is ready.
+func NewFollowSQLRepository(db *sql.DB, driverName string) *SQLRepository {
+	return &SQLRepository{db: db, driverName: driverName, followRelationships: true}
 }
 
 var _ game.Repository = (*SQLRepository)(nil)
@@ -232,6 +239,14 @@ func (r *SQLRepository) ListBoard(ctx context.Context, q game.BoardQuery) ([]gam
 			FROM user_connections c
 			WHERE c.tenant_id = ? AND c.status = 'accepted' AND (c.requester_id = ? OR c.receiver_id = ?)))`
 		args = append(args, q.UserID, q.UserID, q.TenantID, q.UserID, q.UserID)
+		if r.followRelationships {
+			membership = `(a.user_id = ? OR a.user_id IN (
+				SELECT f.followee_id FROM user_follows f
+				JOIN user_follows reverse ON reverse.tenant_id=f.tenant_id AND reverse.follower_id=f.followee_id AND reverse.followee_id=f.follower_id AND reverse.status='accepted'
+				WHERE f.tenant_id=? AND f.follower_id=? AND f.status='accepted'))`
+			args = args[:3]
+			args = append(args, q.UserID, q.TenantID, q.UserID)
+		}
 	case game.ScopeGroup:
 		membership = `(a.user_id IN (SELECT cm.user_id FROM conversation_members cm WHERE cm.conversation_id = ?))`
 		args = append(args, q.GroupID)
@@ -260,7 +275,7 @@ func (r *SQLRepository) ListBoard(ctx context.Context, q game.BoardQuery) ([]gam
 	query := `SELECT a.user_id, COALESCE(u.username, ''), COALESCE(u.display_name, ''), COALESCE(u.avatar_url, ''),
 			COUNT(1) AS solved_days, CAST(SUM(a.duration_ms) AS BIGINT) AS total_ms
 		FROM game_attempts a
-		LEFT JOIN users u ON u.id = a.user_id
+		JOIN users u ON u.id = a.user_id AND u.tenant_id=a.tenant_id
 		WHERE a.tenant_id = ? AND a.puzzle_date >= ? AND a.puzzle_date <= ? AND a.status = 'solved'
 		  AND ` + membership + `
 		  ` + hideSocial + `

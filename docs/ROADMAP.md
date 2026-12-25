@@ -1,5 +1,14 @@
 # Roadmap Arsitektur Wuzz Chat — Menuju Modern Chat Platform (WhatsApp / Telegram Grade)
 
+### Follow/privasi kontak P7 — lokal, verifikasi rilis tertahan
+
+P0–P6 lulus lokal. P7 mengintegrasikan seal/pause/preflight/delta/recovery dan
+kompatibilitas legacy, teruji SQLite/PostgreSQL; QA existing + CLI kini lulus lokal untuk DM/clear/revoke, call dan recovery. **TERBLOKIR / NO-GO** untuk rilis.
+Gate UI tetap mati. Lanjutkan P7 pada staging representatif, dua APK/dua HP,
+Redis/FCM/background/layar terkunci dan recovery staging; tetapkan artifact UI dan
+baseline rollout. [Serah terima P7](plans/active/FOLLOW_P7_HANDOVER.md).
+
+
 Dokumen ini mendefinisikan peta jalan (*strategic roadmap*), target arsitektur, dan tahapan evolusi aplikasi **Wuzz Chat** dari *proof-of-concept WebSocket* menjadi aplikasi chatting modern berskala industri dengan kapabilitas sekelas WhatsApp / Telegram.
 
 > 📌 **Single Source of Truth (SSOT)**: Untuk ringkasan status implementasi terkini, kapabilitas aktual, dan utang teknis yang diketahui, lihat:  
@@ -11,6 +20,17 @@ Dokumen ini mendefinisikan peta jalan (*strategic roadmap*), target arsitektur, 
 > 2. **Track B — Modular Monolith & DDD Engine (Roadmap Fondasi)**: Transformasi backend Go menjadi 3-tier modular monolit yang bersih dan terisolasi (**100% Selesai & Deployed ✅**).
 
 ---
+
+### Follow dan privasi kontak — web P6
+
+P0–P6 **lulus lokal**. P6 memasang profil/follow/daftar pemilik/privasi di web,
+composer/typing dari status server, clear/revoke terpisah dan prepare call tanpa
+DM. Web build standar/typecheck (26 halaman), 7 unit/9 cache dan 18 skenario
+browser dua akun fixture desktop/mobile PASS. Bukti mobile P5 tetap berlaku.
+Gate mobile/web/backend checkout tertutup. Berikutnya **P7 setelah penugasan
+terpisah**, menangani integrasi/kompatibilitas/readiness/cutover; belum staging,
+push/audio nyata atau matriks perangkat/versi bersama. Tidak ada aktivasi/rilis.
+[File, tes, screenshot dan batas P6](plans/active/FOLLOW_P6_HANDOVER.md).
 
 ### International Readiness Wave 1 — Singapura, Malaysia, Thailand
 

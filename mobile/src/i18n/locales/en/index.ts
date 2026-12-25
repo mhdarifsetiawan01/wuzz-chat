@@ -1,3 +1,4 @@
+import { follows } from './follows';
 import type { TranslationDict } from '../id';
 import { common } from './common';
 import { auth } from './auth';
@@ -13,6 +14,7 @@ import { game } from './game';
 
 export const enMessages: TranslationDict = {
   ...common,
+  ...follows,
   ...auth,
   ...chats,
   ...chat,

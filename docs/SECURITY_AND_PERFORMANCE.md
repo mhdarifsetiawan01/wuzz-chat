@@ -1,5 +1,36 @@
 # Dokumentasi Keamanan & Performa Backend — Wuzz Chat
 
+## Follow P7 — kontrol cutover, tes lokal
+
+Seal persisten monotonic legacy → paused → active; tidak ada toggle env untuk melemahkan enforcement setelah active. Startup paused/gagal membaca seal ditolak. Cutover offline memerlukan seluruh writer berhenti; `-offline` bukan pemeriksaan proses. Fingerprint tanpa konten pesan mendeteksi delta termasuk perubahan status dengan hitungan tetap; enum belum terpetakan/ledger belum lengkap menahan seal. Recovery menahan mutasi baru sambil mempertahankan nobody/revoked/blokir. Legacy ambiguous 426; mutual tidak memakai cache lama.
+
+Race SQLite/PG serta dispatcher spy P4 lulus; belum merupakan bukti Redis/FCM/perangkat/latensi representatif. P7 NO-GO sampai checklist staging lengkap. [Bukti dan batas](plans/active/FOLLOW_P7_HANDOVER.md).
+
+
+**P6 web (25 Desember 2026, lulus lokal, gate false):** request kontak divalidasi
+same-origin, memakai token tertangkap dan timeout/abort; pergantian scope atau
+lookup gagal tidak memberi grant. Snapshot hubungan dan daftar tetap di memori
+per akun/token/target, tenant terikat JWT. Event/history/dekripsi dari sesi/room
+lama dibuang. Daftar UI tidak memilih owner lain; probe server dan profil
+pengunjung membuktikan Following tetap privat. Clear memakai cutoff per
+akun/tenant dan jendela history authoritative server, termasuk ketika event
+terlewat; cache hanya membantu dekripsi baris visible. Browser dua akun fixture
+membuktikan privacy rollback, draft saat lookup gagal dan penolakan offer
+sesudah prepare tanpa undangan penerima. Gate checkout tetap tertutup, tanpa
+akses produksi atau uji beban. [Bukti dan batas P6](plans/active/FOLLOW_P6_HANDOVER.md).
+
+**P5 mobile (25 Desember 2026, lulus lokal otomatis + HP/CLI):** hapus izin hasil cache
+teman; snapshot server per tenant/akun/token/target dibatalkan saat berpindah
+sesi/target dan di-refresh pada fokus/resume/realtime. Mutasi dipin ke token
+sesi saat dibuka, tidak meningkatkan izin optimistis, dan timeout direkonsiliasi.
+Payload profil mode baru tidak menimpa privasi kontak. Call memakai prepare
+terpisah DM dan reject berkode harus cocok ID offer/room. Cutoff clear lokal
+melindungi history/galeri/queued save pemilik. Gate klien/backend tetap mati;
+dua identitas fixture lokal pada APK QA RMX3506 + CLI membuktikan revoke,
+pemulihan, clear/cold start dan reject call sesudah prepare. Tidak menyentuh
+akun/data produksi; belum FCM/background/audio tersambung atau uji beban.
+[Bukti dan batas](plans/active/FOLLOW_P5_HANDOVER.md).
+
 Dokumen ini menyajikan panduan arsitektur komprehensif mengenai seluruh lapisan **Keamanan (*Security*)**, **Performa (*Performance*)**, dan **Keandalan Skalabilitas (*Scalability & Concurrency*)** yang telah diterapkan pada sistem backend Wuzz Chat (Golang 1.26).
 
 > 📌 **Single Source of Truth (SSOT)**: Untuk ringkasan eksekutif kapabilitas keamanan, batasan realtime cluster, dan daftar utang teknis, lihat:  
@@ -8,6 +39,18 @@ Dokumen ini menyajikan panduan arsitektur komprehensif mengenai seluruh lapisan 
 ---
 
 ## 📑 Daftar Isi
+
+**P4 privasi call (25 Desember 2026, lokal/gate tertutup):** prepare dan setiap
+offer baru memvalidasi akun hidup/tenant, room direct dua anggota, blokir dua
+arah dan `call_privacy` penerima. SQL memakai lock akun terurut P2 sebelum room,
+sehingga mutasi privasi/follow/block/erasure diserialkan. Otorisasi selesai
+sebelum state/fanout/broker/push; penolakan umum hanya ke soket caller dengan ID
+offer/room, tanpa data blokir/privasi target. Prepare tidak membuka izin DM.
+Default prepare 20/menit per akun/tenant, body maksimal 1024 byte dan no-store;
+offer tetap 30 sinyal/5 detik per koneksi. Tidak ada revokasi paket/push yang
+sudah dijadwalkan sesudah offer lolos, audio baru atau jaminan state multi-node
+baru. Gate call/DM/follow tetap tertutup untuk cutover P7.
+[Kontrak dan bukti P4](plans/active/FOLLOW_P4_HANDOVER.md).
 1. [Ringkasan Eksekutif](#-1-ringkasan-eksekutif)
 2. [Arsitektur Keamanan Backend (Security Hardening)](#-2-arsitektur-keamanan-backend-security-hardening)
    - 2.1 [Mitigasi BOLA / IDOR pada WebSocket Events](#21-mitigasi-bola--idor-pada-websocket-events)

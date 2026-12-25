@@ -1,11 +1,16 @@
 'use client'
 
+import type { ProfileCall } from './FollowControls'
+
 import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { apiRequest } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import type { Message, User, ConversationItem, GroupDetails } from '@/lib/types'
+import { ContactProfileModal } from './ContactProfileModal'
+import { CONVERSATION_CLEARED } from './DirectContactActions'
+import { FOLLOW_CONTACT_ENABLED } from '@/lib/follows'
 import { ProfileModal } from './ProfileModal'
 import CreateGroupModal from './CreateGroupModal'
 import GroupPreviewModal from './GroupPreviewModal'
@@ -18,13 +23,14 @@ import {
   subscribeToPushNotifications,
   unsubscribeFromPushNotifications,
 } from '@/lib/pushNotification'
-import { clearRoomCache } from '@/lib/messageCache'
+import { clearRoomCache, roomClearCutoff } from '@/lib/messageCache'
 import { getAvatarStyle } from '@/lib/avatarColor'
 import { ReceiptIcon } from './ReceiptIcon'
 import { UserAvatar } from './UserAvatar'
 import { VerifiedBadge } from './VerifiedBadge'
 
 interface SidebarProps {
+  onProfileCall?: ProfileCall
   activeRoomId: string
   onSelectRoom: (roomId: string) => void
   isOpenMobile?: boolean
@@ -53,6 +59,7 @@ function formatConvTime(dateStr?: string): string {
 }
 
 export function Sidebar({
+  onProfileCall,
   activeRoomId,
   onSelectRoom,
   isOpenMobile,
@@ -60,7 +67,9 @@ export function Sidebar({
   lastIncomingMessage,
 }: SidebarProps) {
   const router = useRouter()
-  const { user } = useAuth()
+  const { user, token } = useAuth()
+  const currentToken = useRef(token); currentToken.current = token
+  const listRevision = useRef(0)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const lastHandledMsgIdRef = useRef<string | null>(null)
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -73,6 +82,7 @@ export function Sidebar({
   const [publicGroupResults, setPublicGroupResults] = useState<GroupDetails[]>([])
   const [isSearching, setIsSearching] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
+  const [contactTarget, setContactTarget] = useState<User | null>(null)
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false)
   const [isCreateGroupOpen, setIsCreateGroupOpen] = useState(false)
   const [previewGroup, setPreviewGroup] = useState<GroupDetails | null>(null)
@@ -218,27 +228,34 @@ export function Sidebar({
   // Eksekusi hapus percakapan (Delete for Me)
   const handleExecuteDeleteConversation = async () => {
     if (!confirmDeleteConv) return
+    const actingToken = token
+    const cutoffBefore = roomClearCutoff(confirmDeleteConv.id)
     setIsDeleting(true)
     const { error } = await apiRequest(`/api/conversations?id=${encodeURIComponent(confirmDeleteConv.id)}`, {
       method: 'DELETE',
     })
     setIsDeleting(false)
+    if (actingToken !== currentToken.current) return
     if (error) {
       alert(error)
       return
     }
-    setConversations(prev => {
-      const next = prev.filter(c => c.id !== confirmDeleteConv.id)
-      conversationsRef.current = next
-      return next
-    })
-    setUnreadCounts(prev => {
-      const next = { ...prev }
-      delete next[confirmDeleteConv.id]
-      return next
-    })
-    // Write-Through: bersihkan cache pesan lokal IndexedDB untuk percakapan ini
-    clearRoomCache(confirmDeleteConv.id).catch(() => {})
+    // Avoid clearing later arrivals a second time after the server's clear event.
+    if (!FOLLOW_CONTACT_ENABLED || roomClearCutoff(confirmDeleteConv.id) === cutoffBefore) {
+      setConversations(prev => {
+        const next = prev.filter(c => c.id !== confirmDeleteConv.id)
+        conversationsRef.current = next
+        return next
+      })
+      setUnreadCounts(prev => {
+        const next = { ...prev }
+        delete next[confirmDeleteConv.id]
+        return next
+      })
+      // Write-Through: bersihkan cache pesan lokal IndexedDB untuk percakapan ini
+      clearRoomCache(confirmDeleteConv.id, roomClearCutoff(confirmDeleteConv.id)).catch(() => {})
+      window.dispatchEvent(new CustomEvent(CONVERSATION_CLEARED, { detail: { room: confirmDeleteConv.id } }))
+    }
     const isCurrentActive = Boolean(
       activeRoomId && (
         activeRoomId === confirmDeleteConv.id ||
@@ -353,6 +370,8 @@ export function Sidebar({
   // Fetch daftar obrolan aktif beserta unread counts dari database & dekripsi snippet E2EE
   const loadConversations = async () => {
     if (!user) return
+    const revision = ++listRevision.current
+    const actingToken = token
     setIsLoading(true)
     const { data } = await apiRequest<ConversationItem[]>('/api/conversations')
     if (data && Array.isArray(data)) {
@@ -366,6 +385,7 @@ export function Sidebar({
         })
       )
 
+      if (revision !== listRevision.current || actingToken !== currentToken.current) return
       conversationsRef.current = decryptedData
       setConversations(decryptedData)
       const initialUnread: Record<string, number> = {}
@@ -389,6 +409,18 @@ export function Sidebar({
       }
     }
   }, [user])
+
+  useEffect(() => {
+    if (!FOLLOW_CONTACT_ENABLED) return
+    const cleared = (event: Event) => {
+      const room = (event as CustomEvent<{ room: string }>).detail.room
+      listRevision.current++
+      setConversations(previous => { const next = previous.filter(c => c.id !== room); conversationsRef.current = next; return next })
+      setUnreadCounts(previous => { const next = { ...previous }; delete next[room]; return next })
+    }
+    window.addEventListener(CONVERSATION_CLEARED, cleared)
+    return () => window.removeEventListener(CONVERSATION_CLEARED, cleared)
+  }, [])
 
   // Reset unread counter untuk room yang sedang aktif dibuka, dan refresh percakapan saat kembali ke Home di HP
   useEffect(() => {
@@ -865,7 +897,9 @@ export function Sidebar({
                         <li
                           key={u.id}
                           className="conversation-item"
-                          onClick={() => handleStartDirectChat(u)}
+                          role="button" tabIndex={0}
+                          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); FOLLOW_CONTACT_ENABLED ? setContactTarget(u) : void handleStartDirectChat(u) } }}
+                          onClick={() => FOLLOW_CONTACT_ENABLED ? setContactTarget(u) : void handleStartDirectChat(u)}
                         >
                           <UserAvatar
                             avatarUrl={u.avatar_url}
@@ -1165,7 +1199,9 @@ export function Sidebar({
         </button>
       </nav>
 
+      {contactTarget && <ContactProfileModal isOpen userId={contactTarget.id} onClose={() => setContactTarget(null)} onCall={onProfileCall} />}
       <ProfileModal
+        onCall={onProfileCall}
         isOpen={isProfileModalOpen}
         onClose={() => setIsProfileModalOpen(false)}
       />
@@ -1222,7 +1258,7 @@ export function Sidebar({
               }}
             >
               <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span>🗑️</span> Hapus Percakapan?
+                <span>🗑️</span> Hapus chat untuk saya?
               </h3>
               <button
                 type="button"
@@ -1289,7 +1325,7 @@ export function Sidebar({
                   onClick={handleExecuteDeleteConversation}
                   disabled={isDeleting}
                 >
-                  {isDeleting ? 'Menghapus...' : 'Hapus Percakapan'}
+                  {isDeleting ? 'Menghapus...' : 'Hapus chat untuk saya'}
                 </button>
               </div>
             </div>

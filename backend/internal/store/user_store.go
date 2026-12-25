@@ -29,46 +29,46 @@ var (
 
 // User merepresentasikan entitas akun user terdaftar.
 type User struct {
-	ID             string    `json:"id"`
-	TenantID       string    `json:"tenant_id,omitempty"`
-	ExternalUserID string    `json:"external_user_id,omitempty"`
-	Username       string    `json:"username"`
-	DisplayName    string    `json:"display_name"`
-	PasswordHash   string    `json:"-"`
-	StatusMessage  string          `json:"status_message"`
-	Bio            string          `json:"bio"`
-	Role           string          `json:"role"`
-	SystemRole     string          `json:"system_role"`
-	AvatarURL      string          `json:"avatar_url"`
-	Metadata       json.RawMessage `json:"metadata,omitempty"`
-	IsVerified     bool            `json:"is_verified"`
-	IsPrivateAccount bool          `json:"is_private_account"`
-	PublicKey      string    `json:"public_key,omitempty"`
-	KeyVersion     int       `json:"key_version,omitempty"`
-	ActiveDeviceID string    `json:"active_device_id,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID               string          `json:"id"`
+	TenantID         string          `json:"tenant_id,omitempty"`
+	ExternalUserID   string          `json:"external_user_id,omitempty"`
+	Username         string          `json:"username"`
+	DisplayName      string          `json:"display_name"`
+	PasswordHash     string          `json:"-"`
+	StatusMessage    string          `json:"status_message"`
+	Bio              string          `json:"bio"`
+	Role             string          `json:"role"`
+	SystemRole       string          `json:"system_role"`
+	AvatarURL        string          `json:"avatar_url"`
+	Metadata         json.RawMessage `json:"metadata,omitempty"`
+	IsVerified       bool            `json:"is_verified"`
+	IsPrivateAccount bool            `json:"is_private_account"`
+	PublicKey        string          `json:"public_key,omitempty"`
+	KeyVersion       int             `json:"key_version,omitempty"`
+	ActiveDeviceID   string          `json:"active_device_id,omitempty"`
+	CreatedAt        time.Time       `json:"created_at"`
 }
 
 // ConversationItem merepresentasikan entitas percakapan di daftar obrolan (Sidebar).
 type ConversationItem struct {
-	ID             string    `json:"id"`
-	TenantID       string    `json:"tenant_id,omitempty"`
-	Type           string    `json:"type"` // "direct" atau "group"
-	Title          string    `json:"title"`
-	AvatarURL      string    `json:"avatar_url,omitempty"`
-	Description    string    `json:"description,omitempty"`
-	IsPublic       bool      `json:"is_public,omitempty"`
-	GroupUsername  string    `json:"group_username,omitempty"`
-	ParentID       string    `json:"parent_id,omitempty"`
-	Role           string    `json:"role,omitempty"`
-	PeerID         string    `json:"peer_id,omitempty"`
-	PeerNickname   string    `json:"peer_nickname,omitempty"`
-	PeerPublicKey  string    `json:"peer_public_key,omitempty"`
-	PeerAvatarURL  string    `json:"peer_avatar_url,omitempty"`
-	PeerIsVerified bool      `json:"peer_is_verified,omitempty"`
-	PeerOnline     bool      `json:"peer_online"`
-	LastMessage    string    `json:"last_message"`
-	LastSender     string    `json:"last_sender"`
+	ID             string     `json:"id"`
+	TenantID       string     `json:"tenant_id,omitempty"`
+	Type           string     `json:"type"` // "direct" atau "group"
+	Title          string     `json:"title"`
+	AvatarURL      string     `json:"avatar_url,omitempty"`
+	Description    string     `json:"description,omitempty"`
+	IsPublic       bool       `json:"is_public,omitempty"`
+	GroupUsername  string     `json:"group_username,omitempty"`
+	ParentID       string     `json:"parent_id,omitempty"`
+	Role           string     `json:"role,omitempty"`
+	PeerID         string     `json:"peer_id,omitempty"`
+	PeerNickname   string     `json:"peer_nickname,omitempty"`
+	PeerPublicKey  string     `json:"peer_public_key,omitempty"`
+	PeerAvatarURL  string     `json:"peer_avatar_url,omitempty"`
+	PeerIsVerified bool       `json:"peer_is_verified,omitempty"`
+	PeerOnline     bool       `json:"peer_online"`
+	LastMessage    string     `json:"last_message"`
+	LastSender     string     `json:"last_sender"`
 	LastSenderID   string     `json:"last_sender_id,omitempty"`
 	LastStatus     string     `json:"last_status,omitempty"`
 	IsPinned       bool       `json:"is_pinned"`
@@ -184,11 +184,11 @@ func (s *SQLUserStore) RegisterWithContext(ctx context.Context, username, displa
 
 	var query string
 	if s.driverName == "postgres" {
-		query = `INSERT INTO users (id, tenant_id, username, display_name, password_hash, status_message, avatar_url, created_at)
-		         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+		query = `INSERT INTO users (id, tenant_id, username, display_name, password_hash, status_message, avatar_url, created_at, is_private_account, dm_privacy, call_privacy)
+		         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, 'everyone', 'friends')`
 	} else {
-		query = `INSERT INTO users (id, tenant_id, username, display_name, password_hash, status_message, avatar_url, created_at)
-		         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+		query = `INSERT INTO users (id, tenant_id, username, display_name, password_hash, status_message, avatar_url, created_at, is_private_account, dm_privacy, call_privacy)
+		         VALUES (?, ?, ?, ?, ?, ?, ?, ?, FALSE, 'everyone', 'friends')`
 	}
 
 	_, err = s.db.Exec(query, user.ID, user.TenantID, user.Username, user.DisplayName, user.PasswordHash, user.StatusMessage, user.AvatarURL, user.CreatedAt)
@@ -218,9 +218,10 @@ func (s *SQLUserStore) Register(username, displayName, password string) (*User, 
 
 // Authenticate memverifikasi username & password.
 // Dual-Read Strategy:
-//   [1] Coba baca dari user_credentials (jalur baru)
-//   [2] Fallback ke users.password_hash (jalur lama)
-//   [3] Auto-backfill ke user_credentials jika login via fallback
+//
+//	[1] Coba baca dari user_credentials (jalur baru)
+//	[2] Fallback ke users.password_hash (jalur lama)
+//	[3] Auto-backfill ke user_credentials jika login via fallback
 func (s *SQLUserStore) Authenticate(username, password string) (*User, error) {
 	user, err := s.GetUserByUsername(username)
 	if err != nil {
@@ -303,9 +304,10 @@ func (s *SQLUserStore) VerifyPassword(userID, plainPassword string) (bool, error
 
 // GetUserByID mengambil user berdasarkan ID.
 func (s *SQLUserStore) GetUserByID(id string) (*User, error) {
+	// Read metadata as text on PostgreSQL to support both legacy TEXT and JSONB columns.
 	var query string
 	if s.driverName == "postgres" {
-		query = `SELECT id, COALESCE(tenant_id, 'default'), COALESCE(external_user_id, ''), username, display_name, password_hash, COALESCE(status_message, 'Tersedia untuk mengobrol'), COALESCE(avatar_url, ''), COALESCE(is_verified, false), COALESCE(is_private_account, false), COALESCE(public_key, ''), COALESCE(bio, ''), COALESCE(role, ''), COALESCE(system_role, 'user'), COALESCE(metadata, '{}'::jsonb), created_at FROM users WHERE id = $1`
+		query = `SELECT id, COALESCE(tenant_id, 'default'), COALESCE(external_user_id, ''), username, display_name, password_hash, COALESCE(status_message, 'Tersedia untuk mengobrol'), COALESCE(avatar_url, ''), COALESCE(is_verified, false), COALESCE(is_private_account, false), COALESCE(public_key, ''), COALESCE(bio, ''), COALESCE(role, ''), COALESCE(system_role, 'user'), COALESCE(metadata::text, '{}'), created_at FROM users WHERE id = $1`
 	} else {
 		query = `SELECT id, COALESCE(tenant_id, 'default'), COALESCE(external_user_id, ''), username, display_name, password_hash, COALESCE(status_message, 'Tersedia untuk mengobrol'), COALESCE(avatar_url, ''), COALESCE(is_verified, false), COALESCE(is_private_account, false), COALESCE(public_key, ''), COALESCE(bio, ''), COALESCE(role, ''), COALESCE(system_role, 'user'), COALESCE(metadata, '{}'), created_at FROM users WHERE id = ?`
 	}
@@ -332,7 +334,7 @@ func (s *SQLUserStore) GetByExternalIDWithContext(ctx context.Context, externalU
 	tenantID := tenantshared.MustFromContext(ctx).TenantID()
 	var query string
 	if s.driverName == "postgres" {
-		query = `SELECT id, COALESCE(tenant_id, 'default'), COALESCE(external_user_id, ''), username, display_name, password_hash, COALESCE(status_message, 'Tersedia untuk mengobrol'), COALESCE(avatar_url, ''), COALESCE(is_verified, false), COALESCE(is_private_account, false), COALESCE(public_key, ''), COALESCE(bio, ''), COALESCE(role, ''), COALESCE(system_role, 'user'), COALESCE(metadata, '{}'::jsonb), created_at FROM users WHERE tenant_id = $1 AND external_user_id = $2`
+		query = `SELECT id, COALESCE(tenant_id, 'default'), COALESCE(external_user_id, ''), username, display_name, password_hash, COALESCE(status_message, 'Tersedia untuk mengobrol'), COALESCE(avatar_url, ''), COALESCE(is_verified, false), COALESCE(is_private_account, false), COALESCE(public_key, ''), COALESCE(bio, ''), COALESCE(role, ''), COALESCE(system_role, 'user'), COALESCE(metadata::text, '{}'), created_at FROM users WHERE tenant_id = $1 AND external_user_id = $2`
 	} else {
 		query = `SELECT id, COALESCE(tenant_id, 'default'), COALESCE(external_user_id, ''), username, display_name, password_hash, COALESCE(status_message, 'Tersedia untuk mengobrol'), COALESCE(avatar_url, ''), COALESCE(is_verified, false), COALESCE(is_private_account, false), COALESCE(public_key, ''), COALESCE(bio, ''), COALESCE(role, ''), COALESCE(system_role, 'user'), COALESCE(metadata, '{}'), created_at FROM users WHERE tenant_id = ? AND external_user_id = ?`
 	}
@@ -455,11 +457,11 @@ func (s *SQLUserStore) UpsertExternalUserWithContext(ctx context.Context, extern
 
 	var insertQuery string
 	if s.driverName == "postgres" {
-		insertQuery = `INSERT INTO users (id, tenant_id, external_user_id, username, display_name, password_hash, status_message, avatar_url, created_at)
-		               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
+		insertQuery = `INSERT INTO users (id, tenant_id, external_user_id, username, display_name, password_hash, status_message, avatar_url, created_at, is_private_account, dm_privacy, call_privacy)
+		               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE, 'everyone', 'friends')`
 	} else {
-		insertQuery = `INSERT INTO users (id, tenant_id, external_user_id, username, display_name, password_hash, status_message, avatar_url, created_at)
-		               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		insertQuery = `INSERT INTO users (id, tenant_id, external_user_id, username, display_name, password_hash, status_message, avatar_url, created_at, is_private_account, dm_privacy, call_privacy)
+		               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, 'everyone', 'friends')`
 	}
 
 	_, err = s.db.ExecContext(ctx, insertQuery,
@@ -479,7 +481,7 @@ func (s *SQLUserStore) GetUserByUsernameWithContext(ctx context.Context, usernam
 	tenantID := tenantshared.MustFromContext(ctx).TenantID()
 	var query string
 	if s.driverName == "postgres" {
-		query = `SELECT id, COALESCE(tenant_id, 'default'), username, display_name, password_hash, COALESCE(status_message, 'Tersedia untuk mengobrol'), COALESCE(avatar_url, ''), COALESCE(is_verified, false), COALESCE(is_private_account, false), COALESCE(public_key, ''), COALESCE(bio, ''), COALESCE(role, ''), COALESCE(system_role, 'user'), COALESCE(metadata, '{}'::jsonb), created_at FROM users WHERE tenant_id = $1 AND LOWER(username) = LOWER($2)`
+		query = `SELECT id, COALESCE(tenant_id, 'default'), username, display_name, password_hash, COALESCE(status_message, 'Tersedia untuk mengobrol'), COALESCE(avatar_url, ''), COALESCE(is_verified, false), COALESCE(is_private_account, false), COALESCE(public_key, ''), COALESCE(bio, ''), COALESCE(role, ''), COALESCE(system_role, 'user'), COALESCE(metadata::text, '{}'), created_at FROM users WHERE tenant_id = $1 AND LOWER(username) = LOWER($2)`
 	} else {
 		query = `SELECT id, COALESCE(tenant_id, 'default'), username, display_name, password_hash, COALESCE(status_message, 'Tersedia untuk mengobrol'), COALESCE(avatar_url, ''), COALESCE(is_verified, false), COALESCE(is_private_account, false), COALESCE(public_key, ''), COALESCE(bio, ''), COALESCE(role, ''), COALESCE(system_role, 'user'), COALESCE(metadata, '{}'), created_at FROM users WHERE tenant_id = ? AND LOWER(username) = LOWER(?)`
 	}
@@ -512,7 +514,7 @@ func (s *SQLUserStore) GetUserByUsernameOrDisplayNameWithContext(ctx context.Con
 	var query string
 	var row *sql.Row
 	if s.driverName == "postgres" {
-		query = `SELECT id, COALESCE(tenant_id, 'default'), username, display_name, password_hash, COALESCE(status_message, 'Tersedia untuk mengobrol'), COALESCE(avatar_url, ''), COALESCE(is_verified, false), COALESCE(is_private_account, false), COALESCE(public_key, ''), COALESCE(bio, ''), COALESCE(role, ''), COALESCE(system_role, 'user'), COALESCE(metadata, '{}'::jsonb), created_at 
+		query = `SELECT id, COALESCE(tenant_id, 'default'), username, display_name, password_hash, COALESCE(status_message, 'Tersedia untuk mengobrol'), COALESCE(avatar_url, ''), COALESCE(is_verified, false), COALESCE(is_private_account, false), COALESCE(public_key, ''), COALESCE(bio, ''), COALESCE(role, ''), COALESCE(system_role, 'user'), COALESCE(metadata::text, '{}'), created_at
 		         FROM users 
 		         WHERE tenant_id = $1 AND (LOWER(username) = LOWER($2) OR LOWER(display_name) = LOWER($2)) 
 		         ORDER BY (CASE WHEN LOWER(username) = LOWER($2) THEN 0 ELSE 1 END), created_at DESC
@@ -802,7 +804,7 @@ func (s *SQLUserStore) SearchUsersWithContext(ctx context.Context, query, exclud
 	var err error
 
 	if s.driverName == "postgres" {
-		sqlQuery = `SELECT id, COALESCE(tenant_id, 'default'), username, display_name, COALESCE(status_message, 'Tersedia untuk mengobrol'), COALESCE(avatar_url, ''), COALESCE(is_verified, false), COALESCE(is_private_account, false), COALESCE(public_key, ''), COALESCE(bio, ''), COALESCE(role, ''), COALESCE(system_role, 'user'), COALESCE(metadata, '{}'::jsonb), created_at FROM users 
+		sqlQuery = `SELECT id, COALESCE(tenant_id, 'default'), username, display_name, COALESCE(status_message, 'Tersedia untuk mengobrol'), COALESCE(avatar_url, ''), COALESCE(is_verified, false), COALESCE(is_private_account, false), COALESCE(public_key, ''), COALESCE(bio, ''), COALESCE(role, ''), COALESCE(system_role, 'user'), COALESCE(metadata::text, '{}'), created_at FROM users
 		            WHERE tenant_id = $1 AND id != $2 AND (LOWER(username) LIKE LOWER($3) ESCAPE '\' OR LOWER(display_name) LIKE LOWER($3) ESCAPE '\') 
 		            ORDER BY username ASC LIMIT 20`
 		rows, err = s.db.Query(sqlQuery, tenantID, excludeUserID, searchPattern)
@@ -879,6 +881,11 @@ func (s *SQLUserStore) GetOrCreateDirectConversationWithContext(ctx context.Cont
 		`
 	}
 
+	memberCount := "2"
+	if userA == userB {
+		memberCount = "1"
+	}
+	existingQuery = strings.Replace(existingQuery, "LIMIT 1", "AND (SELECT COUNT(*) FROM conversation_members exact_members WHERE exact_members.conversation_id=c.id)="+memberCount+" LIMIT 1", 1)
 	var existingID string
 	err := s.db.QueryRow(existingQuery, userA, userB, tenantID).Scan(&existingID)
 	if err == nil && existingID != "" {
@@ -1697,6 +1704,3 @@ func (s *SQLUserStore) GetPushSubscriptionsForRecipients(recipientUserIDs []stri
 
 	return subs, rows.Err()
 }
-
-
-

@@ -59,10 +59,10 @@ type Config struct {
 	MemoryWorkerDisabled bool
 	// MemoryEnabledGroups daftar grup induk yang boleh memakai AI Memory (env MEMORY_ENABLED_GROUPS): kosong = tidak ada,
 	// "*" = semua, "id1,id2" = hanya yang disebut. Lihat store.MemoryGate.
-	MemoryEnabledGroups     string
+	MemoryEnabledGroups string
 	// ForumLimitsEnabled menyalakan penegakan batas forum aktif per paket (env FORUM_LIMITS_ENABLED=true).
 	// Default mati: tanpa env ini perilaku pembuatan forum tidak berubah.
-	ForumLimitsEnabled      bool
+	ForumLimitsEnabled bool
 	// ShortLinksEnabled mengizinkan pembuatan tautan pendek grup (env SHORT_LINKS_ENABLED=true); mati = klien memakai tautan panjang.
 	ShortLinksEnabled bool
 	// Star & grup berbayar (V2 Tahap 2a, bawaan mati). StarsEnabled: dompet, riwayat, dan endpoint admin Star.
@@ -82,17 +82,17 @@ type Config struct {
 	// Bawaan kosong (fail-closed): semua pembelian uji ditolak di produksi sebagai jaring pengaman lapis kedua selain Play Console.
 	PlayTestPurchaseAllowlist []string
 	// MemoryQuotaEnabled menyalakan kuota ringkasan AI per paket (env MEMORY_QUOTA_ENABLED=true). Default mati.
-	MemoryQuotaEnabled      bool
+	MemoryQuotaEnabled bool
 	// GameEnabled menyalakan game harian Wuzz Grid (env GAME_ENABLED=true). Default mati: endpoint /api/game/* menolak.
 	GameEnabled bool
 	// GameReminderTime adalah jam pengingat harian Wuzz Grid, format HH:MM waktu perangkat pemain (env GAME_REMINDER_TIME,
 	// bawaan 19:00). Dikirim ke aplikasi lewat /api/game/today, jadi dapat diubah tanpa build APK baru.
-	GameReminderTime        string
+	GameReminderTime string
 	// UploadOrphanSweep: mode penyapu unggahan yatim (env UPLOAD_ORPHAN_SWEEP): kosong/off = mati (bawaan), dry = hanya
 	// log, true = antrekan penghapusan. UploadOrphanMinAge: umur minimum tiket sebelum disapu (env
 	// UPLOAD_ORPHAN_MIN_AGE_HOURS, bawaan 72, minimum 24).
-	UploadOrphanSweep  string
-	UploadOrphanMinAge time.Duration
+	UploadOrphanSweep       string
+	UploadOrphanMinAge      time.Duration
 	MemoryJobBatchSize      int
 	SubGroupWorkerInterval  time.Duration
 	PurgeWorkerInterval     time.Duration
@@ -102,6 +102,8 @@ type Config struct {
 
 	// User Connections & Private Profile Shield (Milestone M-Mobile-10)
 	Connection ConfigConnection
+	// Recovery pauses follow/review/privacy writes, retaining all sealed enforcement.
+	FollowContactRecovery bool
 
 	// Client Version Gatekeeper (Force Update Protection)
 	MinMobileBuild int
@@ -161,6 +163,7 @@ func Load() (*Config, error) {
 		TrustedProxyHeader:           getEnv("TRUSTED_PROXY_HEADER", "X-Real-IP"),
 		RequirePasswordForGoogleLink: isTrueEnv(os.Getenv("REQUIRE_PASSWORD_FOR_GOOGLE_LINK")),
 		EnableAPIDocs:                isTrueEnv(os.Getenv("ENABLE_API_DOCS")),
+		FollowContactRecovery:        isTrueEnv(os.Getenv("FOLLOW_CONTACT_RECOVERY")),
 
 		UploadDir:          getEnv("UPLOAD_DIR", "./uploads"),
 		MediaRetentionDays: getEnvInt("MEDIA_RETENTION_DAYS", 1), // 24 jam (1 hari) untuk multi-device media sharing grace period

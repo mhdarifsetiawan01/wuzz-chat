@@ -1,3 +1,5 @@
+import { API_CONFIG, FOLLOW_CONTACT_ENABLED } from '../api/config';
+import { followsApi } from '../api/follows';
 /**
  * WuzzChat Mobile - Connection & Friendlist Context
  * Milestone M-Mobile-10: Scalable User Connections & Friendlist Engine
@@ -62,7 +64,10 @@ const ConnectionContext = createContext<ConnectionContextType | undefined>(undef
 export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const { user, isAuthenticated } = useAuth();
+  const { user, token, isAuthenticated } = useAuth();
+  const sessionScope = JSON.stringify([API_CONFIG.TENANT_ID, user?.id, token]);
+  const scopeRef = useRef(sessionScope);
+  scopeRef.current = sessionScope;
   const userId = user?.id || '';
 
   const [friends, setFriends] = useState<FriendItem[]>([]);
@@ -77,9 +82,7 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
 
   const isMountedRef = useRef<boolean>(true);
-  const statusCacheRef = useRef<Map<string, { data: ConnectionStatusResponse; expiresAt: number }>>(
-    new Map()
-  );
+
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -93,10 +96,12 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
    */
   const fetchPendingRequests = useCallback(async () => {
     if (!isAuthenticated || !userId) return;
+    const scope = sessionScope;
+    if (FOLLOW_CONTACT_ENABLED) return;
 
     try {
       const allRequests = await connectionsApi.getPendingRequests('all');
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || scope !== scopeRef.current) return;
 
       const incoming = (allRequests || []).filter((r) => r.direction === 'incoming');
       const outgoing = (allRequests || []).filter((r) => r.direction === 'outgoing');
@@ -107,18 +112,19 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
     } catch (error) {
       console.warn('[ConnectionContext] Failed to fetch pending requests:', error);
     }
-  }, [isAuthenticated, userId]);
+  }, [isAuthenticated, userId, sessionScope]);
 
   /**
    * Refreshes friends list from network and updates local SQLite cache.
    */
   const refreshFriends = useCallback(async () => {
     if (!isAuthenticated || !userId) return;
+    const scope = sessionScope;
 
     try {
       setIsRefreshing(true);
       const res = await connectionsApi.getFriends(undefined, 50);
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || scope !== scopeRef.current) return;
 
       const freshFriends = res.friends || [];
       setFriends(freshFriends);
@@ -134,7 +140,7 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
         setIsRefreshing(false);
       }
     }
-  }, [isAuthenticated, userId]);
+  }, [isAuthenticated, userId, sessionScope]);
 
   /**
    * Loads next page of friends using cursor-based pagination.
@@ -230,6 +236,7 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
       targetUserId: string,
       sourceType: ConnectionSourceType = 'in_app_request'
     ): Promise<UserConnection> => {
+      if (FOLLOW_CONTACT_ENABLED) throw new Error('Use followsApi.follow');
       const conn = await connectionsApi.requestConnection(targetUserId, sourceType);
 
       // If bilateral mutual request was accepted immediately, refresh friends
@@ -240,8 +247,7 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
       // Always re-sync pending requests to update badges
       await fetchPendingRequests();
 
-      // Invalidate connection status cache for this user
-      statusCacheRef.current.delete(targetUserId);
+
 
       return conn;
     },
@@ -256,6 +262,7 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
       connectionId: string,
       action: 'accept' | 'decline'
     ): Promise<UserConnection> => {
+      if (FOLLOW_CONTACT_ENABLED) throw new Error('Use followsApi.review');
       // 0ms Optimistic UI: Remove request from incoming state immediately
       const prevIncoming = [...incomingRequests];
       setIncomingRequests((prev) => prev.filter((r) => r.id !== connectionId));
@@ -269,8 +276,6 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
           await refreshFriends();
         }
 
-        // Invalidate status cache on friend request response
-        statusCacheRef.current.clear();
 
         return result;
       } catch (error) {
@@ -288,6 +293,7 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
    */
   const unfriend = useCallback(
     async (targetUserId: string): Promise<void> => {
+      if (FOLLOW_CONTACT_ENABLED) throw new Error('Use followsApi.unfollow');
       const prevFriends = [...friends];
 
       // Optimistic remove
@@ -296,7 +302,6 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
 
       try {
         await connectionsApi.unfriend(targetUserId);
-        statusCacheRef.current.delete(targetUserId);
       } catch (error) {
         // Rollback on failure
         setFriends(prevFriends);
@@ -307,48 +312,25 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
     [friends, userId]
   );
 
-  /**
-   * Check connection status with a specific user.
-   * Optimized with:
-   * 1. Local Fast-Path: Returns accepted immediately if peer is already in local friends (0ms, 0 network).
-   * 2. In-Memory Cache (TTL 2 minutes): Prevents redundant HTTP calls when repeatedly switching chats.
-   */
-  const checkConnectionStatus = useCallback(
-    async (targetUserId: string): Promise<ConnectionStatusResponse> => {
-      if (!targetUserId) {
-        throw new Error('targetUserId is required');
-      }
-
-      // 1. Fast-Path Lokal: Jika sudah ada di friends lokal, status pasti 'accepted'
-      const localFriend = friends.find((f) => f.id === targetUserId);
-      if (localFriend) {
-        return {
-          status: 'accepted',
-          direction: '',
-          connection_id: localFriend.connection_id,
-          is_private_account: Boolean(localFriend.is_private_account),
-          can_message: true,
-          can_call: true,
-        };
-      }
-
-      // 2. In-Memory Cache (TTL 2 Menit)
-      const now = Date.now();
-      const cached = statusCacheRef.current.get(targetUserId);
-      if (cached && cached.expiresAt > now) {
-        return cached.data;
-      }
-
-      // 3. Network Fetch
-      const res = await connectionsApi.getConnectionStatus(targetUserId);
-      statusCacheRef.current.set(targetUserId, {
-        data: res,
-        expiresAt: now + 120_000, // 2 minutes TTL
-      });
-      return res;
-    },
-    [friends]
-  );
+  /** Always read the server. Friend caches are display data, never contact grants. */
+  const checkConnectionStatus = useCallback(async (targetUserId: string): Promise<ConnectionStatusResponse> => {
+    const scope = sessionScope;
+    const options = { skipAuth: true, headers: { Authorization: `Bearer ${token}` } };
+    if (FOLLOW_CONTACT_ENABLED) {
+      const result = await followsApi.status(targetUserId, options);
+      if (scope !== scopeRef.current) throw new Error('Session changed');
+      return {
+        status: result.is_mutual ? 'accepted' : result.outgoing_status === 'pending' || result.incoming_status === 'pending' ? 'pending' : result.blocked_by_me ? 'blocked' : 'none',
+        direction: result.outgoing_status === 'pending' ? 'outgoing' : result.incoming_status === 'pending' ? 'incoming' : '',
+        connection_id: result.outgoing_request_id || result.incoming_request_id,
+        is_private_account: result.is_private_account, blocked_by_me: result.blocked_by_me,
+        can_message: result.can_send_dm, can_call: result.can_call,
+      };
+    }
+    const result = await connectionsApi.getConnectionStatus(targetUserId, options);
+    if (scope !== scopeRef.current) throw new Error('Session changed');
+    return result;
+  }, [sessionScope, token]);
 
   const value = {
     friends,

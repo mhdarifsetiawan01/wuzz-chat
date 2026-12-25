@@ -67,6 +67,10 @@ func (s *SQLAccountEraser) EraseUser(ctx context.Context, userID string) error {
 		return fmt.Errorf("gagal memulai transaksi hapus akun: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Serialize erasure with follow/privacy/block before reading any snapshot.
+	if _, err := tx.ExecContext(ctx, s.rebind(`UPDATE users SET id=id WHERE id=?`), userID); err != nil {
+		return err
+	}
 
 	exec := func(query string, args ...any) error {
 		if _, err := tx.ExecContext(ctx, s.rebind(query), args...); err != nil {
@@ -265,6 +269,15 @@ func (s *SQLAccountEraser) EraseUser(ctx context.Context, userID string) error {
 		return err
 	}
 	if err := exec(`DELETE FROM user_connections WHERE requester_id = ? OR receiver_id = ?`, userID, userID); err != nil {
+		return err
+	}
+	if err := exec(`DELETE FROM user_follows WHERE follower_id = ? OR followee_id = ?`, userID, userID); err != nil {
+		return err
+	}
+	if err := exec(`DELETE FROM follow_attempts WHERE actor_id = ?`, userID); err != nil {
+		return err
+	}
+	if err := exec(`DELETE FROM follow_legacy_archive WHERE requester_id = ? OR receiver_id = ?`, userID, userID); err != nil {
 		return err
 	}
 

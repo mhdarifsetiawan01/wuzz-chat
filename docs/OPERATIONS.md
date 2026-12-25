@@ -5,6 +5,22 @@
 
 ---
 
+## Verifikasi web follow P6 — 25 Desember 2026, lokal
+
+`frontend/next.config.ts` memakai `experimental.useTypeScriptCli=false` sesuai
+panduan Next 16.3.5 terpasang. Ini mengatasi kegagalan existing parsing
+`--showConfig`; build standar memeriksa tipe melalui compiler API dan tidak
+mengabaikan error. Tidak lagi memerlukan wrapper build sementara P0–P5.
+
+Gate web `frontend/lib/follows.ts::FOLLOW_CONTACT_ENABLED=false` tetap tertutup,
+bersama gate mobile dan backend checkout. Jangan mengaktifkannya sendiri sebelum
+readiness/cutover P7. Helper [QA P6](plans/active/FOLLOW_P6_HANDOVER.md#ulangi-browser-dua-akun-lokal)
+membuka gate hanya dalam salinan source di `/tmp`, tanpa env/DB produksi. Port
+sementara 18086 (backend SQLite), 3048 (proxy web), 9228 (Chrome CDP) hanya
+loopback dan wajib dimatikan dengan `fuser -k 18086/tcp 3048/tcp 9228/tcp` setelah
+uji. Helper ini bukan prosedur rilis atau migrasi produksi.
+
+
 ## 1. Pembagian Tugas (keputusan pengguna, berlaku tetap)
 
 | Pekerjaan | Siapa |
@@ -56,6 +72,93 @@ File env ada di `~/wuzz-chat/backend/.env` di VPS (bukan di root home). Terapkan
 **R2 (Cloudflare):** bucket `wuzzchat`, domain publik `media.wuzzhub.id`, CORS untuk `https://chat.wuzzhub.id`, Cache Rule **Bypass cache** untuk hostname itu, lifecycle rule hanya untuk awalan `video/` (hapus setelah 3 hari). **Jangan** pasang aturan lifecycle tanpa awalan: avatar dan media Feed ada di bucket yang sama. Batas video 25 MB / 60 dtk. **Rekomendasi keamanan header:** aktifkan Cloudflare Transform Rule (*Modify Response Header*) untuk menambahkan `X-Content-Type-Options: nosniff` pada hostname `media.wuzzhub.id`. **Kuota & blok `.apk` dinamis (23 Des 2026):** dikelola langsung di `/admin/uploads` (`upload_settings`, bawaan `100` file / `250` MB per 24 jam, `exempt_admin=true`, `block_apk_uploads=true`; isi `0` atau matikan sakelar kuota untuk mode tanpa batas tanpa restart VPS).
 
 **LiveKit Cloud / Media Plane (`lk` CLI v3+):** proyek `wuzz-chat-live` (paket gratis *Build* $0/bln untuk uji; catatan ID & prosedur akses lokal di `docs/local/LIVEKIT_ACCESS.md`, gitignored). Perintah harian: `lk room list` (cek room aktif), `lk project webhook list` & `lk project webhook test <ID>`, `lk project key list`. Prosedur rotasi kunci aman (tanpa kehilangan akses): buat kunci service account baru (`lk project key create --service-account`) → perbarui `--signing-key` webhook → ganti `LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET` di VPS `~/wuzz-chat/backend/.env` (`chmod 600`) + `docker compose up -d` → uji webhook → baru hapus kunci lama. Bila nanti pindah ke Self-Hosted LiveKit VPS, cukup ganti 3 env `LIVEKIT_*` tanpa ubah kode/APK. Rincian: [`domains/GROUP_LIVE_STREAMING.md`](domains/GROUP_LIVE_STREAMING.md) bagian 4.
+
+### Mode pemeliharaan API di Nginx
+
+Konfigurasi ada di [`backend/nginx-wuzz.conf`](../backend/nginx-wuzz.conf).
+Sakelar berlaku pada virtual host API. Saat aktif, request aplikasi dan upgrade
+WebSocket baru mendapat JSON `503 MAINTENANCE_MODE` dengan `Retry-After: 60`
+dan `Cache-Control: no-store`. Web yang origin-nya ada di allowlist dapat
+menerima respons tersebut setelah preflight. APK lama mungkin menampilkan
+pesan gangguan koneksi umum. Enam puluh detik adalah jeda percobaan ulang,
+sedangkan waktu selesai bergantung pada hasil pemeriksaan backend.
+
+1. **Pasang sekali.** Di VPS, cadangkan konfigurasi virtual host aktif dan
+   gabungkan blok maintenance dari repo. Letakkan `map` pada konteks `http`,
+   serta pemeriksaan flag dan named location pada virtual host HTTPS API.
+   Pertahankan pengaturan Certbot dan setelan lokal. Cocokkan allowlist origin
+   web dengan `CORS_ALLOWED_ORIGINS`. Jalankan `sudo nginx -t && sudo systemctl reload nginx`.
+2. **Aktifkan sebelum restart backend.** Jalankan
+   `sudo touch /etc/nginx/wuzz-chat-maintenance.enabled`. Dari luar backend,
+   `curl -si https://chat-api.wuzzhub.id/api/config` harus menampilkan `503`,
+   `Retry-After: 60`, dan `MAINTENANCE_MODE`. Koneksi WebSocket yang sudah
+   tersambung baru ditutup saat backend dihentikan. Worker internal dan writer
+   database mengikuti prosedur pemeliharaan masing-masing.
+3. **Deploy dan cek lewat loopback VPS.** Periksa
+   `curl -fsS http://127.0.0.1:8080/health` dan
+   `curl -fsS http://127.0.0.1:8080/api/config`. Public `/health` juga memberi
+   `503` selama maintenance. Untuk deploy P7 dalam mode legacy, kedua field
+   `follow_contact_enabled` dan `contact_policy_enforced` harus `false`.
+   Tunda backfill dan aktivasi P7 ke jendela cutover tersendiri.
+4. **Buka kembali.** Setelah backend sehat, jalankan
+   `sudo rm -f /etc/nginx/wuzz-chat-maintenance.enabled`. Cek API publik,
+   login, DM, dan panggilan. Bila backend gagal, pertahankan flag sampai
+   backend yang sehat tersedia. Menyalakan dan mematikan flag tidak perlu
+   reload Nginx. Flag tetap ada bila VPS restart.
+
+**Verifikasi lokal, 25 Desember 2026.** Nginx 1.18 lulus uji konfigurasi TLS
+loopback, proxy normal, HTTP 503 dan header maintenance, preflight web,
+penolakan origin di luar allowlist, penolakan upgrade WebSocket saat aktif,
+respons ketika backend mati, dan pemulihan setelah flag dihapus.
+
+**Terpasang di VPS, 25 Desember 2026.** Pengguna menjalankan pemasangan.
+Pemeriksaan SSH setelah reload mengonfirmasi konfigurasi maintenance ada,
+flag mati, serta HTTPS `/health` dan `/api/config` merespons 200.
+Respons 503 saat flag aktif dibuktikan pada uji lokal.
+
+### Follow/privasi kontak P7 — simulasi lokal lulus, rilis NO-GO
+
+Tindak lanjut lokal memakai APK QA P5 existing, fixture P7 dengan seal nyata dan CLI: DM/clear/revoke, call serta restart recovery PASS. [Helper, perintah dan bukti perangkat](plans/active/FOLLOW_P7_EVIDENCE/DEVICE_HANDOVER.md). Tidak ada build/install atau perubahan aplikasi utama. QA masih Firebase dummy; ini bukan bukti FCM/staging.
+
+Runner `backend/cmd/follow-contact-migrate` memakai DSN eksplisit
+`FOLLOW_MIGRATION_DSN`, tanpa `.env`. Prosedur baru: schema → stop seluruh
+writer/worker/cron/socket → pause -offline **sebelum snapshot** → backfill setiap
+tenant -offline → preflight → activate -offline → mulai binary P7 seragam.
+DB harus sudah mempunyai skema dasar. Tidak dijalankan pada produksi sesi ini.
+
+Seal global `follow_contact_cutover` tanpa baris mempertahankan legacy, paused
+menolak startup P7, active mengaktifkan follow/DM/call/profil/legacy/game mutual
+bersama. Preflight harus menunjukkan source_unchanged=true, incomplete_phases=0,
+unmapped_users=0. Periksa juga statistik anomali ledger. Snapshot P1 yang dibuat
+sebelum certified pause tidak dapat disertifikasi retroaktif. Jangan menghapus
+ledger untuk rerun; restore salinan pra-backfill yang masih offline atau tinjau
+migrasi versi baru. Tidak ada dual-write atau rekonsiliasi delta yang otomatis
+menebak grant; delta nonnol menahan cutover.
+
+`-offline` menyatakan operator telah menghentikan semua writer; bukan detektor
+node lama. Jangan menjalankan proses apa pun yang menulis sumber selama jeda,
+termasuk di antara preflight/activate/startup. Seal bukan pagar terhadap binary
+pra-P7 yang masih berjalan. Seluruh gate backend berasal dari seal, bukan env
+aktivasi terpisah. Checkout aplikasi utama belum memiliki seal active; UI web dan
+mobile tetap `FOLLOW_CONTACT_ENABLED=false`.
+
+Env baru `FOLLOW_CONTACT_RECOVERY=true` lalu restart **binary P7 yang sama**
+menahan follow/unfollow/review/PATCH privasi, termasuk toggle privat lewat profil,
+tetapi tetap menegakkan nobody/revoked/block, DM/call/revoke/clear. False membuka
+mutasi kembali tanpa rerun. Jangan rollback ke binary yang mengabaikan seal dan
+kebijakan baru. Jangan menghapus marker atau mengembalikan backup lama di atas
+keputusan pengguna setelah aktivasi.
+
+`/api/config` membedakan follow_contact_enabled (active dan bukan recovery) dari
+contact_policy_enforced (active termasuk recovery); cache existing 60 detik.
+Kapabilitas bukan grant atau pembuka otomatis konstanta UI P5/P6. Tetapkan artifact
+dan rollout setelah matriks versi bersama terbukti. Operasi legacy ambigu 426;
+block/unblock dan riwayat tetap tersedia.
+
+**NO-GO:** belum staging/data/volume/biaya DDL/durasi pause/latensi representatif,
+dua HP dengan APK lama/baru, Redis/FCM/web push/background/layar terkunci, serta
+latihan recovery staging. Belum menetapkan batas rollback latensi tanpa baseline.
+[Perintah lengkap, file, bukti dan checklist P7](plans/active/FOLLOW_P7_HANDOVER.md).
 
 ## 3. Rilis Mobile (Android)
 

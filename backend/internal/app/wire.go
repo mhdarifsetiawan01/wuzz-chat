@@ -76,28 +76,28 @@ type Application struct {
 	AuthCleanupWorker *authzworker.AuthCleanupWorker
 
 	// Transport Handlers & Validators
-	CorsValidator       *cors.CORSValidator
-	AuthLimiter         *ratelimit.DualTierRateLimiter
-	AuthHandler         *api.AuthHandler
-	DeviceHandler       *api.DeviceHandler
-	CredentialHandler   *api.CredentialHandler
-	ChatHandler         *api.ChatHandler
-	GroupHandler        *api.GroupHandler
-	MemoryHandler       *api.MemoryHandler
-	NotificationHandler *api.NotificationHandler
-	MediaHandler        *api.MediaHandler
-	LinkPreviewHandler  *api.LinkPreviewHandler
-	TransferHandler     *api.TransferHandler
-	ProvisioningHandler *api.ProvisioningHandler
-	OpenAPIHandler      *api.OpenAPIHandler
-	FeedHandler         *api.FeedHandler
-	GameHandler         *api.GameHandler
-	ReportHandler       *api.ReportHandler
+	CorsValidator         *cors.CORSValidator
+	AuthLimiter           *ratelimit.DualTierRateLimiter
+	AuthHandler           *api.AuthHandler
+	DeviceHandler         *api.DeviceHandler
+	CredentialHandler     *api.CredentialHandler
+	ChatHandler           *api.ChatHandler
+	GroupHandler          *api.GroupHandler
+	MemoryHandler         *api.MemoryHandler
+	NotificationHandler   *api.NotificationHandler
+	MediaHandler          *api.MediaHandler
+	LinkPreviewHandler    *api.LinkPreviewHandler
+	TransferHandler       *api.TransferHandler
+	ProvisioningHandler   *api.ProvisioningHandler
+	OpenAPIHandler        *api.OpenAPIHandler
+	FeedHandler           *api.FeedHandler
+	GameHandler           *api.GameHandler
+	ReportHandler         *api.ReportHandler
 	ModerationHandler     *api.ModerationHandler
 	RoleLabelsHandler     *api.RoleLabelsHandler
 	UploadSettingsHandler *api.UploadSettingsHandler
 	EntitlementHandler    *api.EntitlementHandler
-	ShortLinkHandler    *api.ShortLinkHandler
+	ShortLinkHandler      *api.ShortLinkHandler
 	// StarsHandler: Star & grup berbayar (V2 Tahap 2a). nil = STARS_ENABLED mati.
 	StarsHandler *api.StarsHandler
 	// EvidenceWorker menghapus bukti laporan yang melewati masa simpan; nil bila alat moderasi/retensi tidak aktif.
@@ -114,6 +114,8 @@ type Application struct {
 	// Suspension menolak akun yang ditangguhkan moderator; nil bila alat moderasi tidak aktif.
 	Suspension        *authz.SuspensionPolicy
 	ConnectionHandler *api.ConnectionHandler
+	FollowHandler     *api.FollowHandler
+	CallHandler       *api.CallHandler
 	ConnectionService *connection.ConnectionService
 	WsHandler         *ws.Handler
 }
@@ -154,6 +156,14 @@ func New(cfg *config.Config) (*Application, error) {
 		return nil, fmt.Errorf("gagal menginisialisasi message store: %w", err)
 	}
 	app.MessageStore = messageStore
+	contactActive := false
+	if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
+		contactActive, err = sqlStore.ResolveFollowContactRuntime(context.Background())
+		if err != nil {
+			sqlStore.Close()
+			return nil, fmt.Errorf("contact cutover: %w", err)
+		}
+	}
 
 	var userStore store.UserStore
 	var groupStore store.GroupStore
@@ -224,6 +234,9 @@ func New(cfg *config.Config) (*Application, error) {
 
 		feedRepo = feedinfra.NewSQLFeedRepository(sqlStore.DB(), sqlStore.DriverName())
 		gameRepo = gameinfra.NewSQLRepository(sqlStore.DB(), sqlStore.DriverName())
+		if contactActive {
+			gameRepo = gameinfra.NewFollowSQLRepository(sqlStore.DB(), sqlStore.DriverName())
+		}
 		connRepo = connectioninfra.NewSQLConnectionRepository(sqlStore.DB(), sqlStore.DriverName())
 	}
 
@@ -286,9 +299,9 @@ func New(cfg *config.Config) (*Application, error) {
 	// Tiket unggah dicatat pada kondisi yang sama (butuh OwnsURL) supaya penyapu unggahan yatim punya dasar data;
 	// penyapunya sendiri mati kecuali UPLOAD_ORPHAN_SWEEP=dry|true.
 	var (
-		mediaReleaser *store.MediaReleaser
-		uploadTickets *store.UploadTicketStore
-		orphanSweeper *store.UploadOrphanSweeper
+		mediaReleaser   *store.MediaReleaser
+		uploadTickets   *store.UploadTicketStore
+		orphanSweeper   *store.UploadOrphanSweeper
 		liveSvc         *live.Service
 		groupModChecker *ws.StoreGroupModerationChecker
 	)
@@ -533,6 +546,7 @@ func New(cfg *config.Config) (*Application, error) {
 	}
 
 	app.MediaHandler = api.NewMediaHandler(mediaStorage, messageStore)
+	app.MediaHandler.SetContactCapabilities(contactActive, cfg != nil && cfg.FollowContactRecovery)
 	if uploadTickets != nil {
 		app.MediaHandler.SetUploadTicketRecorder(uploadTickets)
 	}
@@ -644,8 +658,15 @@ func New(cfg *config.Config) (*Application, error) {
 	// Inisialisasi User Connections & Friendlist Engine (Milestone M-Mobile-10)
 	if connRepo != nil {
 		connSvc := connection.NewConnectionService(connRepo, userStore, cfg.Connection)
+		connSvc.ConfigureContactPolicy(contactActive, cfg.FollowContactRecovery)
 		app.ConnectionService = connSvc
 		app.ConnectionHandler = api.NewConnectionHandlerWithService(connSvc)
+		// Persistent seal coordinates follow, DM, calls, legacy projection and game.
+		app.FollowHandler = &api.FollowHandler{Service: connSvc.FollowService(), Ready: contactActive, Limiter: ratelimit.NewIPRateLimiter(120, time.Minute)}
+		if callRepo, ok := connRepo.(connection.CallRepository); ok {
+			app.CallHandler = &api.CallHandler{Service: connection.NewCallService(callRepo), Ready: contactActive, Limiter: ratelimit.NewIPRateLimiter(20, time.Minute)}
+		}
+		app.AuthHandler.SetFollowHandler(app.FollowHandler)
 	}
 
 	// -------------------------------------------------------------------------
@@ -766,6 +787,22 @@ func New(cfg *config.Config) (*Application, error) {
 	}
 	hub.SetBroker(messageBroker)
 	app.Hub = hub
+	if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
+		// Enforcement remains active in recovery even when follow writes are paused.
+		sqlStore.ConfigureDMContactPolicy(contactActive, func(e store.ContactEvent) {
+			msg := ws.Message{Type: ws.MessageType("contact_policy_changed"), TenantID: e.TenantID, TargetUserID: e.PeerID, Room: e.RoomID}
+			if !e.ClearedAt.IsZero() {
+				msg.Type = ws.MessageType("conversation_cleared")
+				msg.ClearedAt = &e.ClearedAt
+			}
+			hub.NotifyUsers([]string{e.UserID}, msg)
+		})
+	}
+	if app.FollowHandler != nil && app.FollowHandler.Service != nil {
+		app.FollowHandler.Service.SetNotifier(func(tenant, user, peer string) {
+			hub.NotifyUsers([]string{user}, ws.Message{Type: ws.MessageType("contact_policy_changed"), TenantID: tenant, TargetUserID: peer})
+		})
+	}
 
 	if liveSvc != nil {
 		hub.SetLiveChatValidator(func(ctx context.Context, liveID, userID, tenantID, content string) (string, string, string, error) {
@@ -794,6 +831,9 @@ func New(cfg *config.Config) (*Application, error) {
 
 	if app.ConnectionService != nil {
 		pcc := connection.NewPrivacyCallChecker(userStore, app.ConnectionService)
+		if app.CallHandler != nil {
+			pcc.ConfigureContactPolicy(app.CallHandler.Service, contactActive)
+		}
 		hub.SetPrivacyCallChecker(pcc)
 	}
 	if groupModChecker != nil {
@@ -813,6 +853,7 @@ func New(cfg *config.Config) (*Application, error) {
 		app.ChatHandler.SetHub(hub)
 		if app.ConnectionService != nil {
 			app.ChatHandler.SetConnectionService(app.ConnectionService)
+			app.ChatHandler.SetFollowHandler(app.FollowHandler)
 		}
 	}
 	if app.GroupHandler != nil {

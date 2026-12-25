@@ -1,5 +1,25 @@
 # Spesifikasi Desain Arsitektur & Database — Wuzz Chat
 
+## Skema metadata profil
+
+`users.metadata` dibuat sebagai JSONB pada PostgreSQL baru dan TEXT pada
+SQLite. Pembacaan PostgreSQL mendukung juga instalasi lama yang menyimpan
+metadata sebagai TEXT, tanpa migrasi perubahan tipe kolom pada tabel yang ada.
+Lihat [aturan metadata profil](domains/PROFILE_IDENTITY.md#metadata-profil-pada-postgresql).
+
+## Cutover follow P7 — 25 Desember 2026, tes lokal
+
+`follow_contact_cutover(id INTEGER PRIMARY KEY CHECK(id=1),state VARCHAR(16),source_digest VARCHAR(64),paused_at TIMESTAMP,activated_at TIMESTAMP NULL)` adalah seal global; state CHECK paused/active. Tanpa baris tetap legacy. Pause sebelum snapshot menyimpan digest input migrasi tanpa konten pesan; active hanya setelah semua tenant/phase selesai, enum terpetakan dan delta nol. Startup paused/gagal baca menolak aplikasi sebelum hub/worker; active mengalihkan follow, DM, call, proyeksi legacy dan game bersama. Tidak ada dual-write. Recovery menahan mutasi baru, tetap menegakkan aturan terbaru. [Protokol offline dan batas P7](plans/active/FOLLOW_P7_HANDOVER.md).
+
+**Cache mobile P5 (25 Desember 2026, lokal):** SQLite perangkat menambah
+`local_room_clears(user_id TEXT, room_id TEXT, cleared_at TEXT,
+PRIMARY KEY(user_id,room_id))` untuk cutoff milik akun pada event clear.
+Startup memuat cutoff; reader history/galeri dan writer pesan menolak data
+sebelum/sama cutoff, logout menghapus baris akun. Ini skema cache lokal pesan
+existing (default tenant), bukan migrasi DB server. Snapshot follow tidak
+persisten dan dibatasi tenant/akun/token/target. Gate follow mobile false;
+[bukti otomatis, clear/cold start HP+CLI dan batas P5](plans/active/FOLLOW_P5_HANDOVER.md).
+
 Dokumen ini mendefinisikan desain skema data, alur komunikasi WebSocket, dan standar API untuk evolusi platform **Wuzz Chat** menuju aplikasi chatting modern kelas WhatsApp/Telegram.
 
 > 📌 **Single Source of Truth (SSOT)**: Untuk ringkasan eksekutif arsitektur aktual, pemetaan domain modular monolit, kesiapan mobile, dan daftar utang teknis yang diketahui, lihat:  
@@ -10,6 +30,48 @@ Dokumen ini mendefinisikan desain skema data, alur komunikasi WebSocket, dan sta
 ---
 
 ## 🗄️ 1. Skema Database Relasional (PostgreSQL / Supabase)
+
+### Domain/API follow P2 — 24 Desember 2026
+
+Tes lokal, gate aktivasi tertutup. Tambahan tabel
+`follow_attempts(id,tenant_id,actor_id,created_at)` menyimpan hitungan kuota
+follow yang bertahan setelah cancel/unfollow, tanpa target atau isi pesan.
+Composite FK actor→users dengan cascade dan indeks
+`idx_follow_attempt_actor(tenant_id,actor_id,created_at)`. Pada follow baru,
+baris actor yang lebih tua dari 24 jam dibersihkan di transaksi yang sama;
+account erasure juga menghapusnya eksplisit. Ledger/backfill P1 tidak diubah.
+
+Protokol runtime `store.LockContactUsers`: akun unik diurutkan secara
+leksikografis, PostgreSQL SELECT FOR UPDATE; SQLite write sebelum read.
+Semua mutasi follow/review/block/privacy berbagi lock akun, sehingga kuota
+actor/target dan pasangan diserialisasi lintas instance. Block menghapus
+follow kedua arah dan revoke anggota DM dalam satu commit. P3/P4 harus memakai
+protokol ini sebelum lock room/pesan. [Rincian P2](plans/active/FOLLOW_P2_HANDOVER.md).
+
+### Fondasi follow dan privasi kontak — P1, 24 Desember 2026
+
+**Tes lokal SQLite/PostgreSQL, belum aktif sebagai kebijakan runtime.** DDL P1
+ditambahkan pada startup; backfill hanya lewat runner eksplisit.
+`user_follows(id,tenant_id,follower_id,followee_id,status,created_at,updated_at)`
+unik per tenant/arah, CHECK bukan diri sendiri dan status
+`pending|accepted|declined`. Composite FK kedua arah mengacu
+`users(tenant_id,id)` dengan cascade; SQLite memerlukan foreign_keys per koneksi.
+Indeks masuk/keluar memakai `(tenant_id,owner,status,created_at DESC,id DESC)`.
+
+`users.dm_privacy` dan `call_privacy` nullable tanpa default membedakan akun lama
+belum dipetakan dari akun baru yang menulis publik + `everyone/friends` eksplisit.
+CHECK DM `everyone|friends|followers`; call menambah `nobody`.
+`conversation_members.reply_permission` NOT NULL DEFAULT `unopened`, CHECK
+`unopened|allowed|revoked`, terpisah dari clear. Indeks `messages(room_id,from_id)`
+mempercepat bukti pengirim tanpa membaca isi.
+
+`follow_legacy_archive` menyimpan pending/declined historis. `data_migrations`
+ber-PK `(version,tenant_id,phase)` dengan cursor, total, processed, stats dan
+completed_at; `follow_contact_work` menyimpan scope ID immutable. Versi
+`follow_contact_v1`, phase users/relations/dm. Batch dan cursor atomik;
+completed menjadi no-op permanen. Account erasure menghapus follow/arsip kedua
+arah. Prosedur pause writer, tabel fixture dan batas validasi:
+[serah terima P1](plans/active/FOLLOW_P1_HANDOVER.md).
 
 Untuk mendukung percakapan berkelanjutan (*Direct Message & Group*), daftar kontak, profil pengguna, dan tanda terima pesan (*read receipts*), skema database dirancang sebagai berikut:
 
@@ -965,3 +1027,12 @@ Dalam rangka evolusi arsitektur menuju sistem modular monolith yang dapat diguna
 > 👉 **[`docs/PROJECT_STATE.md`](PROJECT_STATE.md) (Bagian 10 — Technical Debt Register)**.
 
 ---
+
+### DM contact policy P3 — implementasi lokal (25 Des 2026)
+
+Tidak ada DDL baru di P3. Kolom reply_permission dan cleared_at existing dipakai
+terpisah oleh store/dm_contact_policy.go. Save/forward/revoke berserialisasi lewat
+LockContactUsers yang sama dengan block P2, kemudian lock room terurut. Notifier
+sesudah commit membawa invalidasi minimum ke Hub.NotifyUsers bertenant/broker.
+Gate ConfigureDMContactPolicy(false,…) tetap tertutup hingga readiness/cutover
+P7. Detail [serah terima P3](plans/active/FOLLOW_P3_HANDOVER.md).

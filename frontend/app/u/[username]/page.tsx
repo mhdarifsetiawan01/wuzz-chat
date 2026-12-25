@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import Link from 'next/link'
 import { useAuth } from '@/lib/auth-context'
+import { FOLLOW_CONTACT_ENABLED } from '@/lib/follows'
 import { apiRequest } from '@/lib/api'
 import type { User } from '@/lib/types'
 import { APP_DOWNLOAD_URL } from '@/lib/app-download'
@@ -24,6 +25,7 @@ function ProfileLinkContent() {
   // Ambil profil publik hanya jika sudah login (endpoint profil membutuhkan JWT)
   useEffect(() => {
     if (isAuthLoading || !user || !username) return
+    if (FOLLOW_CONTACT_ENABLED) { router.replace(`/chat?profile=${encodeURIComponent(username)}`); return }
     let cancelled = false
     apiRequest<User>(`/api/users/profile?username=${encodeURIComponent(username)}`).then((res) => {
       if (cancelled) return
@@ -33,10 +35,11 @@ function ProfileLinkContent() {
     return () => {
       cancelled = true
     }
-  }, [user, isAuthLoading, username])
+  }, [user, isAuthLoading, username, router])
 
   const startChat = async () => {
     if (!profile) return
+    if (FOLLOW_CONTACT_ENABLED) { router.push(`/chat?profile=${encodeURIComponent(username)}`); return }
     if (profile.id === user?.id) {
       router.push('/chat')
       return

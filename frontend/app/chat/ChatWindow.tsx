@@ -1,5 +1,7 @@
 'use client'
 
+import type { ProfileCall } from './FollowControls'
+
 import { useState, useEffect, useRef, useMemo } from 'react'
 import type { Message, PinnedMessage } from '@/lib/types'
 import { getClusterPosition } from '@/lib/groupBubble'
@@ -9,6 +11,7 @@ import { PinnedMessageBanner } from './PinnedMessageBanner'
 import { ContactProfileModal } from './ContactProfileModal'
 
 interface ChatWindowProps {
+  onProfileCall?: ProfileCall
   sourceMessageId?: string
   messages: Message[]
   selfId: string
@@ -36,6 +39,7 @@ interface ChatWindowProps {
 }
 
 export function ChatWindow({
+  onProfileCall,
   sourceMessageId,
   messages,
   selfId,
@@ -283,6 +287,7 @@ export function ChatWindow({
 
       {profileTarget && (
         <ContactProfileModal
+            onCall={onProfileCall}
           isOpen={true}
           onClose={() => setProfileTarget(null)}
           userId={profileTarget.userId}

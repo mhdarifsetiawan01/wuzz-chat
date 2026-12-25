@@ -1,6 +1,47 @@
 # 👤 Domain: User Profile & Identity (`PROFILE_IDENTITY`)
 
+## Metadata profil pada PostgreSQL
+
+Database baru membuat `users.metadata` sebagai JSONB. Query baca profil dan
+pengguna mengubah nilai kolom menjadi teks sebelum mengisi default `{}`, jadi
+PostgreSQL lama dengan kolom TEXT juga kompatibel. Tidak ada konversi kolom
+existing saat startup. Tes regresi mencakup login, lookup, pencarian, dan
+penyimpanan metadata pada kedua tipe.
+
+## Integrasi P7 — lokal, belum rilis
+
+Seal P7 mengaktifkan counter/profil kontak bersama enforcement. Payload metadata lama tidak menimpa enum kontak. Recovery menahan PATCH privasi dan toggle privat melalui profil; field profil lain tetap memakai alur yang sah. P7 TERBLOKIR pada bukti staging/perangkat; gate UI masih mati. [Serah terima P7](../plans/active/FOLLOW_P7_HANDOVER.md).
+
+
+**Web P6 (25 Desember 2026, lulus lokal, gate false):** profil sendiri pada
+sidebar mempunyai dua jumlah, empat daftar pemilik dan tiga kontrol privasi
+independen. Pengunjung hanya mendapat angka follower. Profil kontak dari
+pencarian/header/pesan/member list dan `/u/…` memakai target aktual, snapshot
+sesi terpisah dan pembatalan hasil lama. Aksi Pesan/Telepon memakai grant server
+terpisah; telepon dapat memakai prepare tanpa membuka DM. Mutasi privacy hanya
+mengirim field yang diubah, sehingga form nama/bio/avatar tidak menimpanya.
+Label web mengikuti Indonesia existing. Bukti Chrome desktop/mobile viewport,
+perintah dan batas ada di [serah terima P6](../plans/active/FOLLOW_P6_HANDOVER.md).
+
+**Mobile P5 (lulus lokal otomatis + HP/CLI, gate false):** profil menampilkan jumlah follower;
+pemilik juga mendapat jumlah following dan tautan ke kedua daftar serta
+permintaan masuk/keluar. Tiga kontrol privasi memakai editor layar penuh dan
+GET/PATCH contact-privacy parsial. Simpan profil biasa dalam mode baru menghapus
+field boolean privat dan dua field izin metadata legacy dari payload, sambil
+mempertahankan metadata lain. Respons profil lama dibatasi identitas sesi/target.
+Profil pemilik/pengunjung dan editor diuji APK QA RMX3506 + CLI, fixture lokal,
+ID/EN dan tema terang/gelap. Belum staging; [bukti P5](../plans/active/FOLLOW_P5_HANDOVER.md).
+
 Dokumen ini adalah spesifikasi definitif untuk domain **Identitas Pengguna, Profil Publik, Avatar Studio, dan Sistem Akun Terverifikasi** pada Wuzz Chat.
+
+
+**Follow P2 (tes lokal, belum aktif):** profil pengunjung akan memperoleh
+`follower_count`; hanya profil milik sesi dan `/api/auth/me` memperoleh
+`following_count`. Daftar tidak menerima ID pemilik dari pengunjung. Preferensi
+DM/call disimpan sebagai enum independen, melalui GET/PATCH contact-privacy;
+metadata profil legacy tidak menimpanya. Publik/privat hanya menentukan approval
+follow baru. Counter dan endpoint baru masih digerbangkan sampai readiness/cutover P7.
+Lihat [kontrak domain koneksi](USER_CONNECTIONS.md#kontrak-follow-p2--24-desember-2026-tes-lokal).
 
 ---
 

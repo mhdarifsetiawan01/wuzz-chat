@@ -27,7 +27,7 @@ interface StagedMedia {
 }
 
 interface MessageInputProps {
-  onSend: (content: string, media?: { url: string; media_type: string; file_name: string; file_size: number }, mentions?: string[]) => void
+  onSend: (content: string, media?: { url: string; media_type: string; file_name: string; file_size: number }, mentions?: string[]) => void | Promise<void>
   onTyping: () => void
   disabled: boolean
   replyTo?: Message | null
@@ -63,6 +63,7 @@ export function MessageInput({
   const [stagedMedia, setStagedMedia] = useState<StagedMedia | null>(null)
   const videoLimitsRef = useRef({ maxBytes: VIDEO_DEFAULT_MAX_BYTES, maxDurationSec: VIDEO_DEFAULT_MAX_DURATION_SEC })
   const [isSending, setIsSending] = useState(false)
+  const [sendError, setSendError] = useState('')
   const [isRecordingVoice, setIsRecordingVoice] = useState(false)
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const [activeEmojiCategory, setActiveEmojiCategory] = useState<string>('faces')
@@ -334,6 +335,7 @@ export function MessageInput({
 
     setIsSending(true)
     setMentionQuery(null)
+    setSendError('')
 
     try {
       let mediaPayload: { url: string; media_type: string; file_name: string; file_size: number } | undefined
@@ -393,12 +395,14 @@ export function MessageInput({
         }
       }
 
-      onSend(trimmed, mediaPayload, finalMentions.length > 0 ? finalMentions : undefined)
+      await onSend(trimmed, mediaPayload, finalMentions.length > 0 ? finalMentions : undefined)
       setText('')
       handleCancelStagedMedia()
       trackedMentions.current.clear()
 
       if (textareaRef.current) textareaRef.current.style.height = 'auto'
+    } catch (error) {
+      setSendError(error instanceof Error ? error.message : 'Pesan belum dikirim. Coba lagi.')
     } finally {
       setIsSending(false)
     }
@@ -420,7 +424,7 @@ export function MessageInput({
       // Simpan langsung rekaman ke IndexedDB
       await setCachedMediaBlob(uploadRes.data.url, audioFile, audioFile.type, uploadRes.data.file_name)
 
-      onSend('', {
+      await onSend('', {
         url: uploadRes.data.url,
         media_type: 'audio',
         file_name: uploadRes.data.file_name,
@@ -428,6 +432,8 @@ export function MessageInput({
       })
 
       setIsRecordingVoice(false)
+    } catch (error) {
+      setSendError(error instanceof Error ? error.message : 'Pesan belum dikirim. Coba lagi.')
     } finally {
       setIsSending(false)
     }
@@ -472,6 +478,7 @@ export function MessageInput({
 
   return (
     <div className="chat-input-area">
+      {sendError && <p className="follow-error" role="alert">{sendError}</p>}
       {/* Editing Message Preview Banner */}
       {editingMessage && (
         <div className="reply-preview-bar edit-preview-bar" aria-label="Mengedit pesan">

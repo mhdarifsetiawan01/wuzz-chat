@@ -1,5 +1,177 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
+## Kompatibilitas metadata PostgreSQL — 25 Desember 2026
+
+Instalasi PostgreSQL baru membuat `users.metadata` sebagai JSONB. Pembacaan
+pengguna mendukung kolom TEXT lama tanpa perubahan tipe saat startup.
+Tes regresi PostgreSQL untuk TEXT dan JSONB, suite backend (33 paket), `go vet`,
+dan build frontend lulus. Smoke test P7 dengan fitur
+mati pada fixture TEXT berisi 500.000 pesan lulus login, pertemanan legacy,
+DM, signaling dan blokir. Log VPS ditinjau secara read-only. Tipe kolom
+produksi belum diverifikasi secara langsung dan perbaikan belum dideploy.
+[Bukti dan batas pengujian](../plans/active/FOLLOW_P7_HANDOVER.md#simulasi-lokal-deploy-dengan-fitur-mati--25-desember-2026).
+
+## P7 — tindak lanjut QA terpasang, 25 Desember 2026
+
+**LULUS perangkat lokal** memakai QA existing 1.51.0 (85) pada RMX3506 dan CLI
+dengan fixture P7 baru di loopback 18085. Follow pending/approval/mutual, E2EE
+dua arah, clear/cold start, revoke/history/restore, call saat DM tertutup dan
+nobody ditolak sesudah prepare pada foreground/background/keyguard PASS. Restart
+recovery menjaga keputusan dan menahan mutasi; kembali normal tanpa backfill.
+Kode produk/versi APK tidak diubah; aplikasi utama 1.50.0 (84) tetap utuh.
+
+Regresi backend 33 paket/762 metode dan build web 26 halaman PASS. Helper/report/
+screenshot sintetis ada di [bukti perangkat P7](../plans/active/FOLLOW_P7_EVIDENCE/DEVICE_HANDOVER.md).
+QA/CLI/backend/reverse sudah dihentikan/dibersihkan. **P7 tetap TERBLOKIR rilis /
+NO-GO**: UI APK lama/dua HP, staging representatif, Redis/FCM/web push/proses mati/
+audio tersambung dan rollout artifact belum terbukti. Jalur WS lokal tidak
+menggantikan provider push. Berikutnya lanjutan P7; tanpa commit/push/deploy/rilis/
+migrasi produksi.
+
+
+## Follow dan privasi kontak — P7 (25 Desember 2026, `dev`)
+
+**TERBLOKIR verifikasi rilis / NO-GO; implementasi dan simulasi lokal lulus.**
+Seal DB global mengoordinasikan follow/DM/call/profil/game mutual; offline pause
+sebelum snapshot, fingerprint input, preflight semua tenant, delta ditolak, dan
+recovery mempertahankan nobody/revoked/block. Legacy request/respond/unfriend/
+pending 426, daftar hanya mutual, status komunikasi dari server. API/config dan
+kedua OpenAPI sinkron. Perubahan P0–P6 dipertahankan; tidak mengubah kode klien.
+
+Backend full suite, race SQLite/PG P1–P4/game dan P7 runner/compatibility/wiring,
+web build 26 halaman + 7 unit/9 cache, mobile typecheck/68 berkas unit PASS;
+security termasuk go vet 10 PASS/1 WARN/0 FAIL. Fixture 2 tenant/9 akun/8 relasi/
+11 room/21 membership/10 pesan: delta 0, 4 arah accepted, 2 arsip, 1 blokir,
+permission 4 allowed/2 revoked/15 unopened. Belum staging representatif, artifact
+UI/rollout, dua HP APK lama/baru, Redis/push/background/layar terkunci atau recovery
+staging. UI gate masih false; tidak ada aktivasi aplikasi utama/produksi.
+[File, perintah, bukti, recovery dan pekerjaan tersisa P7](../plans/active/FOLLOW_P7_HANDOVER.md).
+Berikutnya lanjutan verifikasi P7, bukan P8; tanpa commit/push/deploy/rilis/migrasi
+produksi. Semua layanan fixture dihentikan setelah verifikasi.
+
+
+### Follow dan privasi kontak — P4 (25 Desember 2026, `dev`)
+
+- **LULUS LOKAL, tes saja:** CallService dan repository transaksi pada
+  `connection/{call_policy.go,infra/call_policy.go}`, transport
+  `api/call_handler.go`, guard `ws/call_policy.go`, integrasi checker/client/hub/
+  wire/router serta empat berkas tes P4. Prepare memakai room signaling tanpa
+  hak DM; empat opsi call, accepted/mutual dan block diperiksa ulang pada offer
+  sebelum state/fanout/push/broker. Penolakan hanya socket caller ber-ID/room/code;
+  privasi yang berubah tidak memutus sesi yang sudah diterima.
+- **Verifikasi:** `GOCACHE=/tmp/wuzz-follow-p0-go-cache go test -v ./...` PASS
+  32 paket/753 metode. Dengan PG_TEST_ADMIN_DSN fixture/cache sama,
+  `go test -race -v ./internal/connection ./internal/ws ./internal/app ./internal/store -run 'Test(CallContact|DMContact|Follow|ContactPolicy|MapLegacyContact)' -count=1`
+  PASS 4 paket/30 metode, termasuk SQLite/PostgreSQL, gate/HTTP/rate, matriks,
+  prepare–offer, rollback, tenant, block/privacy race, dua perangkat, spy push/
+  broker, SDP dan lifecycle. Scan PASS=10 WARN=1 FAIL=0 termasuk go vet;
+  OpenAPI identik/unique keys/350 refs/140 path dan whitespace PASS.
+  TypeScript web/mobile, unit mobile 63/63 PASS; build CLI web gagal existing
+  --showConfig, wrapper API TypeScript PASS tipe/prerender 26 halaman.
+- **Gate/batas:** Ready=false dan ConfigureContactPolicy(service,false), DM/follow
+  tetap tertutup. Belum staging/volume/latensi representatif, provider push/Redis
+  atau perangkat nyata. P5/P6/P7 belum. Berikutnya P5 setelah penugasan (P6 juga
+  memenuhi dependensi). PG 54329 dihentikan/bersih; tanpa commit/push/deploy/
+  rilis/migrasi produksi. Kontrak/file/perintah/batas lengkap di
+  [serah terima P4](../plans/active/FOLLOW_P4_HANDOVER.md).
+
+### Follow dan privasi kontak — P3 (25 Desember 2026, `dev`)
+
+- **LULUS LOKAL, tes saja:** enforcement transaksi DM/forward SQL memakai lock
+  akun P2 dan evaluator shared; first-message, history satu arah, revoke per
+  penerima, owner restore, retry scoped, clear/history/list terpisah, typing
+  serta penolakan sebelum broadcast/push. Forward aktif rollback seluruh batch.
+  Self-chat lookup dan fallback Hub persist-before-fanout juga diperbaiki.
+- **Gate tertutup:** ConfigureDMContactPolicy(false, notifier) dan Ready=false;
+  belum aktivasi, call P4, UI P5/P6 atau cutover P7. Event invalidasi sesudah
+  commit memakai NotifyUsers bertenant/broker, tanpa outbox/push baru.
+- **Verifikasi final:** `GOCACHE=/tmp/wuzz-follow-p0-go-cache go test -v ./...`
+  PASS 32 paket bertes. Dengan PG_TEST_ADMIN_DSN lokal dan cache yang sama,
+  `go test -race -v ./internal/connection ./internal/ws ./internal/app ./internal/store -run 'Test(DMContact|Follow|ContactPolicy|MapLegacyContact)' -count=1`
+  PASS 4 paket / 20 metode, termasuk fixture SQLite/PostgreSQL, rollback insert/
+  revoke, send–revoke–block, retry, forward batch, tenant/gate dan regresi P1/P2.
+  Groq live/Redis integration SKIP; PostgreSQL opsional diuji di race suite.
+- Scan keamanan **PASS=10 WARN=1 FAIL=0** termasuk go vet; govulncheck tidak
+  tersedia. TypeScript web/mobile dan **63/63** berkas unit mobile PASS. Build
+  web CLI tetap gagal --showConfig; wrapper API TypeScript P0 PASS tipe dan
+  prerender 26 halaman. OpenAPI identik, YAML unique keys/345 refs/139 path dan
+  diff whitespace PASS. PostgreSQL uji sudah dihentikan.
+- **Belum:** staging/data historis/volume/biaya lock representatif, Redis/push/
+  perangkat nyata, composer dan UI klien, call P4, readiness/delta/cutover/rollback
+  P7. Tidak ada kode klien diubah, commit, push, deploy, rilis atau migrasi produksi.
+- **Berikutnya P4**, setelah penugasan terpisah. File lengkap, kontrak, perintah
+  ulang, hasil dan batas ada di [serah terima P3](../plans/active/FOLLOW_P3_HANDOVER.md).
+  Domain messaging/koneksi, konteks backend, API/kedua OpenAPI, arsitektur,
+  operasi, status/roadmap, rencana/runbook/indeks aktif dan PROMPT disinkronkan.
+  Seluruh perubahan awal P0–P2 dipertahankan.
+
+
+### Follow dan privasi kontak — P2 (24 Desember 2026, `dev`)
+
+- **LULUS LOKAL, tes saja:** domain/API follow satu arah, approval privat dengan
+  ID request baru dan review kondisional, daftar/counter pemilik, status hubungan,
+  preferensi independen, kuota durable dan cooldown. Block/unblock SQL memakai
+  transaksi yang menghapus dua arah follow sekaligus revoke izin DM; account
+  erasure diserialisasi. Query papan Teman mutual + block/opt-out tersedia.
+- **Gate tertutup:** wiring menetapkan Ready=false tanpa env aktivasi parsial.
+  Rute follow/contact-privacy memberi 503 dan counter profil belum dipublikasikan.
+  Enforcement DM/offer, proyeksi legacy dan cutover belum diaktifkan.
+- **Verifikasi:** `GOCACHE=/tmp/wuzz-follow-p0-go-cache go test -v ./...` dari backend
+  PASS 32 paket bertes. Race suite dengan PG_TEST_ADMIN_DSN lokal pada connection,
+  game dan store PASS 12 metode termasuk fixture SQLite/PostgreSQL, rollback,
+  balapan block/follow/approve/cancel dan erasure, serta regresi P1. Scan keamanan
+  PASS=10 WARN=1 FAIL=0 termasuk go vet; govulncheck tidak tersedia. Build web
+  standar masih gagal CLI --showConfig; workaround API TypeScript P0 PASS tipe
+  dan prerender 26 halaman. OpenAPI identik; YAML/kunci/referensi lokal dan diff
+  whitespace PASS. PostgreSQL uji sudah dihentikan.
+- **Belum:** staging/data historis/volume representatif, push/Redis/perangkat
+  nyata, UI klien dan enforcement P3/P4, readiness/delta/cutover/rollback P7.
+  Tidak ada commit, push, deploy, rilis, atau migrasi produksi.
+- **Berikutnya P3**, setelah penugasan terpisah. P4 juga sudah memenuhi dependensi
+  P2 tetapi tidak dimulai. File, contoh klien, perintah ulang dan hasil di
+  [serah terima P2](../plans/active/FOLLOW_P2_HANDOVER.md); domain koneksi/profil, API/kedua OpenAPI,
+  arsitektur, konteks backend, operasi, status produk, roadmap, runbook dan
+  PROMPT telah disinkronkan. Perubahan P0/P1 yang sudah ada dipertahankan.
+
+### Follow dan privasi kontak — P1 (24 Desember 2026, `dev`)
+
+- **LULUS LOKAL, tes saja:** skema aditif, model penyimpanan, snapshot dan ledger
+  `follow_contact_v1`, batch atomik per tenant, arsip pending/declined legacy,
+  backfill DM per pengirim tanpa isi pesan, serta pembersihan follow/arsip kedua
+  arah saat hapus akun. Signup, external provisioning dan OAuth baru menulis
+  publik + `everyone/friends`; akun lama dipetakan per kontrak P0.
+- **Verifikasi:** `go test -v ./...` PASS 32 paket bertes, termasuk satu run dengan
+  PostgreSQL uji lokal; race test P1 PASS SQLite/PostgreSQL, termasuk rollback
+  trigger, dua worker, schema failure, phase kosong dan rerun setelah perubahan.
+  `go vet ./...` PASS; scan skill PASS=10 WARN=1 FAIL=0 (govulncheck tidak ada).
+  Build web standar masih gagal CLI TypeScript `--showConfig`; workaround API
+  TypeScript P0 PASS tipe dan prerender 26 halaman tanpa skip error. Smoke runner
+  `schema/backfill/rerun` PASS kedua DB. Kedua OpenAPI tetap identik.
+- **Belum:** aktivasi kebijakan, API/UI/enforcement baru, staging/data historis
+  representatif, gate pause writer, rekonsiliasi delta dan cutover/recovery P7.
+  Startup hanya menyiapkan skema, bukan backfill. Paket berikutnya **P2**, belum
+  dikerjakan. Tidak ada migrasi produksi, commit, push, deploy, atau rilis.
+- File, kontrak, perintah ulang, hasil fixture dan recovery tercatat di
+  [serah terima P1](../plans/active/FOLLOW_P1_HANDOVER.md) dan riwayat runbook; spesifikasi domain, arsitektur,
+  peta backend, operasi, status produk dan roadmap disinkronkan. API/OpenAPI
+  tidak diedit karena belum ada perubahan kontrak runtime.
+
+### Follow dan privasi kontak — P0 (24 Desember 2026, `dev`)
+
+- **LULUS LOKAL, tes saja:** audit jalur WS/forward/store/call/push/block/clear,
+  metadata lama dan konsumennya, bukti backfill struktural, serta kontrak P2–P6
+  ada di [serah terima P0](../plans/active/FOLLOW_P0_HANDOVER.md).
+  Fixture sintetis PASS 3 metode; `GOCACHE=/tmp/wuzz-follow-p0-go-cache go test -v ./...`
+  dari backend PASS 32 paket (Groq/Redis integration SKIP), dengan loopback tes
+  di luar sandbox setelah persetujuan auto-review. Scan skill keamanan dengan cache
+  yang sama PASS=10 WARN=1 FAIL=0 termasuk go vet; govulncheck tidak tersedia.
+  Kedua OpenAPI tetap identik; tidak ada endpoint/skema runtime yang diubah.
+- P1 belum dikerjakan. Pemetaan publik mempertahankan metadata friends per field;
+  privat lama friends/friends. Default akun baru everyone/friends tetap kontrak
+  target, belum aktif. Validasi PostgreSQL/data historis representatif, staging,
+  perangkat, push, persaingan transaksi dan cutover masih pekerjaan paket berikutnya.
+  Daftar file, perintah dan hasil lengkap ada di riwayat runbook. Tidak ada deploy.
+
 ### Audit OpenAPI B8 untuk izin dan moderasi grup (`dev`)
 
 - Cocokkan lima operasi pada tiga rute dengan `group_permissions_handler.go` dan `store/group_permissions.go`. Spesifikasi mencakup akses baca grup publik/privat, respons `permissions` dan status pemanggil, akses tulis berdasarkan peran, semantik penggantian objek izin, override admin melalui `permissions`, serta payload dan galat mute/unmute.

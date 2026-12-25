@@ -29,6 +29,8 @@ import {
   LiveManagementScreen,
 } from '../screens';
 import { MainTabNavigator } from './MainTabNavigator';
+import { FOLLOW_CONTACT_ENABLED } from '../api/config';
+import { FollowListScreen } from '../screens/FollowListScreen';
 import { useTheme } from '../theme';
 import { setPendingForumGroup } from '../services/forumCreateIntent';
 
@@ -139,6 +141,7 @@ export const AppNavigator: React.FC = () => {
             }
             onNavigateToNewGroup={() => navigation.replace('NewGroup')}
             onNavigateToFriends={() => navigation.navigate('FriendsList')}
+            onOpenUserProfile={(userId) => navigation.navigate('UserProfile', { userId })}
           />
         )}
       </Stack.Screen>
@@ -235,6 +238,7 @@ export const AppNavigator: React.FC = () => {
             userId={route.params.userId}
             username={route.params.username}
             initialUser={route.params.initialUser}
+            onOpenFollowList={(initialList) => navigation.navigate('FriendsList', { initialList })}
             onBack={() => navigation.goBack()}
             onStartChat={(conv) => {
               navigation.navigate('Chat', { conversation: conv });
@@ -252,7 +256,11 @@ export const AppNavigator: React.FC = () => {
         }}
       >
         {({ route, navigation }) => (
-          <FriendsListScreen
+          FOLLOW_CONTACT_ENABLED ? <FollowListScreen
+            initialList={route.params?.initialList || (route.params?.initialTab === 'requests' ? 'incoming' : 'followers')}
+            onBack={() => navigation.goBack()}
+            onOpenUserProfile={(userId) => navigation.navigate('UserProfile', { userId })}
+          /> : <FriendsListScreen
             initialTab={route.params?.initialTab}
             onBack={() => navigation.goBack()}
             onOpenUserProfile={(peerUserId) => {

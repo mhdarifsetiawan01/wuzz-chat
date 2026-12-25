@@ -158,8 +158,8 @@ func (s *SQLOAuthStore) CreateUserWithOAuth(ctx context.Context, username, displ
 	now := time.Now().UTC()
 	userID := uuid.New().String()
 	if _, err := tx.ExecContext(ctx,
-		s.q(`INSERT INTO users (id, tenant_id, username, display_name, password_hash, status_message, avatar_url, created_at)
-		     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
+		s.q(`INSERT INTO users (id, tenant_id, username, display_name, password_hash, status_message, avatar_url, created_at, is_private_account, dm_privacy, call_privacy)
+		     VALUES (?, ?, ?, ?, ?, ?, ?, ?, FALSE, 'everyone', 'friends')`),
 		userID, tenantID, username, displayName, "" /* tanpa password: bcrypt terhadap hash kosong selalu gagal */, "Tersedia untuk mengobrol", "", now); err != nil {
 		return "", mapUniqueErr(err, "gagal menyimpan user")
 	}

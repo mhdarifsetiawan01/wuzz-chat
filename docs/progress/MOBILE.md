@@ -1,5 +1,45 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## P7 — tindak lanjut QA terpasang, 25 Desember 2026
+
+**LULUS perangkat lokal** memakai QA existing 1.51.0 (85) pada RMX3506 dan CLI
+dengan fixture P7 baru di loopback 18085. Follow pending/approval/mutual, E2EE
+dua arah, clear/cold start, revoke/history/restore, call saat DM tertutup dan
+nobody ditolak sesudah prepare pada foreground/background/keyguard PASS. Restart
+recovery menjaga keputusan dan menahan mutasi; kembali normal tanpa backfill.
+Kode produk/versi APK tidak diubah; aplikasi utama 1.50.0 (84) tetap utuh.
+
+Regresi backend 33 paket/762 metode dan build web 26 halaman PASS. Helper/report/
+screenshot sintetis ada di [bukti perangkat P7](../plans/active/FOLLOW_P7_EVIDENCE/DEVICE_HANDOVER.md).
+QA/CLI/backend/reverse sudah dihentikan/dibersihkan. **P7 tetap TERBLOKIR rilis /
+NO-GO**: UI APK lama/dua HP, staging representatif, Redis/FCM/web push/proses mati/
+audio tersambung dan rollout artifact belum terbukti. Jalur WS lokal tidak
+menggantikan provider push. Berikutnya lanjutan P7; tanpa commit/push/deploy/rilis/
+migrasi produksi.
+
+
+## Follow dan privasi kontak — P5 (25 Desember 2026, `dev`)
+
+**LULUS LOKAL — implementasi, tes otomatis dan dua akun HP + CLI pada fixture lokal.**
+API follow/status/daftar/privacy/revoke/prepare, profil dan daftar pemilik,
+editor tiga kontrol, composer dari server, dua aksi clear/revoke dan panggilan
+terpisah DM tersedia lokal. Snapshot dibatasi tenant/akun/token/target, di-refresh
+pada fokus/resume/realtime, tanpa grant dari SQLite teman. Clear memakai cutoff
+cache lokal tahan cold start; penolakan call harus cocok ID offer/room.
+
+`npx tsc --noEmit` PASS, `npm run test:unit` PASS 68/68 berkas. Regresi backend
+PASS 32 paket; security scan PASS=10 WARN=1 FAIL=0. Web tsc/wrapper API TypeScript
+PASS, build CLI masih gagal existing --showConfig. APK QA terpisah di RMX3506
+lulus follow/daftar/privasi, DM E2EE dua arah, revoke/pemulihan, clear/cold start
+dan call tanpa DM/reject sesudah privacy berubah. Busy profil setelah kembali
+dari chat, route profil dari pencarian serta ringkasan/label privacy diperbaiki.
+Build/install/smoke APK QA ARM64 PASS. **Belum FCM/audio tersambung, background,
+dua HP, matriks APK lama/baru atau cutover**. Gate checkout tetap mati;
+gate bersama hanya aktif dalam salinan QA loopback, tanpa data akun produksi.
+Manifest, perintah, hasil, checklist tersisa dan paket berikutnya P6 ada di
+[serah terima P5](../plans/active/FOLLOW_P5_HANDOVER.md). Tidak ada commit/push/
+deploy VPS/rilis/migrasi produksi. P7 menunggu P6; VPS tidak diperlukan untuk uji ini.
+
 ## Badge role grup ID/EN (24 Des 2026, `dev`)
 
 - `groupBubble` mengambil label English dari cache konfigurasi saat EN aktif di bubble grup dan Info Grup. Label utama dipakai untuk ID dan konfigurasi lama yang belum memiliki terjemahan. TypeScript dan 63/63 berkas uji lulus. **Terbukti di RMX3506:** APK lokal 84 hasil rebuild menampilkan badge `Owner` di bubble grup. Switch kembali ke ID dan Info Grup masih terbuka.

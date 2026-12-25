@@ -3,11 +3,13 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { RoomUser } from '@/lib/types'
+import type { ProfileCall } from './FollowControls'
 import { ContactProfileModal } from './ContactProfileModal'
 import { useModalBackHandler } from '@/lib/useModalBackHandler'
 import { getAvatarStyle } from '@/lib/avatarColor'
 
 interface MemberListModalProps {
+  onProfileCall?: ProfileCall
   isOpen: boolean
   onClose: () => void
   users: RoomUser[]
@@ -17,6 +19,7 @@ interface MemberListModalProps {
 }
 
 export function MemberListModal({
+  onProfileCall,
   isOpen,
   onClose,
   users,
@@ -99,6 +102,7 @@ export function MemberListModal({
       </div>
 
       <ContactProfileModal
+        onCall={onProfileCall}
         isOpen={Boolean(selectedUser)}
         onClose={() => setSelectedUser(null)}
         userId={selectedUser?.id}

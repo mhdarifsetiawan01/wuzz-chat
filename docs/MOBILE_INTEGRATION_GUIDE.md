@@ -1,5 +1,26 @@
 # Panduan Integrasi Klien Mobile (Android & iOS) — Wuzz Chat
 
+## Kompatibilitas P7 — kontrak backend lokal
+
+Setelah seal, APK semua versi memakai aturan DM/call server yang sama. Request/respond/unfriend/pending legacy membalas 426 UPGRADE_REQUIRED (pesan upgrade/arsip); block/unblock, riwayat dan clear tetap tersedia. GET `/api/config` menambah follow_contact_enabled dan contact_policy_enforced; klien lama dapat mengabaikannya. Recovery tidak menonaktifkan enforcement. Gate build P5 tetap false sampai artifact/rollout ditetapkan. QA existing pada satu HP + CLI kini lulus follow/DM/clear/revoke/call dan recovery lokal, termasuk penolakan nobody lewat WS saat foreground/background/keyguard. UI APK lama, dua HP, FCM/proses mati/audio tersambung belum diuji. [Bukti perangkat P7](plans/active/FOLLOW_P7_EVIDENCE/DEVICE_HANDOVER.md). [Serah terima P7](plans/active/FOLLOW_P7_HANDOVER.md).
+
+## Follow/privasi kontak P5 — kontrak klien lokal (25 Desember 2026)
+
+Gate `mobile/src/api/config.ts: FOLLOW_CONTACT_ENABLED=false` mempertahankan
+mode legacy. Mode baru memakai API P2–P4: PUT follow `{}`, DELETE follow 204,
+review dengan request ID, daftar pemilik ber-cursor, PATCH privacy parsial,
+DELETE reply-permission 204, serta POST calls/prepare. Composer membaca
+can_send_dm; semua panggilan baru melalui prepare, tanpa membuka DM. Rejection
+berkode dicocokkan ID offer/room dan outgoing attempt. contact_policy_changed
+menyegarkan snapshot sesi, conversation_cleared membatasi history/cache pemilik.
+
+**P5 LULUS LOKAL**: typecheck/68 berkas unit serta APK QA terpisah pada
+RMX3506 + akun CLI dengan fixture lokal. Follow/daftar/privasi, DM E2EE,
+revoke/pemulihan, clear/cold start dan call tanpa DM/reject sesudah perubahan
+privacy lulus. Build/install/smoke ARM64 lulus; belum FCM/audio tersambung,
+background atau staging. Jangan membuka gate klien/backend secara terpisah.
+[Serah terima, bukti dan batas](plans/active/FOLLOW_P5_HANDOVER.md).
+
 Dokumen ini adalah panduan teknis komprehensif (*Mobile Client Integration Guide & Architecture Blueprint*) bagi engineer yang akan membangun aplikasi mobile native (**Android Kotlin**, **iOS Swift**) maupun cross-platform (**Flutter**, **React Native**) untuk ekosistem **Wuzz Chat**.
 
 > 📌 **Status Kesiapan**:  

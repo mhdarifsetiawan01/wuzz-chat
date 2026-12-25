@@ -5,6 +5,9 @@
 
 import { Platform } from 'react-native';
 
+// P5 prepares the client only. P7 must coordinate this with backend/data readiness.
+export const FOLLOW_CONTACT_ENABLED: boolean = false;
+
 const LIVE_PRODUCTION_URL = 'https://chat-api.wuzzhub.id';
 const LOCAL_ANDROID_URL = 'http://10.0.2.2:8080';
 const LOCAL_IOS_URL = 'http://localhost:8080';

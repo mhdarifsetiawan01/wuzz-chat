@@ -45,9 +45,8 @@ func NewDSN(t testing.TB) (dsn string, ok bool) {
 	return u.String(), true
 }
 
-// ProductionShape menyamakan skema database uji dengan Postgres produksi. Di produksi users.metadata bertipe JSONB
-// (ditambahkan lewat ALTER pada tabel lama), sedangkan CREATE TABLE untuk database baru membuatnya TEXT sehingga
-// query `COALESCE(metadata, '{}'::jsonb)` gagal pada database yang dibuat dari nol (bug laten, di luar lingkup tes ini).
+// ProductionShape menyeragamkan users.metadata menjadi JSONB pada fixture lama.
+// Schema PostgreSQL yang baru sudah memakai JSONB secara default.
 func ProductionShape(t testing.TB, db *sql.DB) {
 	t.Helper()
 	for _, q := range []string{

@@ -6,20 +6,20 @@ import "time"
 type MessageType string
 
 const (
-	TypeJoin      MessageType = "join"       // client pertama kali connect, kirim nickname & room
-	TypeMessage   MessageType = "message"    // pesan chat biasa
-	TypeTyping    MessageType = "typing"     // indikator sedang mengetik
-	TypeReceipt   MessageType = "receipt"    // tanda terima pesan (sent, delivered, read)
-	TypeReaction  MessageType = "reaction"   // reaksi emoji terhadap pesan
-	TypeLeave     MessageType = "leave"      // client disconnect
-	TypeSystem    MessageType = "system"     // pesan sistem dari server ke client
-	TypeHistory   MessageType = "history"    // riwayat pesan percakapan dari database
-	TypeRoomUsers MessageType = "room_users" // daftar user yang sedang aktif di room
-	TypeMessageDeleted MessageType = "message_deleted" // pesan dihapus / ditarik untuk semua orang
-	TypeMessageEdited MessageType = "message_edited"  // pesan diedit oleh pengirim
-	TypeMessagePinned MessageType = "message_pinned"  // pesan disematkan dalam room
-	TypeMessageUnpinned MessageType = "message_unpinned" // sematan pesan dicabut dari room
-	TypeAck       MessageType = "ack"        // konfirmasi penerimaan paket transport level (request_id acknowledgment)
+	TypeJoin                    MessageType = "join"                      // client pertama kali connect, kirim nickname & room
+	TypeMessage                 MessageType = "message"                   // pesan chat biasa
+	TypeTyping                  MessageType = "typing"                    // indikator sedang mengetik
+	TypeReceipt                 MessageType = "receipt"                   // tanda terima pesan (sent, delivered, read)
+	TypeReaction                MessageType = "reaction"                  // reaksi emoji terhadap pesan
+	TypeLeave                   MessageType = "leave"                     // client disconnect
+	TypeSystem                  MessageType = "system"                    // pesan sistem dari server ke client
+	TypeHistory                 MessageType = "history"                   // riwayat pesan percakapan dari database
+	TypeRoomUsers               MessageType = "room_users"                // daftar user yang sedang aktif di room
+	TypeMessageDeleted          MessageType = "message_deleted"           // pesan dihapus / ditarik untuk semua orang
+	TypeMessageEdited           MessageType = "message_edited"            // pesan diedit oleh pengirim
+	TypeMessagePinned           MessageType = "message_pinned"            // pesan disematkan dalam room
+	TypeMessageUnpinned         MessageType = "message_unpinned"          // sematan pesan dicabut dari room
+	TypeAck                     MessageType = "ack"                       // konfirmasi penerimaan paket transport level (request_id acknowledgment)
 	TypeJoinRequest             MessageType = "join_request"              // notifikasi permohonan izin bergabung subgrup / update status ke pemohon
 	TypePresence                MessageType = "presence"                  // status online/offline real-time lawan bicara DM
 	TypeGroupPermissionsUpdated MessageType = "group_permissions_updated" // kebijakan izin grup induk diperbarui oleh creator/admin
@@ -75,11 +75,15 @@ type RoomUser struct {
 
 // Message adalah struktur JSON yang dipertukarkan antara client dan server.
 type Message struct {
-	ID        string           `json:"id,omitempty"`        // UUID unik pesan
-	RequestID string           `json:"request_id,omitempty"` // ID korelasi transport untuk ACK deterministik
-	Type      MessageType      `json:"type"`
-	From      string           `json:"from,omitempty"`      // ClientID pengirim
-	To        string           `json:"to,omitempty"`        // ClientID tujuan (opsional jika unicast)
+	Code         string     `json:"code,omitempty"`
+	ClearedAt    *time.Time `json:"cleared_at,omitempty"`
+	TargetUserID string     `json:"target_user_id,omitempty"` // contact_policy_changed: peer relative to recipient
+
+	ID             string           `json:"id,omitempty"`         // UUID unik pesan
+	RequestID      string           `json:"request_id,omitempty"` // ID korelasi transport untuk ACK deterministik
+	Type           MessageType      `json:"type"`
+	From           string           `json:"from,omitempty"`            // ClientID pengirim
+	To             string           `json:"to,omitempty"`              // ClientID tujuan (opsional jika unicast)
 	Room           string           `json:"room,omitempty"`            // Room ID / Conversation ID (persisten)
 	Nickname       string           `json:"nickname,omitempty"`        // Nickname pengirim
 	AvatarURL      string           `json:"avatar_url,omitempty"`      // URL foto profil pengirim (grup/sub-grup)
@@ -87,29 +91,29 @@ type Message struct {
 	SenderUsername string           `json:"sender_username,omitempty"` // Username pengirim (untuk buka profil dari bubble)
 	SenderRole     string           `json:"sender_role,omitempty"`     // Role pengirim di grup/sub-grup (creator, admin, member, atau role kustom)
 	Content        string           `json:"content,omitempty"`         // Isi pesan
-	TenantID  string           `json:"tenant_id,omitempty"` // Tenant ID pengirim / scope percakapan (Milestone 4)
-	Timestamp time.Time        `json:"timestamp,omitempty"` // Timestamp server
-	Status    MessageStatus    `json:"status,omitempty"`    // "pending", "sent", "delivered", "read"
-	ReplyTo   *ReplyTarget     `json:"reply_to,omitempty"`  // Konteks pesan yang dikutip (opsional)
-	Reactions []ReactionItem   `json:"reactions,omitempty"` // Reaksi emoji terhadap pesan ini
-	Reaction  *ReactionPayload `json:"reaction,omitempty"`  // Data reaksi (digunakan saat type = 'reaction')
-	MediaURL    string           `json:"media_url,omitempty"`    // URL file media (lokal atau cloud CDN)
-	MediaType   string           `json:"media_type,omitempty"`   // 'image', 'document', 'audio', 'video'
-	FileName    string           `json:"file_name,omitempty"`    // Nama asli berkas (misal: laporan.pdf)
-	FileSize    int64            `json:"file_size,omitempty"`    // Ukuran berkas dalam bytes
-	MediaStatus string           `json:"media_status,omitempty"` // 'active', 'downloaded', 'expired'
-	IsDeleted   bool             `json:"is_deleted,omitempty"`   // Tanda apakah pesan telah dihapus untuk semua orang
-	IsEdited    bool             `json:"is_edited,omitempty"`    // Tanda apakah pesan telah diedit
-	EditedAt    *time.Time       `json:"edited_at,omitempty"`    // Timestamp saat diedit
-	IsForwarded bool             `json:"is_forwarded,omitempty"` // Tanda apakah pesan merupakan hasil terusan
-	NewContent  string           `json:"new_content,omitempty"`  // Isi konten baru pada event message_edited
-	Pinned      any              `json:"pinned,omitempty"`       // Data payload event message_pinned / message_unpinned
-	Metadata    any              `json:"metadata,omitempty"`     // Payload terstruktur opsional (mis. izin grup, status mute)
-	Mentions    []string         `json:"mentions,omitempty"`     // Daftar User UUID yang di-mention
-	SDP         string           `json:"sdp,omitempty"`          // WebRTC Session Description Protocol (SDP) offer/answer
-	Candidate   string           `json:"candidate,omitempty"`    // WebRTC ICE Candidate string
-	Since       string           `json:"since,omitempty"`        // Timestamp ISO8601 checkpoint untuk delta offline sync
-	Messages    []Message        `json:"messages,omitempty"`     // Kumpulan pesan untuk TypeHistory
-	Users       []RoomUser       `json:"users,omitempty"`        // Daftar user aktif di room
-	SkipPersist bool             `json:"-"`                      // Internal: pesan sudah disimpan di DB sebelum BroadcastRoom (cegah double-save)
+	TenantID       string           `json:"tenant_id,omitempty"`       // Tenant ID pengirim / scope percakapan (Milestone 4)
+	Timestamp      time.Time        `json:"timestamp,omitempty"`       // Timestamp server
+	Status         MessageStatus    `json:"status,omitempty"`          // "pending", "sent", "delivered", "read"
+	ReplyTo        *ReplyTarget     `json:"reply_to,omitempty"`        // Konteks pesan yang dikutip (opsional)
+	Reactions      []ReactionItem   `json:"reactions,omitempty"`       // Reaksi emoji terhadap pesan ini
+	Reaction       *ReactionPayload `json:"reaction,omitempty"`        // Data reaksi (digunakan saat type = 'reaction')
+	MediaURL       string           `json:"media_url,omitempty"`       // URL file media (lokal atau cloud CDN)
+	MediaType      string           `json:"media_type,omitempty"`      // 'image', 'document', 'audio', 'video'
+	FileName       string           `json:"file_name,omitempty"`       // Nama asli berkas (misal: laporan.pdf)
+	FileSize       int64            `json:"file_size,omitempty"`       // Ukuran berkas dalam bytes
+	MediaStatus    string           `json:"media_status,omitempty"`    // 'active', 'downloaded', 'expired'
+	IsDeleted      bool             `json:"is_deleted,omitempty"`      // Tanda apakah pesan telah dihapus untuk semua orang
+	IsEdited       bool             `json:"is_edited,omitempty"`       // Tanda apakah pesan telah diedit
+	EditedAt       *time.Time       `json:"edited_at,omitempty"`       // Timestamp saat diedit
+	IsForwarded    bool             `json:"is_forwarded,omitempty"`    // Tanda apakah pesan merupakan hasil terusan
+	NewContent     string           `json:"new_content,omitempty"`     // Isi konten baru pada event message_edited
+	Pinned         any              `json:"pinned,omitempty"`          // Data payload event message_pinned / message_unpinned
+	Metadata       any              `json:"metadata,omitempty"`        // Payload terstruktur opsional (mis. izin grup, status mute)
+	Mentions       []string         `json:"mentions,omitempty"`        // Daftar User UUID yang di-mention
+	SDP            string           `json:"sdp,omitempty"`             // WebRTC Session Description Protocol (SDP) offer/answer
+	Candidate      string           `json:"candidate,omitempty"`       // WebRTC ICE Candidate string
+	Since          string           `json:"since,omitempty"`           // Timestamp ISO8601 checkpoint untuk delta offline sync
+	Messages       []Message        `json:"messages,omitempty"`        // Kumpulan pesan untuk TypeHistory
+	Users          []RoomUser       `json:"users,omitempty"`           // Daftar user aktif di room
+	SkipPersist    bool             `json:"-"`                         // Internal: pesan sudah disimpan di DB sebelum BroadcastRoom (cegah double-save)
 }

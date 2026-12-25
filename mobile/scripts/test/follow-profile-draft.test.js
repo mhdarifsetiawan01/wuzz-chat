@@ -1,0 +1,16 @@
+'use strict';
+const assert = require('assert/strict');
+const { loadFresh } = require('./_harness');
+const { createProfileDraft, buildProfileUpdatePayload } = loadFresh(['utils/profileDraft.ts']).profileDraft;
+const metadata = { privacy: { allow_calls: 'friends', allow_direct_messages: 'friends', another_preference: true }, location: 'Jakarta' };
+const draft = createProfileDraft({ currentDisplayName: 'A', currentIsPrivateAccount: true, currentMetadata: metadata });
+draft.displayName = 'New name'; draft.allowCalls = 'everyone';
+const payload = JSON.parse(JSON.stringify(buildProfileUpdatePayload(draft, metadata, false)));
+assert.equal(payload.display_name, 'New name');
+assert.equal('is_private_account' in payload, false);
+assert.equal('allow_calls' in payload.metadata.privacy, false);
+assert.equal('allow_direct_messages' in payload.metadata.privacy, false);
+assert.equal(payload.metadata.privacy.another_preference, true);
+assert.equal(metadata.privacy.allow_calls, 'friends', 'never mutate the input profile');
+assert.equal(buildProfileUpdatePayload(draft, metadata).metadata.privacy.allow_calls, 'everyone', 'gate-off legacy editor remains compatible');
+console.log('follow-profile-draft: PASS (profile save cannot overwrite authoritative privacy; unrelated metadata and legacy mode preserved)');

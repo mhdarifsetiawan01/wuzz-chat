@@ -178,3 +178,28 @@ func (r *SQLMessagingRepository) GetMessageContext(ctx context.Context, roomID, 
 	}
 	return reader.GetMessageContext(ctx, roomID, userID, messageID)
 }
+
+func (r *SQLMessagingRepository) DMContactPolicyEnabled() bool {
+	s, ok := r.msgStore.(interface{ DMContactPolicyEnabled() bool })
+	return ok && s.DMContactPolicyEnabled()
+}
+func (r *SQLMessagingRepository) RevokeReplyPermission(ctx context.Context, tenant, room, actor string) error {
+	if s, ok := r.msgStore.(messaging.DMContactRepository); ok {
+		return s.RevokeReplyPermission(ctx, tenant, room, actor)
+	}
+	return store.ErrContactUnavailable
+}
+func (r *SQLMessagingRepository) ClearOwnConversation(ctx context.Context, tenant, room, actor string) error {
+	if s, ok := r.msgStore.(messaging.DMContactRepository); ok {
+		return s.ClearOwnConversation(ctx, tenant, room, actor)
+	}
+	return store.ErrContactUnavailable
+}
+func (r *SQLMessagingRepository) ForwardMessageForTenant(tenant, src, actor, nick string, rooms []string, content string) ([]messaging.Message, error) {
+	if s, ok := r.msgStore.(interface {
+		ForwardMessageForTenant(string, string, string, string, []string, string) ([]store.StoredMessage, error)
+	}); ok {
+		return s.ForwardMessageForTenant(tenant, src, actor, nick, rooms, content)
+	}
+	return r.msgStore.ForwardMessage(src, actor, nick, rooms, content)
+}

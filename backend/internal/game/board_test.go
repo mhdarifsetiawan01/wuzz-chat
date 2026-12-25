@@ -8,9 +8,52 @@ import (
 	"time"
 
 	"github.com/bms-del112/wuzz-chat/internal/game"
+	gameinfra "github.com/bms-del112/wuzz-chat/internal/game/infra"
 	"github.com/bms-del112/wuzz-chat/internal/store"
 	"github.com/google/uuid"
 )
+
+func TestBoard_FollowMutualPrivacyAndTenant(t *testing.T) {
+	e := newEnv(t, true)
+	me, mutual, oneWay, pending, hidden, blocked := e.newUser("me"), e.newUser("mutual"), e.newUser("oneway"), e.newUser("pending"), e.newUser("hidden"), e.newUser("blocked")
+	for _, u := range []string{me, mutual, oneWay, pending, hidden, blocked} {
+		e.solve(u, 60*time.Second)
+	}
+	add := func(a, b, status string) {
+		e.exec(`INSERT INTO user_follows(id,tenant_id,follower_id,followee_id,status,created_at,updated_at) VALUES(?,'default',?,?,?,?,?)`, uuid.NewString(), a, b, status, e.now, e.now)
+	}
+	for _, u := range []string{mutual, hidden, blocked} {
+		add(me, u, "accepted")
+		add(u, me, "accepted")
+	}
+	add(me, oneWay, "accepted")
+	add(me, pending, "accepted")
+	add(pending, me, "pending")
+	// A legacy accepted relation alone is insufficient after follow cutover.
+	e.connect(me, oneWay, "accepted")
+	e.connect(me, blocked, "blocked")
+	yes := true
+	if _, err := e.svc.UpdateSettings(e.ctx, "default", hidden, game.SettingsInput{HideFromSocial: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	repo := gameinfra.NewFollowSQLRepository(e.ms.DB(), e.ms.DriverName())
+	query := game.BoardQuery{TenantID: "default", UserID: me, Scope: game.ScopeFriends, From: e.now.Format("2006-01-02"), To: e.now.Format("2006-01-02"), Period: game.PeriodDay}
+	rows, err := repo.ListBoard(e.ctx, query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, row := range rows {
+		got[row.UserID] = true
+	}
+	if len(rows) != 2 || !got[me] || !got[mutual] {
+		t.Fatalf("mutual/opt-out/block: %+v", rows)
+	}
+	query.TenantID = "other"
+	if rows, err = repo.ListBoard(e.ctx, query); err != nil || len(rows) != 0 {
+		t.Fatalf("tenant leak: %+v %v", rows, err)
+	}
+}
 
 // exec menjalankan SQL mentah pada database uji (placeholder ? diubah ke $n untuk Postgres).
 func (e *env) exec(q string, args ...any) {

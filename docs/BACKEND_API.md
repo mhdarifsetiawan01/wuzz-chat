@@ -1,5 +1,11 @@
 # Wuzz Chat — Backend API & Integration Reference
 
+## Kompatibilitas kontak P7 — lokal, NO-GO rilis
+
+Sesudah seal cutover, POST `/api/connections/request`, POST `/api/connections/respond`, DELETE `/api/connections/{userId}` serta GET `/api/connections/pending` memberi HTTP 426 `{ "code": "UPGRADE_REQUIRED", "error": "Perbarui aplikasi untuk mengelola follow dan permintaan privat. Permintaan pertemanan lama telah diarsipkan." }`. Tidak mengubah follow/blokir/preferensi. GET friends tetap berbentuk legacy, sumber mutual accepted; status memakai can_send_dm/can_call server. Block/unblock tetap kompatibel.
+
+GET `/api/config` menambahkan boolean `follow_contact_enabled` (active dan bukan recovery) serta `contact_policy_enforced` (active termasuk recovery). Ini petunjuk, bukan otorisasi; tidak otomatis membuka gate build klien P5/P6. Sebelum seal, endpoint baru tetap 503; paused menolak startup. `FOLLOW_CONTACT_RECOVERY=true` menahan mutasi follow/review/PATCH privasi (503), termasuk toggle privat pada profil. DM/call/revoke/block tetap menegakkan aturan baru. Detail gate P2–P4 di bawah berlaku sebelum seal. [Kontrak dan perintah P7](plans/active/FOLLOW_P7_HANDOVER.md).
+
 Dokumen ini adalah **panduan integrasi resmi dan menyeluruh** bagi pengembang yang ingin membuat atau memelihara klien frontend (*Web*, *Mobile iOS/Android*, *Flutter*, *React Native*, dsb.) untuk ekosistem **Wuzz Chat**.
 
 > 🚀 **Spesifikasi Mesin & Panduan B2B**:
@@ -2234,6 +2240,101 @@ Modul ini mengelola pertemanan antar pengguna (*user connections*), daftar teman
 
 ---
 
+#### Follow dan privasi kontak — kontrak P2 lokal
+
+**Tersedia lokal; aktif hanya setelah seal P7.** Tanpa seal, endpoint baru
+menjawab 503 CONTACT_POLICY_UNAVAILABLE untuk sesi valid (tanpa sesi 401).
+P7 mengoordinasikan enforcement DM/offer dan proyeksi legacy dari satu state;
+recovery menahan mutasi follow/review/privasi sambil mempertahankan otorisasi.
+Contoh berikut tetap kontrak handler P2 yang dipakai P5/P6.
+
+Semua user/tenant berasal dari sesi. Akun lintas tenant/hilang/tombstone → 404.
+ID bersifat opaque dan timestamp RFC3339 UTC. Semua PUT follow memakai body `{}`.
+
+| Operasi | Request | Respons sukses |
+|---|---|---|
+| Follow | `PUT /api/follows/{target_id}` `{}` | 200 Relationship; publik accepted, privat pending. Retry arah yang masih aktif tidak menulis atau menerbitkan event lagi. |
+| Unfollow/cancel | `DELETE /api/follows/{target_id}` | 204 idempoten, arah keluar saja; tidak menghapus blokir/cooldown decline. |
+| Review privat | `PATCH /api/follows/requests/{request_id}` `{"decision":"accept"}` atau decline | 200 Relationship dilihat reviewer terhadap requester. Hanya followee dan ID pending aktif. |
+| Status | `GET /api/follows/status/{target_id}` | 200 Relationship. |
+| Daftar sendiri | `GET /api/follows/followers` atau `/following` | 200 FollowPage accepted saja. |
+| Permintaan sendiri | `GET /api/follows/requests?direction=incoming` atau outgoing | 200 FollowPage pending saja; direction wajib. |
+| Pengaturan sendiri | `GET /api/auth/me/contact-privacy` | 200 ContactPrivacy. |
+| Patch pengaturan | `PATCH /api/auth/me/contact-privacy` `{"call_privacy":"nobody"}` | 200 ContactPrivacy lengkap; hanya field hadir ditulis. |
+
+Contoh follow akun privat B oleh A:
+
+```http
+PUT /api/follows/B
+Authorization: Bearer <token-A>
+Content-Type: application/json
+
+{}
+```
+
+```json
+{"target_id":"B","outgoing_status":"pending","incoming_status":"none","outgoing_request_id":"req-new","is_mutual":false,"is_private_account":true,"blocked_by_me":false,"can_start_dm":false,"can_send_dm":false,"can_call":false}
+```
+
+Contoh ini memakai B yang mengatur DM dan call menjadi followers. Pending belum
+memenuhi izin follower. `is_private_account` sendiri hanya mengatur approval.
+`outgoing_status/incoming_status` adalah none/pending/accepted; request ID hanya
+hadir pada arah pending terkait aktor. Dua accepted membentuk mutual. Declined
+menjadi none pada wire. Blokir pihak lain menjadi none, tanpa ID, mutual=false,
+semua izin=false; tidak ada blocked_by_them atau enum preferensi target.
+`can_send_dm` juga memeriksa izin masuk penerima di DM direct dua orang yang valid.
+Pengiriman/panggilan wajib memeriksa ulang di server setelah P3/P4 tersedia.
+
+Contoh daftar masuk milik B (`GET /api/follows/requests?direction=incoming&limit=20`):
+
+```json
+{"items":[{"request_id":"req-new","user":{"id":"A","username":"alice","display_name":"Alice","avatar_url":"","is_verified":false},"status":"pending","created_at":"2026-12-24T00:00:00Z"}],"next_cursor":null,"has_more":false}
+```
+
+List accepted memakai bentuk item yang sama tanpa request_id. Cursor opaque
+ber-scope tenant/pemilik/jenis/arah; invalid atau salah scope → 400. Seek
+created_at DESC,id DESC, limit+1, default/maksimum mengikuti CONNECTION_PAGE_*.
+Saat habis, items=[], next_cursor=null, has_more=false. Parameter owner_id/user_id
+bukan cara membuka daftar orang lain dan ditolak.
+
+Contoh ContactPrivacy:
+
+```json
+{"is_private_account":false,"dm_privacy":"everyone","call_privacy":"nobody"}
+```
+
+DM menerima everyone/friends/followers, call juga nobody. Null, field asing,
+enum/type invalid dan JSON tambahan ditolak 400 sebelum ada write. Metadata
+profil klien lama tidak menimpa enum ini. Perubahan publik/privat mempertahankan
+accepted dan pending existing. Setelah cutover, respons `/api/users/profile`
+menambah follower_count untuk pengunjung; following_count hanya disertakan pada
+profil milik sesi, termasuk `/api/auth/me`. Field count belum tampil selama gate
+P2 tertutup.
+
+Error baru berbentuk `{"error":"Kontak tidak tersedia","code":"CONTACT_RESTRICTED"}`.
+Kode: 400 INVALID_ARGUMENT, 403 CONTACT_RESTRICTED, 404 NOT_FOUND,
+409 FOLLOW_REQUEST_STALE, 429 RATE_LIMITED/FOLLOW_COOLDOWN, dan
+503 CONTACT_POLICY_UNAVAILABLE (kegagalan validasi DB juga tidak membuka akses).
+429 membawa Retry-After; cooldown memakai sisa waktunya, kuota harian memberi
+jeda konservatif 24 jam, kuota pending juga dapat memerlukan tindakan penerima.
+Throttle transport 120/menit/aktor menolak sebelum query; kuota follow durable
+memakai CONNECTION_RATE_LIMIT_PER_MINUTE/DAILY_LIMIT/MAX_PENDING_REQUESTS dan
+cooldown memakai CONNECTION_DECLINE_COOLDOWN_HOURS. Cancel/unfollow tidak
+menghapus hitungan pemakaian.
+
+URL/payload block/unblock legacy tetap didukung, dengan sukses existing.
+Transaksi SQL sekarang menghapus dua arah follow/pending dan revoke izin masuk
+kedua anggota DM valid. Unblock hanya pemblokir dan tidak memulihkan relasi/izin.
+Error SQL internal tidak dikirim mentah; error kontak memakai proyeksi umum.
+
+Setelah commit, pihak terkait menerima invalidasi WS:
+`{"type":"contact_policy_changed","target_user_id":"B"}` (peer relatif terhadap
+penerima, tenant transport tetap disertakan). Patch privasi mengirim ke perangkat
+pemilik tanpa target_user_id. Event tidak membawa alasan blokir atau preferensi.
+Klien perlu refresh status/profile/list saat event/fokus/resume; push follow publik
+dan hapus follower tidak ditambahkan. Daftar file dan bukti:
+[serah terima P2](plans/active/FOLLOW_P2_HANDOVER.md).
+
 ### 3.13 Wuzz Grid (Game Harian)
 
 Game puzzle harian ("grid logika"): letakkan **satu bintang di setiap baris, kolom, dan wilayah berwarna**, dan **dua bintang tidak boleh bersentuhan** (termasuk diagonal). Ukuran grid mengikuti hari dalam minggu (Senin-Selasa 6×6, Rabu-Kamis 7×7, Jumat-Sabtu 8×8, Minggu 9×9). Semua pengguna mendapat puzzle yang sama pada tanggal yang sama; puzzle selalu memiliki **tepat satu solusi**. Rancangan lengkap: [`plans/archived/28-10-2026-backlog-selesai/DAILY_GAME_WUZZ_GRID.md`](plans/archived/28-10-2026-backlog-selesai/DAILY_GAME_WUZZ_GRID.md).
@@ -2660,6 +2761,33 @@ Diterima ketika sebuah pesan dilepas sematannya dari percakapan.
 ---
 
 #### 13. WebRTC Signaling Events (P2P Calling)
+
+**P4 lokal, gate aplikasi tertutup:** `POST /api/calls/prepare` (JWT, JSON
+`{"target_user_id":"B"}`) → `200 {"room_id":"dm_…"}`, `Cache-Control: no-store`.
+Ini jalur persiapan dari profil ketika DM tertutup: memeriksa aturan telepon
+penerima dan blokir, memakai room direct dua anggota existing atau membuat room
+dengan izin DM `unopened`; tidak menulis pesan/follow atau mengirim undangan.
+Default rate limit 20/menit per akun/tenant. Body maksimal 1024 byte, field asing,
+target kosong/self atau JSON tambahan → 400 `INVALID_ARGUMENT`; sesi tidak sah
+401; kontak dibatasi 403 `CONTACT_RESTRICTED`; akun/room invalid, hilang, terhapus
+atau lintas tenant 404 `NOT_FOUND`; metode selain POST 405; kuota 429
+`RATE_LIMITED` + `Retry-After`; gate/lookup/privasi NULL 503
+`CONTACT_POLICY_UNAVAILABLE`. Error terstruktur `{"error":"…","code":"…"}`
+tidak membocorkan pemilik blokir atau pengaturan target.
+
+Ketika gate P4 aktif, setiap `call_offer` memeriksa ulang `call_privacy` penerima
+(`everyone|friends|followers|nobody`) di DB, independen dari DM/izin balas dan toggle
+akun privat. `friends` perlu mutual accepted; `followers` perlu arah caller ke
+penerima accepted. Pemeriksaan berlangsung di `Hub.BroadcastRoom` sebelum state,
+fanout lokal, broker atau push. Penolakan hanya ke soket caller:
+`{"id":"offer-id","type":"call_reject","room":"dm_…","from":"server","code":"CONTACT_RESTRICTED","content":"Kontak tidak tersedia"}`.
+Kode lain `NOT_FOUND` atau `CONTACT_POLICY_UNAVAILABLE`. Tidak mengirim event
+undangan/batal maupun push ke penerima. Penolakan offer baru tidak mengganti sesi
+lama; perubahan pengaturan sesudah offer diterima tidak menghentikan answer/ICE
+atau panggilan yang sudah tersambung. Gate prepare `Ready=false` dan checker call
+`ConfigureContactPolicy` kini mengikuti seal persisten P7 bersama gate prepare/DM/follow.
+[Kontrak dan bukti P4](plans/active/FOLLOW_P4_HANDOVER.md).
+
 Digunakan untuk negosiasi panggilan suara/video tanpa menyentuh database chat:
 - `call_offer`: Pemanggil mengirim SDP offer.
 - `call_answer`: Penerima mengirim SDP answer.
@@ -2845,3 +2973,53 @@ Bagi pengembang yang mulai membangun frontend baru dari nol, ikuti urutan integr
 - [ ] **Langkah 8: Setup Push Notifications**
   - Minta izin notifikasi ke user (`Notification.requestPermission()`).
   - Ambil VAPID key via `/api/notifications/vapid-public-key`, daftarkan subscription ke browser, lalu kirim ke `POST /api/notifications/subscribe`.
+
+### DM dan izin membalas — kontrak P3 lokal
+
+Tanpa seal P7, gate aplikasi tetap tertutup; endpoint baru memberi 503
+`CONTACT_POLICY_UNAVAILABLE` bagi sesi valid dan 401 tanpa sesi. Enforcement
+penyimpanan DM belum diaktifkan di aplikasi. Tes mengaktifkannya pada fixture.
+
+```http
+DELETE /api/conversations/dm_default_A_B/reply-permission
+Authorization: Bearer <session>
+
+HTTP/1.1 204 No Content
+```
+
+Hanya anggota DM valid dua akun pada tenant sesi dapat mencabut **izin masuk
+miliknya sendiri**. Retry idempoten. Riwayat, cutoff clear dan izin masuk peer
+dipertahankan. Nonmember, lintas tenant, room hilang, grup dan self-chat → 404
+`NOT_FOUND`; metode selain DELETE → 405. Kegagalan verifikasi → 503 generik,
+tanpa detail SQL/blokir/privasi. Tidak ada body yang diperlukan.
+
+DELETE `/api/conversations?id=…` dan POST `/api/conversations/clear` tetap
+**clear sendiri**, dengan respons existing `{"success":true,"message":"…","id":"…"}`.
+Clear tidak mencabut izin. Pesan baru memunculkan room di daftar pemilik tanpa
+mengembalikan pesan sebelum cutoff. Saat P3 aktif, room tidak sah → 404
+`NOT_FOUND`; jalur legacy tetap dapat memberi `CONVERSATION_NOT_FOUND`.
+
+Sesudah commit, server mengirim invalidasi lewat NotifyUsers bertenant/broker:
+
+```json
+{"type":"contact_policy_changed","room":"dm_default_A_B","target_user_id":"B","tenant_id":"default"}
+{"type":"conversation_cleared","room":"dm_default_A_B","cleared_at":"2026-12-25T00:00:00Z","tenant_id":"default"}
+```
+
+Event pertama dikirim kepada masing-masing peserta dengan ID peer relatif.
+Event clear hanya kepada seluruh perangkat akun pemilik clear. Tidak ada nilai
+privasi atau alasan blokir di dalam event. Event best effort; klien P5/P6 wajib
+rekonsiliasi saat fokus/resume. Endpoint dan insert selalu mengecek server.
+
+WS `message` ditolak sebelum broadcast/push dan membalas `ack` status `error`
+(dan event `system`) dengan field aditif `code`: `CONTACT_RESTRICTED`, `NOT_FOUND`,
+`MESSAGE_SCOPE_CONFLICT`, atau `CONTACT_POLICY_UNAVAILABLE`. Duplikat valid
+ID/room/pengirim → ACK ok tanpa mengirim ulang atau memulihkan izin. Blokir dan
+membership guard lama dapat menolak sebelum mencapai store. `typing` ditolak
+diam-diam bila penerima belum mempunyai izin masuk allowed, walau aturan DM-nya
+mengizinkan pesan pembuka. Tidak ada perubahan wire ciphertext/attachment.
+
+Forward ke beberapa room saat P3 aktif bersifat atomik: satu tujuan gagal berarti
+tidak ada pesan atau izin baru pada semua tujuan; room tujuan ganda hanya satu
+salinan. Sumber yang sudah di-clear/terhapus bagi pemanggil tidak dapat diteruskan.
+Penolakan kebijakan memakai 403 `CONTACT_RESTRICTED` generik.

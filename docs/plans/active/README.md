@@ -1,3 +1,20 @@
-# Standby
+# Rencana aktif
 
-Pekerjaan implementasi terakhir ada di [arsip Wave 1 International Readiness](../archived/24-12-2026-wave1-international-readiness/HANDOVER.md). Verifikasi setelah rilis tayang tercatat di [backlog](../backlog/README.md#wave-1-international-readiness--verifikasi-dan-rilis).
+- [Follower, Following, dan Privasi Komunikasi](FOLLOW_RELATIONSHIPS_AND_CONTACT_PRIVACY.md) · Rencana produk dan teknis.
+- [Panduan Eksekusi Follow dan Privasi Komunikasi](FOLLOW_IMPLEMENTATION_RUNBOOK.md) · P0–P6 LULUS LOKAL; P7 simulasi lokal lulus, **TERBLOKIR verifikasi rilis / NO-GO**. [Bukti, recovery dan sisa P7](FOLLOW_P7_HANDOVER.md).
+- [Serah terima P0](FOLLOW_P0_HANDOVER.md) · Inventaris jalur aktual, pemetaan privasi historis, kontrak final antar paket, bukti fixture dan batas verifikasi.
+- [Serah terima P1](FOLLOW_P1_HANDOVER.md) · Skema, snapshot/backfill per tenant, bukti SQLite/PostgreSQL, runner dan prosedur recovery. Belum aktivasi fitur.
+
+- [Serah terima P2](FOLLOW_P2_HANDOVER.md) · Domain/API follow, approval stale, cursor pemilik, privasi, transaksi blokir/revoke, query mutual game dan bukti SQLite/PostgreSQL. Gate tertutup.
+
+- [Serah terima P3](FOLLOW_P3_HANDOVER.md) · DM/forward atomik, revoke per arah, clear sendiri, typing, scope retry dan bukti race SQLite/PostgreSQL. Gate tetap tertutup.
+- [Serah terima P4](FOLLOW_P4_HANDOVER.md) · Prepare signaling tanpa izin DM, enforcement empat opsi call pada offer, isolasi tenant, penolakan sebelum notifikasi, lifecycle dan bukti SQLite/PostgreSQL. Gate tetap tertutup.
+
+- [Serah terima P5](FOLLOW_P5_HANDOVER.md) · Mobile: typecheck/68 unit dan APK QA dua akun HP/CLI pada fixture lokal.
+- [Serah terima P6](FOLLOW_P6_HANDOVER.md) · Web: profil/follow/daftar pemilik/privasi, DM/clear/revoke, prepare call; build dan browser fixture lokal.
+
+Rilis terakhir ada di [arsip Wave 1 International Readiness](../archived/24-12-2026-wave1-international-readiness/HANDOVER.md). Verifikasi setelah rilis tayang tercatat di [backlog](../backlog/README.md#wave-1-international-readiness--verifikasi-dan-rilis).
+
+- [Serah terima P7](FOLLOW_P7_HANDOVER.md) · Seal/pause/delta/recovery, kompatibilitas legacy dan checklist staging. Lanjut P7, belum ada paket berikutnya.
+
+- [Bukti perangkat P7 — QA existing + CLI](FOLLOW_P7_EVIDENCE/DEVICE_HANDOVER.md) · Follow/DM/clear/revoke, call dan recovery lokal; bukan UI APK lama, dua HP atau FCM nyata.

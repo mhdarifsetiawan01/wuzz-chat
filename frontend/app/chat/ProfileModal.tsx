@@ -13,12 +13,14 @@ import { getActiveServiceWorkerVersion } from '@/lib/pushNotification'
 import { DeviceTransferModal } from './DeviceTransferModal'
 import { VerifiedBadge } from './VerifiedBadge'
 import { UserAvatar } from './UserAvatar'
+import { FollowOwner, type ProfileCall } from './FollowControls'
 import { AvatarStudio } from './AvatarStudio'
 import { getOrCreateDeviceId } from '@/lib/crypto/keyStore'
 
 interface ProfileModalProps {
   isOpen: boolean
   onClose: () => void
+  onCall?: ProfileCall
 }
 
 const PRESET_BIOS = [
@@ -30,7 +32,7 @@ const PRESET_BIOS = [
   '🎮 Sedang bermain game',
 ]
 
-export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
+export function ProfileModal({ isOpen, onClose, onCall }: ProfileModalProps) {
   const router = useRouter()
   const { user, updateUser, logout } = useAuth()
   const handleClose = useModalBackHandler(isOpen, onClose, 'profile_modal')
@@ -599,6 +601,7 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
               ======================================================== */}
           {activeTab === 'profile' && (
             <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+              <FollowOwner onCall={onCall} />
               {/* Avatar Studio Pop-down */}
               {isAvatarStudioOpen && (
                 <AvatarStudio

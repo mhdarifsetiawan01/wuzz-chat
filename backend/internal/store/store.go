@@ -31,6 +31,7 @@ type ClientStore interface {
 
 // StoredMessage adalah representasi pesan yang tersimpan di database.
 type StoredMessage struct {
+	TenantID        string     `json:"-"` // authenticated transport scope, never client supplied
 	ID              string     `json:"id"`
 	RoomID          string     `json:"room_id"`
 	FromID          string     `json:"from_id"`
@@ -40,17 +41,17 @@ type StoredMessage struct {
 	SenderUsername  string     `json:"sender_username,omitempty"`
 	SenderRole      string     `json:"sender_role,omitempty"`
 	ToID            string     `json:"to_id"`
-	Content         string    `json:"content"`
-	Status          string    `json:"status,omitempty"` // "pending", "sent", "delivered", "read"
-	ReplyToID       string    `json:"reply_to_id,omitempty"`
-	ReplyToNickname string    `json:"reply_to_nickname,omitempty"`
-	ReplyToContent  string    `json:"reply_to_content,omitempty"`
-	Reactions       string    `json:"reactions,omitempty"` // JSON string representation of ReactionItem[]
-	MediaURL        string    `json:"media_url,omitempty"`
-	MediaType       string    `json:"media_type,omitempty"`
-	FileName        string    `json:"file_name,omitempty"`
-	FileSize        int64     `json:"file_size,omitempty"`
-	MediaStatus     string    `json:"media_status,omitempty"` // "active", "downloaded", "expired"
+	Content         string     `json:"content"`
+	Status          string     `json:"status,omitempty"` // "pending", "sent", "delivered", "read"
+	ReplyToID       string     `json:"reply_to_id,omitempty"`
+	ReplyToNickname string     `json:"reply_to_nickname,omitempty"`
+	ReplyToContent  string     `json:"reply_to_content,omitempty"`
+	Reactions       string     `json:"reactions,omitempty"` // JSON string representation of ReactionItem[]
+	MediaURL        string     `json:"media_url,omitempty"`
+	MediaType       string     `json:"media_type,omitempty"`
+	FileName        string     `json:"file_name,omitempty"`
+	FileSize        int64      `json:"file_size,omitempty"`
+	MediaStatus     string     `json:"media_status,omitempty"` // "active", "downloaded", "expired"
 	IsDeleted       bool       `json:"is_deleted,omitempty"`
 	DeletedForUsers string     `json:"deleted_for_users,omitempty"` // JSON array string
 	Mentions        string     `json:"mentions,omitempty"`          // JSON array string of user UUIDs

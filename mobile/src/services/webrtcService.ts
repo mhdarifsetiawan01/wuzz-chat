@@ -31,6 +31,7 @@ export function mapPeerConnectionState(state: string): MediaState | null {
 }
 
 export interface CallSession {
+  offerId?: string;
   room: string;
   peerId: string;
   peerNickname: string;

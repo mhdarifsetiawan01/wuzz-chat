@@ -93,9 +93,14 @@ func (s *MemoryMessageStore) SaveWithResult(msg StoredMessage) (bool, error) {
 		msg.Mentions = "[]"
 	}
 	if msg.ID != "" {
-		for _, existing := range s.messages[msg.RoomID] {
-			if existing.ID == msg.ID {
-				return false, nil
+		for _, messages := range s.messages {
+			for _, existing := range messages {
+				if existing.ID == msg.ID {
+					if existing.RoomID != msg.RoomID || existing.FromID != msg.FromID {
+						return false, ErrMessageScope
+					}
+					return false, nil
+				}
 			}
 		}
 	}
@@ -766,4 +771,3 @@ func (s *MemoryMessageStore) Close() error {
 }
 
 var _ MessageStore = (*MemoryMessageStore)(nil)
-

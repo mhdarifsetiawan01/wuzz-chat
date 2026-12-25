@@ -1,3 +1,5 @@
+import { FOLLOW_CONTACT_ENABLED } from '../api/config';
+import { ContactPrivacyEditor } from './follow/ContactPrivacyEditor';
 /**
  * WuzzChat Mobile UI - EditProfileModal Component
  * Layar penuh bergaya Telegram modern untuk memperbarui profil:
@@ -347,7 +349,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     setErrorMessage('');
 
     try {
-      const payload = buildProfileUpdatePayload(draft, currentMetadata);
+      const payload = buildProfileUpdatePayload(draft, currentMetadata, !FOLLOW_CONTACT_ENABLED);
       const updated = await authApi.updateProfile(payload);
       onProfileUpdated(updated);
       onClose();
@@ -370,6 +372,10 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   const headerTitle = sectionTitles[section];
 
   const canSubmitSave = !isSaving && !isUploadingAvatar && isDirty;
+
+  if (FOLLOW_CONTACT_ENABLED && visible && section === 'privacy') {
+    return <ContactPrivacyEditor onClose={() => initialSection === 'main' ? setSection('main') : onClose()} />;
+  }
 
   return (
     <Modal

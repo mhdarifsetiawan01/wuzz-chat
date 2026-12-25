@@ -1,3 +1,5 @@
+import { FOLLOW_CONTACT_ENABLED, API_CONFIG } from '../api/config';
+import { applyConversationClear } from '../services/sqliteStorage';
 /**
  * WuzzChat Mobile - ConversationContext
  * Global Conversations Cache & Stale-While-Revalidate (SWR) Layer.
@@ -55,7 +57,9 @@ export interface ConversationContextType {
 const ConversationContext = createContext<ConversationContextType | undefined>(undefined);
 
 export const ConversationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, isAuthenticated, e2eeKeyPair } = useAuth();
+  const { user, token, isAuthenticated, e2eeKeyPair } = useAuth();
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
@@ -64,6 +68,7 @@ export const ConversationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [activeRoomId, setActiveRoomIdState] = useState<string | null>(null);
   const activeRoomIdRef = useRef<string | null>(null);
 
+  const clearGeneration = useRef(0);
   const hasLoadedOnceRef = useRef<boolean>(false);
   // True setelah daftar server berhasil diambil; hidrasi cache lokal yang telat selesai tidak boleh menimpanya
   const serverLoadedRef = useRef<boolean>(false);
@@ -308,6 +313,7 @@ export const ConversationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         return;
       }
 
+      const generation = clearGeneration.current;
       isFetchingRef.current = true;
 
       if (isSilent) {
@@ -320,6 +326,7 @@ export const ConversationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
       try {
         const rawData = await conversationsApi.getConversations();
+        if (generation !== clearGeneration.current) return;
         if (!rawData) {
           setConversations([]);
         } else {
@@ -333,6 +340,7 @@ export const ConversationProvider: React.FC<{ children: React.ReactNode }> = ({ 
             });
           }
           const processed = await processConversations(rawData);
+          if (generation !== clearGeneration.current) return;
           const sorted = sortConversations(processed);
           setConversations(sorted);
           serverLoadedRef.current = true;
@@ -423,13 +431,15 @@ export const ConversationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       if (!roomId) return;
 
       try {
-        await conversationsApi.clearConversation(roomId);
+        await conversationsApi.clearConversation(roomId, { skipAuth: true, headers: { Authorization: `Bearer ${token}` } });
       } catch (err: any) {
         // 404/403: percakapan sudah tidak ada atau bukan milik akun ini di server. Baris lokal itu "hantu"
         // yang tak bisa dihapus lewat server, jadi cukup bersihkan di sini alih-alih menampilkan galat.
         if (err?.status !== 404 && err?.status !== 403) throw err;
       }
 
+      if (tokenRef.current !== token) return;
+      clearGeneration.current++;
       setConversations((prev) => prev.filter((c) => c.id !== roomId && c.room_id !== roomId));
       if (user?.id) {
         deleteStoredConversation(user.id, roomId).catch(() => {});
@@ -439,7 +449,7 @@ export const ConversationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         pendingRefreshRef.current = true;
       }
     },
-    [user?.id]
+    [user?.id, token]
   );
 
   // Synchronize on authentication state changes (Cache-First Hydration)
@@ -550,6 +560,16 @@ export const ConversationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       refreshConversations(true);
     });
 
+    const unsubscribeClear = websocketClient.on('conversation_cleared', (message: any) => {
+      if (!FOLLOW_CONTACT_ENABLED || !user?.id || (message.tenant_id && message.tenant_id !== API_CONFIG.TENANT_ID)) return;
+      const room = message.room || message.room_id;
+      if (!room || !message.cleared_at) return;
+      clearGeneration.current++;
+      void applyConversationClear(user.id, room, message.cleared_at).then(() => refreshConversations(true)).catch(() => {});
+      setConversations(previous => previous.filter(conversation => conversation.id !== room));
+      if (isFetchingRef.current) pendingRefreshRef.current = true;
+    });
+
     const unsubscribeReceipt = websocketClient.on('receipt', () => {
       // Ingest read / delivered receipt updates
       refreshConversations(true);
@@ -557,9 +577,10 @@ export const ConversationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
     return () => {
       unsubscribeMsg();
+      unsubscribeClear();
       unsubscribeReceipt();
     };
-  }, [isAuthenticated, refreshConversations, markConversationAsRead]);
+  }, [isAuthenticated, user?.id, refreshConversations, markConversationAsRead]);
 
   return (
     <ConversationContext.Provider

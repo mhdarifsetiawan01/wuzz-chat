@@ -1,3 +1,4 @@
+import { follows } from './follows';
 import { common } from './common';
 import { auth } from './auth';
 import { chats } from './chats';
@@ -12,6 +13,7 @@ import { game } from './game';
 
 export const idMessages = {
   ...common,
+  ...follows,
   ...auth,
   ...chats,
   ...chat,

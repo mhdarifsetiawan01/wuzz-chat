@@ -1,3 +1,5 @@
+import { FOLLOW_CONTACT_ENABLED, API_CONFIG } from '../api/config';
+import { applyConversationClear, messageVisibleAfterClear } from '../services/sqliteStorage';
 /**
  * WuzzChat Mobile - MessageContext
  * Global In-Memory Messages Cache & Stale-While-Revalidate (SWR) Layer.
@@ -240,7 +242,7 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       try {
-        const stored = await getStoredMessages(user.id, roomId, 50);
+        const stored = (await getStoredMessages(user.id, roomId, 50)).filter(message => messageVisibleAfterClear(user.id, roomId, message));
 
         // Silent background pruning to enforce MAX_LOCAL_MESSAGES_PER_ROOM retention cap
         pruneRoomMessages(user.id, roomId, MAX_LOCAL_MESSAGES_PER_ROOM, PRUNE_SLACK).catch(() => {});
@@ -249,7 +251,7 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
           setMessagesByRoom((prev) => {
             const current = prev[roomId] || [];
             if (current.length === 0) {
-              return { ...prev, [roomId]: stored };
+              return { ...prev, [roomId]: stored.filter(message => messageVisibleAfterClear(user.id, roomId, message)) };
             }
             // Gabungkan riwayat SQLite dengan pesan live yang terlanjur masuk saat baca disk
             const merged = mergeHistoryWindow(stored, current);
@@ -307,6 +309,10 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Mutation: Append a single message to a room
   const appendMessage = useCallback(
     (roomId: string, message: Message) => {
+      if (user?.id && !messageVisibleAfterClear(user.id, roomId, message)) {
+        websocketClient.joinRoom(roomId); // Persistence time in server history resolves a send/clear race.
+        return;
+      }
       setMessagesByRoom((prev) => {
         const existing = prev[roomId] || [];
         // Replace optimistic message if matching request_id exists
@@ -557,6 +563,7 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const reconcileHistory = useCallback(
     (roomId: string, rawMessages: any[], explicitAESKey?: Uint8Array | null) => {
       if (!roomId) return;
+      rawMessages = rawMessages.filter(message => messageVisibleAfterClear(user?.id || '', roomId, message));
 
       const key = explicitAESKey || roomKeysCacheRef.current.get(roomId) || null;
 
@@ -757,6 +764,17 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const currentUserId = user?.id;
 
     const decryptRetryTimers = new Set<ReturnType<typeof setTimeout>>();
+
+    const unsubscribeClear = websocketClient.on('conversation_cleared', (message: any) => {
+      if (!FOLLOW_CONTACT_ENABLED || !currentUserId || (message.tenant_id && message.tenant_id !== API_CONFIG.TENANT_ID)) return;
+      const room = message.room || message.room_id;
+      if (!room || !message.cleared_at) return;
+      void applyConversationClear(currentUserId, room, message.cleared_at).catch(() => {});
+      persistQueueRef.current.delete(room);
+      clearRoomCache(room);
+      // Server history remains authoritative for messages persisted after clear.
+      websocketClient.joinRoom(room);
+    });
 
     // 1. Incoming Message Listener
     const unsubscribeMessage = websocketClient.on('message', async (incoming: any) => {
@@ -1032,6 +1050,7 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     });
 
     return () => {
+      unsubscribeClear();
       unsubscribeMessage();
       unsubscribeAck();
       unsubscribeReceipt();

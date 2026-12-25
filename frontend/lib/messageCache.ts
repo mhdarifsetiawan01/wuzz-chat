@@ -13,6 +13,35 @@ const DB_VERSION = 1
 const STORE_NAME = 'messages'
 const ROOM_IDX = 'by_room'
 
+// Display watermark only; never grants contact permission. Stable through token renewal.
+export function messageCacheSessionScope() {
+  try {
+    const token = localStorage.getItem('wuzz_auth_token') || ''
+    const claims = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
+    if (!claims.user_id) return null
+    return JSON.stringify([claims.tenant_id || 'default', claims.user_id])
+  } catch { return null }
+}
+const memoryClearCutoffs = new Map<string, string>()
+function clearKey(roomId: string) { const scope = messageCacheSessionScope(); return scope ? `wuzz_clear:${scope}:${roomId}` : null }
+export function roomClearCutoff(roomId: string): string | null {
+  const key = clearKey(roomId)
+  if (!key) return null
+  const memory = memoryClearCutoffs.get(key) || null
+  try { const stored = localStorage.getItem(key); return memory && (!stored || Date.parse(memory) > Date.parse(stored)) ? memory : stored } catch { return memory }
+}
+export function rememberRoomClear(roomId: string, clearedAt: string) {
+  if (!Number.isFinite(Date.parse(clearedAt))) return
+  const old = roomClearCutoff(roomId)
+  if (old && Date.parse(old) >= Date.parse(clearedAt)) return
+  const key = clearKey(roomId)
+  if (key) { memoryClearCutoffs.set(key, clearedAt); try { localStorage.setItem(key, clearedAt) } catch { /* In-memory cutoff still protects this session. */ } }
+}
+export function roomMessageVisible(roomId: string, timestamp?: string) {
+  const cutoff = roomClearCutoff(roomId)
+  return !cutoff || (!!timestamp && Date.parse(timestamp) > Date.parse(cutoff))
+}
+
 // ----------------------------------------------------------------
 // Types
 // ----------------------------------------------------------------
@@ -107,7 +136,7 @@ export async function getCachedMessages(
 
       request.onsuccess = () => {
         db.close()
-        const results = (request.result as CachedMessageRecord[]) || []
+        const results = ((request.result as CachedMessageRecord[]) || []).filter(m => roomMessageVisible(roomId, m.created_at))
         // Urutkan ascending berdasarkan created_at (string ISO sort aman)
         results.sort((a, b) => a.created_at.localeCompare(b.created_at))
         resolve(limit ? results.slice(-limit) : results)
@@ -142,7 +171,7 @@ export async function getLastCachedMessageTimestamp(roomId: string): Promise<str
  * Jika record sudah ada (by id), data akan di-overwrite sepenuhnya.
  */
 export async function cacheMessage(msg: CachedMessageRecord): Promise<void> {
-  if (!msg?.id || typeof window === 'undefined') return
+  if (!msg?.id || typeof window === 'undefined' || !roomMessageVisible(msg.room_id, msg.created_at)) return
 
   try {
     const db = await openMsgDB()
@@ -178,7 +207,7 @@ export async function cacheMessages(msgs: CachedMessageRecord[]): Promise<void> 
       const now = Date.now()
 
       for (const msg of msgs) {
-        if (msg?.id) {
+        if (msg?.id && roomMessageVisible(msg.room_id, msg.created_at)) {
           store.put({ ...msg, cachedAt: now })
         }
       }
@@ -340,7 +369,7 @@ export async function deleteCachedMessage(msgId: string): Promise<void> {
  * Menghapus semua record pesan untuk satu room dari IndexedDB.
  * Digunakan saat user memilih "Hapus Percakapan" (cleared_at).
  */
-export async function clearRoomCache(roomId: string): Promise<void> {
+export async function clearRoomCache(roomId: string, cutoff?: string | null): Promise<void> {
   if (!roomId || typeof window === 'undefined') return
 
   try {
@@ -355,7 +384,7 @@ export async function clearRoomCache(roomId: string): Promise<void> {
       cursorReq.onsuccess = (event) => {
         const cursor = (event.target as IDBRequest<IDBCursorWithValue>).result
         if (cursor) {
-          toDelete.push(cursor.value.id as string)
+          if (!cutoff || Date.parse(cursor.value.created_at) <= Date.parse(cutoff)) toDelete.push(cursor.value.id as string)
           cursor.continue()
         } else {
           // Hapus semua id yang dikumpulkan

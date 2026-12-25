@@ -136,6 +136,9 @@ func (h *ConnectionHandler) handleRequestConnection(w http.ResponseWriter, r *ht
 
 	conn, err := h.service.RequestConnection(r.Context(), claims.UserID, payload.TargetUserID, payload.SourceType)
 	if err != nil {
+		if writeConnectionUpgrade(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, connection.ErrSelfConnection):
 			writeConnectionError(w, http.StatusBadRequest, err.Error())
@@ -181,6 +184,9 @@ func (h *ConnectionHandler) handleRespondConnection(w http.ResponseWriter, r *ht
 
 	conn, err := h.service.RespondConnection(r.Context(), claims.UserID, payload.ConnectionID, payload.Action)
 	if err != nil {
+		if writeConnectionUpgrade(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, connection.ErrForbidden):
 			writeConnectionError(w, http.StatusForbidden, err.Error())
@@ -205,6 +211,9 @@ func (h *ConnectionHandler) handleListFriends(w http.ResponseWriter, r *http.Req
 
 	res, err := h.service.ListFriends(r.Context(), claims.UserID, cursor, limit)
 	if err != nil {
+		if writeConnectionUpgrade(w, err) {
+			return
+		}
 		writeConnectionError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -216,6 +225,9 @@ func (h *ConnectionHandler) handleListPending(w http.ResponseWriter, r *http.Req
 	direction := strings.TrimSpace(r.URL.Query().Get("direction"))
 	items, err := h.service.ListPendingRequests(r.Context(), claims.UserID, direction)
 	if err != nil {
+		if writeConnectionUpgrade(w, err) {
+			return
+		}
 		writeConnectionError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -235,6 +247,9 @@ func (h *ConnectionHandler) handleGetStatus(w http.ResponseWriter, r *http.Reque
 
 	status, err := h.service.GetConnectionStatus(r.Context(), claims.UserID, targetUserID)
 	if err != nil {
+		if writeConnectionUpgrade(w, err) {
+			return
+		}
 		writeConnectionError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -250,6 +265,9 @@ func (h *ConnectionHandler) handleUnfriend(w http.ResponseWriter, r *http.Reques
 	}
 
 	if err := h.service.Unfriend(r.Context(), claims.UserID, targetUserID); err != nil {
+		if writeConnectionUpgrade(w, err) {
+			return
+		}
 		writeConnectionError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -266,6 +284,10 @@ func (h *ConnectionHandler) handleBlock(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if err := h.service.BlockUser(r.Context(), claims.UserID, strings.TrimSpace(body.UserID)); err != nil {
+		if h.service.FollowService() != nil {
+			followError(w, err)
+			return
+		}
 		writeConnectionError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -279,6 +301,10 @@ func (h *ConnectionHandler) handleUnblock(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := h.service.UnblockUser(r.Context(), claims.UserID, targetUserID); err != nil {
+		if h.service.FollowService() != nil {
+			followError(w, err)
+			return
+		}
 		if errors.Is(err, connection.ErrConnectionNotFound) {
 			writeConnectionError(w, http.StatusNotFound, "Pengguna ini tidak sedang Anda blokir")
 			return
@@ -287,4 +313,12 @@ func (h *ConnectionHandler) handleUnblock(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeConnectionJSON(w, http.StatusOK, map[string]string{"message": "Blokir dibuka"})
+}
+
+func writeConnectionUpgrade(w http.ResponseWriter, err error) bool {
+	if !errors.Is(err, connection.ErrUpgradeRequired) {
+		return false
+	}
+	writeConnectionJSON(w, http.StatusUpgradeRequired, map[string]string{"code": "UPGRADE_REQUIRED", "error": "Perbarui aplikasi untuk mengelola follow dan permintaan privat. Permintaan pertemanan lama telah diarsipkan."})
+	return true
 }

@@ -21,6 +21,9 @@ export type MessageType =
   | 'call_reject'
   | 'call_end'
   | 'call_busy'
+  | 'contact_policy_changed'
+  | 'conversation_cleared'
+  | 'error'
 
 export type MessageReceiptStatus = 'pending' | 'sent' | 'delivered' | 'read'
 
@@ -33,6 +36,7 @@ export interface ActiveCallInfo {
   mediaType: 'audio' | 'video'
   isCaller: boolean
   status: CallStatus
+  offerId?: string
   startTime?: number
 }
 
@@ -66,6 +70,9 @@ export interface RoomUser {
 export interface Message {
   id?: string
   request_id?: string
+  target_user_id?: string
+  cleared_at?: string
+  code?: string
   type: MessageType
   from?: string
   sender_id?: string
@@ -184,6 +191,8 @@ export interface UserDevice {
 }
 
 export interface User {
+  follower_count?: number
+  following_count?: number
   id: string
   username: string
   display_name: string

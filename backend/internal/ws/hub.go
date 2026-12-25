@@ -1085,6 +1085,9 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 			msg.TenantID = "default"
 		}
 	}
+	if msg.Type == TypeCallOffer && !h.authorizeCallOffer(roomID, msg, senderID) {
+		return
+	}
 	// Validasi mention fail-closed: verifikasi user ID yang di-mention adalah anggota room yang sah (DEC-013)
 	if len(msg.Mentions) > 0 && h.roomAuth != nil {
 		var validMentions []string
@@ -1192,9 +1195,7 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 		h.activeCallsMu.Unlock()
 	}
 
-	// 1. Broadcast ke client lokal yang terhubung di instance server ini
-	h.broadcastLocal(roomID, msg, senderID)
-
+	// Persist ordinary messages before any local/cluster fanout or push.
 	// 2. Simpan ke database jika tipe pesan chat biasa (kecuali sudah disimpan sebelumnya seperti onMessage / ForwardMessage)
 	if msg.Type == TypeMessage {
 		if !msg.SkipPersist {
@@ -1219,7 +1220,8 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 				}
 			}
 
-			err := h.SaveMessage(store.StoredMessage{
+			inserted, err := h.SaveMessageWithResult(store.StoredMessage{
+				TenantID:        msg.TenantID,
 				ID:              msg.ID,
 				RoomID:          roomID,
 				FromID:          msg.From,
@@ -1240,9 +1242,14 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 				Timestamp:       msg.Timestamp,
 			})
 			if err != nil {
-				log.Printf("[Hub %s] gagal menyimpan pesan ke database: %v", h.nodeID[:8], err)
+				log.Printf("[Hub %s] gagal menyimpan pesan ke database: %v", h.nodeID, err)
+				return
+			}
+			if !inserted {
+				return
 			}
 		}
+		h.broadcastLocal(roomID, msg, senderID)
 
 		// Kirim Push Notification ke seluruh anggota percakapan yang sedang offline/tidak di room
 		h.mu.RLock()
@@ -1259,6 +1266,7 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 			ps.NotifyOfflineRecipients(msg.ID, roomID, msg.From, msg.Nickname, msg.Content, msg.MediaType, onlineIDs, msg.Mentions)
 		}
 	} else if msg.Type == TypeCallOffer {
+		h.broadcastLocal(roomID, msg, senderID)
 		h.mu.RLock()
 		ps := h.pushService
 		var onlineIDs []string
@@ -1273,6 +1281,7 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 			ps.NotifyIncomingCall(msg.ID, roomID, msg.From, msg.Nickname, "", msg.SDP, onlineIDs)
 		}
 	} else if msg.Type == TypeCallEnd || msg.Type == TypeCallReject || msg.Type == TypeCallAnswer {
+		h.broadcastLocal(roomID, msg, senderID)
 		h.mu.RLock()
 		ps := h.pushService
 		var onlineIDs []string
@@ -1290,6 +1299,8 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 			}
 			ps.NotifyCallCancelled(msg.ID, roomID, notifySkipCaller, onlineIDs)
 		}
+	} else {
+		h.broadcastLocal(roomID, msg, senderID)
 	}
 
 	// 3. Publish event ke Redis Message Broker untuk disinkronkan ke instance Go lainnya
@@ -1401,20 +1412,20 @@ func (h *Hub) sendRoomHistory(c *Client, roomID string, sinceStr ...string) {
 			SenderUsername: m.SenderUsername,
 			SenderRole:     m.SenderRole,
 			Content:        m.Content,
-			Status:      status,
-			ReplyTo:     replyTo,
-			Reactions:   reactions,
-			MediaURL:    m.MediaURL,
-			MediaType:   m.MediaType,
-			FileName:    m.FileName,
-			FileSize:    m.FileSize,
-			MediaStatus: m.MediaStatus,
-			IsDeleted:   m.IsDeleted,
-			IsEdited:    m.IsEdited,
-			EditedAt:    m.EditedAt,
-			IsForwarded: m.IsForwarded,
-			Mentions:    mentions,
-			Timestamp:   m.Timestamp,
+			Status:         status,
+			ReplyTo:        replyTo,
+			Reactions:      reactions,
+			MediaURL:       m.MediaURL,
+			MediaType:      m.MediaType,
+			FileName:       m.FileName,
+			FileSize:       m.FileSize,
+			MediaStatus:    m.MediaStatus,
+			IsDeleted:      m.IsDeleted,
+			IsEdited:       m.IsEdited,
+			EditedAt:       m.EditedAt,
+			IsForwarded:    m.IsForwarded,
+			Mentions:       mentions,
+			Timestamp:      m.Timestamp,
 		})
 	}
 
@@ -1907,8 +1918,6 @@ func (h *Hub) kickClientByDeviceIDLocal(userID, deviceID, reason string, tenantI
 		}
 	}(client)
 }
-
-
 
 // kickCloseCode memilih kode penutupan untuk tendangan paksa. Penangguhan akun memakai CloseCodeSuspended (4004), BUKAN
 // 4001: klien menganggap 4001 sebagai "sesi digantikan" dan menghapus kunci E2EE serta data lokal, padahal akun yang

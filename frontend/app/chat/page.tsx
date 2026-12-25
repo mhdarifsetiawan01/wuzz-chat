@@ -2,6 +2,11 @@
 
 import { useEffect, useReducer, useState, useCallback, useRef, useMemo, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { FOLLOW_CONTACT_ENABLED, followsApi, invalidateContacts, matchesCallRejection } from '@/lib/follows'
+import { useContactResource, setContactSocketConnected, isContactSocketConnected } from '@/lib/useContactResource'
+import { ContactProfileModal } from './ContactProfileModal'
+import { DirectContactActions, CONVERSATION_CLEARED } from './DirectContactActions'
+import { ContactLoadState, contactErrorText } from './FollowControls'
 import { SourceRequest, SOURCE_UNAVAILABLE, sourceContextPath, hasSourceTarget } from '@/lib/sourceMessage'
 import { WsClient } from '@/lib/ws-client'
 import type { Message, MessageType, ConnectionStatus, SessionInfo, RoomUser, MessageReceiptStatus, ReactionItem, ConversationItem, User, ActiveCallInfo, GroupDetails, PinnedMessage } from '@/lib/types'
@@ -39,6 +44,7 @@ import {
 import { autoSyncPushSubscription } from '@/lib/pushNotification'
 import { DeviceConflictModal } from './DeviceConflictModal'
 import {
+  clearRoomCache, rememberRoomClear, roomClearCutoff, roomMessageVisible, messageCacheSessionScope,
   getCachedMessages,
   getLastCachedMessageTimestamp,
   cacheMessages,
@@ -262,6 +268,10 @@ async function decryptSingleMessage(m: Message, key: CryptoKey | null): Promise<
   }
 }
 
+function authoritativeContactHistory(room: string) {
+  return FOLLOW_CONTACT_ENABLED && !!room && !room.startsWith('grp_') && !room.startsWith('sub_') && !room.startsWith('room-')
+}
+
 // ----------------------------------------------------------------
 // Chat Page Component
 // ----------------------------------------------------------------
@@ -287,7 +297,7 @@ function ChatPageContent() {
   }, [searchParamRoom, searchParamOpenDraft, searchParamOpenMemory])
 
   const roomId = selectedRoomId
-  const { user, isLoading: isAuthLoading, logout, localLogout } = useAuth()
+  const { user, token: authToken, isLoading: isAuthLoading, logout, localLogout } = useAuth()
 
   const [sourceTarget, setSourceTarget] = useState<{room: string; id: string} | null>(null)
   const sourceTargetRef = useRef(sourceTarget)
@@ -335,6 +345,27 @@ function ChatPageContent() {
       setSourceData(prev => prev ? { ...prev, rows: chatReducer({ ...initialState, messages: prev.rows }, action).messages } : null)
     }
   }, [])
+  const isContactDM = !!roomId && !roomId.startsWith('grp_') && !roomId.startsWith('sub_') && !roomId.startsWith('room-')
+  const selfChat = !!user?.id && state.peerUserId === user.id
+  const contact = useContactResource(`chat:${roomId}:${state.peerUserId || ''}`, o => followsApi.status(state.peerUserId!, o), isContactDM && !!state.peerUserId && !selfChat)
+  const contactReady = !FOLLOW_CONTACT_ENABLED || !isContactDM || selfChat || contact.data?.can_send_dm === true
+  const contactRef = useRef(contact); contactRef.current = contact
+  const [callError, setCallError] = useState('')
+  const callPreparing = useRef(false)
+  const clearRevision = useRef(0)
+  useEffect(() => {
+    const clear = (event: Event) => {
+      const detail = (event as CustomEvent<{ room: string }>).detail
+      if (detail.room !== roomId) return
+      clearRevision.current++
+      setSourceTarget(null); setSourceData(null)
+      baseDispatch({ type: 'SET_MESSAGES', payload: [] })
+      setReplyingTo(null); setEditingMessage(null); setLastIncomingMessage(null)
+      clientRef.current?.send({ type: 'join', room: roomId, nickname: user?.display_name || user?.username })
+    }
+    window.addEventListener(CONVERSATION_CLEARED, clear)
+    return () => window.removeEventListener(CONVERSATION_CLEARED, clear)
+  }, [roomId, user?.id])
   const [isMemberListOpen, setIsMemberListOpen] = useState(false)
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false)
   const [lastIncomingMessage, setLastIncomingMessage] = useState<Message | null>(null)
@@ -618,6 +649,8 @@ function ChatPageContent() {
   // Resolusi kunci publik lawan bicara & auto-dekripsi reaktif
   const resolvePeerKeyAndDecrypt = useCallback(async (peerId: string, pubKeyParam?: string) => {
     if (!user?.id || !roomId || !peerId) return
+    const decryptRevision = clearRevision.current
+    const decryptScope = messageCacheSessionScope()
 
     let pubKey = pubKeyParam || ''
     if (!pubKey) {
@@ -627,6 +660,7 @@ function ChatPageContent() {
       } else {
         try {
           const { data: profile } = await apiRequest<User>(`/api/users/profile?id=${encodeURIComponent(peerId)}`)
+          if (roomIdRef.current !== roomId || decryptRevision !== clearRevision.current || decryptScope !== messageCacheSessionScope()) return
           if (profile) {
             if (profile.public_key) {
               pubKey = profile.public_key
@@ -646,6 +680,7 @@ function ChatPageContent() {
       }
     }
 
+    if (roomIdRef.current !== roomId || decryptRevision !== clearRevision.current || decryptScope !== messageCacheSessionScope()) return
     if (pubKey) {
       cachePeerPublicKey(peerId, pubKey)
       setPeerPublicKeyJWK(pubKey)
@@ -680,6 +715,7 @@ function ChatPageContent() {
 
       const aesKey = await getSharedRoomAESKey(user.id, peerId, pubKey, roomId)
       if (aesKey) {
+        if (roomIdRef.current !== roomId || decryptRevision !== clearRevision.current || decryptScope !== messageCacheSessionScope()) return
         roomAESKeyRef.current = aesKey
 
         // Re-dekripsi semua pesan yang sedang tampil di layar secara instan
@@ -690,7 +726,8 @@ function ChatPageContent() {
             const decryptedList = await Promise.all(
               currentList.map(m => decryptSingleMessage(m, aesKey))
             )
-            dispatch({ type: 'SET_MESSAGES', payload: decryptedList })
+            if (roomIdRef.current !== roomId || decryptRevision !== clearRevision.current || decryptScope !== messageCacheSessionScope()) return
+            dispatch({ type: 'SET_MESSAGES', payload: decryptedList.filter(m => roomMessageVisible(roomId, m.timestamp)) })
           }
         }
       }
@@ -931,8 +968,10 @@ function ChatPageContent() {
     fetchPinnedMessages(roomId)
 
     // Cache-First Instant Load: Baca riwayat pesan dari IndexedDB lokal (0ms)
+    const cacheRevision = clearRevision.current
+    const cacheScope = messageCacheSessionScope()
     getCachedMessages(roomId).then((cached) => {
-      if (cached.length > 0 && roomIdRef.current === roomId) {
+      if (!authoritativeContactHistory(roomId) && cached.length > 0 && roomIdRef.current === roomId && cacheRevision === clearRevision.current && cacheScope === messageCacheSessionScope()) {
         const cachedMsgs: Message[] = cached.map((c: CachedMessageRecord) => ({
           id: c.id,
           room_id: c.room_id,
@@ -992,7 +1031,7 @@ function ChatPageContent() {
           type: 'join',
           nickname,
           room: roomId,
-          since: sinceTimestamp,
+          since: authoritativeContactHistory(roomId) ? undefined : sinceTimestamp,
         })
       }).catch(() => {
         clientRef.current?.send({
@@ -1053,6 +1092,7 @@ function ChatPageContent() {
 
     // Subscribe status
     client.onStatus(status => {
+      if (FOLLOW_CONTACT_ENABLED) setContactSocketConnected(status === 'connected')
       dispatch({ type: 'SET_STATUS', payload: status })
 
       if (status === 'connected') {
@@ -1070,7 +1110,7 @@ function ChatPageContent() {
             type: 'join',
             nickname,
             room: currentRoom,
-            since: sinceTimestamp,
+            since: authoritativeContactHistory(currentRoom) ? undefined : sinceTimestamp,
           })
         }
         if (currentRoom) {
@@ -1089,10 +1129,37 @@ function ChatPageContent() {
       }
     })
 
+    // Ignore in-flight events from a previous account/tenant, including after token renewal.
+    const socketCacheScope = messageCacheSessionScope()
     // Subscribe pesan masuk
     client.onMessage(msg => {
+      if (FOLLOW_CONTACT_ENABLED && socketCacheScope !== messageCacheSessionScope()) return
       const currentRoom = roomIdRef.current || ''
+      if (FOLLOW_CONTACT_ENABLED && ['message', 'ack', 'error'].includes(msg.type)) invalidateContacts()
       switch (msg.type) {
+        case 'ack':
+          if (FOLLOW_CONTACT_ENABLED && msg.code && (msg.status as string) === 'error' && msg.request_id) {
+            if (msg.room === currentRoom) dispatch({ type: 'DELETE_MESSAGE_LOCAL', payload: { id: msg.request_id } })
+            void deleteCachedMessage(msg.request_id)
+            alert('Pesan tidak dapat dikirim. Muat ulang status kontak.')
+          }
+          break
+        case 'contact_policy_changed':
+          if (FOLLOW_CONTACT_ENABLED) invalidateContacts()
+          break
+        case 'conversation_cleared':
+          if (FOLLOW_CONTACT_ENABLED && msg.room && msg.cleared_at) {
+            rememberRoomClear(msg.room, msg.cleared_at)
+            void clearRoomCache(msg.room, roomClearCutoff(msg.room))
+            window.dispatchEvent(new CustomEvent(CONVERSATION_CLEARED, { detail: { room: msg.room } }))
+          }
+          break
+        case 'error':
+          if (FOLLOW_CONTACT_ENABLED && msg.code) {
+            contactRef.current.refresh()
+            alert('Pesan tidak dapat dikirim. Muat ulang status kontak.')
+          }
+          break
         case 'system': {
           if (msg.content?.includes('SESSION_REPLACED') || msg.content?.includes('DEVICE_KICKED')) {
             client.destroy()
@@ -1217,6 +1284,7 @@ function ChatPageContent() {
             const rawMessages = msg.messages || []
 
             const processHistory = async () => {
+              const revision = clearRevision.current
               let key = roomAESKeyRef.current
               if (!key && user?.id && activePeerRef.current?.id && activePeerRef.current?.publicKey) {
                 key = await getSharedRoomAESKey(user.id, activePeerRef.current.id, activePeerRef.current.publicKey, currentRoom)
@@ -1229,7 +1297,7 @@ function ChatPageContent() {
 
               // Jika respons history kosong dan kita sudah punya pesan di cache lokal:
               // Ini berarti tidak ada pesan baru sejak checkpoint `since` -> pertahankan riwayat yang ada
-              if (rawMessages.length === 0 && localCachedList.length > 0) {
+              if (!authoritativeContactHistory(currentRoom) && rawMessages.length === 0 && localCachedList.length > 0) {
                 return
               }
 
@@ -1255,7 +1323,7 @@ function ChatPageContent() {
 
               // Gabungkan pesan lokal dengan pesan delta baru dari server (Anti-Overwriting Delta Sync)
               const messageMap = new Map<string, Message>()
-              localCachedList.forEach(c => {
+              localCachedList.filter(c => !authoritativeContactHistory(currentRoom) || rawMessages.some(m => m.id === c.id)).forEach(c => {
                 messageMap.set(c.id, {
                   id: c.id,
                   room: c.room_id,
@@ -1288,9 +1356,10 @@ function ChatPageContent() {
                 }
               })
 
-              const finalList = Array.from(messageMap.values())
+              const finalList = Array.from(messageMap.values()).filter(m => roomMessageVisible(currentRoom, m.timestamp))
               finalList.sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''))
 
+              if (roomIdRef.current !== currentRoom || revision !== clearRevision.current || socketCacheScope !== messageCacheSessionScope()) return
               dispatch({ type: 'SET_MESSAGES', payload: finalList })
 
               // Write-Through ke IndexedDB
@@ -1404,6 +1473,7 @@ function ChatPageContent() {
               }
 
               const decryptedMsg = await decryptSingleMessage(msg, key)
+              if (roomIdRef.current !== currentRoom || socketCacheScope !== messageCacheSessionScope() || !roomMessageVisible(currentRoom, decryptedMsg.timestamp)) return
               dispatch({ type: 'ADD_MESSAGE', payload: decryptedMsg })
               setLastIncomingMessage(decryptedMsg)
 
@@ -1620,10 +1690,12 @@ function ChatPageContent() {
 
         case 'call_reject': {
           const currentCall = activeCallRef.current
+          if (FOLLOW_CONTACT_ENABLED && msg.code && (!currentCall || !matchesCallRejection(currentCall, msg))) break
           if (currentCall?.status === 'connected') {
             console.log('[WebRTC] Mengabaikan call_reject karena panggilan sudah aktif (connected)')
             break
           }
+          if (msg.code) { setCallError('Panggilan tidak tersedia. Muat ulang status kontak.'); invalidateContacts() }
           stopCallSounds()
           earlyIceCandidatesRef.current = []
           if (webrtcAudioRef.current) {
@@ -1632,7 +1704,7 @@ function ChatPageContent() {
           }
           setActiveCall(prev => (prev ? { ...prev, status: 'ended' } : null))
           setTimeout(() => {
-            setActiveCall(null)
+            setActiveCall(prev => prev?.offerId === currentCall?.offerId ? null : prev)
           }, 1500)
           break
         }
@@ -1689,6 +1761,7 @@ function ChatPageContent() {
         document.removeEventListener('visibilitychange', handleVisibilityChange)
       }
       client.destroy()
+      if (FOLLOW_CONTACT_ENABLED) setContactSocketConnected(false)
       clientRef.current = null
       if (typingTimerRef.current) clearTimeout(typingTimerRef.current)
       if (historyTimeoutRef.current) clearTimeout(historyTimeoutRef.current)
@@ -1736,7 +1809,9 @@ function ChatPageContent() {
       }
     }
 
+    let cancelled = false
     apiRequest<ConversationItem[]>('/api/conversations').then(async ({ data }) => {
+      if (cancelled || roomIdRef.current !== roomId) return
       if (data && Array.isArray(data)) {
         const found = data.find(c => c.id === roomId)
         if (found) {
@@ -1754,7 +1829,7 @@ function ChatPageContent() {
             resolvePeerKeyAndDecrypt(found.peer_id, found.peer_public_key)
             // Segarkan profil lawan bicara di background agar nama & foto selalu 100% sinkron
             apiRequest<User>(`/api/users/profile?id=${encodeURIComponent(found.peer_id)}`).then(({ data: profile }) => {
-              if (profile) {
+              if (!cancelled && roomIdRef.current === roomId && profile) {
                 dispatch({
                   type: 'SET_PEER_INFO',
                   payload: {
@@ -1770,6 +1845,7 @@ function ChatPageContent() {
         }
       }
     })
+    return () => { cancelled = true }
   }, [roomId, user?.id, resolvePeerKeyAndDecrypt])
 
   const [lightboxData, setLightboxData] = useState<{ url: string; fileName?: string } | null>(null)
@@ -1923,6 +1999,15 @@ function ChatPageContent() {
 
   const handleSend = useCallback(async (content: string, media?: { url: string; media_type: string; file_name: string; file_size: number }, mentions?: string[]) => {
     if (!roomId) return
+    if (FOLLOW_CONTACT_ENABLED && isContactDM && !selfChat) {
+      if (!contactRef.current.isCurrent() || !contactRef.current.data?.can_send_dm || !state.peerUserId) throw new Error('Status kontak berubah. Muat ulang sebelum mengirim.')
+      const targetRoom = roomId
+      const token = authToken
+      try {
+        const fresh = await followsApi.status(state.peerUserId, contactRef.current.options)
+        if (!fresh.can_send_dm || roomIdRef.current !== targetRoom || localStorage.getItem('wuzz_auth_token') !== token) { throw new Error('Izin pesan berubah.') }
+      } catch { invalidateContacts(); throw new Error('Tidak dapat memverifikasi izin pesan. Coba lagi.') }
+    }
     const session = state.session
     const msgId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'msg-' + Date.now()
 
@@ -1979,6 +2064,8 @@ function ChatPageContent() {
         wireReplyPayload = { ...replyPayload, content: '' }
       }
     }
+
+    if (FOLLOW_CONTACT_ENABLED && isContactDM && (roomIdRef.current !== roomId || localStorage.getItem('wuzz_auth_token') !== authToken || !isContactSocketConnected())) throw new Error('Koneksi berubah. Pesan belum dikirim.')
 
     clientRef.current?.send({
       id: msgId,
@@ -2048,16 +2135,16 @@ function ChatPageContent() {
     }
 
     setReplyingTo(null)
-  }, [state.session, roomId, replyingTo, user?.id, isForumEnded])
+  }, [state.session, roomId, replyingTo, user?.id, isForumEnded, isContactDM, selfChat, state.peerUserId, authToken])
 
   const handleTyping = useCallback(() => {
-    if (!roomId) return
+    if (!roomId || (FOLLOW_CONTACT_ENABLED && isContactDM && !selfChat && (!contactRef.current.isCurrent() || !contactRef.current.data?.can_send_dm))) return
     clientRef.current?.send({
       type: 'typing',
       room: roomId,
       nickname: state.session?.nickname,
     })
-  }, [roomId, state.session?.nickname])
+  }, [roomId, state.session?.nickname, isContactDM, selfChat])
 
   const handleReact = useCallback((messageId: string, emoji: string) => {
     if (!roomId) return
@@ -2094,15 +2181,32 @@ function ChatPageContent() {
     }, 1200)
   }, [])
 
-  const handleStartAudioCall = useCallback(async () => {
-    if (!roomId || !user?.id || !clientRef.current) return
+  const handleStartAudioCall = useCallback(async (profile?: User) => {
+    if ((!roomId && !profile) || !user?.id || !clientRef.current) return
     if (activeCallRef.current && activeCallRef.current.status !== 'idle' && activeCallRef.current.status !== 'ended') return
-
-    const peerName = state.peerNickname || 'Teman Obrolan'
-    const targetPeerId = state.peerUserId || activePeerRef.current?.id || peerName
+    if (callPreparing.current) return
+    callPreparing.current = true
+    setCallError('')
+    const peerName = profile?.display_name || profile?.username || state.peerNickname || 'Teman Obrolan'
+    const targetPeerId = profile?.id || state.peerUserId || activePeerRef.current?.id || ''
+    let callRoom = roomId
+    const callToken = authToken
+    if (FOLLOW_CONTACT_ENABLED) {
+      try {
+        if (!isContactSocketConnected() || !targetPeerId || document.visibilityState !== 'visible' || !document.hasFocus() || !navigator.onLine) throw new Error('Koneksi tidak tersedia.')
+        const prepared = await followsApi.prepareCall(targetPeerId, { token: authToken || '' })
+        if (localStorage.getItem('wuzz_auth_token') !== callToken || !isContactSocketConnected()) { callPreparing.current = false; return }
+        callRoom = prepared.room_id
+      } catch (error) {
+        callPreparing.current = false
+        setCallError(contactErrorText(error)); invalidateContacts(); return
+      }
+    }
+    const offerId = crypto.randomUUID()
     const callInfo: ActiveCallInfo = {
-      room: roomId,
+      room: callRoom,
       peerId: targetPeerId,
+      offerId,
       peerNickname: peerName,
       mediaType: 'audio',
       isCaller: true,
@@ -2132,14 +2236,16 @@ function ChatPageContent() {
       const offerSdp = await session.createOffer((candidateJson: string) => {
         clientRef.current?.send({
           type: 'ice_candidate',
-          room: roomId,
+          room: callRoom,
           candidate: candidateJson,
         })
       })
 
+      if (localStorage.getItem('wuzz_auth_token') !== callToken || (FOLLOW_CONTACT_ENABLED && !isContactSocketConnected()) || activeCallRef.current?.offerId !== offerId) { session.cleanup(); return }
       clientRef.current.send({
         type: 'call_offer',
-        room: roomId,
+        id: offerId,
+        room: callRoom,
         nickname: user.display_name || user.username || 'Pengguna',
         sdp: offerSdp,
       })
@@ -2151,9 +2257,10 @@ function ChatPageContent() {
         webrtcAudioRef.current = null
       }
       setActiveCall(null)
+      activeCallRef.current = null
       alert('Gagal mengakses mikrofon untuk panggilan suara. Pastikan izin mikrofon telah diberikan pada browser.')
-    }
-  }, [roomId, user?.id, user?.display_name, user?.username, state.peerNickname, handleEndCall])
+    } finally { callPreparing.current = false }
+  }, [roomId, user?.id, user?.display_name, user?.username, state.peerNickname, state.peerUserId, authToken, handleEndCall])
 
   const handleAcceptCall = useCallback(async () => {
     stopCallSounds()
@@ -2358,6 +2465,7 @@ function ChatPageContent() {
     <div className={`chat-app-container ${roomId ? 'mobile-chat-active' : 'mobile-list-active'}`}>
       {/* Sidebar Obrolan & Kontak (Fullscreen di Mobile saat tidak ada chat aktif) */}
       <Sidebar
+        onProfileCall={handleStartAudioCall}
         activeRoomId={roomId}
         onSelectRoom={handleSelectRoom}
         isOpenMobile={isMobileSidebarOpen}
@@ -2365,6 +2473,8 @@ function ChatPageContent() {
         lastIncomingMessage={lastIncomingMessage}
       />
 
+      {FOLLOW_CONTACT_ENABLED && searchParams.get('profile') && <ContactProfileModal isOpen username={searchParams.get('profile')} onCall={handleStartAudioCall} onClose={() => router.replace(roomId ? `/chat?room=${encodeURIComponent(roomId)}` : '/chat')} />}
+      {callError && <div className="follow-box follow-call-error" role="alert"><span>{callError}</span><button type="button" className="btn-ghost text-accent" onClick={() => setCallError('')}>Tutup pesan</button></div>}
       {/* Main Chat Pane (Fullscreen di Mobile saat ada chat aktif) */}
       <main
         className={`chat-main-pane ${isDraggingOver ? 'chat-drag-over' : ''}`}
@@ -2497,7 +2607,9 @@ function ChatPageContent() {
                 }}
                 parentGroupName={parentGroupName}
                 onBack={() => handleSelectRoom('')}
-                onStartAudioCall={handleStartAudioCall}
+                onProfileCall={handleStartAudioCall}
+                callDisabled={FOLLOW_CONTACT_ENABLED && (!contact.data?.can_call || !isConnected)}
+                onStartAudioCall={() => void handleStartAudioCall()}
                 isSearching={isSearching}
                 searchQuery={searchQuery}
                 searchMatchCount={searchResults.length}
@@ -2560,6 +2672,7 @@ function ChatPageContent() {
                 </div>
               ) : null}
               <ChatWindow
+                onProfileCall={handleStartAudioCall}
                 sourceMessageId={sourceWindow ? sourceTarget?.id : undefined}
                 messages={sourceWindow ?? state.messages}
                 selfId={state.session?.clientId || user.id || ''}
@@ -2586,10 +2699,15 @@ function ChatPageContent() {
                 members={groupDetails?.members}
               />
 
+              {FOLLOW_CONTACT_ENABLED && isContactDM && !selfChat && <section className="follow-box follow-stack follow-banner" aria-label="Izin chat">
+                {!contactReady && <p role="status">{contact.loading ? 'Memverifikasi izin pesan…' : 'Pesan dibatasi atau status kontak belum tersedia.'}</p>}
+                <ContactLoadState error={contact.error} loading={contact.loading} retry={() => void contact.refresh()} />
+                <DirectContactActions key={`${authToken}:${roomId}`} room={roomId} options={contact.options} current={contact.isCurrent} />
+              </section>}
               <MessageInput
                 onSend={handleSend}
                 onTyping={handleTyping}
-                disabled={!isConnected || isForumEnded || (!!sourceTarget && groupDetails?.id !== roomId)}
+                disabled={(!editingMessage && !contactReady) || !isConnected || isForumEnded || (!!sourceTarget && groupDetails?.id !== roomId)}
                 replyTo={replyingTo}
                 onCancelReply={() => setReplyingTo(null)}
                 editingMessage={editingMessage}
@@ -2602,6 +2720,7 @@ function ChatPageContent() {
               />
 
               <MemberListModal
+                onProfileCall={handleStartAudioCall}
                 isOpen={isMemberListOpen}
                 onClose={() => setIsMemberListOpen(false)}
                 users={state.roomUsers}

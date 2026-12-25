@@ -3,7 +3,7 @@
  * Conforms to WuzzChat OpenAPI 3.1.0 specifications
  */
 
-import { apiClient } from './client';
+import { apiClient, RequestOptions } from './client';
 import { proofToBody } from './auth';
 import { User, StartDirectChatResponse, PublicKeyResponse, UpdatePublicKeyResponse, OwnershipProof } from './types';
 
@@ -11,10 +11,11 @@ import { User, StartDirectChatResponse, PublicKeyResponse, UpdatePublicKeyRespon
  * Fetch a user's full public profile by ID or username
  * @param identifier User UUID or @username
  */
-export async function getUserProfile(identifier: string): Promise<User> {
+export async function getUserProfile(identifier: string, options?: RequestOptions): Promise<User> {
   const isId = !identifier.startsWith('@') && identifier.includes('-');
   const queryParam = isId ? `id=${encodeURIComponent(identifier)}` : `username=${encodeURIComponent(identifier.replace(/^@/, ''))}`;
   return apiClient<User>(`/api/users/profile?${queryParam}`, {
+    ...options,
     method: 'GET',
   });
 }
@@ -37,8 +38,9 @@ export async function searchUsers(query: string): Promise<User[]> {
  * Start or open direct conversation with another user
  * @param targetUserId Target user UUID
  */
-export async function startDirectChat(targetUserId: string): Promise<StartDirectChatResponse> {
+export async function startDirectChat(targetUserId: string, options?: RequestOptions): Promise<StartDirectChatResponse> {
   return apiClient<StartDirectChatResponse>('/api/conversations', {
+    ...options,
     method: 'POST',
     body: JSON.stringify({ target_user_id: targetUserId }),
   });

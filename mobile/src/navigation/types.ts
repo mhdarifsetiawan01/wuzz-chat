@@ -83,6 +83,7 @@ export type RootStackParamList = {
   /** Friends list & pending connection requests */
   FriendsList?: {
     initialTab?: 'friends' | 'requests';
+    initialList?: import('../api/follows').FollowList;
   };
 };
 

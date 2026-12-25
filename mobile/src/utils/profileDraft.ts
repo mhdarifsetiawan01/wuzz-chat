@@ -101,7 +101,8 @@ export function formatPrivacySummary(draft: ProfileDraft): string {
 
 export function buildProfileUpdatePayload(
   draft: ProfileDraft,
-  currentMetadata?: UserMetadata
+  currentMetadata?: UserMetadata,
+  includeLegacyContactPrivacy = true
 ) {
   const updatedMetadata: UserMetadata = {
     ...(currentMetadata || {}),
@@ -123,12 +124,17 @@ export function buildProfileUpdatePayload(
     },
   };
 
+  if (!includeLegacyContactPrivacy && updatedMetadata.privacy) {
+    delete updatedMetadata.privacy.allow_direct_messages;
+    delete updatedMetadata.privacy.allow_calls;
+  }
+
   return {
     display_name: draft.displayName.trim(),
     avatar_url: draft.avatarUrl,
     bio: draft.bio.trim(),
     role: draft.role.trim(),
-    is_private_account: draft.isPrivateAccount,
+    is_private_account: includeLegacyContactPrivacy ? draft.isPrivateAccount : undefined,
     metadata: updatedMetadata,
   };
 }

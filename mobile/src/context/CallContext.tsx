@@ -29,6 +29,10 @@ import {
   deleteCallRecord as deleteCallRecordStorage,
 } from '../services';
 import { startDirectChat } from '../api/users';
+import { followsApi } from '../api/follows';
+import { FOLLOW_CONTACT_ENABLED } from '../api/config';
+import { invalidateContacts, isContactCallRejection } from '../utils/followState';
+import { tStatic } from '../i18n/translate';
 import { fetchIceServers } from '../services/webrtcService';
 import { OutgoingIceBuffer } from '../utils/iceCandidateBuffer';
 import { MediaStateTracker } from '../utils/mediaStateTracker';
@@ -77,7 +81,9 @@ interface CallContextType {
 const CallContext = createContext<CallContextType | undefined>(undefined);
 
 export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, isAuthenticated } = useAuth();
+  const { user, token, isAuthenticated } = useAuth();
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
   const userRef = useRef(user);
   userRef.current = user;
   const [activeCall, setActiveCall] = useState<CallSession | null>(null);
@@ -418,6 +424,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       peerNickname: string,
       peerAvatar?: string
     ): Promise<boolean> => {
+      const sessionAtStart = tokenRef.current;
       // 0. Mutual exclusion dengan Siaran Langsung Grup (LiveKit)
       if (mediaSessionGuard.isLiveActive()) {
         showAlert(
@@ -429,6 +436,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       // 1. Validate permissions
       const hasPermission = await callAudioManager.requestMicrophonePermission();
+      if (tokenRef.current !== sessionAtStart) return false;
       if (!hasPermission) {
         showAlert(
           'Izin Mikrofon Diperlukan',
@@ -440,12 +448,28 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // 2. Clean previous state if any (tunggu selesai sebelum start FGS baru agar tidak mematikan FGS baru!)
       cancelEndedClearTimer();
       await cleanupCallSession({ skipStopFgs: true });
+      if (tokenRef.current !== sessionAtStart) return false;
       const opGen = ++callOpGenRef.current;
       loggedCallIdRef.current = null;
 
       // Auto-resolve room ID if empty, with resilient room vs user ID detection
       let targetRoomId = roomId;
       let effectivePeerId = peerId;
+
+      // Every new attempt, including callbacks, prepares independently of DM access.
+      if (FOLLOW_CONTACT_ENABLED) {
+        const session = sessionAtStart;
+        try {
+          if (!effectivePeerId || /^(dm_|conv_)/.test(effectivePeerId)) throw new Error('Invalid peer');
+          const prepared = await followsApi.prepareCall(effectivePeerId, { skipAuth: true, headers: { Authorization: `Bearer ${session}` } });
+          if (tokenRef.current !== session || opGen !== callOpGenRef.current) return false;
+          targetRoomId = prepared.room_id;
+        } catch {
+          if (tokenRef.current === session) showAlert(tStatic('follow.phone'), tStatic('follow.restricted'));
+          invalidateContacts();
+          return false;
+        }
+      }
 
       if (!targetRoomId) {
         if (effectivePeerId && (effectivePeerId.startsWith('conv_') || effectivePeerId.startsWith('dm_'))) {
@@ -483,6 +507,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       websocketClient.joinRoom(targetRoomId);
 
       const newCall: CallSession = {
+        offerId: `offer_${Date.now()}_${Math.random().toString(36).slice(2)}`,
         room: targetRoomId,
         peerId: effectivePeerId,
         peerNickname,
@@ -539,7 +564,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         // 4. Send SDP Offer via WebSocket signaling
-        websocketClient.sendCallOffer(targetRoomId, offerSdp, effectivePeerId);
+        if (!websocketClient.sendCallOffer(targetRoomId, offerSdp, effectivePeerId, newCall.offerId)) throw new Error(tStatic('follow.error'));
         return true;
       } catch (err: any) {
         console.error('[CallContext] Failed to start call:', err);
@@ -993,8 +1018,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const current = activeCallRef.current;
       const eventRoom = msg?.room || msg?.room_id;
       if (!current || !isCallEventForActiveRoom(current.room, eventRoom)) return;
-
-      const reason = msg?.content || '';
+      if (!isContactCallRejection(current, msg || {})) return;
+      if (msg?.code) invalidateContacts();
+      const reason = msg?.code === 'CONTACT_POLICY_UNAVAILABLE' ? tStatic('follow.unavailable')
+        : msg?.code ? tStatic('follow.restricted') : msg?.content || '';
       // Jika panggilan sudah aktif terhubung, abaikan reject terlambat dari perangkat lain
       if (current.status === 'connected') {
         console.log('[CallContext] Mengabaikan call_reject karena panggilan sudah aktif (connected)');

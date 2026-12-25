@@ -1,0 +1,143 @@
+{
+  "package": "P7",
+  "date": "2026-12-25",
+  "branch": "dev",
+  "head": "ae9f67c",
+  "status": "TERBLOKIR verifikasi rilis",
+  "release_decision": "NO-GO",
+  "scope": "Local synthetic SQLite/PostgreSQL 16 only; no production activation, commit, push, deployment, release or production migration.",
+  "commands_and_procedure": "../FOLLOW_P7_HANDOVER.md",
+  "go_cache": "/tmp/wuzz-follow-p0-go-cache",
+  "postgres_fixture": "127.0.0.1:54329, stopped after verification",
+  "go_suites": {
+    "go-final": {
+      "result": "PASS",
+      "passing_packages": 33,
+      "top_level_tests_passed": 762,
+      "skipped_tests": [
+        "TestAI_GroqProvider_Live",
+        "TestAI_Groq_FullSimulation_E2E"
+      ]
+    },
+    "race": {
+      "result": "PASS",
+      "passing_packages": 5,
+      "top_level_tests_passed": 36,
+      "skipped_tests": []
+    },
+    "integration-final": {
+      "result": "PASS",
+      "passing_packages": 3,
+      "top_level_tests_passed": 5,
+      "skipped_tests": []
+    },
+    "cutover-final": {
+      "result": "PASS",
+      "passing_packages": 1,
+      "top_level_tests_passed": 3,
+      "skipped_tests": []
+    }
+  },
+  "security": {
+    "pass": 10,
+    "warn": 1,
+    "fail": 0,
+    "go_vet": "PASS",
+    "govulncheck": "unavailable",
+    "warning_details": "Existing tracked mobile/google-services.json reported by baseline scan; contents not read or changed in P7."
+  },
+  "frontend": {
+    "build": "PASS",
+    "pages": 26,
+    "unit_files": 7,
+    "cache_scenarios": 9,
+    "new_browser_run": false
+  },
+  "mobile": {
+    "typecheck": "PASS",
+    "unit_files_passed": 68,
+    "unit_files_total": 68,
+    "apk_build_install_or_ui_test": true,
+    "connected_device_count": 1,
+    "connected_model": "RMX3506",
+    "apk_build": false,
+    "apk_install": false,
+    "native_qa_ui_test": true,
+    "existing_qa_package": "com.wuzzchat.mobile.p5qa",
+    "qa_version": "1.51.0 (85)",
+    "primary_version_unchanged": "1.50.0 (84)"
+  },
+  "openapi": {
+    "copies_identical": true,
+    "unique_keys": true,
+    "local_refs_resolved": 350,
+    "paths": 140
+  },
+  "historical_fixture": {
+    "engines": [
+      "sqlite",
+      "postgres"
+    ],
+    "source_counts_before_and_after": {
+      "tenants": 2,
+      "users": 9,
+      "relations": 8,
+      "rooms": 11,
+      "members": 21,
+      "messages": 10
+    },
+    "source_delta": 0,
+    "completed_phases": 6,
+    "unmapped_users": 0,
+    "accepted_follow_directions": 4,
+    "archived_relations": 2,
+    "blocks_preserved": 1,
+    "permissions": {
+      "allowed": 4,
+      "revoked": 2,
+      "unopened": 15
+    }
+  },
+  "observed_guards": [
+    "paused application startup rejected",
+    "uncertified snapshot rejected",
+    "source status delta with equal row count rejected",
+    "privacy metadata delta rejected",
+    "sender evidence delta rejected",
+    "membership delta rejected",
+    "partial backfill resumed",
+    "active cannot return to legacy via runner or recovery env",
+    "unfollow/revoke/nobody preserved on store rerun",
+    "legacy ambiguous operations HTTP 426",
+    "mutual cursor with equal timestamps",
+    "recovery retains DM/call/block/revoke enforcement"
+  ],
+  "remaining": [
+    "representative staging dataset and volume, DDL cost, downtime and latency baseline",
+    "P7 UI artifacts and rollout policy; checkout client flags remain false",
+    "actual legacy APK against P7 and two physical phones concurrently",
+    "real Redis, FCM/web push, killed-process delivery and connected audio/background/lock-screen matrix",
+    "representative staging recovery drill; local physical-QA recovery now passed"
+  ],
+  "next_package": "Continue P7 verification; no P8 defined",
+  "device_followup": {
+    "result": "PASS local device scenarios",
+    "report": "DEVICE_HANDOVER.md",
+    "source": "Existing APK QA P5, new P7 localhost fixture; primary app untouched",
+    "synthetic_accounts": 3,
+    "physical_phones": 1,
+    "physical_qa_ui": true,
+    "legacy_api_via_cli": true,
+    "actual_legacy_apk_against_p7": false,
+    "foreground_call_overlay_with_dm_denied": "PASS, native reject received by CLI",
+    "nobody_foreground_background_keyguard": "PASS for local WS rejection only",
+    "e2ee_dm_and_clear_cold_start_revoke_restore": "PASS",
+    "recovery_and_normal_restart": "PASS, no backfill/reset",
+    "real_fcm_webpush_audio": "not tested",
+    "backend_regression_packages": 33,
+    "backend_regression_top_level_tests": 762,
+    "backend_regression_pg": "skipped without DSN; earlier PG/race evidence unchanged",
+    "web_build_pages": 26,
+    "cleanup": "QA stopped, CLI quit, USB reverse removed, loopback 18085 stopped"
+  }
+}

@@ -1,0 +1,17 @@
+.follow-stack { display: flex; flex-direction: column; gap: var(--space-3); }
+.follow-actions, .follow-counts { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.follow-box { padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--bg-elevated); color: var(--text-primary); }
+.follow-row { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: space-between; align-items: center; }
+.follow-list { padding: 0; margin: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-3); }
+.follow-select { width: 100%; padding: var(--space-2); background: var(--bg-input); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); }
+.follow-dialog { max-height: 90dvh; }
+.follow-dialog:focus { outline: none; }
+.follow-dialog :focus-visible, .follow-box :focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.follow-box button:disabled { opacity: 0.65; cursor: not-allowed; }
+.follow-status { color: var(--text-secondary); margin: 0; }
+.follow-error { color: var(--color-error); margin: 0; }
+.follow-search-button { appearance: none; border: 0; background: transparent; color: inherit; width: 100%; text-align: left; font: inherit; cursor: pointer; }
+.follow-banner { margin: var(--space-2) var(--space-3); flex-shrink: 0; }
+@media (max-width: 640px) { .follow-dialog { max-height: calc(100dvh - var(--space-4)); padding-bottom: max(var(--space-3), env(safe-area-inset-bottom)); } }
+
+.follow-call-error { position: fixed; bottom: max(var(--space-4), env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: var(--z-toast); width: min(90vw, 30rem); display: flex; flex-direction: column; gap: var(--space-2); box-shadow: var(--shadow-lg); }

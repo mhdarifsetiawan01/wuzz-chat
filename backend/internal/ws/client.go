@@ -44,14 +44,14 @@ type Client struct {
 	closed bool
 
 	// Rate Limiter per koneksi client terpisah untuk pesan, typing, signaling, join, receipt, reaction & global (Anti-flood)
-	rateMu           sync.Mutex
-	msgTimestamps    []time.Time
-	typingTimestamps []time.Time
-	signalTimestamps []time.Time
-	joinTimestamps   []time.Time
-	receiptTimestamps []time.Time
+	rateMu             sync.Mutex
+	msgTimestamps      []time.Time
+	typingTimestamps   []time.Time
+	signalTimestamps   []time.Time
+	joinTimestamps     []time.Time
+	receiptTimestamps  []time.Time
 	reactionTimestamps []time.Time
-	frameTimestamps  []time.Time
+	frameTimestamps    []time.Time
 }
 
 func allowWindow(timestamps *[]time.Time, limit int, window time.Duration) bool {
@@ -319,7 +319,11 @@ func (c *Client) onJoin(msg Message) {
 
 	// Validasi Hak Akses Room (BOLA Prevention)
 	if !c.isAuthorizedForRoom(targetRoom) {
-		c.sendError("Akses ditolak: Anda bukan anggota percakapan ini")
+		if msg.Type == TypeCallOffer {
+			c.rejectCallOffer(msg.ID, targetRoom, "NOT_FOUND")
+		} else {
+			c.sendError("Akses ditolak: Anda bukan anggota percakapan ini")
+		}
 		return
 	}
 
@@ -458,25 +462,7 @@ func (c *Client) onMessage(msg Message) {
 		msg.ID = uuid.New().String()
 	}
 
-	// Server-Side Idempotency Guard (DEC-015):
-	// Cek cache dedup terlebih dulu (read-only); pencatatan hanya dilakukan setelah persistensi DB berhasil!
-	if c.hub.IsDuplicate(msg.ID, 2*time.Minute) {
-		log.Printf("[Client %s] Pesan duplikat terdeteksi (id: %s), melewati broadcast", c.ID, msg.ID)
-		if msg.RequestID != "" {
-			c.sendAck(msg.RequestID, "ok", "")
-		}
-		c.SafeSend(Message{
-			ID:        msg.ID,
-			RequestID: msg.RequestID,
-			Type:      TypeReceipt,
-			Room:      targetRoom,
-			Status:    StatusSent,
-			TenantID:  c.getTenantID(),
-			Timestamp: time.Now().UTC(),
-		})
-		return
-	}
-
+	// Duplicate ACKs are decided by persistence, scoped to room and sender.
 	// Ambil daftar anggota percakapan SEBELUM mengunci h.mu.RLock() (mencegah stall global Hub saat SQL cache-miss).
 	members := c.hub.getRoomMembers(targetRoom)
 
@@ -540,6 +526,7 @@ func (c *Client) onMessage(msg Message) {
 		}
 	}
 	inserted, saveErr := c.hub.SaveMessageWithResult(store.StoredMessage{
+		TenantID:        c.getTenantID(),
 		ID:              msg.ID,
 		RoomID:          targetRoom,
 		FromID:          msg.From,
@@ -560,9 +547,7 @@ func (c *Client) onMessage(msg Message) {
 		Timestamp:       msg.Timestamp,
 	})
 	if saveErr != nil {
-		log.Printf("[Client %s] gagal menyimpan pesan %s ke DB: %v", c.ID, msg.ID, saveErr)
-		c.sendError("Gagal menyimpan pesan, silakan coba lagi")
-		c.sendAck(msg.RequestID, "error", "Gagal menyimpan pesan")
+		c.sendContactSaveError(msg.RequestID, saveErr)
 		return
 	}
 
@@ -676,7 +661,11 @@ func (c *Client) onTyping(msg Message) {
 		return
 	}
 
+	if !c.hub.canSendContactTyping(c.getTenantID(), targetRoom, c.ID) {
+		return
+	}
 	msg.Room = targetRoom
+	msg.From = c.ID
 	msg.Nickname = c.Nickname
 	msg.TenantID = c.getTenantID()
 	c.hub.BroadcastRoom(targetRoom, msg, c.getSenderKey())
@@ -773,25 +762,8 @@ func (c *Client) onCallSignaling(msg Message) {
 		return
 	}
 
-	// Guard Akun Privat untuk WebRTC Call Offer (Milestone M-Mobile-10)
-	if msg.Type == TypeCallOffer && c.hub.privacyChecker != nil {
-		allowed, reason := c.hub.privacyChecker.IsCallAllowed(context.Background(), c.getTenantID(), c.ID, targetRoom)
-		if !allowed {
-			log.Printf("[Security] Panggilan dari user %s ke room %s ditolak: %s", c.ID, targetRoom, reason)
-			c.sendError(reason)
-			rejectMsg := Message{
-				ID:        msg.ID,
-				Type:      TypeCallReject,
-				Room:      targetRoom,
-				From:      c.ID,
-				Nickname:  c.Nickname,
-				Content:   reason,
-				Timestamp: time.Now().UTC(),
-			}
-			c.SafeSend(rejectMsg)
-			return
-		}
-	}
+	// Offer policy is checked by BroadcastRoom immediately before call state,
+	// local/cluster fanout and push, including non-socket call producers.
 
 	msg.Room = targetRoom
 	msg.From = c.ID
@@ -969,5 +941,3 @@ func safePrefix(s string, maxLen int) string {
 	}
 	return string(runes[:maxLen])
 }
-
-

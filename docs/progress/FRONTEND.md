@@ -1,5 +1,24 @@
 # 💻 Frontend Progress Log — Wuzz Chat
 
+
+### Follow dan privasi kontak P6 — 25 Desember 2026 (`dev`, lulus lokal)
+
+- `lib/follows.ts`, `followSnapshot.ts`, `useContactResource.ts` dan kontrol/modal
+  follow terpasang pada profil/sidebar/header/pesan/member list serta `/u/…`.
+  Angka follower pengunjung, daftar hanya pemilik, review/cancel/mutual, PATCH
+  privacy independen, rollback, revoke/clear serta call prepare dipisahkan dari DM.
+- Scope sesi/revisi, invalidasi/fokus/reconnect dan fresh check menjaga grant.
+  `MessageInput` menunggu validasi dan mempertahankan draft saat gagal. History DM
+  aktif hanya baris visible server; watermark clear per akun/tenant tahan reload.
+- `npx tsc --noEmit`, `npm run build` standar (26 halaman), 7 berkas unit,
+  9 skenario cache dan 18 skenario browser dua akun fixture PASS. Compiler API
+  resmi menggantikan checker CLI existing yang gagal --showConfig, tanpa skip tipe.
+- Bukti browser mencakup viewport desktop/mobile, privasi rollback, owner-only
+  daftar/pagination, E2EE/clear/revoke dan reject setelah prepare. Belum Safari/
+  Firefox, browser HP fisik, push/audio/background nyata, staging atau cutover.
+  Gate P6 false; backend/mobile checkout juga mati. P7 berikutnya terpisah.
+  [Manifest, perintah, screenshot dan batas](../plans/active/FOLLOW_P6_HANDOVER.md).
+
 ### Editor label English di `/admin/roles` (24 Des 2026, `dev`)
 
 - Editor menampilkan label utama dan label English opsional, dengan pratinjau badge terang dan gelap untuk keduanya. Klien admin mengirim `display_label_en` dan mempertahankan metadata role saat menyimpan edit.

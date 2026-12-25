@@ -19,8 +19,10 @@ import (
 // SQLMessageStore adalah implementasi MessageStore berbasis SQL
 // yang mendukung SQLite (lokal file) dan PostgreSQL (lokal / Supabase cloud).
 type SQLMessageStore struct {
-	db         *sql.DB
-	driverName string // "sqlite" atau "postgres"
+	db              *sql.DB
+	driverName      string // "sqlite" atau "postgres"
+	dmContactPolicy bool   // configured once, before serving; P7 owns activation
+	contactNotifier func(ContactEvent)
 }
 
 // NewSQLMessageStore menginisialisasi koneksi database dan menjalankan auto-migration.
@@ -92,9 +94,14 @@ func NewSQLMessageStore(driverName, dataSourceName string) (*SQLMessageStore, er
 
 // autoMigrate memastikan tabel yang diperlukan sudah tersedia di database.
 func (s *SQLMessageStore) autoMigrate() error {
+	userMetadataType := "TEXT"
+	if s.driverName == "postgres" {
+		userMetadataType = "JSONB"
+	}
+
 	migrations := []string{
 		// Tabel Users
-		`CREATE TABLE IF NOT EXISTS users (
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS users (
 			id VARCHAR(64) PRIMARY KEY,
 			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
 			external_user_id VARCHAR(128) DEFAULT '',
@@ -106,14 +113,14 @@ func (s *SQLMessageStore) autoMigrate() error {
 			role VARCHAR(64) DEFAULT '',
 			system_role VARCHAR(32) NOT NULL DEFAULT 'user',
 			avatar_url TEXT DEFAULT '',
-			metadata TEXT DEFAULT '{}',
+			metadata %s DEFAULT '{}',
 			is_private_account BOOLEAN DEFAULT FALSE,
 			public_key TEXT DEFAULT '',
 			key_version INTEGER DEFAULT 1,
 			active_device_id TEXT DEFAULT '',
 			created_at TIMESTAMP NOT NULL,
 			UNIQUE(tenant_id, username)
-		);`,
+		);`, userMetadataType),
 		// Index Users
 		`CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);`,
 		// Tabel Conversations
@@ -1171,6 +1178,11 @@ func (s *SQLMessageStore) autoMigrate() error {
 	if err := s.seedDefaultLiveGiftsOnce(); err != nil {
 		return fmt.Errorf("seeder live gifts gagal: %w", err)
 	}
+	// Schema only. Historical follow/contact data is migrated explicitly while
+	// legacy writers are paused; startup must never replay that backfill.
+	if err := s.ensureFollowContactSchema(context.Background()); err != nil {
+		return fmt.Errorf("follow contact schema gagal: %w", err)
+	}
 
 	log.Printf("🛠️ [Auto-Migration] Tabel 'users' (dengan tenant_id & is_verified), 'tenants', 'tenant_api_keys', 'conversations', 'conversation_members', dan 'messages' berhasil dipastikan ada!")
 	return nil
@@ -1235,6 +1247,34 @@ func (s *SQLMessageStore) Save(msg StoredMessage) error {
 // SaveWithResult menyimpan pesan dengan context timeout 5 detik dan mengembalikan inserted=true bila baris baru benar-benar tersimpan
 // (inserted=false menandakan duplikat idempoten yang sudah ada di DB).
 func (s *SQLMessageStore) SaveWithResult(msg StoredMessage) (bool, error) {
+	if s.dmContactPolicy {
+		// Server-authored timeline events never grant a reply exception.
+		if msg.FromID == "server" {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			var tenant string
+			if err := s.db.QueryRowContext(ctx, rebindQuery(s.driverName, `SELECT tenant_id FROM conversations WHERE id=?`), msg.RoomID).Scan(&tenant); err != nil {
+				return false, ErrContactRoom
+			}
+			if msg.TenantID != "" && msg.TenantID != tenant {
+				return false, ErrContactRoom
+			}
+			return s.insertMessage(ctx, s.db, msg)
+		}
+		inserted, err := s.saveContactMessages(context.Background(), []StoredMessage{msg}, "")
+		return len(inserted) == 1 && inserted[0], err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return s.insertMessage(ctx, s.db, msg)
+}
+
+type messageExecutor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func (s *SQLMessageStore) insertMessage(ctx context.Context, db messageExecutor, msg StoredMessage) (bool, error) {
 	status := msg.Status
 	if status == "" {
 		status = "sent"
@@ -1262,14 +1302,11 @@ func (s *SQLMessageStore) SaveWithResult(msg StoredMessage) (bool, error) {
 		         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
 		         ON CONFLICT (id) DO NOTHING`
 	} else {
-		query = `INSERT OR IGNORE INTO messages (id, room_id, from_id, from_nickname, to_id, content, status, reply_to_id, reply_to_nickname, reply_to_content, reactions, media_url, media_type, file_name, file_size, media_status, is_deleted, deleted_for_users, mentions, is_edited, edited_at, is_forwarded, created_at)
-		         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		query = `INSERT INTO messages (id, room_id, from_id, from_nickname, to_id, content, status, reply_to_id, reply_to_nickname, reply_to_content, reactions, media_url, media_type, file_name, file_size, media_status, is_deleted, deleted_for_users, mentions, is_edited, edited_at, is_forwarded, created_at)
+		         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	res, err := s.db.ExecContext(
+	res, err := db.ExecContext(
 		ctx,
 		query,
 		msg.ID,
@@ -1301,7 +1338,16 @@ func (s *SQLMessageStore) SaveWithResult(msg StoredMessage) (bool, error) {
 	}
 	affected, err := res.RowsAffected()
 	if err != nil {
-		return true, nil
+		return false, err
+	}
+	if affected == 0 {
+		var room, sender string
+		if err := db.QueryRowContext(ctx, rebindQuery(s.driverName, `SELECT room_id,from_id FROM messages WHERE id=?`), msg.ID).Scan(&room, &sender); err != nil {
+			return false, err
+		}
+		if room != msg.RoomID || sender != msg.FromID {
+			return false, ErrMessageScope
+		}
 	}
 	return affected > 0, nil
 }
@@ -2135,6 +2181,10 @@ func (s *SQLMessageStore) EditMessage(msgID, userID, newContent string) (*Stored
 // plaintextContent adalah plaintext override dari frontend (sudah di-decrypt dari ciphertext E2EE room asal).
 // Jika diisi, digunakan sebagai konten pesan terusan agar tidak menyalin ciphertext antar room yang kuncinya berbeda.
 func (s *SQLMessageStore) ForwardMessage(srcMsgID, senderID, senderNickname string, targetRoomIDs []string, plaintextContent string) ([]StoredMessage, error) {
+	return s.ForwardMessageForTenant("", srcMsgID, senderID, senderNickname, targetRoomIDs, plaintextContent)
+}
+
+func (s *SQLMessageStore) ForwardMessageForTenant(tenant, srcMsgID, senderID, senderNickname string, targetRoomIDs []string, plaintextContent string) ([]StoredMessage, error) {
 	if len(targetRoomIDs) == 0 {
 		return nil, fmt.Errorf("target_room_ids tidak boleh kosong")
 	}
@@ -2160,13 +2210,16 @@ func (s *SQLMessageStore) ForwardMessage(srcMsgID, senderID, senderNickname stri
 	var forwardedMessages []StoredMessage
 	now := time.Now().UTC()
 
+	seenRooms := map[string]bool{}
 	for _, targetRoomID := range targetRoomIDs {
 		targetRoomID = strings.TrimSpace(targetRoomID)
-		if targetRoomID == "" {
+		if targetRoomID == "" || seenRooms[targetRoomID] {
 			continue
 		}
+		seenRooms[targetRoomID] = true
 
 		newMsg := StoredMessage{
+			TenantID:        tenant,
 			ID:              uuid.New().String(),
 			RoomID:          targetRoomID,
 			FromID:          senderID,
@@ -2192,12 +2245,20 @@ func (s *SQLMessageStore) ForwardMessage(srcMsgID, senderID, senderNickname stri
 			Timestamp:       now,
 		}
 
-		if err := s.Save(newMsg); err != nil {
-			return nil, fmt.Errorf("gagal menyimpan pesan terusan untuk room %s: %w", targetRoomID, err)
-		}
 		forwardedMessages = append(forwardedMessages, newMsg)
 	}
 
+	if s.dmContactPolicy {
+		if _, err := s.saveContactMessages(context.Background(), forwardedMessages, srcMsgID); err != nil {
+			return nil, err
+		}
+	} else {
+		for _, msg := range forwardedMessages {
+			if err := s.Save(msg); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return forwardedMessages, nil
 }
 

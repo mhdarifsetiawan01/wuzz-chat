@@ -1,0 +1,18 @@
+PASS two isolated accounts on actual /chat (desktop + mobile viewport)
+PASS search opens profile; visitor sees follower count only; DM denied and call allowed independently
+PASS dialog stays inside desktop viewport and traps keyboard focus
+PASS private follow stays pending and grants no DM
+PASS privacy controls persist independently; visibility switch preserves pending request
+PASS failed privacy mutation rolls optimistic selection back to server value
+PASS owner incoming list approves exactly one direction
+PASS follow back forms mutual; focused profile reconciles server permissions
+PASS failed fresh permission check preserves draft and sends no message
+PASS actual web DM sends, persists and decrypts between browser accounts
+PASS clear preserves peer history and reply permission; new arrival and reload never resurrect cleared history
+PASS revoke is separate from clear and reconciles peer composer without deleting history
+PASS server ignores/rejects visitor owner selection and omits visitor following count
+PASS profile call uses prepare while DM stays denied
+PASS privacy change after prepare rejects offer with no incoming invitation; error visible from profile without room
+PASS owner cursor pagination loads and deduplicates two pages; Escape returns to own profile
+PASS /u link resolves actual contact route; visitor can cancel private outgoing request
+PASS web list requests never select another owner; screenshots captured

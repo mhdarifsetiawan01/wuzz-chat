@@ -2,6 +2,25 @@
 
 Dokumen ini adalah acuan konteks utama untuk pengembangan, perbaikan UI/UX, refactoring komponen, dan penataan style pada layer **Web Frontend (Next.js)**.
 
+
+## Follow dan privasi kontak P6 — 25 Desember 2026
+
+Implementasi lokal memakai `lib/follows.ts`, `followSnapshot.ts` dan
+`useContactResource.ts`, `app/chat/FollowControls.tsx`, `FollowDialog.tsx`,
+`DirectContactActions.tsx` serta token `follow.css`. Jalur pengguna terpasang:
+profil sidebar, header/pengirim chat, hasil pencarian, dan `/u/[username]` yang
+mengarahkan ke `/chat?profile=…` ketika gate aktif. Grant/daftar tidak disimpan
+persisten; snapshot per akun/token/target direkonsiliasi dari server. Riwayat DM
+P6 memakai snapshot server penuh dan cutoff clear, tanpa menggabungkan baris
+cache yang tidak visible. Gate `FOLLOW_CONTACT_ENABLED=false` di `lib/follows.ts`
+menunggu aktivasi serentak P7. Label web mengikuti Indonesia existing (belum i18n
+umum). [Serah terima, perintah dan batas](../plans/active/FOLLOW_P6_HANDOVER.md).
+
+`next.config.ts` kini memakai opsi resmi `experimental.useTypeScriptCli=false`
+karena jalur CLI Next 16.3.5 gagal parsing `tsc --showConfig` pada toolchain ini.
+`npm run build` tetap menjalankan pemeriksaan tipe melalui compiler API, tanpa
+`ignoreBuildErrors`; tidak perlu wrapper sementara lagi.
+
 ---
 
 ## 🛠️ 1. Tech Stack & Library

@@ -1,6 +1,67 @@
 # 📞 Domain: WebRTC Real-Time Calling (`WEBRTC_CALLING`)
 
+## Integrasi P7 — lokal, belum rilis
+
+Seal P7 mengaktifkan prepare dan checker offer bersama DM/follow; recovery mempertahankan nobody/blokir serta pemeriksaan setiap offer baru. APK lama tidak mendapat pengecualian; bila jalur membuat room memerlukan DM yang ditolak, gunakan upgrade. P7 TERBLOKIR pada bukti staging/perangkat; gate UI masih mati. [Serah terima P7](../plans/active/FOLLOW_P7_HANDOVER.md).
+
+
+**Web P6 — lokal, gate tertutup (25 Desember 2026):** telepon dari header dan
+semua profil kontak (termasuk pencarian dan link `/u/…`) memakai
+`POST /api/calls/prepare` dengan target aktual, bukan pembukaan DM. Room hasil
+prepare hanya dipakai signaling; tidak memberi hak composer. Caller menyertakan
+ID offer; penolakan policy harus cocok dengan room/ID dan caller sebelum
+mengakhiri ringing. Panggilan connected tetap dipertahankan. Galat prepare/offer
+terlihat juga ketika profil dibuka tanpa room aktif. Tidak menambah engine audio.
+[Bukti browser dua akun dan batas P6](../plans/active/FOLLOW_P6_HANDOVER.md).
+
 Dokumen ini adalah spesifikasi definitif untuk domain **Panggilan Suara Real-Time P2P (1-on-1 Voice Calling) via WebRTC** pada Wuzz Chat.
+
+## Privasi panggilan P4 — 25 Desember 2026, lokal dan gate tertutup
+
+`POST /api/calls/prepare` menerima `{"target_user_id":"B"}` dan mengembalikan
+`{"room_id":"dm_…"}`. `connection.CallService` dan repository SQL memvalidasi
+tenant sesi, akun hidup, blokir dua arah, dan kebijakan **penerima** pada transaksi
+dengan lock akun terurut P2 sebelum room. Empat aturan: `everyone`, `friends`
+(mutual accepted), `followers` (caller → penerima accepted), dan `nobody`.
+Pending/reverse-only tidak dihitung sebagai follower. Akun privat hanya mengatur
+approval follow; DM/reply_permission dan pengaturan masuk caller tidak menentukan
+izin panggilan keluar. NULL/lookup error gagal tertutup. Detail tes dan batas ada
+di [serah terima P4](../plans/active/FOLLOW_P4_HANDOVER.md).
+
+Prepare memakai room direct dua anggota yang sama dengan chat; pembuatan room
+atomik meninggalkan `reply_permission=unopened` dan tidak menulis pesan/follow
+atau mengundang penerima. Room existing mempertahankan izin, clear dan riwayat.
+Tidak ada izin DM yang dibuka oleh offer/answer/ICE.
+
+Setiap **offer baru**, termasuk callback dan producer `Hub.BroadcastRoom`,
+memeriksa ulang kebijakan sebelum membuat/mengganti `activeCalls`, fanout lokal,
+publikasi broker, atau antrean push existing. Pasangan diambil dari tipe, tenant,
+dan keanggotaan room dalam DB, tidak dari pemecahan ID/cache teman. Perubahan
+setelah prepare langsung memengaruhi offer berikutnya. Caller menerima
+`call_reject` dengan ID offer, room dan `code=CONTACT_RESTRICTED|NOT_FOUND|
+CONTACT_POLICY_UNAVAILABLE`; isinya umum, hanya ke soket pemrakarsa. Penolakan
+tidak menimbulkan dering, FCM/web push, event undangan/batal, ataupun SDP pending
+baru pada penerima.
+
+Transaksi otorisasi adalah titik keputusan offer. Perubahan yang commit sebelum
+pemeriksaan dipakai; mutasi serentak diserialkan lock akun. Perubahan setelah
+offer diterima tidak menarik paket/pekerjaan push yang sudah dijadwalkan. Answer,
+ICE, end, serta pemulihan SDP untuk sesi yang sudah diterima tetap mengikuti
+identitas dan lifecycle existing; perubahan privasi tidak memutus sesi tersebut.
+Tidak ada audio baru, outbox atau state sesi lintas node baru.
+
+Wiring tetap `CallHandler.Ready=false` dan
+`PrivacyCallChecker.ConfigureContactPolicy(service,false)`; belum aktivasi P4.
+P7 harus mengganti gate call/DM/follow bersama setelah readiness, backfill/delta,
+kompatibilitas dan rollback siap. Mobile P5 memakai prepare di CallContext untuk
+semua attempt baru (profil/chat/callback), terpisah dari startDirectChat, dan
+menangani call_reject berkode hanya bila ID offer/room/outgoing cocok. Reject lama
+tidak menutup attempt baru atau sesi connected. Gate klien false; tes otomatis
+lulus; APK QA RMX3506 + CLI membuktikan call profil saat DM ditolak dan
+CONTACT_RESTRICTED sesudah policy berubah antara prepare/offer, tanpa overlay
+incoming di HP. Fixture lokal saja; belum FCM/audio tersambung/background/Redis.
+UI web tetap P6.
+[Bukti dan batas P5](../plans/active/FOLLOW_P5_HANDOVER.md).
 
 ---
 

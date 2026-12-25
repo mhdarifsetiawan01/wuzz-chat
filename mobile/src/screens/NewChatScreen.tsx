@@ -1,3 +1,6 @@
+import { FOLLOW_CONTACT_ENABLED } from '../api/config';
+import { followsApi } from '../api/follows';
+import { contactError } from '../components/follow/FollowFeedback';
 /**
  * WuzzChat Mobile UI - NewChatScreen
  * Contact Search & Direct Conversation Initiation Screen
@@ -38,6 +41,7 @@ export interface NewChatScreenProps {
   onSelectChat: (conversation: Conversation) => void;
   onNavigateToNewGroup?: () => void;
   onNavigateToFriends?: () => void;
+  onOpenUserProfile?: (userId: string) => void;
 }
 
 interface UserSection {
@@ -59,11 +63,14 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
   onSelectChat,
   onNavigateToNewGroup,
   onNavigateToFriends,
+  onOpenUserProfile,
 }) => {
   const { colors } = useTheme();
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, token } = useAuth();
+  const sessionRef = useRef(token);
+  sessionRef.current = token;
   const { friends, sendFriendRequest } = useConnection();
 
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -73,6 +80,12 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [startingUserId, setStartingUserId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const searchGeneration = useRef(0);
+  useEffect(() => {
+    searchGeneration.current++;
+    setUserResults([]); setPublicGroupResults([]); setStartingUserId(null); setErrorMessage(null);
+    return () => { searchGeneration.current++; if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current); };
+  }, [token]);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Handle hardware Android Back button
@@ -92,6 +105,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
 
   // Debounced search for both users and public groups
   const performSearch = useCallback((query: string) => {
+    const generation = ++searchGeneration.current;
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
     }
@@ -115,18 +129,20 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
           groupsApi.searchPublicGroups(trimmed),
         ]);
 
+        if (generation !== searchGeneration.current) return;
         const users = usersRes.status === 'fulfilled' ? usersRes.value || [] : [];
         const groups = groupsRes.status === 'fulfilled' ? groupsRes.value || [] : [];
 
         setUserResults(users);
         setPublicGroupResults(groups);
       } catch (err: any) {
+        if (generation !== searchGeneration.current) return;
         console.warn('[NewChatScreen] Search failed:', err);
         setErrorMessage(err?.message || t('chats.new.searchError'));
         setUserResults([]);
         setPublicGroupResults([]);
       } finally {
-        setIsSearching(false);
+        if (generation === searchGeneration.current) setIsSearching(false);
       }
     }, 300);
   }, [t]);
@@ -137,6 +153,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
   };
 
   const handleClearQuery = () => {
+    searchGeneration.current++;
     setSearchQuery('');
     setUserResults([]);
     setPublicGroupResults([]);
@@ -153,7 +170,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
 
     // Private account check
     const isFriend = friends.some((f) => f.id === targetUser.id);
-    if (targetUser.is_private_account && !isFriend) {
+    if (!FOLLOW_CONTACT_ENABLED && targetUser.is_private_account && !isFriend) {
       showAlert(
         t('chats.new.privateTitle'),
         t('chats.new.privateBody', { name: targetUser.display_name || targetUser.username }),
@@ -175,11 +192,22 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
       return;
     }
 
+    const session = token;
+    const options = { skipAuth: true, headers: { Authorization: `Bearer ${session}` } };
     setStartingUserId(targetUser.id);
     setErrorMessage(null);
 
     try {
-      const response = await startDirectChat(targetUser.id);
+      if (FOLLOW_CONTACT_ENABLED && currentUser?.id !== targetUser.id) {
+        const status = await followsApi.status(targetUser.id, options);
+        if (sessionRef.current !== session) return;
+        if (!status.can_start_dm && !status.can_send_dm) {
+          if (onOpenUserProfile) { onOpenUserProfile(targetUser.id); return; }
+          throw { code: 'CONTACT_RESTRICTED' };
+        }
+      }
+      const response = await startDirectChat(targetUser.id, options);
+      if (sessionRef.current !== session) return;
       if (response?.room_id) {
         onSelectChat({
           id: response.room_id,
@@ -187,6 +215,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
           title: targetUser.display_name || targetUser.username,
           peer_nickname: targetUser.display_name || targetUser.username,
           avatar_url: targetUser.avatar_url,
+          peer_id: targetUser.id,
           is_group: false,
           type: 'direct',
         });
@@ -194,6 +223,8 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
         setErrorMessage(t('chats.new.openFailed'));
       }
     } catch (err: any) {
+      if (sessionRef.current !== session) return;
+      if (FOLLOW_CONTACT_ENABLED) { setErrorMessage(contactError(err, t)); return; }
       console.warn('[NewChatScreen] Failed to start conversation:', err);
       const isPrivateError =
         err?.message?.toLowerCase().includes('private') || err?.status === 403;
@@ -220,7 +251,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
         setErrorMessage(err?.message || t('chats.new.startFailed'));
       }
     } finally {
-      setStartingUserId(null);
+      if (sessionRef.current === session) setStartingUserId(null);
     }
   };
 
@@ -254,6 +285,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
         key={item.id}
         style={[styles.itemContainer, isPending && styles.itemDisabled]}
         onPress={() => handleSelectUser(item)}
+        onLongPress={FOLLOW_CONTACT_ENABLED && !isMe ? () => onOpenUserProfile?.(item.id) : undefined}
         disabled={isPending || isMe}
         activeOpacity={0.7}
       >
@@ -476,12 +508,12 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
                       { backgroundColor: colors.tintAccent10 },
                     ]}
                   >
-                    <Text style={styles.newGroupIcon}>🤝</Text>
+                    <Icon name="users" size={24} color={colors.accentPrimary} />
                   </View>
                   <View style={styles.newGroupInfo}>
-                    <Text style={styles.newGroupTitle}>{t('chats.new.friendsListTitle')}</Text>
+                    <Text style={styles.newGroupTitle}>{FOLLOW_CONTACT_ENABLED ? t('follow.followers') : t('chats.new.friendsListTitle')}</Text>
                     <Text style={styles.newGroupSubtitle}>
-                      {friends.length > 0
+                      {FOLLOW_CONTACT_ENABLED ? t('follow.requests') : friends.length > 0
                         ? t('chats.new.friendsConnected', { count: friends.length })
                         : t('chats.new.manageConnections')}
                     </Text>

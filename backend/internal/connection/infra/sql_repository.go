@@ -128,9 +128,9 @@ func (r *SQLConnectionRepository) UpdateStatus(ctx context.Context, tenantID, co
 	now := time.Now().UTC()
 	var query string
 	if r.isPostgres() {
-		query = `UPDATE user_connections SET status = $1, updated_at = $2 WHERE tenant_id = $3 AND id = $4`
+		query = `UPDATE user_connections SET status = $1, updated_at = $2 WHERE tenant_id = $3 AND id = $4 AND status = 'pending'`
 	} else {
-		query = `UPDATE user_connections SET status = ?, updated_at = ? WHERE tenant_id = ? AND id = ?`
+		query = `UPDATE user_connections SET status = ?, updated_at = ? WHERE tenant_id = ? AND id = ? AND status = 'pending'`
 	}
 
 	res, err := r.db.ExecContext(ctx, query, string(status), now, tenantID, connID)
@@ -151,16 +151,21 @@ func (r *SQLConnectionRepository) ResetRequest(ctx context.Context, tenantID, co
 	if r.isPostgres() {
 		query = `UPDATE user_connections 
 		         SET requester_id = $1, receiver_id = $2, status = 'pending', updated_at = $3 
-		         WHERE tenant_id = $4 AND id = $5`
+		         WHERE tenant_id = $4 AND id = $5 AND status = 'declined'`
 	} else {
 		query = `UPDATE user_connections 
 		         SET requester_id = ?, receiver_id = ?, status = 'pending', updated_at = ? 
-		         WHERE tenant_id = ? AND id = ?`
+		         WHERE tenant_id = ? AND id = ? AND status = 'declined'`
 	}
 
-	_, err := r.db.ExecContext(ctx, query, requesterID, receiverID, now, tenantID, connID)
+	res, err := r.db.ExecContext(ctx, query, requesterID, receiverID, now, tenantID, connID)
 	if err != nil {
 		return fmt.Errorf("gagal reset permintaan koneksi: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n != 1 {
+		return connection.ErrConnectionNotFound
 	}
 	return nil
 }
@@ -170,11 +175,11 @@ func (r *SQLConnectionRepository) DeleteConnection(ctx context.Context, tenantID
 	var query string
 	if r.isPostgres() {
 		query = `DELETE FROM user_connections
-		         WHERE tenant_id = $1 
+		         WHERE tenant_id = $1 AND status <> 'blocked'
 		           AND ((requester_id = $2 AND receiver_id = $3) OR (requester_id = $3 AND receiver_id = $2))`
 	} else {
 		query = `DELETE FROM user_connections
-		         WHERE tenant_id = ? 
+		         WHERE tenant_id = ? AND status <> 'blocked'
 		           AND ((requester_id = ? AND receiver_id = ?) OR (requester_id = ? AND receiver_id = ?))`
 	}
 

@@ -56,6 +56,784 @@ tags:
     description: Exclusive Group Live Streaming (V1) — private group broadcasts, stage guests, Star tickets/gifts, paused slots, Creator dashboard & admin controls
 
 paths:
+  /api/calls/prepare:
+    post:
+      tags:
+      - Connections
+      summary: Prepare a direct signaling room using recipient call privacy
+      description: |
+        P4 local implementation; application Ready=false until coordinated P7 cutover.
+        Actor and tenant come from the authenticated session. Validates live users,
+        blocks in either direction and recipient call_privacy (everyone, friends,
+        followers, nobody). Private-account approval, DM privacy and reply_permission
+        do not grant or restrict calls. Returns the existing direct room or creates
+        one with unopened DM permissions. Does not send an invitation, persist a
+        message, create a follow, or grant DM rights. Every new WebSocket call_offer
+        checks current call policy again before call state, fanout, broker or push.
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [target_user_id]
+              properties:
+                target_user_id:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+      responses:
+        '200':
+          description: Signaling room only; offer still requires authorization
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [room_id]
+                properties:
+                  room_id:
+                    type: string
+        '400':
+          description: INVALID_ARGUMENT; invalid/self target, unknown fields or body exceeding 1024 bytes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '401':
+          description: Authentication required
+        '403':
+          description: CONTACT_RESTRICTED; generic denial without block/privacy details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '404':
+          description: NOT_FOUND; includes cross-tenant, missing or erased user and invalid room collision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '405':
+          description: Only POST is allowed
+        '429':
+          description: RATE_LIMITED; default 20 requests per tenant/account per minute
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                description: Seconds before retry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '503':
+          description: CONTACT_POLICY_UNAVAILABLE; gate closed, unmapped call privacy or failed database lookup
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+  /api/follows/{target_id}:
+    put:
+      tags:
+      - Connections
+      summary: Follow public account or request private follow
+      description: Implemented locally in P2. Application gate remains closed until
+        P3/P4 enforcement and P7 cutover. User and tenant come from the authenticated
+        session.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowRelationship'
+        '400':
+          description: INVALID_ARGUMENT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '403':
+          description: CONTACT_RESTRICTED; no block or recipient privacy details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '404':
+          description: NOT_FOUND (including other tenants and erased accounts)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '409':
+          description: FOLLOW_REQUEST_STALE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '429':
+          description: RATE_LIMITED or FOLLOW_COOLDOWN; Retry-After in seconds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Seconds before retry; pending quota can also require recipient
+                action.
+        '503':
+          description: CONTACT_POLICY_UNAVAILABLE; P2 application wiring keeps the rollout
+            closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+      parameters:
+      - name: target_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+    delete:
+      tags:
+      - Connections
+      summary: Unfollow or cancel own pending direction
+      description: Implemented locally in P2. Application gate remains closed until
+        P3/P4 enforcement and P7 cutover. User and tenant come from the authenticated
+        session.
+      security:
+      - BearerAuth: []
+      responses:
+        '400':
+          description: INVALID_ARGUMENT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '403':
+          description: CONTACT_RESTRICTED; no block or recipient privacy details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '404':
+          description: NOT_FOUND (including other tenants and erased accounts)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '409':
+          description: FOLLOW_REQUEST_STALE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '429':
+          description: RATE_LIMITED or FOLLOW_COOLDOWN; Retry-After in seconds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Seconds before retry; pending quota can also require recipient
+                action.
+        '503':
+          description: CONTACT_POLICY_UNAVAILABLE; P2 application wiring keeps the rollout
+            closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '204':
+          description: Idempotent; reverse direction, block and declined cooldown remain
+            unchanged.
+      parameters:
+      - name: target_id
+        in: path
+        required: true
+        schema:
+          type: string
+  /api/follows/requests/{request_id}:
+    patch:
+      tags:
+      - Connections
+      summary: Review an active private follow request
+      description: Implemented locally in P2. Application gate remains closed until
+        P3/P4 enforcement and P7 cutover. User and tenant come from the authenticated
+        session.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowRelationship'
+        '400':
+          description: INVALID_ARGUMENT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '403':
+          description: CONTACT_RESTRICTED; no block or recipient privacy details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '404':
+          description: NOT_FOUND (including other tenants and erased accounts)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '409':
+          description: FOLLOW_REQUEST_STALE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '429':
+          description: RATE_LIMITED or FOLLOW_COOLDOWN; Retry-After in seconds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Seconds before retry; pending quota can also require recipient
+                action.
+        '503':
+          description: CONTACT_POLICY_UNAVAILABLE; P2 application wiring keeps the rollout
+            closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - decision
+              properties:
+                decision:
+                  type: string
+                  enum:
+                  - accept
+                  - decline
+  /api/follows/status/{target_id}:
+    get:
+      tags:
+      - Connections
+      summary: Get directional relationship and current contact permissions
+      description: Implemented locally in P2. Application gate remains closed until
+        P3/P4 enforcement and P7 cutover. User and tenant come from the authenticated
+        session.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowRelationship'
+        '400':
+          description: INVALID_ARGUMENT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '403':
+          description: CONTACT_RESTRICTED; no block or recipient privacy details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '404':
+          description: NOT_FOUND (including other tenants and erased accounts)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '409':
+          description: FOLLOW_REQUEST_STALE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '429':
+          description: RATE_LIMITED or FOLLOW_COOLDOWN; Retry-After in seconds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Seconds before retry; pending quota can also require recipient
+                action.
+        '503':
+          description: CONTACT_POLICY_UNAVAILABLE; P2 application wiring keeps the rollout
+            closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+      parameters:
+      - name: target_id
+        in: path
+        required: true
+        schema:
+          type: string
+  /api/follows/followers:
+    get:
+      tags:
+      - Connections
+      summary: List own followers (accepted only)
+      description: Implemented locally in P2. Application gate remains closed until
+        P3/P4 enforcement and P7 cutover. User and tenant come from the authenticated
+        session.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowPage'
+        '400':
+          description: INVALID_ARGUMENT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '403':
+          description: CONTACT_RESTRICTED; no block or recipient privacy details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '404':
+          description: NOT_FOUND (including other tenants and erased accounts)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '409':
+          description: FOLLOW_REQUEST_STALE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '429':
+          description: RATE_LIMITED or FOLLOW_COOLDOWN; Retry-After in seconds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Seconds before retry; pending quota can also require recipient
+                action.
+        '503':
+          description: CONTACT_POLICY_UNAVAILABLE; P2 application wiring keeps the rollout
+            closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          description: Opaque cursor scoped to tenant, session owner and list kind/direction.
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          description: CONNECTION_PAGE_DEFAULT_LIMIT / CONNECTION_PAGE_MAX_LIMIT apply.
+  /api/follows/following:
+    get:
+      tags:
+      - Connections
+      summary: List own following (accepted only)
+      description: Implemented locally in P2. Application gate remains closed until
+        P3/P4 enforcement and P7 cutover. User and tenant come from the authenticated
+        session.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowPage'
+        '400':
+          description: INVALID_ARGUMENT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '403':
+          description: CONTACT_RESTRICTED; no block or recipient privacy details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '404':
+          description: NOT_FOUND (including other tenants and erased accounts)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '409':
+          description: FOLLOW_REQUEST_STALE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '429':
+          description: RATE_LIMITED or FOLLOW_COOLDOWN; Retry-After in seconds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Seconds before retry; pending quota can also require recipient
+                action.
+        '503':
+          description: CONTACT_POLICY_UNAVAILABLE; P2 application wiring keeps the rollout
+            closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          description: Opaque cursor scoped to tenant, session owner and list kind/direction.
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          description: CONNECTION_PAGE_DEFAULT_LIMIT / CONNECTION_PAGE_MAX_LIMIT apply.
+  /api/follows/requests:
+    get:
+      tags:
+      - Connections
+      summary: List own pending follow requests
+      description: Implemented locally in P2. Application gate remains closed until
+        P3/P4 enforcement and P7 cutover. User and tenant come from the authenticated
+        session.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowPage'
+        '400':
+          description: INVALID_ARGUMENT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '403':
+          description: CONTACT_RESTRICTED; no block or recipient privacy details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '404':
+          description: NOT_FOUND (including other tenants and erased accounts)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '409':
+          description: FOLLOW_REQUEST_STALE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '429':
+          description: RATE_LIMITED or FOLLOW_COOLDOWN; Retry-After in seconds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Seconds before retry; pending quota can also require recipient
+                action.
+        '503':
+          description: CONTACT_POLICY_UNAVAILABLE; P2 application wiring keeps the rollout
+            closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          description: Opaque cursor scoped to tenant, session owner and list kind/direction.
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          description: CONNECTION_PAGE_DEFAULT_LIMIT / CONNECTION_PAGE_MAX_LIMIT apply.
+      - name: direction
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - incoming
+          - outgoing
+  /api/auth/me/contact-privacy:
+    get:
+      tags:
+      - Connections
+      summary: Read own independent contact preferences
+      description: Implemented locally in P2. Application gate remains closed until
+        P3/P4 enforcement and P7 cutover. User and tenant come from the authenticated
+        session.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContactPrivacy'
+        '400':
+          description: INVALID_ARGUMENT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '403':
+          description: CONTACT_RESTRICTED; no block or recipient privacy details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '404':
+          description: NOT_FOUND (including other tenants and erased accounts)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '409':
+          description: FOLLOW_REQUEST_STALE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '429':
+          description: RATE_LIMITED or FOLLOW_COOLDOWN; Retry-After in seconds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Seconds before retry; pending quota can also require recipient
+                action.
+        '503':
+          description: CONTACT_POLICY_UNAVAILABLE; P2 application wiring keeps the rollout
+            closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+    patch:
+      tags:
+      - Connections
+      summary: Patch only present contact preference fields
+      description: Implemented locally in P2. Application gate remains closed until
+        P3/P4 enforcement and P7 cutover. User and tenant come from the authenticated
+        session. Nulls, invalid enums and unknown fields are rejected before any write.
+        Legacy profile metadata never overwrites these enums. Private/public changes
+        preserve accepted and pending directions.
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContactPrivacy'
+        '400':
+          description: INVALID_ARGUMENT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '403':
+          description: CONTACT_RESTRICTED; no block or recipient privacy details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '404':
+          description: NOT_FOUND (including other tenants and erased accounts)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '409':
+          description: FOLLOW_REQUEST_STALE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '429':
+          description: RATE_LIMITED or FOLLOW_COOLDOWN; Retry-After in seconds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Seconds before retry; pending quota can also require recipient
+                action.
+        '503':
+          description: CONTACT_POLICY_UNAVAILABLE; P2 application wiring keeps the rollout
+            closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContactPrivacyPatch'
+
   # =========================================================================
   # 1. B2B GATEWAY
   # =========================================================================
@@ -235,7 +1013,7 @@ paths:
       tags:
         - Authentication & Identity
       summary: Get Current User Profile
-      description: Returns the caller's profile with login-method flags (Google link, password, freeze, suspension).
+      description: Returns the caller's profile with login-method flags (Google link, password, freeze, suspension). After follow cutover includes follower_count and following_count; P2 keeps these fields gated.
       security:
         - BearerAuth: []
       responses:
@@ -1212,7 +1990,7 @@ paths:
       tags:
         - Conversations & Chat
       summary: 'Get a User Profile'
-      description: 'By id or username (leading @ allowed), within the caller tenant.'
+      description: 'By id or username (leading @ allowed), within the caller tenant. After follow cutover, follower_count is visible to visitors; following_count is included only for the owner. P2 keeps profile counts gated.'
       security:
         - BearerAuth: []
       parameters:
@@ -1357,12 +2135,60 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/conversations/{id}/reply-permission:
+    delete:
+      tags:
+        - Conversations & Chat
+      summary: End the caller's incoming DM reply permission
+      description: >-
+        P3 local implementation; application gate remains closed until P7 cutover.
+        Idempotently sets only the caller's incoming reply_permission to revoked.
+        Requires a valid two-member direct room in the authenticated tenant.
+        Preserves history, cleared_at and the other member's incoming permission.
+        A later new message sent by the caller can restore their incoming permission;
+        retrying an already persisted message cannot. No request body is required.
+        After commit, both participants receive contact_policy_changed invalidations
+        with the peer ID relative to each recipient. No privacy or block reason is sent.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Incoming reply permission revoked (including idempotent retries)
+        '401':
+          description: Authentication required
+        '404':
+          description: NOT_FOUND (missing, foreign, nonmember, malformed, group or self room)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '405':
+          description: Only DELETE is supported
+        '503':
+          description: CONTACT_POLICY_UNAVAILABLE (gate closed or validation unavailable)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/conversations/clear:
     post:
       tags:
         - Conversations & Chat
       summary: 'Clear a Conversation for Me'
-      description: 'Hides existing messages for the caller only. ID via query id / conversation_id or body.'
+      description: >-
+        Hides existing messages and the room from the caller's list until a new visible
+        message arrives. Does not change incoming reply permission or peer history.
+        With P3 enabled, after commit only the caller's devices receive
+        conversation_cleared with room and authoritative cleared_at (RFC3339).
+        New messages reappear without history older than cleared_at.
+        ID via query id / conversation_id or body.
       security:
         - BearerAuth: []
       parameters:
@@ -2448,6 +3274,18 @@ paths:
                   type: string
                   enum: [in_app_request, phone_contact]
       responses:
+        '426':
+          description: After contact cutover, upgrade required; legacy mutation or pending review is ambiguous. No relation is changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [UPGRADE_REQUIRED]
+                  error:
+                    type: string
         '201':
           description: Request created
           content:
@@ -2501,6 +3339,18 @@ paths:
                   type: string
                   enum: [accept, decline]
       responses:
+        '426':
+          description: After contact cutover, upgrade required; legacy mutation or pending review is ambiguous. No relation is changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [UPGRADE_REQUIRED]
+                  error:
+                    type: string
         '200':
           description: Updated connection
           content:
@@ -2533,6 +3383,7 @@ paths:
       security:
         - BearerAuth: []
       summary: List Friends (cursor pagination)
+      description: Before cutover uses legacy friends. After contact cutover projects only mutual accepted follows of live users in the session tenant, excluding blocked pairs.
       parameters:
         - name: cursor
           in: query
@@ -2584,6 +3435,18 @@ paths:
             type: string
             enum: [incoming, outgoing]
       responses:
+        '426':
+          description: After contact cutover, upgrade required; legacy mutation or pending review is ambiguous. No relation is changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [UPGRADE_REQUIRED]
+                  error:
+                    type: string
         '200':
           description: Pending requests
           content:
@@ -2600,7 +3463,7 @@ paths:
       security:
         - BearerAuth: []
       summary: Relationship Status with a User
-      description: Also tells whether the caller may message or call the user (private accounts, blocks).
+      description: After contact cutover, projects mutual as accepted and a single pending direction when representable; one-way accepted and crossed pending project as none. can_message is server can_send_dm and can_call follows recipient call policy, including nobody; neither is inferred from legacy status. Before cutover uses legacy policy.
       parameters:
         - name: userId
           in: path
@@ -2717,6 +3580,18 @@ paths:
           schema:
             type: string
       responses:
+        '426':
+          description: After contact cutover, upgrade required; legacy mutation or pending review is ambiguous. No relation is changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [UPGRADE_REQUIRED]
+                  error:
+                    type: string
         '200':
           description: 'Friendship removed'
           content:
@@ -4532,7 +5407,7 @@ paths:
       tags:
         - Utility & Diagnostics
       summary: Public Client Configuration
-      description: Media feature flags and limits for clients. No authentication.
+      description: Media limits and contact capabilities. No authentication. Contact enforcement stays active during recovery even if follow UI and mutations are paused.
       security: []
       responses:
         '200':
@@ -4542,6 +5417,12 @@ paths:
               schema:
                 type: object
                 properties:
+                  follow_contact_enabled:
+                    type: boolean
+                    description: Sealed contact policy and follow mutations available; false before cutover or during recovery. UI hint only.
+                  contact_policy_enforced:
+                    type: boolean
+                    description: Persistent contact cutover active, including in recovery. Applies to all client versions.
                   media_upload_enabled:
                     type: boolean
                   max_file_size_mb:
@@ -5564,6 +6445,165 @@ components:
       description: Third-party tenant secret key.
 
   schemas:
+    FollowRelationship:
+      type: object
+      required:
+      - target_id
+      - outgoing_status
+      - incoming_status
+      - is_mutual
+      - is_private_account
+      - blocked_by_me
+      - can_start_dm
+      - can_send_dm
+      - can_call
+      properties:
+        target_id:
+          type: string
+        outgoing_status:
+          type: string
+          enum:
+          - none
+          - pending
+          - accepted
+        incoming_status:
+          type: string
+          enum:
+          - none
+          - pending
+          - accepted
+        outgoing_request_id:
+          type: string
+        incoming_request_id:
+          type: string
+        is_mutual:
+          type: boolean
+        is_private_account:
+          type: boolean
+        blocked_by_me:
+          type: boolean
+        can_start_dm:
+          type: boolean
+        can_send_dm:
+          type: boolean
+        can_call:
+          type: boolean
+      description: Request IDs only for pending directions involving the actor. Declined
+        projects to none. A block by the other party projects to none with all contact
+        permissions false. No blocked_by_them or recipient privacy enum. can_send_dm also
+        evaluates the recipient reply permission in a valid two-member direct room; P3/P4
+        must enforce on actual actions.
+    FollowUser:
+      type: object
+      required:
+      - id
+      - username
+      - display_name
+      - avatar_url
+      - is_verified
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        display_name:
+          type: string
+        avatar_url:
+          type: string
+        is_verified:
+          type: boolean
+    FollowItem:
+      type: object
+      required:
+      - user
+      - status
+      - created_at
+      properties:
+        user:
+          $ref: '#/components/schemas/FollowUser'
+        status:
+          type: string
+          enum:
+          - pending
+          - accepted
+        request_id:
+          type: string
+          description: Present only in request lists.
+        created_at:
+          type: string
+          format: date-time
+    FollowPage:
+      type: object
+      required:
+      - items
+      - next_cursor
+      - has_more
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FollowItem'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+        has_more:
+          type: boolean
+      description: Always owned by the session; owner_id/user_id selectors rejected. Seek
+        created_at DESC,id DESC with limit+1; empty items=[], next_cursor=null.
+    ContactPrivacy:
+      type: object
+      required:
+      - is_private_account
+      - dm_privacy
+      - call_privacy
+      additionalProperties: false
+      properties:
+        is_private_account:
+          type: boolean
+        dm_privacy:
+          type: string
+          enum:
+          - everyone
+          - friends
+          - followers
+        call_privacy:
+          type: string
+          enum:
+          - everyone
+          - friends
+          - followers
+          - nobody
+    ContactPrivacyPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        is_private_account:
+          type: boolean
+        dm_privacy:
+          type: string
+          enum:
+          - everyone
+          - friends
+          - followers
+        call_privacy:
+          type: string
+          enum:
+          - everyone
+          - friends
+          - followers
+          - nobody
+    FollowError:
+      type: object
+      required:
+      - error
+      - code
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+
     StarWallet:
       type: object
       properties:
@@ -5798,6 +6838,14 @@ components:
       type: object
       description: Matches `store.User` (password hash is never serialized).
       properties:
+        follower_count:
+          type: integer
+          minimum: 0
+          description: Accepted incoming follows after rollout; absent while P2 gate is closed.
+        following_count:
+          type: integer
+          minimum: 0
+          description: Only on own profile after rollout; always omitted for visitors.
         id:
           type: string
           example: usr_abc12345

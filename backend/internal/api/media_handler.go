@@ -55,15 +55,17 @@ type SignedUploadURLResponse struct {
 // AppConfigResponse adalah struktur JSON konfigurasi publik untuk frontend (server-driven UI & media).
 // Didesain ekstensibel: field tema chat/grup atau konfigurasi UI masa depan dapat ditambahkan di sini tanpa endpoint baru.
 type AppConfigResponse struct {
-	MediaUploadEnabled   bool                   `json:"media_upload_enabled"`
-	MaxFileSizeMB        int64                  `json:"max_file_size_mb"`
-	MaxVideoSizeMB       int64                  `json:"max_video_size_mb"`
-	MaxVideoDurationSec  int                    `json:"max_video_duration_seconds"`
-	StorageDriver        string                 `json:"storage_driver"`
-	MediaRetentionDays   int                    `json:"media_retention_days"`
-	AutoDeleteOnDownload bool                   `json:"auto_delete_on_download"`
-	ConfigVersion        string                 `json:"config_version,omitempty"`
-	GroupRoleLabels      []store.GroupRoleLabel `json:"group_role_labels,omitempty"`
+	FollowContactEnabled  bool                   `json:"follow_contact_enabled"`
+	ContactPolicyEnforced bool                   `json:"contact_policy_enforced"`
+	MediaUploadEnabled    bool                   `json:"media_upload_enabled"`
+	MaxFileSizeMB         int64                  `json:"max_file_size_mb"`
+	MaxVideoSizeMB        int64                  `json:"max_video_size_mb"`
+	MaxVideoDurationSec   int                    `json:"max_video_duration_seconds"`
+	StorageDriver         string                 `json:"storage_driver"`
+	MediaRetentionDays    int                    `json:"media_retention_days"`
+	AutoDeleteOnDownload  bool                   `json:"auto_delete_on_download"`
+	ConfigVersion         string                 `json:"config_version,omitempty"`
+	GroupRoleLabels       []store.GroupRoleLabel `json:"group_role_labels,omitempty"`
 }
 
 // MediaAckRequest payload untuk konfirmasi download file oleh client.
@@ -74,15 +76,17 @@ type MediaAckRequest struct {
 
 // MediaHandler menangani operasi pengunggahan berkas, konfirmasi unduhan (ACK), dan penyajian konfigurasi media.
 type MediaHandler struct {
-	storage              storage.MediaStorage
-	msgStore             store.MessageStore
-	userStore            store.UserStore
-	enabled              bool
-	maxFileSizeMB        int64
-	maxVideoSizeMB       int64
-	maxVideoDurationSec  int
-	retentionDays        int
-	autoDeleteOnDownload bool
+	followContactEnabled  bool
+	contactPolicyEnforced bool
+	storage               storage.MediaStorage
+	msgStore              store.MessageStore
+	userStore             store.UserStore
+	enabled               bool
+	maxFileSizeMB         int64
+	maxVideoSizeMB        int64
+	maxVideoDurationSec   int
+	retentionDays         int
+	autoDeleteOnDownload  bool
 	// tickets (opsional): mencatat tiket signed upload yang diterbitkan untuk penyapu unggahan yatim.
 	tickets UploadTicketRecorder
 	// refChecker (opsional): mencegah penghapusan berkas yang masih dirujuk pesan/avatar/feed lain.
@@ -311,15 +315,17 @@ func (h *MediaHandler) Config(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "public, max-age=60")
 	_ = json.NewEncoder(w).Encode(AppConfigResponse{
-		MediaUploadEnabled:   h.enabled,
-		MaxFileSizeMB:        h.maxFileSizeMB,
-		MaxVideoSizeMB:       h.maxVideoSizeMB,
-		MaxVideoDurationSec:  h.maxVideoDurationSec,
-		StorageDriver:        driverName,
-		MediaRetentionDays:   h.retentionDays,
-		AutoDeleteOnDownload: h.autoDeleteOnDownload,
-		ConfigVersion:        cfgVersion,
-		GroupRoleLabels:      roleLabels,
+		FollowContactEnabled:  h.followContactEnabled,
+		ContactPolicyEnforced: h.contactPolicyEnforced,
+		MediaUploadEnabled:    h.enabled,
+		MaxFileSizeMB:         h.maxFileSizeMB,
+		MaxVideoSizeMB:        h.maxVideoSizeMB,
+		MaxVideoDurationSec:   h.maxVideoDurationSec,
+		StorageDriver:         driverName,
+		MediaRetentionDays:    h.retentionDays,
+		AutoDeleteOnDownload:  h.autoDeleteOnDownload,
+		ConfigVersion:         cfgVersion,
+		GroupRoleLabels:       roleLabels,
 	})
 }
 
@@ -829,4 +835,10 @@ func classifyMediaType(mimeType string, ext string) string {
 		return "video"
 	}
 	return "document"
+}
+
+// SetContactCapabilities advertises UI availability separately from irreversible enforcement.
+func (h *MediaHandler) SetContactCapabilities(enforced, recovery bool) {
+	h.contactPolicyEnforced = enforced
+	h.followContactEnabled = enforced && !recovery
 }

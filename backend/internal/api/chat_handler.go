@@ -21,13 +21,16 @@ import (
 )
 
 type ChatHandler struct {
-	userStore    store.UserStore
-	messageStore store.MessageStore
-	service      *messaging.MessageService
-	authSvc      *authz.AuthService
-	hub          *ws.Hub
-	connSvc      *connection.ConnectionService
+	followHandler *FollowHandler
+	userStore     store.UserStore
+	messageStore  store.MessageStore
+	service       *messaging.MessageService
+	authSvc       *authz.AuthService
+	hub           *ws.Hub
+	connSvc       *connection.ConnectionService
 }
+
+func (h *ChatHandler) SetFollowHandler(f *FollowHandler) { h.followHandler = f }
 
 func NewChatHandler(us store.UserStore, ms store.MessageStore) *ChatHandler {
 	repo := messaginginfra.NewSQLMessagingRepository(ms, us)
@@ -185,7 +188,17 @@ func (h *ChatHandler) StartDirectChat(w http.ResponseWriter, r *http.Request) {
 
 	// Guard Akun Privat (Milestone M-Mobile-10)
 	// Jika akun target bersifat privat, inisiasi direct chat HANYA boleh jika sudah saling berteman (status accepted).
-	if h.userStore != nil && h.connSvc != nil && claims.UserID != req.TargetUserID {
+	if h.followHandler != nil && h.followHandler.Ready && h.followHandler.Service != nil {
+		rel, err := h.followHandler.Service.Status(tenantshared.WithTenant(r.Context(), claims.TenantID), claims.UserID, req.TargetUserID)
+		if err != nil {
+			followError(w, err)
+			return
+		}
+		if !rel.CanSendDM {
+			writeContactMessageError(w, store.ErrContactRestricted)
+			return
+		}
+	} else if h.userStore != nil && h.connSvc != nil && claims.UserID != req.TargetUserID {
 		targetUser, err := h.userStore.GetUserByID(req.TargetUserID)
 		if err == nil && targetUser != nil && targetUser.IsPrivateAccount {
 			isFriend, err := h.connSvc.IsFriend(r.Context(), claims.TenantID, claims.UserID, req.TargetUserID)
@@ -246,7 +259,15 @@ func (h *ChatHandler) ClearConversation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := h.service.ClearConversation(r.Context(), conversationID, claims.UserID); err != nil {
+	if err := h.service.ClearConversation(tenantshared.WithTenant(r.Context(), claims.TenantID), conversationID, claims.UserID); err != nil {
+		if active, ok := h.messageStore.(interface{ DMContactPolicyEnabled() bool }); ok && active.DMContactPolicyEnabled() {
+			writeContactMessageError(w, err)
+			return
+		}
+		if errors.Is(err, store.ErrContactRoom) || errors.Is(err, store.ErrContactUnavailable) {
+			writeContactMessageError(w, err)
+			return
+		}
 		if strings.Contains(err.Error(), "Akses ditolak") {
 			writeChatError(w, http.StatusForbidden, err.Error())
 			return
@@ -255,7 +276,7 @@ func (h *ChatHandler) ClearConversation(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, `{"error":"Percakapan tidak ditemukan","code":"CONVERSATION_NOT_FOUND"}`, http.StatusNotFound)
 			return
 		}
-		writeChatError(w, http.StatusInternalServerError, "Gagal menghapus percakapan: "+err.Error())
+		writeChatError(w, http.StatusInternalServerError, "Gagal menghapus percakapan")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -268,7 +289,7 @@ func (h *ChatHandler) ClearConversation(w http.ResponseWriter, r *http.Request) 
 
 // GetUserProfile mengambil profil publik user lain berdasarkan ID atau username.
 func (h *ChatHandler) GetUserProfile(w http.ResponseWriter, r *http.Request) {
-	_, ok := auth.GetUserFromContext(r.Context())
+	claims, ok := auth.GetUserFromContext(r.Context())
 	if !ok {
 		http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
 		return
@@ -289,6 +310,9 @@ func (h *ChatHandler) GetUserProfile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+		if h.followHandler.profileCounts(w, r, claims.UserID, profile.ID, profile) {
+			return
+		}
 		_ = json.NewEncoder(w).Encode(profile)
 		return
 	}
@@ -318,6 +342,9 @@ func (h *ChatHandler) GetUserProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	if h.followHandler.profileCounts(w, r, claims.UserID, user.ID, user) {
+		return
+	}
 	_ = json.NewEncoder(w).Encode(user)
 }
 
@@ -598,7 +625,7 @@ func (h *ChatHandler) ForwardMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	forwardedMsgs, err := h.service.ForwardMessage(r.Context(), messaging.ForwardMessageInput{
+	forwardedMsgs, err := h.service.ForwardMessage(tenantshared.WithTenant(r.Context(), claims.TenantID), messaging.ForwardMessageInput{
 		SourceMessageID:  msgID,
 		SenderID:         claims.UserID,
 		SenderNickname:   claims.Username,
@@ -606,6 +633,10 @@ func (h *ChatHandler) ForwardMessage(w http.ResponseWriter, r *http.Request) {
 		PlaintextContent: req.PlaintextContent,
 	})
 	if err != nil {
+		if errors.Is(err, store.ErrContactRestricted) || errors.Is(err, store.ErrContactRoom) || errors.Is(err, store.ErrContactUnavailable) || errors.Is(err, store.ErrMessageScope) {
+			writeContactMessageError(w, err)
+			return
+		}
 		errMsg := err.Error()
 		if errors.Is(err, messaging.ErrTargetRoomExpired) {
 			writeChatError(w, http.StatusForbidden, errMsg)
@@ -623,7 +654,11 @@ func (h *ChatHandler) ForwardMessage(w http.ResponseWriter, r *http.Request) {
 			writeChatError(w, http.StatusBadRequest, errMsg)
 			return
 		}
-		writeChatError(w, http.StatusInternalServerError, "Gagal meneruskan pesan: "+errMsg)
+		if active, ok := h.messageStore.(interface{ DMContactPolicyEnabled() bool }); ok && active.DMContactPolicyEnabled() {
+			writeContactMessageError(w, err)
+			return
+		}
+		writeChatError(w, http.StatusInternalServerError, "Gagal meneruskan pesan")
 		return
 	}
 

@@ -1,5 +1,33 @@
 # 📱 Mobile Domain Context Primer — Wuzz Chat
 
+## Follow/privasi kontak P5 — lokal, gate tertutup (25 Desember 2026)
+
+`api/follows.ts` adalah kontrak follow/contact untuk mode baru.
+`hooks/useFollowResource.ts` + `utils/followState.ts` mengelola snapshot per
+identitas tenant/akun/token/target, cancellation dan refresh fokus/resume/WS.
+`components/follow/` menyediakan aksi profil, error/retry, editor privasi dan
+clear/revoke; `FollowListScreen` hanya memuat daftar pemilik lewat JWT.
+Navigation/profil/chat/pengaturan/pencarian memakai gate
+`FOLLOW_CONTACT_ENABLED=false` di `api/config.ts`. Gate harus dikoordinasikan P7,
+bukan diaktifkan hanya agar endpoint baru dapat dipanggil.
+
+`ConnectionContext` tidak lagi memberi can_message/can_call dari cache teman.
+CallContext mode baru memakai prepare untuk setiap attempt dan mencocokkan reject
+berkode dengan ID offer/room. `ConversationContext`/`MessageContext` menangani
+conversation_cleared; SQLite `local_room_clears(user_id,room_id,cleared_at)`
+menyimpan cutoff cache pesan default-tenant existing, dibandingkan nanodetik,
+untuk mencegah queued history mengembalikan data tersembunyi. Lookup status follow
+tidak disimpan di SQLite. `profileDraft` mode baru menghilangkan field privasi
+legacy dari payload profil tanpa membuang metadata lainnya.
+
+**P5 LULUS LOKAL**: typecheck/68 berkas unit dan dua akun HP RMX3506 + CLI
+pada fixture lokal, APK `com.wuzzchat.mobile.p5qa` terpisah, backend loopback
+18085. Follow/privasi/daftar, DM dua arah, revoke/pemulihan, clear/cold start dan
+reject call terverifikasi. Busy profil setelah navigasi diperbaiki. Belum
+FCM/audio tersambung/background, dua HP atau cutover. APK utama/sesi produksi
+tidak diubah; gate checkout tetap false. P6 berikutnya, P7 menunggu P6.
+[Manifest, perintah dan bukti](../plans/active/FOLLOW_P5_HANDOVER.md).
+
 Dokumen ini adalah acuan konteks utama untuk pengembangan aplikasi mobile (**React Native / Android & iOS**) di direktori `mobile/`.
 
 ---

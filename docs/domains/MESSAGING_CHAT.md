@@ -1,5 +1,22 @@
 # 💬 Domain: Messaging & Direct Chat (`MESSAGING_CHAT`)
 
+## Integrasi P7 — lokal, belum rilis
+
+Sesudah seal P7, semua versi klien melewati guard DM/forward/revoke yang sama. Recovery menahan mutasi follow/privasi, tetap menegakkan revoked dan blokir; clear tetap terpisah dan tidak mengubah izin. P7 TERBLOKIR pada bukti staging/perangkat; gate UI masih mati. [Serah terima P7](../plans/active/FOLLOW_P7_HANDOVER.md).
+
+
+**Web follow P6 — lokal, gate tertutup (25 Desember 2026):** composer dan typing
+DM memakai `can_send_dm` aktual. Fresh lookup gagal mempertahankan draft dan
+menolak send. Clear sendiri dan revoke izin masuk mempunyai aksi/konfirmasi
+terpisah. Event clear menyimpan cutoff timestamp server per tenant/akun/room;
+HTTP sukses tidak mengulangi clear yang sudah diterapkan event. Guard revisi,
+room dan sesi menolak hasil history/dekripsi terlambat. Saat gate P6 aktif, join
+DM meminta jendela penuh server (50 pesan existing), tanpa delta atau perluasan
+baris cache di luar hasil server; plaintext cache hanya membantu dekripsi pesan
+yang masih visible. Ini menjaga clear lintas perangkat/offline tanpa bergantung
+pada diterimanya event best effort. Grup dan gate mati mempertahankan jalur lama.
+E2EE, edit/delete/receipt tetap memakai protokol existing. [Bukti dan batas P6](../plans/active/FOLLOW_P6_HANDOVER.md).
+
 Dokumen ini adalah spesifikasi definitif untuk domain **Perpesanan Langsung (Direct Message 1-on-1), Tanda Terima, Fitur Pesan Modern, dan Kriptografi E2EE** pada Wuzz Chat.
 
 ---
@@ -180,3 +197,58 @@ Tidak ada pesan error ke klien untuk pelanggaran #1 dan #2.
 - **Hardening Klien Mobile & Web DM E2EE (Fase 2 Batch M1 & M3, 20 Des 2026):**
   - **Presence & Status Monotonik Mobile (`ChatScreen.tsx`, `ChatListItem.tsx`, `MessageContext.tsx`, `utils/messageStatus.ts`, `websocket.ts`):** status online/offline DM bersumber dari `conversation.peer_online` + event WS `presence`/`room_users`; status pesan monotonik (`sending < sent < delivered < read`) dengan timeout ACK 15 dtk → `failed` + tombol kirim ulang; guard zombie-socket + reconnect foreground; reset `roomAESKeyRef`/`peerPublicKey` seketika saat ganti room.
   - **Privasi Wire E2EE Penuh (Mobile + Web):** `reply_to.content` dienkripsi `e2ee:v1:...` pada wire untuk DM E2EE (tetap plaintext di optimistic UI lokal dan didekripsi saat memuat riwayat/incoming); `LinkPreviewCard` dinonaktifkan pada percakapan DM/E2EE agar URL privat tidak pernah dikirim ke `/api/link-preview`; edit pesan DM di Web (`handleSaveEdit`) & Mobile bersifat *fail-closed* terenkripsi dan event WS `message_edited` langsung didekripsi di klien.
+
+## Follow/privasi kontak P3 — implementasi lokal, gate tertutup (25 Des 2026)
+
+`store/dm_contact_policy.go` menerapkan otorisasi terakhir di transaksi yang
+menyimpan pesan. Konfigurasi startup `ConfigureDMContactPolicy(false, notifier)`
+tetap mati di wiring; P7 mengaktifkan bersama gate lain setelah readiness dan
+rekonsiliasi. Tidak ada env aktivasi parsial. Perbaikan scope duplikat, urutan
+persistensi fallback Hub dan pencarian self-chat berlaku juga sebelum cutover.
+
+- Discovery room hanya menentukan ID lock. Transaksi memakai akun unik terurut
+  melalui `LockContactUsers`, lalu room terurut; baca ulang tenant, tipe, anggota,
+  akun hidup, blokir, preferensi dan follow. DM harus tepat dua anggota berbeda;
+  self-chat kanonik satu anggota dipertahankan tanpa mengubah reply permission.
+- Blokir mendahului izin balas/aturan pembuka untuk pesan baru. `allowed` penerima
+  memberi pengecualian; selain itu evaluator `shared/contactpolicy.Allows` membaca
+  `everyone|friends|followers` terkini. NULL/aturan invalid gagal tertutup.
+- DM kosong dengan dua `unopened` membuka dua arah bersama insert pertama.
+  Histori pengirim anggota (termasuk pesan terhapus) mencegah pembukaan dua arah
+  sebagai room baru. Pada histori satu arah atau keputusan existing, pesan baru
+  hanya membuka izin masuk ke pengirim. `revoked` milik penerima tetap revoked
+  walaupun pesan diterima lewat aturan pembuka. Pesan server tidak membuka izin;
+  unggah saja, room kosong, typing, edit, receipt dan clear juga tidak membukanya.
+- Duplikat dibatasi ID + room + pengirim, setelah validasi tenant/membership;
+  retry valid tidak menulis izin, broadcast atau push. Benturan scope ditolak
+  `MESSAGE_SCOPE_CONFLICT`. Cache ID WS tidak lagi memberi ACK sebelum store.
+- Forward SQL aktif memvalidasi sumber yang masih terlihat, tenant, dan seluruh
+  tujuan dalam satu transaksi. Satu tujuan ditolak/gagal menyebabkan rollback
+  seluruh batch, termasuk perubahan izin; room tujuan ganda dideduplikasi.
+  Konten/enkripsi dan referensi media mengikuti kontrak forward existing.
+- `DELETE /api/conversations/{id}/reply-permission` → 204 idempoten, hanya DM dua
+  anggota dan hanya izin masuk aktor menjadi revoked. Riwayat/clear/izin arah
+  lain tetap. Invalidasi `contact_policy_changed` sesudah commit ke kedua pihak,
+  memakai peer relatif penerima. Endpoint memberi 503 selama gate tertutup.
+- Clear existing tetap respons sukses lama. Saat P3 aktif, cutoff server disimpan
+  per pemilik, kemudian `conversation_cleared` dengan `room` dan `cleared_at`
+  RFC3339 hanya ke perangkat pemilik melalui NotifyUsers bertenant/broker.
+  List menyembunyikan room sampai pesan terlihat baru; history tetap memakai
+  cutoff. Timestamp pesan aktif ditetapkan di dalam transaksi setelah lock agar
+  pesan yang menang setelah clear terlihat, termasuk pada persaingan writer.
+- Typing DM memerlukan izin masuk penerima `allowed`, selain membership/tenant
+  dan lolos blokir. Aturan pembuka saja belum mengizinkan typing. Pemeriksaan
+  segar sebelum fanout tidak menulis izin. Grup tetap memakai perilaku existing.
+- Hub fallback `BroadcastRoom` menyimpan sebelum fanout lokal/broker/push, dan
+  berhenti pada error atau duplikat. WS send/forward yang sudah commit memakai
+  `SkipPersist` internal; flag ini tidak dapat dikirim klien lewat JSON.
+
+Semua keputusan baru dibuktikan lewat tes lokal saja. Offer P4 tersedia lokal.
+Mobile P5 memakai can_send_dm untuk composer, invalidasi pada event server/fokus/
+resume, serta dua aksi clear/revoke terpisah. Cutoff SQLite milik pemilik menolak
+history/galeri dan queued write sebelum clear, source window aktif ikut ditutup.
+Gate klien false; tes otomatis dan APK QA RMX3506 + CLI fixture lokal lulus:
+DM E2EE dua arah, revoke menolak peer tanpa menghapus history, pesan baru owner
+memulihkan reply, clear/cold start menyisakan 1 pesan owner versus 5 di peer.
+[Bukti P5](../plans/active/FOLLOW_P5_HANDOVER.md); UI P6 serta readiness P7 belum. Hasil, perintah dan batas verifikasi di
+[serah terima P3](../plans/active/FOLLOW_P3_HANDOVER.md).

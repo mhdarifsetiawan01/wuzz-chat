@@ -33,9 +33,11 @@ type friendCacheEntry struct {
 
 // ConnectionService mengelola aturan bisnis pertemanan, anti-spam, mitigasi IDOR, dan caching.
 type ConnectionService struct {
-	repo      ConnectionRepository
-	userStore store.UserStore
-	cfg       config.ConfigConnection
+	repo          ConnectionRepository
+	userStore     store.UserStore
+	cfg           config.ConfigConnection
+	follow        *FollowService
+	contactPolicy bool
 
 	// In-memory O(1) Friend Check Cache
 	cacheMu     sync.RWMutex
@@ -48,14 +50,20 @@ type ConnectionService struct {
 
 // NewConnectionService membuat instance baru ConnectionService.
 func NewConnectionService(repo ConnectionRepository, userStore store.UserStore, cfg config.ConfigConnection) *ConnectionService {
-	return &ConnectionService{
+	s := &ConnectionService{
 		repo:        repo,
 		userStore:   userStore,
 		cfg:         cfg,
 		friendCache: make(map[string]friendCacheEntry),
 		userHistory: make(map[string][]time.Time),
 	}
+	if followRepo, ok := repo.(FollowRepository); ok {
+		s.follow = NewFollowService(followRepo, cfg)
+	}
+	return s
 }
+
+func (s *ConnectionService) FollowService() *FollowService { return s.follow }
 
 func canonicalCacheKey(tenantID, userA, userB string) string {
 	if userA > userB {
@@ -99,6 +107,9 @@ func (s *ConnectionService) checkRateLimit(userID string) bool {
 
 // RequestConnection menangani pengiriman permintaan pertemanan baru dengan mitigasi anti-spam dan atomic mutual accept.
 func (s *ConnectionService) RequestConnection(ctx context.Context, requesterID, receiverID string, sourceType SourceType) (*UserConnection, error) {
+	if s.contactPolicy {
+		return nil, ErrUpgradeRequired
+	}
 	if requesterID == "" || receiverID == "" {
 		return nil, errors.New("requester_id dan receiver_id wajib diisi")
 	}
@@ -214,6 +225,9 @@ func (s *ConnectionService) RequestConnection(ctx context.Context, requesterID, 
 
 // RespondConnection menanggapi permohonan koneksi (accept atau decline) dengan Zero-Trust IDOR protection.
 func (s *ConnectionService) RespondConnection(ctx context.Context, responderID, connectionID, action string) (*UserConnection, error) {
+	if s.contactPolicy {
+		return nil, ErrUpgradeRequired
+	}
 	if connectionID == "" {
 		return nil, errors.New("connection_id wajib diisi")
 	}
@@ -260,6 +274,9 @@ func (s *ConnectionService) RespondConnection(ctx context.Context, responderID, 
 
 // Unfriend menghapus relasi pertemanan antar dua pengguna.
 func (s *ConnectionService) Unfriend(ctx context.Context, currentUserID, targetUserID string) error {
+	if s.contactPolicy {
+		return ErrUpgradeRequired
+	}
 	if targetUserID == "" || currentUserID == targetUserID {
 		return errors.New("target_user_id tidak valid")
 	}
@@ -284,6 +301,13 @@ func (s *ConnectionService) Unfriend(ctx context.Context, currentUserID, targetU
 // BlockUser memblokir target: relasi apa pun (teman/pending/declined) diganti baris 'blocked' dengan blocker sebagai
 // requester_id. Target tidak dapat lagi mengirim pesan atau permintaan pertemanan ke blocker.
 func (s *ConnectionService) BlockUser(ctx context.Context, blockerID, targetUserID string) error {
+	if s.follow != nil {
+		_, err := s.follow.Mutate(ctx, blockerID, targetUserID, "block")
+		if err == nil {
+			s.invalidateFriendCache(tenantshared.MustFromContext(ctx).TenantID(), blockerID, targetUserID)
+		}
+		return err
+	}
 	if targetUserID == "" || blockerID == targetUserID {
 		return errors.New("target_user_id tidak valid")
 	}
@@ -327,6 +351,13 @@ func (s *ConnectionService) BlockUser(ctx context.Context, blockerID, targetUser
 
 // UnblockUser membuka blokir yang dibuat oleh pemanggil sendiri (blokir dari pihak lain tidak bisa dibuka).
 func (s *ConnectionService) UnblockUser(ctx context.Context, blockerID, targetUserID string) error {
+	if s.follow != nil {
+		_, err := s.follow.Mutate(ctx, blockerID, targetUserID, "unblock")
+		if err == nil {
+			s.invalidateFriendCache(tenantshared.MustFromContext(ctx).TenantID(), blockerID, targetUserID)
+		}
+		return err
+	}
 	if targetUserID == "" || blockerID == targetUserID {
 		return errors.New("target_user_id tidak valid")
 	}
@@ -348,6 +379,9 @@ func (s *ConnectionService) UnblockUser(ctx context.Context, blockerID, targetUs
 
 // ListFriends mengambil daftar teman menggunakan cursor seek pagination index.
 func (s *ConnectionService) ListFriends(ctx context.Context, userID, cursorStr string, limit int) (*FriendsListResponse, error) {
+	if s.contactPolicy {
+		return s.mutualFriends(ctx, userID, cursorStr, limit)
+	}
 	if limit <= 0 {
 		limit = s.cfg.PageDefaultLimit
 	}
@@ -389,12 +423,18 @@ func (s *ConnectionService) ListFriends(ctx context.Context, userID, cursorStr s
 
 // ListPendingRequests mengambil daftar permintaan pertemanan yang menunggu tanggapan.
 func (s *ConnectionService) ListPendingRequests(ctx context.Context, userID, direction string) ([]*PendingRequestItem, error) {
+	if s.contactPolicy {
+		return nil, ErrUpgradeRequired
+	}
 	tenantID := tenantshared.MustFromContext(ctx).TenantID()
 	return s.repo.ListPendingRequests(ctx, tenantID, userID, direction)
 }
 
 // GetConnectionStatus memeriksa status hubungan dengan target user serta izin berkirim pesan dan panggilan.
 func (s *ConnectionService) GetConnectionStatus(ctx context.Context, currentUserID, targetUserID string) (*ConnectionStatusResponse, error) {
+	if s.contactPolicy {
+		return s.contactStatus(ctx, currentUserID, targetUserID)
+	}
 	if targetUserID == "" {
 		return nil, errors.New("target_user_id wajib diisi")
 	}
@@ -463,6 +503,13 @@ func (s *ConnectionService) GetConnectionStatus(ctx context.Context, currentUser
 
 // IsFriend memeriksa status pertemanan dengan caching O(1) cepat.
 func (s *ConnectionService) IsFriend(ctx context.Context, tenantID, userA, userB string) (bool, error) {
+	if s.contactPolicy {
+		r, err := s.follow.Status(tenantshared.WithTenant(ctx, tenantID), userA, userB)
+		if err != nil {
+			return false, err
+		}
+		return r.IsMutual, nil
+	}
 	if userA == "" || userB == "" || userA == userB {
 		return false, nil
 	}
@@ -497,8 +544,21 @@ func (s *ConnectionService) IsFriend(ctx context.Context, tenantID, userA, userB
 
 // PrivacyCallChecker memvalidasi kelayakan inisiasi panggilan WebRTC ke pengguna dengan profil privat.
 type PrivacyCallChecker struct {
-	userStore store.UserStore
-	connSvc   *ConnectionService
+	userStore     store.UserStore
+	connSvc       *ConnectionService
+	contactPolicy *CallService
+}
+
+// ConfigureContactPolicy is startup-only and follows the persistent P7 seal.
+func (p *PrivacyCallChecker) ConfigureContactPolicy(service *CallService, enabled bool) {
+	p.contactPolicy = nil
+	if enabled {
+		// A nil service still fails closed through CallService.IsCallAllowed.
+		p.contactPolicy = service
+		if p.contactPolicy == nil {
+			p.contactPolicy = NewCallService(nil)
+		}
+	}
 }
 
 // NewPrivacyCallChecker membuat instance PrivacyCallChecker.
@@ -513,6 +573,9 @@ func NewPrivacyCallChecker(us store.UserStore, cs *ConnectionService) *PrivacyCa
 // Menolak panggilan jika salah satu pihak memblokir pihak lain (baik akun publik maupun privat),
 // jika target akun privat belum berteman, atau jika pemeriksaan DB gagal (fail-closed).
 func (p *PrivacyCallChecker) IsCallAllowed(ctx context.Context, tenantID, callerID, roomID string) (bool, string) {
+	if p.contactPolicy != nil {
+		return p.contactPolicy.IsCallAllowed(ctx, tenantID, callerID, roomID)
+	}
 	if p.userStore == nil || p.connSvc == nil {
 		return true, ""
 	}
@@ -563,4 +626,3 @@ func (p *PrivacyCallChecker) IsCallAllowed(ctx context.Context, tenantID, caller
 
 	return true, ""
 }
-

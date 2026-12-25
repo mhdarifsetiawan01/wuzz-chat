@@ -35,6 +35,45 @@ const runExclusive = createExclusiveQueue();
  * yang salah dilewati.
  */
 const persistedMessageSignatures = new Map<string, Map<string, number>>();
+const roomClearCutoffs = new Map<string, string>();
+
+// Compare RFC3339 at nanosecond precision; Date alone loses the clear boundary.
+function timeParts(value: string): [number, number] {
+  return [Math.floor(Date.parse(value) / 1000), Number((value.match(/\.(\d+)/)?.[1] || '').padEnd(9, '0').slice(0, 9))];
+}
+function afterCutoff(timestamp: string, cutoff: string): boolean {
+  const [seconds, nanos] = timeParts(timestamp);
+  const [boundary, fraction] = timeParts(cutoff);
+  return seconds > boundary || (seconds === boundary && nanos > fraction);
+}
+export function messageVisibleAfterClear(userId: string, roomId: string, message: Message): boolean {
+  const cutoff = roomClearCutoffs.get(signatureRoomKey(userId, roomId));
+  return !cutoff || afterCutoff(message.created_at || message.timestamp || '', cutoff);
+}
+
+/** Owner-only server event. The memory barrier is immediate, before any queued disk work. */
+export function applyConversationClear(userId: string, roomId: string, cutoff: string): Promise<void> {
+  if (!userId || !roomId || !Number.isFinite(Date.parse(cutoff))) return Promise.resolve();
+  const key = signatureRoomKey(userId, roomId);
+  const previous = roomClearCutoffs.get(key);
+  if (previous && cutoff !== previous && !afterCutoff(cutoff, previous)) return Promise.resolve();
+  roomClearCutoffs.set(key, cutoff);
+  persistedMessageSignatures.delete(key);
+  return runExclusive(async () => {
+    const db = await getDatabase();
+    await db.withTransactionAsync(async () => {
+      await db.runAsync(`INSERT INTO local_room_clears(user_id, room_id, cleared_at) VALUES(?,?,?)
+        ON CONFLICT(user_id,room_id) DO UPDATE SET cleared_at=excluded.cleared_at`, [userId, roomId, cutoff]);
+      const rows = await db.getAllAsync<{ raw_json: string }>('SELECT raw_json FROM local_messages WHERE user_id = ? AND room_id = ?', [userId, roomId]);
+      for (const row of rows) {
+        try {
+          const message = JSON.parse(row.raw_json) as Message;
+          if (!messageVisibleAfterClear(userId, roomId, message)) await db.runAsync('DELETE FROM local_messages WHERE user_id = ? AND id = ?', [userId, message.id]);
+        } catch { /* Corrupt cached rows are never rendered. */ }
+      }
+    });
+  });
+}
 const MAX_SIGNATURES_PER_ROOM = 2000;
 
 function signatureRoomKey(userId: string, roomId: string): string {
@@ -155,6 +194,11 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
           PRIMARY KEY (user_id, id)
         );
 
+        CREATE TABLE IF NOT EXISTS local_room_clears (
+          user_id TEXT NOT NULL, room_id TEXT NOT NULL, cleared_at TEXT NOT NULL,
+          PRIMARY KEY(user_id, room_id)
+        );
+
         CREATE INDEX IF NOT EXISTS idx_msg_user_room_created 
         ON local_messages(user_id, room_id, created_at DESC);
 
@@ -240,6 +284,11 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
         // Column already exists, safe to ignore
       }
 
+      const cutoffs = await db.getAllAsync<{ user_id: string; room_id: string; cleared_at: string }>('SELECT user_id, room_id, cleared_at FROM local_room_clears');
+      for (const row of cutoffs) {
+        const key = signatureRoomKey(row.user_id, row.room_id);
+        if (!roomClearCutoffs.has(key)) roomClearCutoffs.set(key, row.cleared_at);
+      }
       dbInstance = db;
       return db;
     } catch (error) {
@@ -483,7 +532,7 @@ export async function getStoredMessages(
     for (const row of rows) {
       try {
         const parsed = JSON.parse(row.raw_json) as Message;
-        if (parsed && parsed.id) {
+        if (parsed && parsed.id && messageVisibleAfterClear(userId, roomId, parsed)) {
           parsed.reactions = normalizeReactions(parsed.reactions);
           messages.push(parsed);
         }
@@ -545,7 +594,7 @@ export async function getRoomMediaMessages(
     for (const row of rows) {
       try {
         const parsed = JSON.parse(row.raw_json) as Message;
-        if (parsed && parsed.id) {
+        if (parsed && parsed.id && messageVisibleAfterClear(userId, roomId, parsed)) {
           parsed.reactions = normalizeReactions(parsed.reactions);
           messages.push(parsed);
         }
@@ -800,7 +849,7 @@ export function saveStoredMessages(
       }
 
       for (const m of messages) {
-        if (!m.id) continue;
+        if (!m.id || !messageVisibleAfterClear(userId, roomId, m)) continue;
         const safeMsg = { ...m, reactions: normalizeReactions(m.reactions) };
         const signature = messageSignature(m);
         if (signatures.get(m.id) === signature) continue;
@@ -964,8 +1013,10 @@ export function clearUserCache(userId: string): Promise<void> {
         await db.runAsync(`DELETE FROM local_messages WHERE user_id = ?`, [userId]);
         await db.runAsync(`DELETE FROM local_call_logs WHERE user_id = ?`, [userId]);
         await db.runAsync(`DELETE FROM local_friends WHERE user_id = ?`, [userId]);
+        await db.runAsync(`DELETE FROM local_room_clears WHERE user_id = ?`, [userId]);
       });
       persistedMessageSignatures.clear();
+      for (const key of roomClearCutoffs.keys()) if (key.startsWith(`${userId}:`)) roomClearCutoffs.delete(key);
       persistedConversationSignatures.delete(userId);
     } catch (error) {
       console.warn('[sqliteStorage] Failed to clearUserCache:', error);

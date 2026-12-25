@@ -249,6 +249,9 @@ func (a *Application) setupRouter() http.Handler {
 				auth.RequireJWT()(http.HandlerFunc(a.ChatHandler.GetConversations)).ServeHTTP(w, r)
 			}
 		}))
+		mux.HandleFunc("/api/conversations/", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(http.HandlerFunc(a.ChatHandler.ConversationAction)).ServeHTTP(w, r)
+		}))
 		mux.HandleFunc("/api/conversations/clear", withCORS(func(w http.ResponseWriter, r *http.Request) {
 			auth.RequireJWT()(http.HandlerFunc(a.ChatHandler.ClearConversation)).ServeHTTP(w, r)
 		}))
@@ -456,6 +459,10 @@ func (a *Application) setupRouter() http.Handler {
 		}))
 	}
 
+	mux.HandleFunc("/api/calls/prepare", withCORS(func(w http.ResponseWriter, r *http.Request) {
+		auth.RequireJWT()(http.HandlerFunc(a.CallHandler.Prepare)).ServeHTTP(w, r)
+	}))
+
 	// Daftar STUN/TURN (kredensial sementara) untuk panggilan suara; selalu tersedia (TURN aktif bila TURN_SECRET diisi).
 	if a.Config != nil {
 		iceHandler := api.NewIceHandler(a.Config.TURNSecret, a.Config.TURNURLs, a.Config.STUNURLs, a.Config.TURNCredentialTTL)
@@ -567,6 +574,12 @@ func (a *Application) setupRouter() http.Handler {
 				handler = blockLimit(handler)
 			}
 			auth.RequireJWT()(handler).ServeHTTP(w, r)
+		}))
+	}
+	// Explicit exact routes take precedence over the target-ID prefix.
+	for _, path := range []string{"/api/follows/followers", "/api/follows/following", "/api/follows/requests", "/api/follows/requests/", "/api/follows/status/", "/api/follows/", "/api/auth/me/contact-privacy"} {
+		mux.HandleFunc(path, withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(http.HandlerFunc(a.FollowHandler.ServeHTTP)).ServeHTTP(w, r)
 		}))
 	}
 
@@ -747,4 +760,3 @@ func requestLoggerMiddleware(next http.Handler) http.Handler {
 		log.Printf("[HTTP] %s %s %d %v | IP: %s | UA: %s", r.Method, r.URL.Path, rec.statusCode, duration.Round(time.Millisecond), ip, ua)
 	})
 }
-

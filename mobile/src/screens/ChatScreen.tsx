@@ -1,3 +1,8 @@
+import { API_CONFIG, FOLLOW_CONTACT_ENABLED } from '../api/config';
+import { useContactStatus } from '../hooks/useFollowResource';
+import { FollowFeedback } from '../components/follow/FollowFeedback';
+import { DMContactActions } from '../components/follow/DMContactActions';
+import { BottomSheetModal } from '../components/BottomSheetModal';
 import { Button } from '../components/Button';
 import { SourceRequest, SOURCE_UNAVAILABLE } from '../services/sourceMessage';
 /**
@@ -174,7 +179,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const insets = useSafeAreaInsets();
   const { user, token, e2eeKeyPair } = useAuth();
   const { startCall } = useCall();
-  const { markConversationAsRead, setActiveRoomId } = useConversations();
+  const { markConversationAsRead, setActiveRoomId, clearConversation } = useConversations();
+  const [showContactActions, setShowContactActions] = useState(false);
   const { checkConnectionStatus, sendFriendRequest } = useConnection();
 
   const [peerConnStatus, setPeerConnStatus] = useState<ConnectionStatusResponse | null>(null);
@@ -701,6 +707,22 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     return '';
   }, [conversation.peer_id, conversation.participants, roomId, currentUserId]);
 
+  const selfDirect = isDirect && resolvedPeerId === currentUserId;
+  const contact = useContactStatus(isDirect && !selfDirect ? resolvedPeerId : undefined, roomId);
+  const dmRestricted = FOLLOW_CONTACT_ENABLED && isDirect && !selfDirect && contact.data?.can_send_dm !== true;
+  const dmRestrictedRef = useRef(dmRestricted);
+  dmRestrictedRef.current = dmRestricted;
+
+  useEffect(() => websocketClient.on('conversation_cleared', (message: any) => {
+    if (!FOLLOW_CONTACT_ENABLED || (message.room || message.room_id) !== roomId ||
+      (message.tenant_id && message.tenant_id !== API_CONFIG.TENANT_ID)) return;
+    setSourceWindow(null);
+    setSourceDismissed(true);
+    setReplyingTo(null);
+    setEditingMessage(null);
+    setStagedMedia(null);
+  }), [roomId, token, setSourceWindow]);
+
   // Real-time DM peer presence (initialized from GET /api/conversations peer_online + live WS presence/room_users)
   const [isPeerOnline, setIsPeerOnline] = useState<boolean>(Boolean(conversation.peer_online));
   const pendingSendTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -764,7 +786,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
 
   // Load connection status with peer for 1-on-1 Direct Chat (Milestone M-Mobile-10)
   useEffect(() => {
-    if (!isDirect || !resolvedPeerId) return;
+    if (FOLLOW_CONTACT_ENABLED || !isDirect || !resolvedPeerId) return;
     let isMounted = true;
     checkConnectionStatus(resolvedPeerId)
       .then((status) => {
@@ -778,7 +800,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     };
   }, [isDirect, resolvedPeerId, checkConnectionStatus]);
 
-  const isCallRestricted = Boolean(
+  const isCallRestricted = FOLLOW_CONTACT_ENABLED ? isDirect && contact.data?.can_call !== true : Boolean(
     isDirect &&
       peerConnStatus &&
       peerConnStatus.is_private_account &&
@@ -790,21 +812,15 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     if (!peerId) return;
     setIsAddingFriend(true);
     try {
-      const res = await sendFriendRequest(peerId);
-      setPeerConnStatus({
-        status: res.status === 'accepted' ? 'accepted' : 'pending',
-        direction: res.status === 'accepted' ? '' : 'outgoing',
-        connection_id: res.id,
-        is_private_account: true,
-        can_message: res.status === 'accepted',
-        can_call: res.status === 'accepted',
-      });
+      await sendFriendRequest(peerId);
+      setPeerConnStatus(await checkConnectionStatus(peerId));
+
     } catch (err) {
       console.warn('[ChatScreen] Failed to send friend request:', err);
     } finally {
       setIsAddingFriend(false);
     }
-  }, [resolvedPeerId, conversation.peer_id, sendFriendRequest]);
+  }, [resolvedPeerId, conversation.peer_id, sendFriendRequest, checkConnectionStatus]);
 
   // WebRTC 1-on-1 Voice Calling Handler (DEC-CALL-03: Real Contact User ID)
   const handleVoiceCall = useCallback(async () => {
@@ -812,6 +828,11 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     const peerId = resolvedPeerId || conversation.peer_id || '';
     const peerNickname = title || conversation.name || conversation.peer_nickname || 'Pengguna';
     const peerAvatar = avatarUrl || conversation.avatar_url || conversation.peer_avatar_url;
+
+    if (FOLLOW_CONTACT_ENABLED) {
+      await startCall(roomId, peerId, peerNickname, peerAvatar);
+      return;
+    }
 
     // Guard Akun Privat & Pertemanan
     if (isCallRestricted || (peerConnStatus && !peerConnStatus.can_call)) {
@@ -824,12 +845,13 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       try {
         const status = await checkConnectionStatus(peerId);
         setPeerConnStatus(status);
-        if (status.is_private_account && status.status !== 'accepted') {
+        if (!status.can_call) {
           setShowPrivateNoticeModal(true);
           return;
         }
       } catch {
-        // Lanjutkan jika offline / gagal fetch
+        setShowPrivateNoticeModal(true);
+        return; // A failed lookup must not start a call.
       }
     }
 
@@ -1455,6 +1477,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   // 4. Handle Send Message (Optimistic UI + Media Upload + Transparent E2EE)
   const handleSendMessage = useCallback(
     async (text: string, media?: StagedMedia | null, mentions?: string[]) => {
+      if (dmRestrictedRef.current) { showAlert(t('follow.message'), t('follow.dmUnavailable')); return; }
       const trimmedText = text.trim();
       if (!trimmedText && !media) return;
       if (isCurrentUserMuted) {
@@ -1629,6 +1652,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           }
         : undefined;
 
+      if (dmRestrictedRef.current) { setMessages(prev => prev.map(m => m.id === msgId ? { ...m, status: 'failed' } : m)); return; }
       const sent = websocketClient.sendMessage(
         roomId,
         payloadToSend,
@@ -1652,6 +1676,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   // 4b. Handle Send Audio Voice Note (WhatsApp Store-and-Forward + Optimistic UI)
   const handleSendAudio = useCallback(
     async (uri: string, durationSeconds: number, fileSize?: number) => {
+      if (dmRestrictedRef.current) { showAlert(t('follow.message'), t('follow.dmUnavailable')); return; }
       const msgId = Crypto.randomUUID();
       mediaCache.registerLocalSource(msgId, uri);
       const nowIso = new Date().toISOString();
@@ -1721,6 +1746,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           file_size: uploadRes.file_size,
         };
 
+        if (dmRestrictedRef.current) { setMessages(prev => prev.map(m => m.id === msgId ? { ...m, status: 'failed' } : m)); return; }
         const sent = websocketClient.sendMessage(
           roomId,
           '',
@@ -1767,7 +1793,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   // Retry mengirim ulang pesan yang berstatus 'failed'
   const handleRetryFailedMessage = useCallback(
     (msg: Message) => {
-      if (!msg || msg.status !== 'failed') return;
+      if (!msg || msg.status !== 'failed' || dmRestrictedRef.current) return;
 
       const trimmedText = (msg.content || '').trim();
       let payloadToSend = trimmedText;
@@ -2030,7 +2056,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
 
   // Stable callbacks + renderItem for the message FlatList (keeps MessageBubble memoized)
   const handleTyping = useCallback(() => {
-    websocketClient.sendTyping(roomId);
+    if (!dmRestrictedRef.current) websocketClient.sendTyping(roomId);
   }, [roomId]);
   const handleBubbleReply = useCallback((msg: Message) => setReplyingTo(msg), []);
   const handleBubbleLongPress = useCallback((msg: Message) => setActionSheetMessage(msg), []);
@@ -2678,6 +2704,10 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
 
           {/* Right-side buttons */}
           <View style={styles.headerRightActions}>
+            {FOLLOW_CONTACT_ENABLED && isDirect && !selfDirect ? <TouchableOpacity style={styles.headerIconButton}
+              accessibilityRole="button" accessibilityLabel={t('follow.privacy')} onPress={() => setShowContactActions(true)}>
+              <Icon name="more" size={20} color={colors.textPrimary} />
+            </TouchableOpacity> : null}
             {/* Voice Call Button (1-on-1 Direct Chat Only) */}
             {isDirect && (
               <TouchableOpacity
@@ -2685,6 +2715,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                   styles.headerIconButton,
                   isCallRestricted && styles.headerIconButtonRestricted,
                 ]}
+                disabled={FOLLOW_CONTACT_ENABLED && isCallRestricted}
                 onPress={handleVoiceCall}
                 hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }}
                 activeOpacity={0.75}
@@ -2940,18 +2971,23 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           </TouchableOpacity>
         )}
 
+        {FOLLOW_CONTACT_ENABLED && isDirect && !selfDirect && dmRestricted ? <>
+          <Text style={{ color: colors.textSecondary, padding: spacing.sm }}>{t('follow.dmUnavailable')}</Text>
+          <FollowFeedback error={contact.error} loading={contact.loading} retry={contact.refresh} />
+          {!contact.loading && !contact.error ? <Button title={t('follow.retry')} variant="secondary" onPress={contact.refresh} /> : null}
+        </> : null}
         {/* Chat Input Bar — disabled when forum expired, muted, admin-only, or slow mode active */}
         <ChatInputBar
           onSend={handleSendMessage}
-          onSendAudio={isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handleSendAudio}
-          disabled={isSending || isUploadingMedia || isPreparingMedia || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || slowModeRemainingSec > 0}
+          onSendAudio={dmRestricted || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handleSendAudio}
+          disabled={(dmRestricted && !editingMessage) || isSending || isUploadingMedia || isPreparingMedia || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || slowModeRemainingSec > 0}
           stagedMedia={stagedMedia}
           isUploading={isUploadingMedia}
           isPreparingMedia={isPreparingMedia}
           mediaProgress={mediaProgress}
-          onPickCamera={isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handlePickCamera}
-          onPickVideo={isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handlePickVideo}
-          onPickGallery={isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handlePickGallery}
+          onPickCamera={dmRestricted || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handlePickCamera}
+          onPickVideo={dmRestricted || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handlePickVideo}
+          onPickGallery={dmRestricted || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handlePickGallery}
           onCancelStagedMedia={handleCancelStagedMedia}
           replyTo={replyingTo ? { ...replyingTo, content: safeQuotePreview(replyingTo) } : null}
           onEmojiPickerChange={setEmojiPickerOpen}
@@ -2974,6 +3010,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         />
       </KeyboardAvoidingView>
 
+      {FOLLOW_CONTACT_ENABLED && isDirect && !selfDirect ? <BottomSheetModal visible={showContactActions} onClose={() => setShowContactActions(false)} title={t('follow.privacy')}>
+        {showContactActions ? <DMContactActions key={`${token}:${roomId}`} room={roomId} clear={() => clearConversation(roomId)} onCleared={onBack} /> : null}
+      </BottomSheetModal> : null}
       {/* Contextual Message Action Sheet (Reactions, Reply, Edit, Forward, Pin, Copy, Delete) */}
       <MessageActionSheet
         visible={Boolean(actionSheetMessage)}

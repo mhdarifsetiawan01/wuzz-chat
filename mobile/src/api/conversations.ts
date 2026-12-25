@@ -1,9 +1,10 @@
+import { FOLLOW_CONTACT_ENABLED } from './config';
 /**
  * WuzzChat Conversations API Endpoints
  * Conforms to docs/openapi.yaml
  */
 
-import { apiClient } from './client';
+import { apiClient, RequestOptions } from './client';
 import { Conversation } from './types';
 
 export const conversationsApi = {
@@ -63,8 +64,10 @@ export const conversationsApi = {
    * Membersihkan riwayat untuk user ini saja (cleared_at). Lawan bicara tidak terpengaruh dan
    * percakapan muncul lagi di daftar bila ada pesan baru. Handler backend membaca `id` / `conversation_id`.
    */
-  async clearConversation(roomId: string): Promise<{ success: boolean; id: string }> {
+  async clearConversation(roomId: string, options?: RequestOptions): Promise<{ success: boolean; id: string }> {
+    if (FOLLOW_CONTACT_ENABLED) return apiClient<{ success: boolean; id: string }>(`/api/conversations?id=${encodeURIComponent(roomId)}`, { ...options, method: 'DELETE' });
     return apiClient<{ success: boolean; id: string }>('/api/conversations/clear', {
+      ...options,
       method: 'POST',
       body: JSON.stringify({ conversation_id: roomId, id: roomId }),
     });

@@ -5,7 +5,7 @@
  * and permission-driven action buttons (Chat, Voice Call, or Edit Profile).
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -17,10 +17,13 @@ import {
   View,
 } from 'react-native';
 import { safeOpenUrl } from '../utils/linkUtils';
+import { profileMatchesTarget } from '../utils/followState';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { User, ConversationItem, ConnectionStatusResponse, ConnectionStatus } from '../api/types';
 import { getUserProfile, getUserPublicKey, startDirectChat } from '../api/users';
-import { APP_LINK_CONFIG } from '../api/config';
+import { FollowProfileActions } from '../components/follow/FollowProfileActions';
+import type { FollowList } from '../api/follows';
+import { FOLLOW_CONTACT_ENABLED, APP_LINK_CONFIG } from '../api/config';
 import { Avatar } from '../components/Avatar';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { EditProfileModal, EditProfileSection } from '../components/EditProfileModal';
@@ -41,6 +44,7 @@ import { ProfileHeroBackdrop } from '../components/ui/ProfileHeroBackdrop';
 import * as Clipboard from 'expo-clipboard';
 
 export interface UserProfileScreenProps {
+  onOpenFollowList?: (kind: FollowList) => void;
   userId?: string;
   username?: string;
   initialUser?: User;
@@ -52,6 +56,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   userId,
   username,
   initialUser,
+  onOpenFollowList,
   onBack,
   onStartChat,
 }) => {
@@ -59,7 +64,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
-  const { user: currentUser, updateCurrentUser, e2eeKeyPair } = useAuth();
+  const { user: currentUser, token, updateCurrentUser, e2eeKeyPair } = useAuth();
   const { startCall } = useCall();
   const {
     checkConnectionStatus,
@@ -68,9 +73,14 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     unfriend,
   } = useConnection();
 
-  const [user, setUser] = useState<User | null>(initialUser || null);
+  const targetIdentifier = userId || username || initialUser?.id || initialUser?.username || '';
+  const validInitialUser = profileMatchesTarget(initialUser, targetIdentifier) ? initialUser : undefined;
+  const profileScope = JSON.stringify([currentUser?.id, token, targetIdentifier]);
+  const [profileSnapshot, setProfileSnapshot] = useState({ scope: profileScope, data: validInitialUser || null as User | null });
+  const user = profileSnapshot.scope === profileScope ? profileSnapshot.data : null;
+  const setUser = useCallback((data: User | null) => setProfileSnapshot({ scope: profileScope, data }), [profileScope]);
   const [connStatus, setConnStatus] = useState<ConnectionStatusResponse | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(!initialUser);
+  const [isLoading, setIsLoading] = useState<boolean>(!validInitialUser);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isStartingChat, setIsStartingChat] = useState<boolean>(false);
@@ -96,9 +106,12 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     mode: 'chat',
   });
 
-  const targetIdentifier = userId || username || initialUser?.id || initialUser?.username || '';
   const isSelf = Boolean(currentUser && user && currentUser.id === user.id);
   const isPrivate = Boolean(user?.is_private_account || connStatus?.is_private_account);
+
+  const profileGeneration = useRef(0);
+  const latestProfileScope = useRef(profileScope);
+  latestProfileScope.current = profileScope;
 
   const fetchProfile = useCallback(async (isRefresh = false) => {
     if (!targetIdentifier) return;
@@ -109,33 +122,38 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     }
     setErrorMessage(null);
 
+    const generation = ++profileGeneration.current;
+    const scope = profileScope;
     try {
-      const data = await getUserProfile(targetIdentifier);
+      const data = await getUserProfile(targetIdentifier, { skipAuth: true, headers: { Authorization: `Bearer ${token}` } });
+      if (scope !== latestProfileScope.current || generation !== profileGeneration.current) return;
       setUser(data);
-      if (isSelf && updateCurrentUser) {
+      if (currentUser?.id === data.id && updateCurrentUser) {
         updateCurrentUser(data);
-      } else if (!isSelf && data?.id) {
+      } else if (!FOLLOW_CONTACT_ENABLED && data?.id) {
         try {
           const status = await checkConnectionStatus(data.id);
-          setConnStatus(status);
+          if (scope === latestProfileScope.current && generation === profileGeneration.current) setConnStatus(status);
         } catch (err) {
           console.warn('[UserProfileScreen] Failed to fetch connection status:', err);
         }
       }
     } catch (err: any) {
+      if (scope !== latestProfileScope.current || generation !== profileGeneration.current) return;
       console.warn('[UserProfileScreen] Failed to fetch profile:', err);
       if (!user) {
         setErrorMessage(err?.message || 'Gagal memuat profil pengguna.');
       }
     } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+      if (scope === latestProfileScope.current && generation === profileGeneration.current) { setIsLoading(false); setIsRefreshing(false); }
     }
-  }, [targetIdentifier, user, isSelf, updateCurrentUser, checkConnectionStatus]);
+  }, [targetIdentifier, profileScope, currentUser?.id, updateCurrentUser, checkConnectionStatus, token, setUser]);
 
   useEffect(() => {
-    fetchProfile();
-  }, [targetIdentifier]);
+    setUser(validInitialUser || null); setConnStatus(null); setErrorMessage(null);
+    void fetchProfile();
+    return () => { profileGeneration.current++; };
+  }, [profileScope]);
 
   // Nomor Keamanan E2EE: hanya untuk profil orang lain, setelah kunci publik kedua pihak tersedia.
   const myPublicKeyJWK = e2eeKeyPair?.publicKeyJWK;
@@ -171,40 +189,8 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     if (!user) return;
     setIsConnActionLoading(true);
     try {
-      const res = await sendFriendRequest(user.id);
-      if (res.status === 'accepted') {
-        setConnStatus({
-          status: 'accepted',
-          direction: '',
-          connection_id: res.id,
-          is_private_account: isPrivate,
-          can_message: true,
-          can_call: true,
-        });
-        setNoticeModal({
-          visible: true,
-          mode: 'general',
-          title: 'Terhubung!',
-          description: `Kamu dan ${user.display_name} sekarang telah berteman. Kamu dapat mulai mengirim pesan dan melakukan panggilan.`,
-          connectionStatus: 'accepted',
-        });
-      } else {
-        setConnStatus({
-          status: 'pending',
-          direction: 'outgoing',
-          connection_id: res.id,
-          is_private_account: isPrivate,
-          can_message: false,
-          can_call: false,
-        });
-        setNoticeModal({
-          visible: true,
-          mode: 'general',
-          title: 'Permintaan Terkirim',
-          description: `Permintaan pertemanan telah dikirim ke ${user.display_name}. Kamu dapat mengobrol setelah permintaan diterima.`,
-          connectionStatus: 'pending',
-        });
-      }
+      await sendFriendRequest(user.id);
+      setConnStatus(await checkConnectionStatus(user.id));
     } catch (err: any) {
       const msg = err?.detail || err?.title || err?.message || 'Terjadi kesalahan sistem saat mengirim permintaan.';
       setNoticeModal({
@@ -224,21 +210,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     setIsConnActionLoading(true);
     try {
       await respondFriendRequest(connStatus.connection_id, 'accept');
-      setConnStatus({
-        status: 'accepted',
-        direction: '',
-        connection_id: connStatus.connection_id,
-        is_private_account: isPrivate,
-        can_message: true,
-        can_call: true,
-      });
-      setNoticeModal({
-        visible: true,
-        mode: 'general',
-        title: 'Permintaan Diterima',
-        description: `Kamu dan ${user?.display_name || 'pengguna'} sekarang telah berteman.`,
-        connectionStatus: 'accepted',
-      });
+      if (user) setConnStatus(await checkConnectionStatus(user.id));
     } catch (err: any) {
       const msg = err?.detail || err?.title || err?.message || 'Gagal menerima permintaan.';
       setNoticeModal({
@@ -258,13 +230,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     setIsConnActionLoading(true);
     try {
       await respondFriendRequest(connStatus.connection_id, 'decline');
-      setConnStatus({
-        status: 'none',
-        direction: '',
-        is_private_account: isPrivate,
-        can_message: !isPrivate,
-        can_call: !isPrivate,
-      });
+      if (user) setConnStatus(await checkConnectionStatus(user.id));
     } catch (err: any) {
       const msg = err?.detail || err?.title || err?.message || 'Gagal menolak permintaan.';
       setNoticeModal({
@@ -285,20 +251,9 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     if (!user) return;
     setIsConnActionLoading(true);
     try {
-      if (isBlockedByMe) {
-        await connectionsApi.unblockUser(user.id);
-        setConnStatus({ status: 'none', direction: '', is_private_account: isPrivate, can_message: !isPrivate, can_call: !isPrivate });
-      } else {
-        await connectionsApi.blockUser(user.id);
-        setConnStatus({
-          status: 'blocked',
-          direction: '',
-          is_private_account: isPrivate,
-          can_message: false,
-          can_call: false,
-          blocked_by_me: true,
-        });
-      }
+      if (isBlockedByMe) await connectionsApi.unblockUser(user.id);
+      else await connectionsApi.blockUser(user.id);
+      setConnStatus(await checkConnectionStatus(user.id));
       setShowBlockConfirm(false);
     } catch (err: any) {
       setShowBlockConfirm(false);
@@ -325,20 +280,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     try {
       await unfriend(user.id);
       setShowUnfriendConfirm(false);
-      setConnStatus({
-        status: 'none',
-        direction: '',
-        is_private_account: isPrivate,
-        can_message: !isPrivate,
-        can_call: !isPrivate,
-      });
-      setNoticeModal({
-        visible: true,
-        mode: 'general',
-        title: 'Pertemanan Dihapus',
-        description: `${user.display_name} telah dihapus dari daftar teman kamu.`,
-        connectionStatus: 'none',
-      });
+      setConnStatus(await checkConnectionStatus(user.id));
     } catch (err: any) {
       const msg = err?.detail || err?.title || err?.message || 'Gagal menghapus pertemanan.';
       setNoticeModal({
@@ -672,12 +614,13 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
             {isPrivate && !isSelf ? (
               <View style={styles.privateStatusPill}>
                 <Icon name="lock" size={13} color={colors.accentPrimary} />
-                <Text style={styles.privateStatusPillText}>Akun Privat</Text>
+                <Text style={styles.privateStatusPillText}>{t('follow.private')}</Text>
               </View>
             ) : null}
           </View>
 
           {/* Baris Quick-Action Tiles langsung di bawah nama */}
+          {FOLLOW_CONTACT_ENABLED ? <FollowProfileActions key={profileScope} profile={user} onStartChat={onStartChat} onOpenList={(kind) => onOpenFollowList?.(kind)} /> : null}
           {isSelf ? (
             <QuickActionBar style={styles.modernActionBar}>
               <QuickActionTile
@@ -703,7 +646,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                 }}
               />
             </QuickActionBar>
-          ) : showFullActions ? (
+          ) : FOLLOW_CONTACT_ENABLED ? null : showFullActions ? (
             <QuickActionBar style={styles.modernActionBar}>
               <QuickActionTile
                 icon="chat"
@@ -912,7 +855,8 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           {/* Aksi Destruktif Lembut di Bawah (hanya profil orang lain) */}
           {!isSelf && user ? (
             <GroupedSection>
-              <GroupedRow
+              {!FOLLOW_CONTACT_ENABLED ? <GroupedRow
+                disabled={FOLLOW_CONTACT_ENABLED}
                 icon="ban"
                 title={
                   isBlockedByMe
@@ -922,7 +866,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                 destructive={!isBlockedByMe}
                 showChevron={false}
                 onPress={() => setShowBlockConfirm(true)}
-              />
+              /> : null}
               <GroupedRow
                 icon="alert"
                 title={t('feed.profile.reportUser')}
@@ -963,6 +907,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           currentIsPrivateAccount={user?.is_private_account || currentUser.is_private_account}
           currentMetadata={user?.metadata || currentUser.metadata}
           onProfileUpdated={(updatedUser) => {
+            if (latestProfileScope.current !== profileScope || updatedUser.id !== currentUser.id) return;
             setUser(updatedUser);
             if (updateCurrentUser) {
               updateCurrentUser(updatedUser);

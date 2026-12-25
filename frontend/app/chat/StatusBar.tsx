@@ -1,5 +1,7 @@
 'use client'
 
+import type { ProfileCall } from './FollowControls'
+
 import { useState, useEffect, useRef } from 'react'
 import type { ConnectionStatus, SessionInfo, RoomUser, GroupDetails } from '@/lib/types'
 import { soundManager } from '@/lib/sound'
@@ -9,6 +11,7 @@ import { UserAvatar } from './UserAvatar'
 import { VerifiedBadge } from './VerifiedBadge'
 
 interface StatusBarProps {
+  onProfileCall?: ProfileCall
   status: ConnectionStatus
   session: SessionInfo | null
   peerNickname: string | null
@@ -31,6 +34,7 @@ interface StatusBarProps {
   parentGroupName?: string
   onBack?: () => void
   onStartAudioCall?: () => void
+  callDisabled?: boolean
   isSearching?: boolean
   searchQuery?: string
   searchMatchCount?: number
@@ -50,6 +54,7 @@ const statusLabel: Record<ConnectionStatus, string> = {
 }
 
 export function StatusBar({
+  onProfileCall,
   status,
   session,
   peerNickname,
@@ -72,6 +77,7 @@ export function StatusBar({
   parentGroupName,
   onBack,
   onStartAudioCall,
+  callDisabled = false,
   isSearching = false,
   searchQuery = '',
   searchMatchCount = 0,
@@ -439,6 +445,7 @@ export function StatusBar({
                   onStartAudioCall()
                 }}
                 className="status-btn status-circle-btn"
+                disabled={callDisabled}
                 title="Mulai Panggilan Suara"
                 aria-label="Mulai Panggilan Suara"
                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '6px', fontSize: '0.9rem', width: '32px', height: '32px', borderRadius: 'var(--radius-full)' }}
@@ -523,6 +530,7 @@ export function StatusBar({
         const peerUser = roomUsers.find(u => (peerUserId && u.id === peerUserId) || (session && u.id !== session.clientId) || (peerNickname && u.nickname === peerNickname))
         return (
           <ContactProfileModal
+            onCall={onProfileCall}
             isOpen={isContactModalOpen}
             onClose={() => setIsContactModalOpen(false)}
             userId={peerUserId || peerUser?.id}

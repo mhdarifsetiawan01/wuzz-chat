@@ -14,12 +14,14 @@ import (
 	"github.com/bms-del112/wuzz-chat/internal/auth"
 	"github.com/bms-del112/wuzz-chat/internal/authz"
 	authzinfra "github.com/bms-del112/wuzz-chat/internal/authz/infra"
+	"github.com/bms-del112/wuzz-chat/internal/connection"
 	"github.com/bms-del112/wuzz-chat/internal/shared/ratelimit"
 	tenantshared "github.com/bms-del112/wuzz-chat/internal/shared/tenant"
 	"github.com/bms-del112/wuzz-chat/internal/store"
 )
 
 type AuthHandler struct {
+	followHandler *FollowHandler
 	accountEraser store.AccountEraser
 	userStore     store.UserStore
 	tokenStore    store.TokenStore
@@ -43,6 +45,8 @@ type AuthHandler struct {
 	// menampilkan layar "akun ditangguhkan" tanpa menunggu galat 403 dari rute lain.
 	suspension *authz.SuspensionPolicy
 }
+
+func (h *AuthHandler) SetFollowHandler(f *FollowHandler) { h.followHandler = f }
 
 func (h *AuthHandler) syncAuthRepo() {
 	if h.userStore == nil {
@@ -418,7 +422,7 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(meResponse{
+	response := meResponse{
 		User:                 user,
 		GoogleLinked:         googleLinked,
 		GoogleEmail:          googleEmail,
@@ -426,7 +430,11 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		GoogleLinkRequiredBy: h.googleLinkRequiredBy(user, googleLinked),
 		GoogleLinkFrozen:     h.googleLinkFrozen(r, user),
 		AccountSuspended:     h.suspension.IsSuspended(r.Context(), claims.UserID),
-	})
+	}
+	if h.followHandler.profileCounts(w, r, claims.UserID, user.ID, response) {
+		return
+	}
+	_ = json.NewEncoder(w).Encode(response)
 }
 
 // meResponse adalah profil sendiri ditambah status metode login (untuk menentukan UI: tautkan Google, ganti password, re-auth).
@@ -496,9 +504,17 @@ func (h *AuthHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.IsPrivateAccount != nil {
-		userWithPrivacy, err := h.userStore.SetPrivateAccount(claims.UserID, *req.IsPrivateAccount)
-		if err == nil && userWithPrivacy != nil {
-			updatedUser = userWithPrivacy
+		if h.followHandler != nil && h.followHandler.Ready {
+			if _, err := h.followHandler.Service.Privacy(r.Context(), claims.UserID, &connection.PrivacyPatch{IsPrivate: req.IsPrivateAccount}); err != nil {
+				followError(w, err)
+				return
+			}
+			updatedUser.IsPrivateAccount = *req.IsPrivateAccount
+		} else {
+			userWithPrivacy, err := h.userStore.SetPrivateAccount(claims.UserID, *req.IsPrivateAccount)
+			if err == nil && userWithPrivacy != nil {
+				updatedUser = userWithPrivacy
+			}
 		}
 	}
 

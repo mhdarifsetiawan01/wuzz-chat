@@ -3,7 +3,7 @@
  * Conforms to docs/domains/USER_CONNECTIONS.md & Milestone M-Mobile-10
  */
 
-import { apiClient } from './client';
+import { apiClient, RequestOptions } from './client';
 import {
   ConnectionSourceType,
   ConnectionStatusResponse,
@@ -83,8 +83,9 @@ export const connectionsApi = {
    * GET /api/connections/status/:targetUserId
    * Mengecek status relasi pertemanan dan izin berkirim pesan / panggilan dengan target user.
    */
-  async getConnectionStatus(targetUserId: string): Promise<ConnectionStatusResponse> {
-    return apiClient<ConnectionStatusResponse>(`/api/connections/status/${targetUserId}`, {
+  async getConnectionStatus(targetUserId: string, options?: RequestOptions): Promise<ConnectionStatusResponse> {
+    return apiClient<ConnectionStatusResponse>(`/api/connections/status/${encodeURIComponent(targetUserId)}`, {
+      ...options,
       method: 'GET',
     });
   },
@@ -103,8 +104,9 @@ export const connectionsApi = {
    * POST /api/connections/block
    * Memblokir pengguna: pertemanan diputus dan pihak yang diblokir tidak bisa lagi mengirim pesan/permintaan.
    */
-  async blockUser(userId: string): Promise<{ message: string }> {
+  async blockUser(userId: string, options?: RequestOptions): Promise<{ message: string }> {
     return apiClient<{ message: string }>('/api/connections/block', {
+      ...options,
       method: 'POST',
       body: JSON.stringify({ user_id: userId }),
     });
@@ -114,8 +116,9 @@ export const connectionsApi = {
    * DELETE /api/connections/block/:targetUserId
    * Membuka blokir yang dibuat sendiri.
    */
-  async unblockUser(targetUserId: string): Promise<{ message: string }> {
-    return apiClient<{ message: string }>(`/api/connections/block/${targetUserId}`, {
+  async unblockUser(targetUserId: string, options?: RequestOptions): Promise<{ message: string }> {
+    return apiClient<{ message: string }>(`/api/connections/block/${encodeURIComponent(targetUserId)}`, {
+      ...options,
       method: 'DELETE',
     });
   },

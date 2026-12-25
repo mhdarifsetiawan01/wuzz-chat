@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 import path from "path";
 
 const nextConfig: NextConfig = {
+  // Next 16.3 CLI checker fails parsing --showConfig in this toolchain.
+  // Keep full type checking through the documented TypeScript compiler API.
+  experimental: { useTypeScriptCli: false },
   turbopack: {
     root: path.resolve(__dirname),
   },

@@ -1,5 +1,9 @@
 # ⚙️ Backend Domain Context Primer — Wuzz Chat
 
+## Integrasi P7 — lokal, verifikasi rilis tertahan
+
+`store/follow_contact_cutover.go` dan runner `cmd/follow-contact-migrate` menyediakan pause/preflight/activate. Wiring membaca seal persisten sebelum merakit layanan: paused menolak startup; active mengaktifkan semua gate dan game mutual bersama. `connection/compatibility.go` + `infra/compatibility.go` memproyeksikan legacy dari follow; request/respond/unfriend/pending legacy 426. `FOLLOW_CONTACT_RECOVERY=true` menahan mutasi follow/review/privasi tetapi mempertahankan enforcement. `/api/config` membedakan kapabilitas UI dan enforcement. Tidak ada seal pada aplikasi utama; UI checkout masih false. Penjelasan gate false P2–P4 di bawah adalah keadaan pra-seal. [Manifest, perintah dan NO-GO P7](../plans/active/FOLLOW_P7_HANDOVER.md).
+
 Dokumen ini adalah acuan konteks utama untuk pengembangan, perbaikan bug, refactoring, dan penambahan fitur pada layer **Backend (Golang)**.
 
 ---
@@ -61,6 +65,8 @@ backend/
     └── store/                  # DATABASE ACCESS LAYER
         ├── sql.go              # DB init & idempotent non-destructive migrations
         ├── user_store.go       # SQLUserStore (Credential & device queries)
+        ├── follow_contact_schema.go # Skema aditif P1, model dan entry point migrasi eksplisit
+        ├── follow_contact_backfill.go # Snapshot/checkpoint follow_contact_v1 per tenant; belum enforcement
         └── sql_group_store.go  # SQLGroupStore (Legacy group access)
 ```
 
@@ -83,7 +89,37 @@ backend/
 
 ---
 
+## Follow/privasi kontak P2 (lokal, belum cutover)
+
+P4 menambahkan `connection/call_policy.go` (CallService/CallRepository),
+`connection/infra/call_policy.go` (prepare/otorisasi transaksi), dan
+`api/call_handler.go` (`POST /api/calls/prepare`). `PrivacyCallChecker` memilih
+aturan baru lewat konfigurasi startup; `ws/call_policy.go` menegakkan offer di
+`Hub.BroadcastRoom` sebelum state/fanout/push/broker. Room signaling tidak
+membuka izin DM. Wire tetap `CallHandler.Ready=false` dan
+`ConfigureContactPolicy(service,false)`, bersama gate DM/follow yang tertutup.
+UI P5/P6 dan koordinasi cutover P7 belum dikerjakan.
+[Kontrak, file dan verifikasi P4](../plans/active/FOLLOW_P4_HANDOVER.md).
+
+`connection/follow.go` menyediakan layanan, model wire dan cursor; persistence
+atomik di `connection/infra/follow_repository.go`; transport di
+`api/follow_handler.go`. Evaluator murni bersama ada di
+`shared/contactpolicy/rules.go`, tanpa dependency cycle ke store. P3 memakai
+`store.LockContactUsers` sebelum membaca izin atau lock room/pesan. Status
+hubungan membaca izin masuk penerima, tetapi tidak menggantikan enforcement.
+`FollowService` mengirim notifier sesudah commit; wiring memakai NotifyUsers
+bertenant dan broker existing. Rute, counter profil dan privacy baru tetap
+`Ready=false` di wiring; jangan membuka gate sebelum P3/P4/P7. Game menyediakan
+constructor follow terpisah untuk pengalihan sumber saat cutover. Detail dan
+bukti: [serah terima P2](../plans/active/FOLLOW_P2_HANDOVER.md).
+
 ## 🧪 4. Testing & Verifikasi Backend
+
+Follow/privasi kontak P1: runner `cmd/follow-contact-migrate` hanya menyiapkan
+skema atau backfill eksplisit dari koneksi `FOLLOW_MIGRATION_DSN`; tidak memuat
+konfigurasi produksi atau mengaktifkan fitur. Startup normal hanya menambah DDL.
+Fixture dan prosedur pause/recovery SQLite/PostgreSQL ada di
+[serah terima P1](../plans/active/FOLLOW_P1_HANDOVER.md).
 Jalankan seluruh test suite dari root proyek:
 ```bash
 cd backend && go test -v ./...
@@ -115,3 +151,20 @@ Hasil tes dan batas verifikasi: [rencana Forum Completion Loop](../plans/archive
 Detail/review Memori mobile/web menyediakan **Lihat Pesan Asli**, navigasi forum, scroll/highlight sementara, serta galat sumber tidak tersedia atau coba lagi manual untuk gangguan jaringan. Jendela konteks terpisah dari cache history terbaru; request dibatalkan saat target/sesi berganti dan hasil terlambat diabaikan. Web memakai lifecycle Forum Saya, istilah yang sama, dan gate `memory_enabled`; deep link/notifikasi A dan lifecycle/badge B dipertahankan.
 
 Tes otomatis lulus; Paket C belum diuji di APK/browser interaktif/E2E atau PostgreSQL produksi. Deploy backend/frontend dan APK baru dilakukan pengguna. Rincian kontrak, tes, dan batas verifikasi: [rencana Forum Completion Loop](../plans/archived/28-10-2026-backlog-selesai/FORUM_COMPLETION_LOOP.md#paket-c--implementasi-lokal-19-oktober-2026). Catatan “Paket B belum diuji di perangkat” di entri historis sebelumnya sudah digantikan oleh hasil HP B pada akhir rencana; badge >0/review B dan notifikasi nyata A tetap belum terverifikasi.
+
+## DM/clear/revoke P3 (lokal, gate tertutup)
+
+`store/dm_contact_policy.go` menjadi guard transaksi Save/SaveWithResult dan
+forward SQL aktif; memakai LockContactUsers P2 lalu lock room terurut. Aturan
+murni tetap shared/contactpolicy. `messaging/contact_policy.go` + adapter SQL
+menghubungkan revoke dan clear tanpa menambah SQL di handler. Endpoint suffix
+`api/chat_contact_policy.go` dipasang pada `/api/conversations/`; clear/pin tetap
+rute exact existing. Tenant WS berasal dari koneksi; forward/clear/revoke dari
+sesi. Field StoredMessage.TenantID hanya internal, tidak menerima JSON klien.
+
+Wiring memanggil ConfigureDMContactPolicy(false, notifier); P7 harus mengaktifkan
+bersama gate follow/call/cutover setelah readiness. Notifier sesudah commit
+mengirim contact_policy_changed atau conversation_cleared melalui NotifyUsers
+bertenant. Fallback Hub menyimpan sebelum fanout dan tidak meneruskan error atau
+duplikat; cache TTL bukan dasar ACK. Perbaikan ini dan scope duplikat berlaku
+juga saat gate mati. Detail: [serah terima P3](../plans/active/FOLLOW_P3_HANDOVER.md).

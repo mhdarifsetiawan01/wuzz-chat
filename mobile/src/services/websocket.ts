@@ -449,9 +449,10 @@ class WebSocketClient {
   /**
    * WebRTC Signaling: Send SDP Offer to initiate peer call
    */
-  public sendCallOffer(roomId: string, sdp: string, targetUserId?: string): boolean {
+  public sendCallOffer(roomId: string, sdp: string, targetUserId?: string, offerId?: string): boolean {
     return this.send({
       type: 'call_offer',
+      ...(offerId ? { id: offerId } : {}),
       room: roomId,
       sdp,
       ...(targetUserId ? { to: targetUserId } : {}),
