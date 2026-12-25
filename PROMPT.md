@@ -115,7 +115,8 @@ Sebelum mengeksekusi tugas, AI **HANYA PERLU MEMBACA** dokumen primer yang relev
 ### Langkah Lanjutan Berikutnya
 
 1. Konfirmasi angka R2 dan riwayat purge dari sesi Admin Utama di **Sistem → Penyimpanan**. Dampak performa di VPS belum diukur.
-2. Verifikasi pengalaman update wajib pada HP pengguna dalam mode Normal.
-3. **Verifikasi setelah Wave 1 tayang:** cek listing English, ketersediaan pemasangan, serta ketersediaan dan harga paket Star dengan akun Google Play di tiga negara baru. Lihat [paket listing Wave 1](docs/play-store/WAVE1_SEA_LISTING.md).
-4. **Uji silang 2 HP:** *mutual exclusion* Call ↔ Live, panggilan layar mati, panggilan ke-2 di background, dan QR transfer `#k=`.
-5. **Kandidat Task Sesi Berikutnya (pilih bersama pengguna):** perluasan `appConfigStore` (tema chat / tema grup / custom role per-grup), login Google di web (`/admin`), lanjutan audit OpenAPI (`B8`/`B9`), upgrade keamanan tautan Google Opsi 4B (`REQUIRE_PASSWORD_FOR_GOOGLE_LINK`), atau peningkatan `/admin/plans` (`F1–F3`).
+2. Bahas [pengajuan akun terverifikasi dan ganti foto grup](docs/plans/backlog/README.md#rencana-berikutnya--identitas-akun-dan-foto-grup). Kedua fitur ada di backlog untuk sesi berikutnya.
+3. Verifikasi pengalaman update wajib pada HP pengguna dalam mode Normal.
+4. **Verifikasi setelah Wave 1 tayang:** cek listing English, ketersediaan pemasangan, serta ketersediaan dan harga paket Star dengan akun Google Play di tiga negara baru. Lihat [paket listing Wave 1](docs/play-store/WAVE1_SEA_LISTING.md).
+5. **Uji silang 2 HP:** *mutual exclusion* Call ↔ Live, panggilan layar mati, panggilan ke-2 di background, dan QR transfer `#k=`.
+6. **Kandidat Task Sesi Berikutnya (pilih bersama pengguna):** perluasan `appConfigStore` (tema chat / tema grup / custom role per-grup), login Google di web (`/admin`), lanjutan audit OpenAPI (`B8`/`B9`), upgrade keamanan tautan Google Opsi 4B (`REQUIRE_PASSWORD_FOR_GOOGLE_LINK`), atau peningkatan `/admin/plans` (`F1–F3`).

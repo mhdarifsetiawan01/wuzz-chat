@@ -1,7 +1,36 @@
 # Backlog Wuzz Chat — Indeks dan Sisa Pekerjaan
 
-> Diperbarui 21 Nov 2026 (serah terima sesi 21 Nov: bagian 0a; sesi 14-15 Nov: bagian 0). Sumber kebenaran sisa pekerjaan untuk sesi AI mana pun. Berkas selesai ada di `../archived/28-10-2026-backlog-selesai/`. Aturan kerja ada di `PROMPT.md`; runbook operasional di `docs/OPERATIONS.md`.
+> Diperbarui 26 Des 2026. Serah terima 21 Nov ada di bagian 0a dan sesi 14–15 Nov di bagian 0. Sumber kebenaran sisa pekerjaan untuk sesi AI mana pun. Berkas selesai ada di `../archived/28-10-2026-backlog-selesai/`. Aturan kerja ada di `PROMPT.md`; runbook operasional di `docs/OPERATIONS.md`.
 > **Kerjakan hanya yang diminta pengguna.** Memiliki item di sini bukan izin implementasi.
+
+## Rencana berikutnya — Identitas akun dan foto grup
+
+### Pengajuan akun terverifikasi
+
+- [ ] Rancang pengajuan dari aplikasi dan peninjauan di Dashboard Admin.
+- **Kondisi saat ini.** Lencana publik membaca `users.is_verified`. Belum
+  tersedia jalur pengajuan pengguna atau pengelolaan lencana di Dashboard Admin,
+  sehingga pemberian lencana saat ini mengandalkan pengaturan manual pada data
+  akun. Status ini terpisah dari KYC kreator.
+- **Cakupan usulan.** Pengguna dapat mengajukan permohonan dan melihat statusnya.
+  Admin yang berwenang dapat menyetujui, menolak dengan alasan, atau mencabut
+  lencana. Catat keputusan untuk audit dan pertahankan status akun yang sudah
+  terverifikasi. Tentukan dulu kriteria dan bukti minimal yang diperlukan.
+
+### Ganti foto grup
+
+- [ ] Rancang unggah, ganti, dan hapus foto dari pengaturan grup Android.
+- **Kondisi saat ini.** Android memakai avatar bawaan untuk grup yang dibuat
+  tanpa avatar dan dapat menampilkan avatar yang sudah tersimpan. Layar buat
+  dan pengaturan grup belum memiliki pemilih foto. Backend sudah mendukung
+  `avatar_url` dan memeriksa peran Pembuat atau Admin saat pembaruan. Web
+  menyediakan pilihan emoji saat membuat grup.
+- **Cakupan usulan.** Tentukan apakah pemilihan foto juga tersedia saat membuat
+  grup. Gunakan alur unggah media yang sudah ada, sediakan penghapusan foto
+  untuk kembali ke avatar bawaan, dan perbarui tampilan di daftar chat, header
+  dan Info Grup. Pertahankan kompatibilitas avatar emoji dan penanganan foto
+  lama yang masih dirujuk. Kontrak saat ini memperlakukan `avatar_url` kosong
+  sebagai permintaan mempertahankan avatar, jadi penghapusan perlu aksi eksplisit.
 
 ## Wave 1 International Readiness — Verifikasi dan rilis
 
