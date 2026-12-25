@@ -1,5 +1,31 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Follow saat cutover dan popup pemeliharaan — 25 Desember 2026
+
+Aplikasi membaca `follow_contact_enabled` dan `contact_policy_enforced` dari
+`/api/config`. Alur pertemanan lama dipakai sebelum cutover. Saat aturan
+Follow disegel, UI dan operasi kontak menggunakan jalur Follow, termasuk
+saat backend masuk recovery. Izin pesan dan telepon tetap diperiksa server.
+
+Satu popup global mendeteksi HTTP 503 dengan kode `MAINTENANCE_MODE`,
+menunggu `Retry-After`, dan tertutup setelah pemeriksaan konfigurasi berhasil.
+Kegagalan WebSocket biasa memicu pemeriksaan konfigurasi. Aplikasi menjaga
+sesi dan tampilan di belakang popup. Respons 426 `UPGRADE_REQUIRED` dari
+operasi pertemanan lama menyegarkan mode kontak; aturan versi minimum
+`APP_UPDATE_REQUIRED` tetap membuka popup update.
+
+Popup memakai judul ramah, ikon jam pasir, hitung mundur terpisah, dan
+pesan singkat bahwa sesi dan draf tetap tersimpan. Salinan tersedia dalam
+bahasa Indonesia dan Inggris. Tampilan terang dan gelap diverifikasi di
+RMX3506 pada APK QA 1.52.0 (86) tanpa bump.
+
+APK QA 1.52.0 (86) tanpa bump dipasang pada RMX3506. Satu APK berpindah
+dari profil legacy ke Follow ketika fixture berubah, dan membuka DM
+mutual dengan Telepon dibatasi. Pada simulasi 503, popup menghitung jeda
+sesuai header, menutup otomatis setelah API sehat, dan draf DM tetap ada.
+TypeScript, 70 tes unit mobile, build web, tes dan vet backend lulus.
+Fixture lokal dihentikan. Aktivasi produksi dan AAB baru belum dilakukan.
+
 ## Izin siaran Live Host dan tamu panggung — 25 Desember 2026
 
 Pembuatan dan pelanjutan live serta permintaan dan penerimaan undangan

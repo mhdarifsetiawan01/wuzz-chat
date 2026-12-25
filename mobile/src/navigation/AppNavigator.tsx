@@ -1,3 +1,4 @@
+import { useFollowContactEnabled } from '../services/appConfigStore';
 /**
  * WuzzChat Mobile UI - AppNavigator (Root Native Stack)
  * Native Stack Navigator using @react-navigation/native-stack.
@@ -29,7 +30,7 @@ import {
   LiveManagementScreen,
 } from '../screens';
 import { MainTabNavigator } from './MainTabNavigator';
-import { FOLLOW_CONTACT_ENABLED } from '../api/config';
+
 import { FollowListScreen } from '../screens/FollowListScreen';
 import { useTheme } from '../theme';
 import { setPendingForumGroup } from '../services/forumCreateIntent';
@@ -37,6 +38,7 @@ import { setPendingForumGroup } from '../services/forumCreateIntent';
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export const AppNavigator: React.FC = () => {
+  const followEnabled = useFollowContactEnabled();
   const { colors } = useTheme();
   const defaultScreenOptions = useMemo<NativeStackNavigationOptions>(
     () => ({
@@ -256,7 +258,7 @@ export const AppNavigator: React.FC = () => {
         }}
       >
         {({ route, navigation }) => (
-          FOLLOW_CONTACT_ENABLED ? <FollowListScreen
+          followEnabled ? <FollowListScreen
             initialList={route.params?.initialList || (route.params?.initialTab === 'requests' ? 'incoming' : 'followers')}
             onBack={() => navigation.goBack()}
             onOpenUserProfile={(userId) => navigation.navigate('UserProfile', { userId })}

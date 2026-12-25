@@ -1,3 +1,4 @@
+import { useFollowContactEnabled } from '../services/appConfigStore';
 /**
  * WuzzChat Mobile UI - UserProfileScreen
  * Modular, developer-extensible public user profile screen.
@@ -23,7 +24,7 @@ import { User, ConversationItem, ConnectionStatusResponse, ConnectionStatus } fr
 import { getUserProfile, getUserPublicKey, startDirectChat } from '../api/users';
 import { FollowProfileActions } from '../components/follow/FollowProfileActions';
 import type { FollowList } from '../api/follows';
-import { FOLLOW_CONTACT_ENABLED, APP_LINK_CONFIG } from '../api/config';
+import { APP_LINK_CONFIG } from '../api/config';
 import { Avatar } from '../components/Avatar';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { EditProfileModal, EditProfileSection } from '../components/EditProfileModal';
@@ -60,6 +61,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   onBack,
   onStartChat,
 }) => {
+  const followEnabled = useFollowContactEnabled();
   const { colors } = useTheme();
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
@@ -75,7 +77,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
 
   const targetIdentifier = userId || username || initialUser?.id || initialUser?.username || '';
   const validInitialUser = profileMatchesTarget(initialUser, targetIdentifier) ? initialUser : undefined;
-  const profileScope = JSON.stringify([currentUser?.id, token, targetIdentifier]);
+  const profileScope = JSON.stringify([currentUser?.id, token, targetIdentifier, followEnabled]);
   const [profileSnapshot, setProfileSnapshot] = useState({ scope: profileScope, data: validInitialUser || null as User | null });
   const user = profileSnapshot.scope === profileScope ? profileSnapshot.data : null;
   const setUser = useCallback((data: User | null) => setProfileSnapshot({ scope: profileScope, data }), [profileScope]);
@@ -109,7 +111,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   });
 
   const isSelf = Boolean(currentUser && user && currentUser.id === user.id);
-  const isPrivate = Boolean(user?.is_private_account || connStatus?.is_private_account);
+  const isPrivate = Boolean(user?.is_private_account || (!followEnabled && connStatus?.is_private_account));
 
   const profileGeneration = useRef(0);
   const latestProfileScope = useRef(profileScope);
@@ -132,7 +134,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
       setUser(data);
       if (currentUser?.id === data.id && updateCurrentUser) {
         updateCurrentUser(data);
-      } else if (!FOLLOW_CONTACT_ENABLED && data?.id) {
+      } else if (!followEnabled && data?.id) {
         try {
           const status = await checkConnectionStatus(data.id);
           if (scope === latestProfileScope.current && generation === profileGeneration.current) setConnStatus(status);
@@ -149,7 +151,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     } finally {
       if (scope === latestProfileScope.current && generation === profileGeneration.current) { setIsLoading(false); setIsRefreshing(false); }
     }
-  }, [targetIdentifier, profileScope, currentUser?.id, updateCurrentUser, checkConnectionStatus, token, setUser]);
+  }, [targetIdentifier, profileScope, currentUser?.id, updateCurrentUser, checkConnectionStatus, token, setUser, followEnabled]);
 
   useEffect(() => {
     setUser(validInitialUser || null); setConnStatus(null); setErrorMessage(null);
@@ -458,7 +460,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
 
   const metadata = user?.metadata || {};
   const socialLinks = metadata.social_links || {};
-  const bio = user?.bio || metadata.bio || (!FOLLOW_CONTACT_ENABLED ? user?.status_message : '') || '';
+  const bio = user?.bio || metadata.bio || (!followEnabled ? user?.status_message : '') || '';
   const role = user?.role || metadata.role || '';
   const location = metadata.location || '';
   const website = metadata.website || '';
@@ -498,7 +500,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
 
   const hasExtraInfo = Boolean(location || website);
   const infoItemsCount =
-    (user?.username && !FOLLOW_CONTACT_ENABLED ? 1 : 0) + (bio ? 1 : 0) + (location ? 1 : 0) + (website ? 1 : 0);
+    (user?.username && !followEnabled ? 1 : 0) + (bio ? 1 : 0) + (location ? 1 : 0) + (website ? 1 : 0);
   const openEditor = (section: EditProfileSection) => {
     setEditModalSection(section);
     setShowEditModal(true);
@@ -523,7 +525,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
         </TouchableOpacity>
         <View style={styles.topBarSpacer} />
         <View style={styles.topRightSlot}>
-          {FOLLOW_CONTACT_ENABLED && user ? (
+          {followEnabled && user ? (
             <>
               <TouchableOpacity
                 onPress={handleShareProfile}
@@ -609,12 +611,12 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           showsVerticalScrollIndicator={false}
         >
           {/* Hero Identity Header (tanpa kotak border berat) */}
-          <View style={[styles.modernHero, FOLLOW_CONTACT_ENABLED && styles.compactHero]}>
-            <View style={[styles.modernAvatarRing, FOLLOW_CONTACT_ENABLED && styles.compactAvatarRing]}>
+          <View style={[styles.modernHero, followEnabled && styles.compactHero]}>
+            <View style={[styles.modernAvatarRing, followEnabled && styles.compactAvatarRing]}>
               <Avatar
                 name={user.display_name || user.username}
                 avatarUrl={user.avatar_url}
-                size={FOLLOW_CONTACT_ENABLED ? 88 : 96}
+                size={followEnabled ? 88 : 96}
                 shape="circle"
                 isOnline={isSelf}
               />
@@ -631,7 +633,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
               ) : null}
             </View>
 
-            {FOLLOW_CONTACT_ENABLED ? (
+            {followEnabled ? (
               <>
                 <View style={styles.compactIdentityMeta}>
                   {user.username ? <Text style={styles.compactUsername}>@{user.username}</Text> : null}
@@ -650,7 +652,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
               <Text style={styles.modernSubtitleMuted}>@{user.username}</Text>
             ) : null}
 
-            {!FOLLOW_CONTACT_ENABLED && isPrivate && !isSelf ? (
+            {!followEnabled && isPrivate && !isSelf ? (
               <View style={styles.privateStatusPill}>
                 <Icon name="lock" size={13} color={colors.accentPrimary} />
                 <Text style={styles.privateStatusPillText}>{t('follow.private')}</Text>
@@ -659,7 +661,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           </View>
 
           {/* Baris Quick-Action Tiles langsung di bawah nama */}
-          {FOLLOW_CONTACT_ENABLED ? (
+          {followEnabled ? (
             <FollowProfileActions key={profileScope} profile={user} onStartChat={onStartChat} onOpenList={onOpenFollowList}
               onPrivacy={() => openEditor('privacy')} menuVisible={profileMenuScope === profileScope}
               onCloseMenu={() => setProfileMenuScope(null)} onCopyUsername={handleCopyUsername}
@@ -752,7 +754,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           {/* Kartu Info Akun (Inset Grouped ala Telegram, nilai di atas & label halus di bawah) */}
           {infoItemsCount > 0 ? (
             <GroupedSection>
-              {!FOLLOW_CONTACT_ENABLED && user.username ? (
+              {!followEnabled && user.username ? (
                 <GroupedRow
                   title={`@${user.username}`}
                   subtitle="Username"
@@ -776,7 +778,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                   subtitle={t('follow.profileBio')}
                   showChevron={false}
                   isLast={!hasExtraInfo}
-                  onPress={FOLLOW_CONTACT_ENABLED ? () => setExpandedBioScope(expandedBioScope === profileScope ? null : profileScope) : undefined}
+                  onPress={followEnabled ? () => setExpandedBioScope(expandedBioScope === profileScope ? null : profileScope) : undefined}
                 />
               ) : null}
 
@@ -903,7 +905,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           </GroupedSection>
 
           {/* Aksi Destruktif Lembut di Bawah (hanya profil orang lain) */}
-          {!FOLLOW_CONTACT_ENABLED && !isSelf && user ? (
+          {!followEnabled && !isSelf && user ? (
             <GroupedSection>
               <GroupedRow
                 icon="ban"

@@ -1,4 +1,5 @@
-import { API_CONFIG, FOLLOW_CONTACT_ENABLED } from '../api/config';
+import { appConfigStore, useFollowContactEnabled } from '../services/appConfigStore';
+import { API_CONFIG } from '../api/config';
 import { followsApi } from '../api/follows';
 /**
  * WuzzChat Mobile - Connection & Friendlist Context
@@ -65,7 +66,8 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const { user, token, isAuthenticated } = useAuth();
-  const sessionScope = JSON.stringify([API_CONFIG.TENANT_ID, user?.id, token]);
+  const followEnabled = useFollowContactEnabled();
+  const sessionScope = JSON.stringify([API_CONFIG.TENANT_ID, user?.id, token, followEnabled]);
   const scopeRef = useRef(sessionScope);
   scopeRef.current = sessionScope;
   const userId = user?.id || '';
@@ -97,7 +99,12 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
   const fetchPendingRequests = useCallback(async () => {
     if (!isAuthenticated || !userId) return;
     const scope = sessionScope;
-    if (FOLLOW_CONTACT_ENABLED) return;
+    if (followEnabled) {
+      setIncomingRequests([]);
+      setOutgoingRequests([]);
+      setPendingCount(0);
+      return;
+    }
 
     try {
       const allRequests = await connectionsApi.getPendingRequests('all');
@@ -112,7 +119,7 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
     } catch (error) {
       console.warn('[ConnectionContext] Failed to fetch pending requests:', error);
     }
-  }, [isAuthenticated, userId, sessionScope]);
+  }, [isAuthenticated, userId, sessionScope, followEnabled]);
 
   /**
    * Refreshes friends list from network and updates local SQLite cache.
@@ -236,7 +243,7 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
       targetUserId: string,
       sourceType: ConnectionSourceType = 'in_app_request'
     ): Promise<UserConnection> => {
-      if (FOLLOW_CONTACT_ENABLED) throw new Error('Use followsApi.follow');
+      if (appConfigStore.getFollowEnabled()) throw new Error('Use followsApi.follow');
       const conn = await connectionsApi.requestConnection(targetUserId, sourceType);
 
       // If bilateral mutual request was accepted immediately, refresh friends
@@ -262,7 +269,7 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
       connectionId: string,
       action: 'accept' | 'decline'
     ): Promise<UserConnection> => {
-      if (FOLLOW_CONTACT_ENABLED) throw new Error('Use followsApi.review');
+      if (appConfigStore.getFollowEnabled()) throw new Error('Use followsApi.review');
       // 0ms Optimistic UI: Remove request from incoming state immediately
       const prevIncoming = [...incomingRequests];
       setIncomingRequests((prev) => prev.filter((r) => r.id !== connectionId));
@@ -293,7 +300,7 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
    */
   const unfriend = useCallback(
     async (targetUserId: string): Promise<void> => {
-      if (FOLLOW_CONTACT_ENABLED) throw new Error('Use followsApi.unfollow');
+      if (appConfigStore.getFollowEnabled()) throw new Error('Use followsApi.unfollow');
       const prevFriends = [...friends];
 
       // Optimistic remove
@@ -316,7 +323,7 @@ export const ConnectionProvider: React.FC<{ children: React.ReactNode }> = ({
   const checkConnectionStatus = useCallback(async (targetUserId: string): Promise<ConnectionStatusResponse> => {
     const scope = sessionScope;
     const options = { skipAuth: true, headers: { Authorization: `Bearer ${token}` } };
-    if (FOLLOW_CONTACT_ENABLED) {
+    if (appConfigStore.getFollowEnabled()) {
       const result = await followsApi.status(targetUserId, options);
       if (scope !== scopeRef.current) throw new Error('Session changed');
       return {

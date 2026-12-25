@@ -1,4 +1,4 @@
-import { FOLLOW_CONTACT_ENABLED } from '../api/config';
+import { appConfigStore, useFollowContactEnabled } from '../services/appConfigStore';
 import { ContactPrivacyEditor } from './follow/ContactPrivacyEditor';
 /**
  * WuzzChat Mobile UI - EditProfileModal Component
@@ -177,6 +177,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   initialSection = 'main',
   onProfileUpdated,
 }) => {
+  const followEnabled = useFollowContactEnabled();
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
@@ -349,7 +350,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     setErrorMessage('');
 
     try {
-      const payload = buildProfileUpdatePayload(draft, currentMetadata, !FOLLOW_CONTACT_ENABLED);
+      const payload = buildProfileUpdatePayload(draft, currentMetadata, !appConfigStore.getFollowEnabled());
       const updated = await authApi.updateProfile(payload);
       onProfileUpdated(updated);
       onClose();
@@ -373,7 +374,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
 
   const canSubmitSave = !isSaving && !isUploadingAvatar && isDirty;
 
-  if (FOLLOW_CONTACT_ENABLED && visible && section === 'privacy') {
+  if (followEnabled && visible && section === 'privacy') {
     return <ContactPrivacyEditor onClose={() => initialSection === 'main' ? setSection('main') : onClose()} />;
   }
 

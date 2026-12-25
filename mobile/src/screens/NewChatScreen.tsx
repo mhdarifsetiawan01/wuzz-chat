@@ -1,4 +1,4 @@
-import { FOLLOW_CONTACT_ENABLED } from '../api/config';
+import { useFollowContactEnabled } from '../services/appConfigStore';
 import { followsApi } from '../api/follows';
 import { contactError } from '../components/follow/FollowFeedback';
 /**
@@ -65,6 +65,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
   onNavigateToFriends,
   onOpenUserProfile,
 }) => {
+  const followEnabled = useFollowContactEnabled();
   const { colors } = useTheme();
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
@@ -170,7 +171,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
 
     // Private account check
     const isFriend = friends.some((f) => f.id === targetUser.id);
-    if (!FOLLOW_CONTACT_ENABLED && targetUser.is_private_account && !isFriend) {
+    if (!followEnabled && targetUser.is_private_account && !isFriend) {
       showAlert(
         t('chats.new.privateTitle'),
         t('chats.new.privateBody', { name: targetUser.display_name || targetUser.username }),
@@ -198,7 +199,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
     setErrorMessage(null);
 
     try {
-      if (FOLLOW_CONTACT_ENABLED && currentUser?.id !== targetUser.id) {
+      if (followEnabled && currentUser?.id !== targetUser.id) {
         const status = await followsApi.status(targetUser.id, options);
         if (sessionRef.current !== session) return;
         if (!status.can_start_dm && !status.can_send_dm) {
@@ -224,7 +225,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
       }
     } catch (err: any) {
       if (sessionRef.current !== session) return;
-      if (FOLLOW_CONTACT_ENABLED) { setErrorMessage(contactError(err, t)); return; }
+      if (followEnabled) { setErrorMessage(contactError(err, t)); return; }
       console.warn('[NewChatScreen] Failed to start conversation:', err);
       const isPrivateError =
         err?.message?.toLowerCase().includes('private') || err?.status === 403;
@@ -285,7 +286,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
         key={item.id}
         style={[styles.itemContainer, isPending && styles.itemDisabled]}
         onPress={() => handleSelectUser(item)}
-        onLongPress={FOLLOW_CONTACT_ENABLED && !isMe ? () => onOpenUserProfile?.(item.id) : undefined}
+        onLongPress={followEnabled && !isMe ? () => onOpenUserProfile?.(item.id) : undefined}
         disabled={isPending || isMe}
         activeOpacity={0.7}
       >
@@ -511,9 +512,9 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
                     <Icon name="users" size={24} color={colors.accentPrimary} />
                   </View>
                   <View style={styles.newGroupInfo}>
-                    <Text style={styles.newGroupTitle}>{FOLLOW_CONTACT_ENABLED ? t('follow.followers') : t('chats.new.friendsListTitle')}</Text>
+                    <Text style={styles.newGroupTitle}>{followEnabled ? t('follow.followers') : t('chats.new.friendsListTitle')}</Text>
                     <Text style={styles.newGroupSubtitle}>
-                      {FOLLOW_CONTACT_ENABLED ? t('follow.requests') : friends.length > 0
+                      {followEnabled ? t('follow.requests') : friends.length > 0
                         ? t('chats.new.friendsConnected', { count: friends.length })
                         : t('chats.new.manageConnections')}
                     </Text>

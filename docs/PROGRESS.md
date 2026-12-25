@@ -1,5 +1,12 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Android — konfigurasi Follow dan pemeliharaan, 25 Desember 2026
+
+APK Android memilih alur kontak dari konfigurasi backend. Popup maintenance
+menangani HTTP `503 MAINTENANCE_MODE`, menunggu `Retry-After`, dan menutup
+setelah API sehat. Implementasi ini disiapkan untuk AAB setelah versi 86.
+[Panduan pemeliharaan](OPERATIONS.md#mode-pemeliharaan-api-di-nginx).
+
 ## Profil Follow ringkas — 25 Desember 2026
 
 Profil sendiri dan profil pengunjung diterapkan di Android dan web sesuai

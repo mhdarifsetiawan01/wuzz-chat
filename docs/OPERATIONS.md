@@ -116,6 +116,14 @@ Pemeriksaan SSH setelah reload mengonfirmasi konfigurasi maintenance ada,
 flag mati, serta HTTPS `/health` dan `/api/config` merespons 200.
 Respons 503 saat flag aktif dibuktikan pada uji lokal.
 
+**Klien Android rilis Follow.** Aplikasi menampilkan satu popup saat menerima
+HTTP 503 dengan kode `MAINTENANCE_MODE`. Jika koneksi WebSocket gagal, aplikasi
+memeriksa `/api/config`. Percobaan berikutnya mengikuti `Retry-After`; popup
+menutup otomatis setelah konfigurasi kembali berhasil dibaca. Sesi dan draf
+dipertahankan. Saat backend memakai mode lama, APK baru tetap memakai alur
+pertemanan lama. Pada cutover atau recovery, kebijakan kontak tetap ditentukan
+oleh backend.
+
 ### Follow/privasi kontak P7 — simulasi lokal lulus, rilis NO-GO
 
 Tindak lanjut lokal memakai APK QA P5 existing, fixture P7 dengan seal nyata dan CLI: DM/clear/revoke, call serta restart recovery PASS. [Helper, perintah dan bukti perangkat](plans/active/FOLLOW_P7_EVIDENCE/DEVICE_HANDOVER.md). Tidak ada build/install atau perubahan aplikasi utama. QA masih Firebase dummy; ini bukan bukti FCM/staging.

@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
-import { API_CONFIG, FOLLOW_CONTACT_ENABLED } from '../api/config';
+import { API_CONFIG } from '../api/config';
 import { RequestOptions } from '../api/client';
 import { followsApi } from '../api/follows';
 import { websocketClient } from '../services/websocket';
+import { useFollowContactEnabled } from '../services/appConfigStore';
 import { FollowSnapshot, onContactsChanged } from '../utils/followState';
 
 /** Each mounted resource owns a snapshot scoped to tenant, account, session and target.
@@ -13,7 +14,8 @@ import { FollowSnapshot, onContactsChanged } from '../utils/followState';
  */
 export function useFollowResource<T>(key: string, load: (options: RequestOptions) => Promise<T>, enabled = true) {
   const { user, token, isAuthenticated } = useAuth();
-  const active = FOLLOW_CONTACT_ENABLED && enabled && isAuthenticated && !!token && !!user?.id;
+  const followEnabled = useFollowContactEnabled();
+  const active = followEnabled && enabled && isAuthenticated && !!token && !!user?.id;
   const scope = JSON.stringify([API_CONFIG.TENANT_ID, user?.id, token, key, active]);
   const focused = useRef(false);
   const latestScope = useRef(scope);
@@ -50,13 +52,14 @@ export function useFollowResource<T>(key: string, load: (options: RequestOptions
 
 export function useContactStatus(target?: string, room?: string) {
   const resource = useFollowResource(`status:${target || ''}`, options => followsApi.status(target!, options), !!target);
+  const followEnabled = useFollowContactEnabled();
   useEffect(() => {
-    if (!target || !FOLLOW_CONTACT_ENABLED) return;
+    if (!target || !followEnabled) return;
     const refresh = (message: any) => { if (room && (message.room || message.room_id) === room) void resource.refresh(); };
     const off = websocketClient.on('ack', refresh);
     const incoming = websocketClient.on('message', refresh);
     const error = websocketClient.on('error', refresh);
     return () => { off(); incoming(); error(); };
-  }, [target, room, resource.refresh]);
+  }, [target, room, resource.refresh, followEnabled]);
   return resource;
 }

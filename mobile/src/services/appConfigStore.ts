@@ -11,10 +11,12 @@
  * - Forward-compatible: field masa depan di `/api/config` ikut disimpan di `raw` tanpa memecah klien lama.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
-import { getBaseApiUrl } from '../api/config';
+import { API_CONFIG, getBaseApiUrl } from '../api/config';
+import { readContactMode, type ContactMode } from './contactMode';
+import { maintenanceStore } from './maintenanceStore';
 import {
   DEFAULT_GROUP_ROLE_LABELS_MAP,
   GroupRoleLabelConfig,
@@ -24,6 +26,7 @@ import {
 
 const CACHE_FILE_NAME = 'wuzz_server_app_config_v1.json';
 const REFRESH_THROTTLE_MS = 5 * 60 * 1000;
+const PROBE_THROTTLE_MS = 10_000;
 const FETCH_TIMEOUT_MS = 10_000;
 
 function getCacheFileUri(): string | null {
@@ -35,6 +38,7 @@ function getCacheFileUri(): string | null {
 export interface ServerAppConfigSnapshot {
   configVersion: string;
   roleLabelsMap: GroupRoleLabelsMap;
+  contactMode: ContactMode;
   /** Payload mentah `/api/config` (menyimpan field masa depan seperti `chat_themes`, `group_themes`, dll.). */
   raw: Record<string, unknown>;
 }
@@ -45,11 +49,14 @@ class AppConfigStore {
   private snapshot: ServerAppConfigSnapshot = {
     configVersion: '',
     roleLabelsMap: DEFAULT_GROUP_ROLE_LABELS_MAP,
+    contactMode: 'legacy',
     raw: {},
   };
   private listeners = new Set<Listener>();
   private initialized = false;
   private lastFetchAt = 0;
+  private lastAttemptAt = 0;
+  private hasServerSnapshot = false;
   private inflight: Promise<void> | null = null;
   private appStateSub: { remove: () => void } | null = null;
 
@@ -68,6 +75,9 @@ class AppConfigStore {
     };
   }
 
+  public readonly subscribeSnapshot = (listener: () => void) => this.subscribe(listener);
+  public readonly getFollowEnabled = () => this.snapshot.contactMode !== 'legacy';
+
   private emit() {
     for (const fn of this.listeners) {
       try {
@@ -78,27 +88,31 @@ class AppConfigStore {
     }
   }
 
-  private applyServerPayload(payload: Record<string, unknown>, persist: boolean) {
+  private applyServerPayload(payload: Record<string, unknown>, persist: boolean, trustedConfig: boolean) {
     const nextVersion =
       typeof payload.config_version === 'string' ? payload.config_version : '';
     const nextRoleLabels = Array.isArray(payload.group_role_labels)
       ? normalizeRoleLabelsMap(payload.group_role_labels as GroupRoleLabelConfig[])
       : this.snapshot.roleLabelsMap;
+    const nextContactMode = (trustedConfig && readContactMode(payload)) || this.snapshot.contactMode;
 
     const changed =
       nextVersion !== this.snapshot.configVersion ||
+      nextContactMode !== this.snapshot.contactMode ||
       JSON.stringify(nextRoleLabels) !== JSON.stringify(this.snapshot.roleLabelsMap);
 
     this.snapshot = {
       configVersion: nextVersion,
       roleLabelsMap: nextRoleLabels,
+      contactMode: nextContactMode,
       raw: payload,
     };
 
     if (persist) {
       const uri = getCacheFileUri();
       if (uri) {
-        FileSystem.writeAsStringAsync(uri, JSON.stringify(payload)).catch(() => {});
+        const cached = { origin: getBaseApiUrl(), tenant: API_CONFIG.TENANT_ID, payload };
+        FileSystem.writeAsStringAsync(uri, JSON.stringify(cached)).catch(() => {});
       }
     }
     if (changed) {
@@ -116,10 +130,17 @@ class AppConfigStore {
     if (cacheUri) {
       FileSystem.readAsStringAsync(cacheUri)
         .then((rawStr: string) => {
-          if (!rawStr) return;
+          if (!rawStr || this.hasServerSnapshot) return;
           const parsed = JSON.parse(rawStr);
           if (parsed && typeof parsed === 'object') {
-            this.applyServerPayload(parsed as Record<string, unknown>, false);
+            if ('payload' in parsed) {
+              if (parsed.origin === getBaseApiUrl() && parsed.tenant === API_CONFIG.TENANT_ID &&
+                parsed.payload && typeof parsed.payload === 'object' && !Array.isArray(parsed.payload)) {
+                this.applyServerPayload(parsed.payload, false, true);
+              }
+            } else {
+              this.applyServerPayload(parsed, false, false);
+            }
           }
         })
         .catch(() => {});
@@ -128,13 +149,19 @@ class AppConfigStore {
     // 2. Refresh latar belakang awal
     void this.refresh(true);
 
-    // 3. Refresh otomatis saat aplikasi kembali ke foreground (dibatasi throttle 5 menit)
+    // Probe saat kembali ke foreground, terutama setelah pemeliharaan atau perubahan mode kontak.
     const onAppState = (nextState: AppStateStatus) => {
       if (nextState === 'active') {
-        void this.refresh(false);
+        if (maintenanceStore.getSnapshot()) void this.refresh(true);
+        else void this.probe();
       }
     };
     this.appStateSub = AppState.addEventListener('change', onAppState);
+  }
+
+  public probe(): Promise<void> {
+    if (Date.now() - this.lastAttemptAt < PROBE_THROTTLE_MS) return Promise.resolve();
+    return this.refresh(true);
   }
 
   public async refresh(force = false): Promise<void> {
@@ -145,6 +172,10 @@ class AppConfigStore {
     if (this.inflight) {
       return this.inflight;
     }
+    const maintenance = maintenanceStore.getSnapshot();
+    if (maintenance && now < maintenance.retryAt) return;
+    this.lastAttemptAt = now;
+    const request = maintenanceStore.beginRequest();
 
     this.inflight = (async () => {
       const controller = new AbortController();
@@ -152,18 +183,26 @@ class AppConfigStore {
       try {
         const res = await fetch(`${getBaseApiUrl()}/api/config`, {
           method: 'GET',
-          headers: { Accept: 'application/json' },
+          headers: {
+            Accept: 'application/json',
+            'Cache-Control': 'no-cache',
+            'X-Tenant-ID': API_CONFIG.TENANT_ID,
+          },
           signal: controller.signal,
         });
-        if (!res.ok) return;
         const data = await res.json();
-        if (data && typeof data === 'object') {
+        if (maintenanceStore.observe(request, res.status, data, res.headers.get('Retry-After'))) return;
+        if (res.ok && data && typeof data === 'object' && !Array.isArray(data) &&
+          (typeof data.media_upload_enabled === 'boolean' || readContactMode(data) !== undefined)) {
           this.lastFetchAt = Date.now();
-          this.applyServerPayload(data as Record<string, unknown>, true);
+          this.hasServerSnapshot = true;
+          this.applyServerPayload(data as Record<string, unknown>, true, true);
+          maintenanceStore.confirmHealthy(request);
         }
       } catch {
         // Offline / timeout -> tetap pakai cache lokal atau default tanpa ganggu pengguna
       } finally {
+        maintenanceStore.deferProbe();
         clearTimeout(timer);
         this.inflight = null;
       }
@@ -180,6 +219,10 @@ class AppConfigStore {
 }
 
 export const appConfigStore = new AppConfigStore();
+
+export function useFollowContactEnabled(): boolean {
+  return useSyncExternalStore(appConfigStore.subscribeSnapshot, appConfigStore.getFollowEnabled);
+}
 
 /** Hook reaktif untuk membaca peta label role grup dari server-driven config (0ms + auto-update). */
 export function useGroupRoleLabels(): GroupRoleLabelsMap {

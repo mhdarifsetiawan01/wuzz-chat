@@ -8,9 +8,10 @@ Module._load = function (request, ...rest) {
   if (request === '../utils/appVersion') return { APP_CHANNEL: 'test', getAppVersionInfo: () => ({ version: '1', buildNumber: 1, clientId: 'test' }) };
   if (request === '../utils/linkFrozen' || request === '../utils/accountSuspended') return {};
   if (request === '../services/secureStorage') return { secureStorage: { getAuthToken: async () => 'stored' } };
+  if (request === '../services/appConfigStore') return { appConfigStore: { refresh: async () => {} } };
   return original.call(this, request, ...rest);
 };
-const { apiClient } = loadFresh(['api/client.ts']).client;
+const { apiClient } = loadFresh(['services/maintenanceStore.ts', 'api/client.ts']).client;
 
 (async () => {
   let fetchSignal;

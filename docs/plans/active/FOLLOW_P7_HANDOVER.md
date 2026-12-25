@@ -35,9 +35,10 @@ Path relatif root:
 
 Dokumen disinkronkan: `PROMPT.md`; `docs/{ARCHITECTURE,BACKEND_API,OPERATIONS,SECURITY_AND_PERFORMANCE,MOBILE_INTEGRATION_GUIDE,PROGRESS,PROJECT_STATE,ROADMAP}.md`; `docs/context/BACKEND.md`; `docs/progress/BACKEND.md`; domain `USER_CONNECTIONS`, `MESSAGING_CHAT`, `WEBRTC_CALLING`, `PROFILE_IDENTITY`; README aktif, rencana produk, runbook, handover ini dan `FOLLOW_P7_EVIDENCE/results.json`. Handover/evidence P0–P6 tidak diubah.
 
-Tidak mengubah kode web/mobile atau versi aplikasi. Gate UI checkout keduanya
-tetap `FOLLOW_CONTACT_ENABLED=false`. Helper QA P5/P6 yang mengganti string gate
-`false` pada wiring lama perlu memakai prosedur seal P7 bila digunakan ulang.
+P7 awal tidak mengubah kode web/mobile atau versi aplikasi. Android kemudian
+beralih membaca mode kontak dari `/api/config` untuk rilis setelah build 86.
+Gate web masih lokal. APK QA baru menguji mode lama dan mode Follow dengan
+fixture terpisah yang memakai seal sesuai mode.
 
 ### Kompatibilitas
 
@@ -96,8 +97,9 @@ rollback. Jangan menimpa data aktif dengan backup lama.
 
 `GET /api/config`: `follow_contact_enabled` true bila active dan bukan recovery;
 `contact_policy_enforced` tetap true dalam recovery. Ini petunjuk UI, bukan grant;
-cache publik existing maksimal 60 detik. Tidak otomatis membuka konstanta gate
-P5/P6. Artifact UI dan strategi rollout versi bersama tetap checkpoint rilis.
+cache publik existing maksimal 60 detik. Android membaca kedua field dan tetap
+memakai UI Follow ketika enforcement masih aktif di recovery. Gate web tetap
+terpisah. Artefak rilis dan uji kompatibilitas versi bersama tetap checkpoint.
 
 ## Prosedur fixture/staging yang diizinkan
 

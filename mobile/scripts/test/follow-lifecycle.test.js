@@ -5,7 +5,8 @@ const { loadFresh } = require('./_harness');
 loadFresh([]); // Install native stubs before the lifecycle-specific replacements.
 const original = Module._load;
 let auth = { user: { id: 'A' }, token: 'A-session', isAuthenticated: true };
-const config = { FOLLOW_CONTACT_ENABLED: true, API_CONFIG: { TENANT_ID: 'tenant-X' } };
+const config = { API_CONFIG: { TENANT_ID: 'tenant-X' } };
+let followEnabled = true;
 const requests = [], events = new Map();
 let stateListener, appListener;
 let slots = [], cursor = 0, effects = [], dirty = false, output;
@@ -23,6 +24,7 @@ Module._load = function (request, ...rest) {
   if (request === '@react-navigation/native') return { useFocusEffect: fn => hooks.useEffect(fn, [fn]) };
   if (request === '../context/AuthContext') return { useAuth: () => auth };
   if (request === '../api/config') return config;
+  if (request === '../services/appConfigStore') return { useFollowContactEnabled: () => followEnabled };
   if (request === '../api/follows') return { followsApi: { status: (target, options) => new Promise(resolve => requests.push({ target, options, resolve })) } };
   if (request === '../services/websocket') return { websocketClient: {
     onStateChange(listener) { stateListener = listener; listener('connected'); return () => {}; },
@@ -63,7 +65,7 @@ const settle = async () => { await Promise.resolve(); await Promise.resolve(); r
   const oldTenant = requests.at(-1); config.API_CONFIG.TENANT_ID = 'tenant-Y'; render();
   oldTenant.resolve({ can_send_dm: true }); await settle(); assert.equal(output.data, null);
   stateListener('disconnected'); render(); assert.equal(output.data, null); assert.equal(output.loading, false);
-  const beforeGate = requests.length; config.FOLLOW_CONTACT_ENABLED = false; render();
+  const beforeGate = requests.length; followEnabled = false; render();
   assert.equal(requests.length, beforeGate); assert.equal(output.data, null);
   slots.forEach(slot => slot?.cleanup?.());
   assert.equal(output.isCurrent(), false);

@@ -2,6 +2,10 @@
 
 **Status** — Pengguna menyetujui implementasi pada 25 Desember 2026 setelah meninjau APK pratinjau. Layout diterapkan untuk profil sendiri dan profil orang lain pada mobile dan web. APK pratinjau memakai backend lokal dengan data sintetis. Aturan follow, privasi, dan migrasi mengikuti [rencana Follow](FOLLOW_RELATIONSHIPS_AND_CONTACT_PRIVACY.md).
 
+Android memilih alur pertemanan lama atau Follow dari kapabilitas `/api/config`.
+Pada recovery, kebijakan kontak tetap disegel sehingga Android tetap menggunakan
+permukaan Follow. Server mengendalikan setiap izin dan mutasi.
+
 ## Bentuk profil
 
 Gunakan struktur yang sama untuk kedua tampilan. Identitas ada di atas, angka Follow tepat di bawahnya, satu baris aksi, lalu detail yang memang ada. Pada mobile, pertahankan pendar hero profil Wuzz Chat, avatar bulat, top bar transparan, dan token terang/gelap. Gunakan variasi ringkas dari Quick Actions yang sudah ada. Pada web, cerminkan susunannya di modal profil standar dengan avatar yang lebih kecil.

@@ -1,4 +1,5 @@
-import { API_CONFIG, FOLLOW_CONTACT_ENABLED } from '../api/config';
+import { useFollowContactEnabled } from '../services/appConfigStore';
+import { API_CONFIG } from '../api/config';
 import { useContactStatus } from '../hooks/useFollowResource';
 import { FollowFeedback } from '../components/follow/FollowFeedback';
 import { DMContactActions } from '../components/follow/DMContactActions';
@@ -173,6 +174,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   onOpenLiveManagement,
   onOpenStarsWallet,
 }) => {
+  const followEnabled = useFollowContactEnabled();
   const { colors } = useTheme();
   const { language, t } = useI18n();
   const styles = useThemedStyles(makeStyles);
@@ -718,12 +720,12 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
 
   const selfDirect = isDirect && resolvedPeerId === currentUserId;
   const contact = useContactStatus(isDirect && !selfDirect ? resolvedPeerId : undefined, roomId);
-  const dmRestricted = FOLLOW_CONTACT_ENABLED && isDirect && !selfDirect && contact.data?.can_send_dm !== true;
+  const dmRestricted = followEnabled && isDirect && !selfDirect && contact.data?.can_send_dm !== true;
   const dmRestrictedRef = useRef(dmRestricted);
   dmRestrictedRef.current = dmRestricted;
 
   useEffect(() => websocketClient.on('conversation_cleared', (message: any) => {
-    if (!FOLLOW_CONTACT_ENABLED || (message.room || message.room_id) !== roomId ||
+    if (!message.cleared_at || (message.room || message.room_id) !== roomId ||
       (message.tenant_id && message.tenant_id !== API_CONFIG.TENANT_ID)) return;
     setSourceWindow(null);
     setSourceDismissed(true);
@@ -795,7 +797,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
 
   // Load connection status with peer for 1-on-1 Direct Chat (Milestone M-Mobile-10)
   useEffect(() => {
-    if (FOLLOW_CONTACT_ENABLED || !isDirect || !resolvedPeerId) return;
+    if (followEnabled || !isDirect || !resolvedPeerId) return;
     let isMounted = true;
     checkConnectionStatus(resolvedPeerId)
       .then((status) => {
@@ -807,9 +809,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [isDirect, resolvedPeerId, checkConnectionStatus]);
+  }, [isDirect, resolvedPeerId, checkConnectionStatus, followEnabled]);
 
-  const isCallRestricted = FOLLOW_CONTACT_ENABLED ? isDirect && contact.data?.can_call !== true : Boolean(
+  const isCallRestricted = followEnabled ? isDirect && contact.data?.can_call !== true : Boolean(
     isDirect &&
       peerConnStatus &&
       peerConnStatus.is_private_account &&
@@ -838,7 +840,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     const peerNickname = title || conversation.name || conversation.peer_nickname || 'Pengguna';
     const peerAvatar = avatarUrl || conversation.avatar_url || conversation.peer_avatar_url;
 
-    if (FOLLOW_CONTACT_ENABLED) {
+    if (followEnabled) {
       await startCall(roomId, peerId, peerNickname, peerAvatar);
       return;
     }
@@ -867,6 +869,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     await startCall(roomId, peerId, peerNickname, peerAvatar);
   }, [
     isGroup,
+    followEnabled,
     resolvedPeerId,
     conversation,
     title,
@@ -2713,7 +2716,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
 
           {/* Right-side buttons */}
           <View style={styles.headerRightActions}>
-            {FOLLOW_CONTACT_ENABLED && isDirect && !selfDirect ? <TouchableOpacity style={styles.headerIconButton}
+            {followEnabled && isDirect && !selfDirect ? <TouchableOpacity style={styles.headerIconButton}
               accessibilityRole="button" accessibilityLabel={t('follow.privacy')} onPress={() => setShowContactActions(true)}>
               <Icon name="more" size={20} color={colors.textPrimary} />
             </TouchableOpacity> : null}
@@ -2724,7 +2727,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                   styles.headerIconButton,
                   isCallRestricted && styles.headerIconButtonRestricted,
                 ]}
-                disabled={FOLLOW_CONTACT_ENABLED && isCallRestricted}
+                disabled={followEnabled && isCallRestricted}
                 onPress={handleVoiceCall}
                 hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }}
                 activeOpacity={0.75}
@@ -2825,15 +2828,15 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         />
 
         {/* Private Account Connection Banner in Direct Chat */}
-        {isCallRestricted && (
+        {(followEnabled ? isDirect && contact.data?.can_call === false : isCallRestricted) && (
           <View style={styles.privatePeerBanner}>
             <Icon name="lock" size={16} color={colors.textSecondary} />
             <Text style={styles.privatePeerBannerText} numberOfLines={2}>
-              {peerConnStatus?.status === 'pending'
-                ? t('chat.screen.privatePendingBanner')
-                : t('chat.screen.privateCallBanner')}
+              {followEnabled
+                ? t('follow.profileCallRestricted')
+                : peerConnStatus?.status === 'pending' ? t('chat.screen.privatePendingBanner') : t('chat.screen.privateCallBanner')}
             </Text>
-            {peerConnStatus?.status === 'none' && (
+            {!followEnabled && peerConnStatus?.status === 'none' && (
               <TouchableOpacity
                 style={styles.privatePeerBannerBtn}
                 onPress={handleAddFriendFromChat}
@@ -2980,7 +2983,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           </TouchableOpacity>
         )}
 
-        {FOLLOW_CONTACT_ENABLED && isDirect && !selfDirect && dmRestricted ? <>
+        {followEnabled && isDirect && !selfDirect && dmRestricted ? <>
           <Text style={{ color: colors.textSecondary, padding: spacing.sm }}>{t('follow.dmUnavailable')}</Text>
           <FollowFeedback error={contact.error} loading={contact.loading} retry={contact.refresh} />
           {!contact.loading && !contact.error ? <Button title={t('follow.retry')} variant="secondary" onPress={contact.refresh} /> : null}
@@ -3019,7 +3022,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         />
       </KeyboardAvoidingView>
 
-      {FOLLOW_CONTACT_ENABLED && isDirect && !selfDirect ? <BottomSheetModal visible={showContactActions} onClose={() => setShowContactActions(false)} title={t('follow.privacy')}>
+      {followEnabled && isDirect && !selfDirect ? <BottomSheetModal visible={showContactActions} onClose={() => setShowContactActions(false)} title={t('follow.privacy')}>
         {showContactActions ? <DMContactActions key={`${token}:${roomId}`} room={roomId} clear={() => clearConversation(roomId)} onCleared={onBack} /> : null}
       </BottomSheetModal> : null}
       {/* Contextual Message Action Sheet (Reactions, Reply, Edit, Forward, Pin, Copy, Delete) */}

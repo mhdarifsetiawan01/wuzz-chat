@@ -60,6 +60,12 @@ export const common: Record<keyof typeof idCommon, string> = {
 
   // Global Modals & Banners
   'global.forceUpdate.title': 'Required Update Available',
+  'global.maintenance.title': 'WuzzChat will be right back',
+  'global.maintenance.body': "We're doing some maintenance. You can pick up where you left off once WuzzChat is back.",
+  'global.maintenance.nextCheck': 'Automatic connection check',
+  'global.maintenance.checking': 'Checking the connection…',
+  'global.maintenance.retryIn': 'Checking the connection again in {{seconds}} seconds',
+  'global.maintenance.reassurance': 'Your session and chat drafts are saved.',
   'global.forceUpdate.defaultMessage': 'This version of the app is no longer supported by the server. Please update to the latest version to continue.',
   'global.forceUpdate.currentVersion': 'Current Version:',
   'global.forceUpdate.minSupported': 'Minimum Supported:',

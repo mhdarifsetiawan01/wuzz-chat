@@ -1,4 +1,4 @@
-import { FOLLOW_CONTACT_ENABLED, API_CONFIG } from '../api/config';
+import { API_CONFIG } from '../api/config';
 import { applyConversationClear, messageVisibleAfterClear } from '../services/sqliteStorage';
 /**
  * WuzzChat Mobile - MessageContext
@@ -766,7 +766,7 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const decryptRetryTimers = new Set<ReturnType<typeof setTimeout>>();
 
     const unsubscribeClear = websocketClient.on('conversation_cleared', (message: any) => {
-      if (!FOLLOW_CONTACT_ENABLED || !currentUserId || (message.tenant_id && message.tenant_id !== API_CONFIG.TENANT_ID)) return;
+      if (!currentUserId || (message.tenant_id && message.tenant_id !== API_CONFIG.TENANT_ID)) return;
       const room = message.room || message.room_id;
       if (!room || !message.cleared_at) return;
       void applyConversationClear(currentUserId, room, message.cleared_at).catch(() => {});

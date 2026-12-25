@@ -11,6 +11,8 @@ import { ApiError } from './types';
 import { APP_CHANNEL, getAppVersionInfo, notifyForceUpdateRequired } from '../utils/appVersion';
 import { GOOGLE_LINK_REQUIRED, notifyGoogleLinkRequired } from '../utils/linkFrozen';
 import { ACCOUNT_SUSPENDED, notifyAccountSuspended } from '../utils/accountSuspended';
+import { maintenanceStore, MAINTENANCE_MODE } from '../services/maintenanceStore';
+import { appConfigStore } from '../services/appConfigStore';
 
 export interface RequestOptions extends RequestInit {
   timeoutMs?: number;
@@ -21,7 +23,11 @@ export async function apiClient<T>(
   endpoint: string,
   options: RequestOptions = {}
 ): Promise<T> {
+  if (maintenanceStore.getSnapshot()) {
+    throw { status: 503, title: MAINTENANCE_MODE, detail: 'Wuzz Chat sedang dalam pemeliharaan.', code: MAINTENANCE_MODE } satisfies ApiError;
+  }
   const { timeoutMs = API_CONFIG.TIMEOUT_MS, skipAuth = false, headers = {}, signal, ...restOptions } = options;
+  const request = maintenanceStore.beginRequest();
 
   const controller = new AbortController();
   const timer = setTimeout(() => {
@@ -86,7 +92,12 @@ export async function apiClient<T>(
     }
 
     if (!response.ok) {
-      if (response.status === 426) {
+      maintenanceStore.observe(request, response.status, data, response.headers?.get('Retry-After') ?? null);
+
+      if (response.status === 426 && data?.code === 'UPGRADE_REQUIRED') {
+        // Operasi pertemanan lama ditutup saat cutover. Segarkan mode tanpa memaksa update aplikasi.
+        void appConfigStore.refresh(true);
+      } else if (response.status === 426) {
         notifyForceUpdateRequired({
           error: data?.error || 'APP_UPDATE_REQUIRED',
           message: data?.message || 'Versi aplikasi Anda sudah tidak didukung. Silakan perbarui aplikasi untuk melanjutkan.',

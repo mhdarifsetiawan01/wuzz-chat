@@ -1,4 +1,4 @@
-import { FOLLOW_CONTACT_ENABLED } from '../api/config';
+import { useFollowContactEnabled } from '../services/appConfigStore';
 /**
  * WuzzChat Mobile UI — SettingsScreen
  * Tab Pengaturan & Profil bergaya Telegram modern:
@@ -76,6 +76,7 @@ const THEME_MODE_LABEL: Record<ThemeMode, string> = {
 };
 
 export const SettingsScreen: React.FC = () => {
+  const followEnabled = useFollowContactEnabled();
   const { colors, mode: themeMode, scheme, setMode: setThemeMode } = useTheme();
   const { mode: languageMode, language, setMode: setLanguageMode, t } = useI18n();
   const legalUrls = getLegalUrls(language);
@@ -407,9 +408,9 @@ export const SettingsScreen: React.FC = () => {
             icon="users"
             iconColor={colors.colorPurple}
             iconBg={colors.tintPurple10}
-            title={FOLLOW_CONTACT_ENABLED ? t('follow.requests') : t('settings.friendsAndRequests')}
-            badge={!FOLLOW_CONTACT_ENABLED && pendingCount > 0 ? pendingCount : undefined}
-            value={!FOLLOW_CONTACT_ENABLED && pendingCount === 0 ? t('settings.friendsCount', { count: friends.length }) : undefined}
+            title={followEnabled ? t('follow.requests') : t('settings.friendsAndRequests')}
+            badge={!followEnabled && pendingCount > 0 ? pendingCount : undefined}
+            value={!followEnabled && pendingCount === 0 ? t('settings.friendsCount', { count: friends.length }) : undefined}
             onPress={() => navigation.navigate('FriendsList')}
             isLast
           />
@@ -422,8 +423,8 @@ export const SettingsScreen: React.FC = () => {
             iconColor={colors.colorPurple}
             iconBg={colors.tintPurple10}
             title={t('settings.interactionPrivacy')}
-            subtitle={FOLLOW_CONTACT_ENABLED ? t('follow.privateHint') : undefined}
-            value={FOLLOW_CONTACT_ENABLED ? undefined : user?.is_private_account ? t('settings.private') : t('settings.public')}
+            subtitle={followEnabled ? t('follow.privateHint') : undefined}
+            value={followEnabled ? undefined : user?.is_private_account ? t('settings.private') : t('settings.public')}
             onPress={() => openEditProfile('privacy')}
           />
           <GroupedRow

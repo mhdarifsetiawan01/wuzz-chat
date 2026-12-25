@@ -1,4 +1,4 @@
-import { FOLLOW_CONTACT_ENABLED } from './config';
+import { appConfigStore } from '../services/appConfigStore';
 /**
  * WuzzChat Conversations API Endpoints
  * Conforms to docs/openapi.yaml
@@ -65,7 +65,7 @@ export const conversationsApi = {
    * percakapan muncul lagi di daftar bila ada pesan baru. Handler backend membaca `id` / `conversation_id`.
    */
   async clearConversation(roomId: string, options?: RequestOptions): Promise<{ success: boolean; id: string }> {
-    if (FOLLOW_CONTACT_ENABLED) return apiClient<{ success: boolean; id: string }>(`/api/conversations?id=${encodeURIComponent(roomId)}`, { ...options, method: 'DELETE' });
+    if (appConfigStore.getFollowEnabled()) return apiClient<{ success: boolean; id: string }>(`/api/conversations?id=${encodeURIComponent(roomId)}`, { ...options, method: 'DELETE' });
     return apiClient<{ success: boolean; id: string }>('/api/conversations/clear', {
       ...options,
       method: 'POST',

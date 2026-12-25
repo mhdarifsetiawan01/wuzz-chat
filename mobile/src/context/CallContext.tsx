@@ -30,7 +30,7 @@ import {
 } from '../services';
 import { startDirectChat } from '../api/users';
 import { followsApi } from '../api/follows';
-import { FOLLOW_CONTACT_ENABLED } from '../api/config';
+import { appConfigStore } from '../services/appConfigStore';
 import { invalidateContacts, isContactCallRejection } from '../utils/followState';
 import { tStatic } from '../i18n/translate';
 import { fetchIceServers } from '../services/webrtcService';
@@ -457,7 +457,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let effectivePeerId = peerId;
 
       // Every new attempt, including callbacks, prepares independently of DM access.
-      if (FOLLOW_CONTACT_ENABLED) {
+      if (appConfigStore.getFollowEnabled()) {
         const session = sessionAtStart;
         try {
           if (!effectivePeerId || /^(dm_|conv_)/.test(effectivePeerId)) throw new Error('Invalid peer');

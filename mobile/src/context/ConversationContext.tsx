@@ -1,4 +1,4 @@
-import { FOLLOW_CONTACT_ENABLED, API_CONFIG } from '../api/config';
+import { API_CONFIG } from '../api/config';
 import { applyConversationClear } from '../services/sqliteStorage';
 /**
  * WuzzChat Mobile - ConversationContext
@@ -561,7 +561,7 @@ export const ConversationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     });
 
     const unsubscribeClear = websocketClient.on('conversation_cleared', (message: any) => {
-      if (!FOLLOW_CONTACT_ENABLED || !user?.id || (message.tenant_id && message.tenant_id !== API_CONFIG.TENANT_ID)) return;
+      if (!user?.id || (message.tenant_id && message.tenant_id !== API_CONFIG.TENANT_ID)) return;
       const room = message.room || message.room_id;
       if (!room || !message.cleared_at) return;
       clearGeneration.current++;

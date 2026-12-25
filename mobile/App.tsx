@@ -57,6 +57,7 @@ import { appConfigStore } from './src/services/appConfigStore';
 import { colors, ThemeProvider, useTheme } from './src/theme';
 import { LanguageProvider } from './src/i18n';
 import { AppDialogHost } from './src/components/AppDialogHost';
+import { MaintenanceModal } from './src/components/MaintenanceModal';
 import { showAlert } from './src/services/dialog';
 
 // Enable native screens for fluid 60fps stack transitions
@@ -189,7 +190,8 @@ function AppContent() {
 
         // Check if user is opening their own profile
         const currentUser = userRef.current;
-        if (currentUser && (currentUser.id === targetUser.id || currentUser.username === targetUser.username)) {
+        if (appConfigStore.getFollowEnabled() || (currentUser &&
+          (currentUser.id === targetUser.id || currentUser.username === targetUser.username))) {
           navigationRef.navigate('UserProfile', {
             userId: targetUser.id,
             username: targetUser.username,
@@ -601,6 +603,7 @@ export default function App() {
           </AuthProvider>
         </DeviceProvider>
         <AppDialogHost />
+        <MaintenanceModal />
       </ThemeProvider>
       </LanguageProvider>
     </SafeAreaProvider>

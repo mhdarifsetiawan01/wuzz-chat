@@ -10,6 +10,8 @@ import { getBaseWsUrl } from '../api/config';
 import { APP_CHANNEL, getAppVersionInfo, notifyForceUpdateRequired } from '../utils/appVersion';
 import { isLinkRequiredClose, notifyGoogleLinkRequired } from '../utils/linkFrozen';
 import { isSuspendedClose, notifyAccountSuspended } from '../utils/accountSuspended';
+import { appConfigStore } from './appConfigStore';
+import { maintenanceStore } from './maintenanceStore';
 
 export type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'terminated';
 
@@ -47,6 +49,7 @@ class WebSocketClient {
   private stateChangeListeners: Set<(state: ConnectionState) => void> = new Set();
   private sessionReplacedHandler: SessionReplacedCallback | null = null;
   private appStateSub: { remove: () => void } | null = null;
+  private maintenanceSub: (() => void) | null = null;
 
   private readonly INITIAL_RECONNECT_DELAY_MS = 1000;
   private readonly MAX_RECONNECT_DELAY_MS = 30000;
@@ -166,6 +169,14 @@ class WebSocketClient {
     this.isExplicitlyClosed = false;
     this.clearReconnectTimer();
     this.ensureAppStateListener();
+    this.maintenanceSub ??= maintenanceStore.subscribe(() => {
+      if (maintenanceStore.getSnapshot()) {
+        this.clearReconnectTimer();
+      } else if (AppState.currentState === 'active') {
+        this.reconnectAttempt = 0;
+        this.initSocket();
+      }
+    });
 
     this.initSocket();
   }
@@ -174,6 +185,7 @@ class WebSocketClient {
     if (!this.token || !this.deviceId || this.isExplicitlyClosed || this.isTerminated || this.destroyed) {
       return;
     }
+    if (maintenanceStore.getSnapshot()) return;
 
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
@@ -203,6 +215,7 @@ class WebSocketClient {
         this.reconnectAttempt = 0;
         this.clearReconnectTimer();
         this.setState('connected');
+        void appConfigStore.probe();
       };
 
       ws.onmessage = (event) => {
@@ -284,17 +297,19 @@ class WebSocketClient {
 
         // Automatically reconnect with exponential backoff if not closed voluntarily
         if (!this.isExplicitlyClosed && !this.isTerminated && !this.destroyed) {
+          void appConfigStore.probe();
           this.scheduleReconnect();
         }
       };
     } catch (err) {
       console.error('[WS] Failed to instantiate WebSocket:', err);
+      void appConfigStore.probe();
       this.scheduleReconnect();
     }
   }
 
   private scheduleReconnect(): void {
-    if (this.isExplicitlyClosed || this.isTerminated || this.destroyed) return;
+    if (this.isExplicitlyClosed || this.isTerminated || this.destroyed || maintenanceStore.getSnapshot()) return;
 
     this.clearReconnectTimer();
 
@@ -376,6 +391,7 @@ class WebSocketClient {
     messageId?: string,
     mentions?: string[]
   ): boolean {
+    if (maintenanceStore.getSnapshot()) return false;
     const reqId = requestId || messageId || `req_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
     const msgId = messageId || requestId;
     const payload: Record<string, any> = {
@@ -570,6 +586,8 @@ class WebSocketClient {
   public disconnect(): void {
     this.isExplicitlyClosed = true;
     this.clearReconnectTimer();
+    this.maintenanceSub?.();
+    this.maintenanceSub = null;
 
     if (this.ws) {
       this.ws.close(1000, 'User logged out');
