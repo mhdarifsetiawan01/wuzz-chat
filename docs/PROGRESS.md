@@ -2,15 +2,18 @@
 
 ## Status penyimpanan untuk Admin Utama
 
-Rilis `724c27d` tayang di Vercel dan backend VPS. Halaman Penyimpanan menampilkan pemakaian Docker,
-hasil harian R2, antrean purge dan sampai 50 kegagalan permanen terbaru.
+Rilis `724c27d` tayang di Vercel dan backend VPS. Halaman Penyimpanan menampilkan
+pemakaian Docker, hasil harian R2, antrean purge dan sampai 50 kegagalan permanen
+terbaru.
 Kedua panel membaca snapshot Docker yang sama. Bucket diukur terjadwal dengan
 batas durasi dan jumlah halaman. Pencatatan kegagalan permanen atomik dengan
 keluarnya entri dari antrean.
 
 **Tes saja:** build frontend, uji endpoint dan pencabutan sesi, kolektor Docker
 dengan keluaran contoh, paginasi R2 dengan server lokal, serta pencatatan dan
-rollback antrean dengan SQLite dan PostgreSQL 16 lokal. **Terbukti produksi:** halaman dan bundle HTTP 200, health dan konfigurasi 200,
+rollback antrean dengan SQLite dan PostgreSQL 16 lokal.
+
+**Terbukti produksi:** halaman dan bundle HTTP 200, health dan konfigurasi 200,
 GET anonim 401, POST 405, snapshot Docker lengkap dan mount baca saja.
 **Belum:** validasi nilai R2 serta purge dari sesi Admin Utama dan pengukuran
 dampak di VPS.
@@ -25,9 +28,11 @@ browser. [Runbook Status VPS](OPERATIONS.md#status-vps-di-dashboard-admin).
 
 ## Status produksi dan rilis — 26 Desember 2026
 
-Follow P0–P7 aktif setelah backup Supabase dan cutover terverifikasi. Dashboard
-Maintenance aktif dengan mode Fitur dan dua akun tester. APK produksi untuk
-pengujian memakai build 87 tanpa bump dan memverifikasi perbaikan chat/profil.
+Follow P0–P7 aktif setelah backup Supabase dan cutover terverifikasi. Operator
+menggunakan Maintenance Fitur dengan akun tester saat rollout, lalu kembali ke
+mode Normal. Pemeriksaan akhir sesi mengonfirmasi konfigurasi publik HTTP 200
+dengan Follow aktif. APK produksi untuk pengujian memakai build 87 tanpa bump
+dan memverifikasi perbaikan chat/profil.
 AAB 1.53.1 (88) dari `6c12c64` aktif di Play Production. VPS menerapkan
 minimum 88 dan latest 88 / 1.53.1. Build 87 mendapat HTTP 426, build 88
 mendapat HTTP 200 pada probe, dan backend kembali sehat. [Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).

@@ -126,10 +126,11 @@ oleh backend.
 
 #### Dashboard Maintenance
 
-**Status 26 Desember 2026.** Dashboard dan controller VPS sudah terpasang.
-Maintenance Fitur aktif dengan dua akun penguji awal. Backend dan akses chat
-penguji terverifikasi. Permintaan umum ke config mengembalikan HTTP 503
-`MAINTENANCE_MODE` dan `Retry-After` 60 detik. [Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
+**Status akhir sesi 26 Desember 2026.** Dashboard dan controller VPS terpasang.
+Operator mengembalikan mode Normal setelah rollout dan konfigurasi publik
+terverifikasi HTTP 200. Saat Maintenance Fitur diuji sebelumnya, akun penguji
+tetap dapat mengakses chat, sementara permintaan umum menerima HTTP 503
+`MAINTENANCE_MODE` dengan `Retry-After` 60 detik. [Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 
 `/admin/maintenance` mengelola sakelar Nginx melalui proses
 `wuzz-maintenance-control` di VPS. Dashboard tetap dapat dibuka lewat tautan
@@ -235,8 +236,9 @@ Kedua halaman memakai pengukuran `docker system df` yang sama setiap dua menit.
 Ukuran Docker merupakan estimasi per kategori. Jangan menjumlahkannya untuk
 menghitung ruang fisik yang pasti karena layer dapat berbagi ruang.
 
-Kolektor backend mulai bekerja 20 detik setelah start dan mengecek setiap jam untuk menyimpan satu hasil lengkap per tanggal UTC. Ia memakai
-kredensial bucket backend yang sudah terpasang dengan izin daftar objek. Satu
+Kolektor backend mulai bekerja 20 detik setelah start dan mengecek setiap jam
+untuk menyimpan satu hasil lengkap per tanggal UTC. Ia memakai kredensial bucket
+backend yang sudah terpasang dengan izin daftar objek. Satu
 siklus memiliki batas 500 halaman dan tiga menit. Hasil yang berhasil disimpan
 hingga 30 hari. Bila belum ada pengukuran, cek log backend untuk
 `[StorageHistory]`, izin daftar objek, dan ukuran bucket. Sampel di atas 26 jam

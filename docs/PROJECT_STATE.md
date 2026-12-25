@@ -72,7 +72,7 @@ Status eksplisit kapabilitas sistem berdasarkan implementasi aktual di codebase:
 | **Wuzz Grid (game harian)** | `IMPLEMENTED (live)` | Puzzle logika harian, streak + pembeku mingguan, papan skor Teman/Grup/Publik (opt-in, hanya @username), pengingat lokal, moderasi papan publik. Sakelar `GAME_ENABLED`. Spesifikasi: `domains/GAME_WUZZ_GRID.md`. |
 | **Community Feed & Koneksi** | `IMPLEMENTED` | Community Social Feed (posting, komentar, mode baca, link preview), koneksi pengguna dan Private Profile Shield. Lihat `domains/COMMUNITY_FEED.md`, `domains/USER_CONNECTIONS.md`. |
 | **Follow & Privasi Kontak** | `AKTIF DI PRODUKSI` | Cutover P7 selesai 25 Des 2026. Follow privat perlu persetujuan. Teman berarti follow dua arah yang sudah disetujui. DM dan telepon memakai aturan penerima, dengan izin balas DM tersimpan untuk percakapan yang sudah dibuka. [Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android). |
-| **Maintenance** | `MAINTENANCE FITUR AKTIF` | `/admin/maintenance` memilih Normal, Maintenance Fitur dengan whitelist, atau Maintenance Penuh. Dua akun uji terdaftar per 26 Des 2026. [Runbook](OPERATIONS.md#dashboard-maintenance). |
+| **Maintenance** | `NORMAL` | `/admin/maintenance` memilih Normal, Maintenance Fitur dengan whitelist, atau Maintenance Penuh. Operator mengembalikan layanan ke mode Normal setelah rollout 26 Des 2026. [Runbook](OPERATIONS.md#dashboard-maintenance). |
 | **Status VPS** | `IMPLEMENTED` | Panel baca saja untuk Admin Utama, dengan metrik host, layanan, backup, dan status rilis. [Runbook Status VPS](OPERATIONS.md#status-vps-di-dashboard-admin). |
 | **Penyimpanan** | `IMPLEMENTED` | Tayang untuk Admin Utama. Rincian Docker, tren harian R2, antrean dan kegagalan purge. Validasi angka R2 dan purge melalui sesi admin produksi masih terbuka. [Panduan operasi](OPERATIONS.md#penyimpanan-di-dashboard-admin). |
 | **AI Memory (Group Chat)** | `PARTIAL` | Interface `ContextSource` telah mendukung `ContextTypeGroup`, namun belum ada penjadwal / trigger summarization on-demand di luar siklus expired forum. |
@@ -374,7 +374,7 @@ Sisa pekerjaan dan keputusan yang menunggu: [`plans/backlog/README.md`](plans/ba
 * **Apa yang masih belum selesai?**  
   Lihat [`plans/backlog/README.md`](plans/backlog/README.md): iklan/poin (rencana), pembayaran Pro, login Google web, iOS, passkey, Fase 5 Google, B2B widget, ringkasan grup on-demand.
 * **Apa technical debt yang diketahui?**  
-  Bagian 10 (TD-01, TD-02, TD-04, TD-05); dua salinan OpenAPI yang berbeda ±136 baris; audit OpenAPI dan dokumen domain terhadap kode belum penuh.
+  Bagian 10 (TD-01, TD-02, TD-04, TD-05); kedua salinan OpenAPI identik; cakupan dan kesesuaian OpenAPI dengan implementasi masih perlu diaudit.
 * **Apa yang perlu diingat segera?**  
   Pembekuan akun Google otomatis 30 Okt 2026 23:59:59 WIB; kuota AI dihitung ulang 1 Nov; Pro grandfather berakhir ±20 Des 2026. Rinciannya di [`OPERATIONS.md`](OPERATIONS.md) bagian 6.
 
