@@ -18,7 +18,8 @@ Dokumen ini adalah spesifikasi definitif untuk domain **Obrolan Grup, Forum Topi
      keanggotaannya dan meninggalkan grup tanpa pemilik. Saat **menghapus
      akun**, jalur terpisah dapat mewariskan grup atau membubarkannya jika
      pemilik adalah satu-satunya anggota.
-     [Rencana pengelolaan kepemilikan](../plans/backlog/README.md#hapus-grup-transfer-kepemilikan-dan-keluar-dari-grup).
+     [Rencana pengelolaan kepemilikan](../plans/backlog/README.md#hapus-grup-transfer-kepemilikan-dan-keluar-dari-grup)
+     dan [backlog bug grup yatim](../plans/backlog/README.md#bug-grup-yatim-tanpa-pemilik).
    - `admin`: Mengatur anggota, menyetujui izin gabung, dan **membuat forum topik baru**.
    - `member`: Anggota biasa. Tombol "Buat Topik Baru" **disembunyikan** bagi member biasa.
 3. **Kontrol Akses Topik Forum (Terbuka vs Privat)**:

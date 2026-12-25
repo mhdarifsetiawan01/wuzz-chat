@@ -115,7 +115,7 @@ Sebelum mengeksekusi tugas, AI **HANYA PERLU MEMBACA** dokumen primer yang relev
 ### Langkah Lanjutan Berikutnya
 
 1. Konfirmasi angka R2 dan riwayat purge dari sesi Admin Utama di **Sistem → Penyimpanan**. Dampak performa di VPS belum diukur.
-2. Bahas [pengajuan verifikasi akun dan foto grup](docs/plans/backlog/README.md#rencana-berikutnya--identitas-akun-dan-foto-grup), serta [hapus grup, transfer kepemilikan, dan alur pemilik keluar](docs/plans/backlog/README.md#hapus-grup-transfer-kepemilikan-dan-keluar-dari-grup).
+2. Bahas [pengajuan verifikasi akun dan foto grup](docs/plans/backlog/README.md#rencana-berikutnya--identitas-akun-dan-foto-grup), serta [hapus grup, transfer kepemilikan, dan alur pemilik keluar](docs/plans/backlog/README.md#hapus-grup-transfer-kepemilikan-dan-keluar-dari-grup). Tindak lanjuti [bug grup yatim](docs/plans/backlog/README.md#bug-grup-yatim-tanpa-pemilik) dengan perbaikan alur dan audit baca saja.
 3. Verifikasi pengalaman update wajib pada HP pengguna dalam mode Normal.
 4. **Verifikasi setelah Wave 1 tayang:** cek listing English, ketersediaan pemasangan, serta ketersediaan dan harga paket Star dengan akun Google Play di tiga negara baru. Lihat [paket listing Wave 1](docs/play-store/WAVE1_SEA_LISTING.md).
 5. **Uji silang 2 HP:** *mutual exclusion* Call ↔ Live, panggilan layar mati, panggilan ke-2 di background, dan QR transfer `#k=`.

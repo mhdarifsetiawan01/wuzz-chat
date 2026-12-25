@@ -58,6 +58,22 @@
   Star Escrow, serta kelanjutan catatan transaksi. Sediakan konfirmasi jelas
   dan catatan audit untuk hapus dan transfer.
 
+### Bug grup yatim tanpa pemilik
+
+- [ ] Perbaiki alur keluar pemilik terakhir agar grup aktif tidak tertinggal
+  dengan nol anggota dan tanpa pemilik. Uji regresi untuk grup beranggota satu
+  dan kondisi keluar yang bersamaan dengan anggota baru bergabung.
+- [ ] Siapkan audit baca saja untuk grup induk `grp_` yang tidak memiliki
+  anggota berperan `creator`. Laporkan dua kategori secara terpisah, yaitu
+  grup dengan nol anggota dan grup yang masih memiliki anggota. Jumlah
+  kandidat di produksi belum diketahui.
+- [ ] Tinjau kandidat sebelum pembersihan. Untuk grup kosong, periksa pesan,
+  media, forum, undangan, siaran, dan kewajiban transaksi sebelum menjalankan
+  prosedur hapus yang disepakati. Untuk grup yang masih memiliki anggota,
+  utamakan pemulihan kepemilikan melalui peninjauan admin. Periksa ulang
+  kondisi kandidat saat tindakan dijalankan agar grup yang sudah berubah
+  tidak ikut diproses.
+
 ## Wave 1 International Readiness — Verifikasi dan rilis
 
 Production `1.51.0 (85)` sudah tayang di Google Play sejak 24 Desember 2026. Indonesia, Malaysia, Singapura, dan Thailand tercantum sebagai negara target.
