@@ -10,7 +10,15 @@ Dokumen ini adalah spesifikasi definitif untuk domain **Obrolan Grup, Forum Topi
    - Grup Induk: Berawalan `grp_` (`grp_<UUIDv4>`).
    - Forum Topik: Berawalan `sub_` (`sub_<UUIDv4>`) dengan relasi `parent_id` menunjuk ke grup induk.
 2. **Peran & Akses RBAC (Role-Based Access Control)**:
-   - `creator`: Pembuat grup, hak penuh (mengubah info grup, menambah/mengangkat admin, membubarkan grup).
+   - `creator`: Pemilik grup. Dapat mengubah info grup, menambah anggota, dan
+     mengangkat admin. API dan aplikasi belum menyediakan aksi hapus grup
+     atau transfer kepemilikan manual.
+   - **Keluar sebagai pemilik:** backend menolak jika masih ada anggota lain.
+     Jika pemilik adalah satu-satunya anggota, keluar hanya menghapus
+     keanggotaannya dan meninggalkan grup tanpa pemilik. Saat **menghapus
+     akun**, jalur terpisah dapat mewariskan grup atau membubarkannya jika
+     pemilik adalah satu-satunya anggota.
+     [Rencana pengelolaan kepemilikan](../plans/backlog/README.md#hapus-grup-transfer-kepemilikan-dan-keluar-dari-grup).
    - `admin`: Mengatur anggota, menyetujui izin gabung, dan **membuat forum topik baru**.
    - `member`: Anggota biasa. Tombol "Buat Topik Baru" **disembunyikan** bagi member biasa.
 3. **Kontrol Akses Topik Forum (Terbuka vs Privat)**:

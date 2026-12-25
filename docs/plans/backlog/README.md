@@ -32,6 +32,32 @@
   lama yang masih dirujuk. Kontrak saat ini memperlakukan `avatar_url` kosong
   sebagai permintaan mempertahankan avatar, jadi penghapusan perlu aksi eksplisit.
 
+### Hapus grup, transfer kepemilikan, dan keluar dari grup
+
+- [ ] Rancang aksi **Hapus Grup** dan **Transfer Kepemilikan** yang hanya dapat
+  dilakukan oleh pemilik, serta rapikan alur pemilik keluar.
+- **Kondisi saat ini.** Rute grup belum menyediakan penghapusan grup atau
+  transfer kepemilikan manual. Perubahan peran yang tersedia hanya Admin dan
+  Anggota. Jika masih ada anggota lain, pemilik yang mencoba keluar diblokir
+  di Android dan backend. Android meminta pemilik mengalihkan kepemilikan
+  walaupun aksi itu belum ada. Jika pemilik adalah satu-satunya anggota,
+  backend menghapus keanggotaannya dan menyisakan grup tanpa pemilik.
+- **Jalur hapus akun.** Backend sudah memiliki jalur terpisah untuk penghapusan
+  akun pemilik. Jika masih ada anggota, jalur itu mendahulukan admin yang
+  paling lama bergabung, lalu anggota terlama. Jika pemilik sendirian,
+  jalur tersebut menghapus grup.
+- **Cakupan usulan.** Transfer harus atomik dan menjaga tepat satu pemilik,
+  dengan penerima dari anggota aktif. Tentukan apakah penerima harus menyetujui
+  dan apakah pemilik lama tetap sebagai Admin atau Anggota. Saat pemilik ingin
+  keluar dengan anggota tersisa, tawarkan transfer sebelum keluar. Untuk
+  pemilik tunggal, tentukan apakah keluar diarahkan ke konfirmasi hapus.
+  Kegagalan membaca status keanggotaan harus menghentikan aksi keluar.
+- **Penghapusan.** Tentukan dampak dan masa pemulihan untuk pesan, media,
+  forum, dan tautan undangan sebelum menetapkan penghapusan permanen.
+  Untuk grup berbayar dan siaran aktif, tentukan penutupan akses, penanganan
+  Star Escrow, serta kelanjutan catatan transaksi. Sediakan konfirmasi jelas
+  dan catatan audit untuk hapus dan transfer.
+
 ## Wave 1 International Readiness — Verifikasi dan rilis
 
 Production `1.51.0 (85)` sudah tayang di Google Play sejak 24 Desember 2026. Indonesia, Malaysia, Singapura, dan Thailand tercantum sebagai negara target.
