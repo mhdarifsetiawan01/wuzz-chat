@@ -2,11 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { User, ConversationItem } from '../../api/types';
 import { followsApi } from '../../api/follows';
-import { getUserProfile, startDirectChat } from '../../api/users';
+import { startDirectChat } from '../../api/users';
 import { connectionsApi } from '../../api/connections';
 import { useAuth } from '../../context/AuthContext';
 import { useCall } from '../../context/CallContext';
-import { useContactStatus, useFollowResource } from '../../hooks/useFollowResource';
+import { useFollowResource, type useContactStatus } from '../../hooks/useFollowResource';
 import { useI18n } from '../../i18n';
 import { ColorTokens, radius, spacing, useThemedStyles } from '../../theme';
 import { followLabel, invalidateContacts } from '../../utils/followState';
@@ -16,9 +16,10 @@ import { BottomSheetModal } from '../BottomSheetModal';
 import { contactError, FollowFeedback } from './FollowFeedback';
 import type { FollowList } from '../../api/follows';
 
-export function FollowProfileActions({ profile, onStartChat, onOpenList, onPrivacy, menuVisible, onCloseMenu,
+export function FollowProfileActions({ profile, status, onStartChat, onOpenList, onPrivacy, menuVisible, onCloseMenu,
   onCopyUsername, usernameCopied, onReport }: {
   profile: User;
+  status: ReturnType<typeof useContactStatus>;
   onStartChat: (conversation: ConversationItem) => void;
   onOpenList?: (kind: FollowList) => void;
   onPrivacy: () => void;
@@ -33,8 +34,6 @@ export function FollowProfileActions({ profile, onStartChat, onOpenList, onPriva
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const { startCall } = useCall();
-  const status = useContactStatus(self ? undefined : profile.id);
-  const counts = useFollowResource(`counts:${profile.id}`, options => getUserProfile(profile.id, options));
   const pending = useFollowResource('profile-incoming', options => followsApi.list('incoming', null, options, 1), self);
   const [showRequest, setShowRequest] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -43,20 +42,20 @@ export function FollowProfileActions({ profile, onStartChat, onOpenList, onPriva
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [error, setError] = useState<unknown>(null);
   const act = async (operation: () => Promise<unknown>) => {
-    if (lock.current || !(self ? counts.isCurrent() : status.isCurrent())) return;
+    if (lock.current || !status.isCurrent()) return;
     lock.current = true; setBusy(true); setError(null);
     try { await operation(); }
-    catch (failure) { if (status.isCurrent() || (self && counts.isCurrent())) setError(failure); }
+    catch (failure) { if (status.isCurrent()) setError(failure); }
     finally {
       lock.current = false;
       // Navigation can blur this mounted profile before the operation finishes.
       // Always release its spinner so returning to the profile remains usable.
       if (mounted.current) setBusy(false);
-      if (status.isCurrent() || (self && counts.isCurrent())) invalidateContacts();
+      if (status.isCurrent()) invalidateContacts();
     }
   };
   const relationship = status.data;
-  const label = relationship ? followLabel(relationship) : 'follow';
+  const checkingContact = !relationship && !status.error;
   const follow = () => act(() => relationship?.outgoing_status === 'none'
     ? followsApi.follow(profile.id, status.options) : followsApi.unfollow(profile.id, status.options));
   const confirmFollow = () => {
@@ -76,8 +75,8 @@ export function FollowProfileActions({ profile, onStartChat, onOpenList, onPriva
     if (status.isCurrent()) onStartChat({ id: result.room_id, room_id: result.room_id, type: 'direct', peer_id: profile.id,
       title: profile.display_name, peer_nickname: profile.display_name, peer_avatar_url: profile.avatar_url } as ConversationItem);
   });
-  const retry = () => { setError(null); void counts.refresh(); void status.refresh(); };
-  const followerCount = counts.data?.follower_count ?? profile.follower_count;
+  const retry = () => { setError(null); void status.refresh(); };
+  const followerCount = profile.follower_count;
   const countLabel = (value: number | undefined) => value === undefined ? '—' : value.toLocaleString();
   if (self) {
     const hasRequests = Boolean(pending.data?.items.length);
@@ -85,7 +84,7 @@ export function FollowProfileActions({ profile, onStartChat, onOpenList, onPriva
       <View style={styles.ownerCounts}>
         {([
           ['followers', t('follow.followers'), followerCount],
-          ['following', t('follow.followingCount'), counts.data?.following_count ?? profile.following_count],
+          ['following', t('follow.followingCount'), profile.following_count],
         ] as const).map(([kind, title, count]) => (
           <TouchableOpacity key={kind} style={[styles.ownerCount, kind === 'following' && styles.countDivider]}
             accessibilityRole="button" accessibilityLabel={`${countLabel(count)} ${title}`}
@@ -101,7 +100,6 @@ export function FollowProfileActions({ profile, onStartChat, onOpenList, onPriva
           accessibilityLabel={t(hasRequests ? 'follow.newRequests' : 'follow.requests')}
           onPress={onOpenList ? () => onOpenList('incoming') : undefined} />
       </QuickActionBar>
-      <FollowFeedback error={error || counts.error} retry={retry} />
     </View>;
   }
 
@@ -111,6 +109,9 @@ export function FollowProfileActions({ profile, onStartChat, onOpenList, onPriva
   const incomingRequest = relationship?.incoming_status === 'pending' ? relationship.incoming_request_id : undefined;
   const emphasis = relationship?.outgoing_status === 'none';
   const reviewFirst = Boolean(incomingRequest && emphasis);
+  const relationshipLabel = relationship
+    ? t(reviewFirst ? 'follow.review' : `follow.${followLabel(relationship)}`)
+    : checkingContact ? t('follow.loading') : '—';
   const hint = !relationship ? null : blocked ? 'follow.profileBlocked'
     : !canMessage && !canCall ? 'follow.profileContactRestricted'
     : !canMessage ? 'follow.profileMessageRestricted' : !canCall ? 'follow.profileCallRestricted' : null;
@@ -135,7 +136,7 @@ export function FollowProfileActions({ profile, onStartChat, onOpenList, onPriva
       {relationship?.is_mutual && !blocked ? <Text style={styles.mutual}>· {t('follow.friends')}</Text> : null}
     </View>
     <QuickActionBar style={styles.actionBar}>
-      <QuickActionTile compact icon="user" label={reviewFirst ? t('follow.review') : t(`follow.${label}`)} isLoading={busy}
+      <QuickActionTile compact icon="user" label={relationshipLabel} isLoading={busy || checkingContact}
         variant={emphasis && !blocked ? 'primary' : 'default'} disabled={busy || !relationship || blocked}
         onPress={reviewFirst ? () => setShowRequest(true) : confirmFollow} />
       <QuickActionTile compact icon="chat" label={t('follow.message')} variant={!emphasis && canMessage ? 'primary' : 'default'}
@@ -144,7 +145,7 @@ export function FollowProfileActions({ profile, onStartChat, onOpenList, onPriva
         onPress={() => act(() => startCall('', profile.id, profile.display_name, profile.avatar_url))} />
     </QuickActionBar>
     {hint ? <Text style={styles.hint}>{t(hint)}</Text> : null}
-    <FollowFeedback error={error || counts.error || status.error} retry={retry} />
+    <FollowFeedback error={error || status.error} retry={retry} />
     <BottomSheetModal visible={menuVisible || showRequest} onClose={closeMenu}
       title={t(showRequest ? 'follow.incoming' : 'follow.profileActions')}>
       {showRequest ? <GroupedSection>

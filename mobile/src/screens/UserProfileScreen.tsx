@@ -7,8 +7,10 @@ import { useFollowContactEnabled } from '../services/appConfigStore';
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   ActivityIndicator,
+  AppState,
   RefreshControl,
   ScrollView,
   Share,
@@ -18,7 +20,7 @@ import {
   View,
 } from 'react-native';
 import { safeOpenUrl } from '../utils/linkUtils';
-import { profileMatchesTarget } from '../utils/followState';
+import { onContactsChanged, profileMatchesTarget } from '../utils/followState';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { User, ConversationItem, ConnectionStatusResponse, ConnectionStatus } from '../api/types';
 import { getUserProfile, getUserPublicKey, startDirectChat } from '../api/users';
@@ -38,6 +40,8 @@ import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../i18n';
 import { useCall } from '../context/CallContext';
 import { useConnection } from '../context/ConnectionContext';
+import { useContactStatus } from '../hooks/useFollowResource';
+import { websocketClient } from '../services/websocket';
 import { radius, shadows, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
 import { Icon } from '../components/Icon';
 import { GroupedRow, GroupedSection, QuickActionBar, QuickActionTile } from '../components/ui/GroupedList';
@@ -81,6 +85,9 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   const [profileSnapshot, setProfileSnapshot] = useState({ scope: profileScope, data: validInitialUser || null as User | null });
   const user = profileSnapshot.scope === profileScope ? profileSnapshot.data : null;
   const setUser = useCallback((data: User | null) => setProfileSnapshot({ scope: profileScope, data }), [profileScope]);
+  // The profile route usually already knows the ID, so permissions can load alongside the profile.
+  const contactId = user?.id || validInitialUser?.id || userId;
+  const contact = useContactStatus(followEnabled && contactId !== currentUser?.id ? contactId : undefined);
   const [connStatus, setConnStatus] = useState<ConnectionStatusResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(!validInitialUser);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
@@ -116,20 +123,30 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   const profileGeneration = useRef(0);
   const latestProfileScope = useRef(profileScope);
   latestProfileScope.current = profileScope;
+  const latestUser = useRef(user);
+  latestUser.current = user;
+  const profileRequest = useRef<AbortController | null>(null);
 
   const fetchProfile = useCallback(async (isRefresh = false) => {
     if (!targetIdentifier) return;
     if (isRefresh) {
       setIsRefreshing(true);
-    } else if (!user) {
+    } else if (!latestUser.current) {
       setIsLoading(true);
     }
     setErrorMessage(null);
 
     const generation = ++profileGeneration.current;
     const scope = profileScope;
+    profileRequest.current?.abort();
+    const request = new AbortController();
+    profileRequest.current = request;
     try {
-      const data = await getUserProfile(targetIdentifier, { skipAuth: true, headers: { Authorization: `Bearer ${token}` } });
+      const data = await getUserProfile(targetIdentifier, {
+        skipAuth: true,
+        signal: request.signal,
+        headers: { Authorization: `Bearer ${token}` },
+      });
       if (scope !== latestProfileScope.current || generation !== profileGeneration.current) return;
       setUser(data);
       if (currentUser?.id === data.id && updateCurrentUser) {
@@ -145,19 +162,56 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     } catch (err: any) {
       if (scope !== latestProfileScope.current || generation !== profileGeneration.current) return;
       console.warn('[UserProfileScreen] Failed to fetch profile:', err);
-      if (!user) {
+      if (!latestUser.current) {
         setErrorMessage(err?.message || 'Gagal memuat profil pengguna.');
       }
     } finally {
+      if (profileRequest.current === request) profileRequest.current = null;
       if (scope === latestProfileScope.current && generation === profileGeneration.current) { setIsLoading(false); setIsRefreshing(false); }
     }
   }, [targetIdentifier, profileScope, currentUser?.id, updateCurrentUser, checkConnectionStatus, token, setUser, followEnabled]);
 
+  const loadProfile = useRef(fetchProfile);
+  loadProfile.current = fetchProfile;
+  const consumedInitialProfileScope = useRef<string | null>(null);
+  const hasInitialProfile = Boolean(validInitialUser);
+
   useEffect(() => {
     setUser(validInitialUser || null); setConnStatus(null); setErrorMessage(null);
-    void fetchProfile();
-    return () => { profileGeneration.current++; };
+    if (!followEnabled) void loadProfile.current();
+    return () => {
+      profileGeneration.current++;
+      profileRequest.current?.abort();
+    };
   }, [profileScope]);
+
+  useFocusEffect(useCallback(() => {
+    if (!followEnabled) return;
+    const refresh = () => { void loadProfile.current(); };
+    // Deep links already loaded the same profile to resolve its username.
+    if (hasInitialProfile && consumedInitialProfileScope.current !== profileScope) {
+      consumedInitialProfileScope.current = profileScope;
+      setIsLoading(false);
+    } else {
+      refresh();
+    }
+    const offContacts = onContactsChanged(refresh);
+    const offPolicy = websocketClient.on('contact_policy_changed', refresh);
+    const appState = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
+    let initialSocketState = true;
+    const offSocket = websocketClient.onStateChange(state => {
+      if (!initialSocketState && state === 'connected') refresh();
+      initialSocketState = false;
+    });
+    return () => {
+      offContacts();
+      offPolicy();
+      offSocket();
+      appState.remove();
+      profileGeneration.current++;
+      profileRequest.current?.abort();
+    };
+  }, [followEnabled, hasInitialProfile, profileScope]));
 
   // Nomor Keamanan E2EE: hanya untuk profil orang lain, setelah kunci publik kedua pihak tersedia.
   const myPublicKeyJWK = e2eeKeyPair?.publicKeyJWK;
@@ -604,7 +658,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           refreshControl={
             <RefreshControl
               refreshing={isRefreshing}
-              onRefresh={() => fetchProfile(true)}
+              onRefresh={() => { void fetchProfile(true); void contact.refresh(); }}
               tintColor={colors.accentPrimary}
             />
           }
@@ -662,7 +716,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
 
           {/* Baris Quick-Action Tiles langsung di bawah nama */}
           {followEnabled ? (
-            <FollowProfileActions key={profileScope} profile={user} onStartChat={onStartChat} onOpenList={onOpenFollowList}
+            <FollowProfileActions key={profileScope} profile={user} status={contact} onStartChat={onStartChat} onOpenList={onOpenFollowList}
               onPrivacy={() => openEditor('privacy')} menuVisible={profileMenuScope === profileScope}
               onCloseMenu={() => setProfileMenuScope(null)} onCopyUsername={handleCopyUsername}
               usernameCopied={copiedUsername} onReport={() => setShowReport(true)} />
