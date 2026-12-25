@@ -1,0 +1,21 @@
+[Unit]
+Description=WuzzChat Nginx maintenance control
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/wuzz-maintenance-control
+User=wuzz-maintenance
+Group=wuzz-maintenance
+StateDirectory=wuzz-maintenance
+StateDirectoryMode=0755
+LoadCredential=maintenance-token:/etc/wuzz-maintenance-control.token
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

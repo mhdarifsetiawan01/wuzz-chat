@@ -124,6 +124,54 @@ dipertahankan. Saat backend memakai mode lama, APK baru tetap memakai alur
 pertemanan lama. Pada cutover atau recovery, kebijakan kontak tetap ditentukan
 oleh backend.
 
+#### Dashboard Maintenance
+
+`/admin/maintenance` mengelola sakelar Nginx melalui proses
+`wuzz-maintenance-control` di VPS. Dashboard tetap dapat dibuka lewat tautan
+**Panel Maintenance** di layar masuk admin ketika backend chat berhenti.
+Gunakan kunci maintenance terpisah yang disimpan operator di pengelola kata
+sandi. Dashboard menahan kunci di memori tab sampai panel dikunci atau ditutup.
+Kunci admin WuzzChat biasa tetap dipakai untuk menu dashboard lain.
+
+Panel menulis `/var/lib/wuzz-maintenance/enabled`. Flag manual di
+`/etc/nginx/wuzz-chat-maintenance.enabled` tetap dapat dipakai melalui SSH.
+Nginx mengaktifkan maintenance jika salah satu flag ada. Panel menolak membuka
+akses bila flag manual masih dipasang atau backend belum merespons pemeriksaan
+`http://127.0.0.1:8080/health`. Operator tetap memeriksa kesiapan database dan alur
+aplikasi sebelum membuka akses. Perubahan flag langsung berlaku untuk
+permintaan baru tanpa reload Nginx. Untuk menutup WebSocket yang sudah aktif
+sebelum cutover, hentikan backend seperti biasa.
+
+**Pemasangan awal di VPS.** Push frontend akan memicu build saat integrasi Git
+Vercel untuk branch tersebut aktif. Unit systemd dan konfigurasi Nginx dipasang
+sekali oleh operator VPS. Rilis dashboard ini memakai popup Android yang sudah
+ditangani aplikasi.
+
+1. Build controller dari `backend/` untuk arsitektur VPS dengan
+   `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/wuzz-maintenance-control ./cmd/maintenance-control`.
+   Salin binary dan `backend/ops/wuzz-maintenance-control.service` ke VPS.
+2. Buat akun sistem `wuzz-maintenance` dengan grup bernama sama dan tanpa login.
+   Pasang binary sebagai root di `/usr/local/bin/wuzz-maintenance-control`
+   dengan mode `0755`, dan unit di `/etc/systemd/system/` dengan mode `0644`.
+   Buat kunci dengan `openssl rand -hex 32`, simpan di pengelola kata sandi,
+   lalu letakkan nilainya di `/etc/wuzz-maintenance-control.token` dengan pemilik
+   `root:root` dan mode `0600`. Systemd meneruskan berkas sebagai credential
+   ke layanan. Untuk rotasi, ganti berkas token dan restart unit.
+3. Jalankan `sudo systemctl daemon-reload && sudo systemctl enable --now wuzz-maintenance-control`.
+   Dari VPS, pastikan `http://127.0.0.1:18089/api/ops/maintenance` memberi
+   `401` tanpa kunci.
+4. Cadangkan vhost API aktif. Gabungkan blok `location = /api/ops/maintenance`
+   dan pemeriksaan `/var/lib/wuzz-maintenance/enabled` dari
+   [konfigurasi Nginx](../backend/nginx-wuzz.conf) ke vhost HTTPS yang sama.
+   Jalankan `sudo nginx -t && sudo systemctl reload nginx`. Pertahankan aturan
+   TLS, CORS, dan proxy lokal. Pastikan endpoint publik juga memberi `401`
+   tanpa kunci. Periksa status dari dashboard sebelum menjadwalkan maintenance.
+
+Jika panel tidak tersedia saat mode dashboard aktif, pulihkan backend hingga
+sehat lalu hapus flag dashboard dengan
+`sudo rm -f /var/lib/wuzz-maintenance/enabled`. Bila flag manual juga ada,
+ikuti langkah pemulihan manual di atas.
+
 ### Follow/privasi kontak P7 — simulasi lokal lulus, rilis NO-GO
 
 Tindak lanjut lokal memakai APK QA P5 existing, fixture P7 dengan seal nyata dan CLI: DM/clear/revoke, call serta restart recovery PASS. [Helper, perintah dan bukti perangkat](plans/active/FOLLOW_P7_EVIDENCE/DEVICE_HANDOVER.md). Tidak ada build/install atau perubahan aplikasi utama. QA masih Firebase dummy; ini bukan bukti FCM/staging.

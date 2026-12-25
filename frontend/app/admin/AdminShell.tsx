@@ -68,6 +68,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Sistem',
     items: [
+      { href: '/admin/maintenance', label: 'Maintenance', icon: 'sliders', adminOnly: true },
       { href: '/admin/uploads', label: 'Kuota & Upload', icon: 'upload', adminOnly: true },
       { href: '/admin/roles', label: 'Label Role & UI', icon: 'sliders', adminOnly: true },
       { href: '/admin/staff', label: 'Staf Moderator', icon: 'staff', adminOnly: true },
@@ -84,6 +85,7 @@ function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith('/admin/live')) return 'Live Streaming'
   if (pathname.startsWith('/admin/stars')) return 'Star & Kreator'
   if (pathname.startsWith('/admin/plans')) return 'Paket Pro'
+  if (pathname === '/admin/maintenance') return 'Maintenance'
   if (pathname.startsWith('/admin/uploads')) return 'Kuota & Upload'
   if (pathname.startsWith('/admin/roles')) return 'Label Role & UI'
   if (pathname.startsWith('/admin/staff')) return 'Staf Moderator'
@@ -184,6 +186,24 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
   const pageTitle = resolvePageTitle(pathname)
 
+  if (phase !== 'ready' && pathname === '/admin/maintenance') {
+    return (
+      <div className="adm-root" data-admin-theme={theme}>
+        <main className="adm-login-wrap">
+          <div className="adm-login-topbar">
+            <AdminThemeToggle theme={theme} onToggle={toggleTheme} />
+          </div>
+          <div className="adm-maintenance-recovery">
+            {children}
+            <div className="adm-actions adm-actions-top">
+              <Link href="/admin" className="adm-btn adm-btn-secondary">Kembali ke Admin</Link>
+            </div>
+          </div>
+        </main>
+      </div>
+    )
+  }
+
   if (phase === 'loading') {
     return (
       <div className="adm-root" data-admin-theme={theme}>
@@ -202,6 +222,9 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             <AdminThemeToggle theme={theme} onToggle={toggleTheme} />
           </div>
           <LoginCard notice={notice} onLoggedIn={onLoggedIn} />
+          <div className="adm-actions adm-actions-top">
+            <Link href="/admin/maintenance" className="adm-btn adm-btn-ghost">Panel Maintenance</Link>
+          </div>
         </div>
       </div>
     )

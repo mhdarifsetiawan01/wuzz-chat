@@ -1304,6 +1304,10 @@ dialog.adm-dialog::backdrop {
   right: 16px;
 }
 
+.adm-maintenance-recovery {
+  width: min(100%, 560px);
+}
+
 .adm-login-card {
   width: min(420px, 100%);
   padding: 28px;
