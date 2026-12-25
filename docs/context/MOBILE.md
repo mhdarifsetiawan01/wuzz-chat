@@ -1,5 +1,16 @@
 # 📱 Mobile Domain Context Primer — Wuzz Chat
 
+## Follow dan Maintenance di Android
+
+`/api/config` mengarahkan alur legacy atau Follow dari konfigurasi server.
+Saat recovery, `contact_policy_enforced` tetap mengarahkan ke alur Follow.
+Profil yang memiliki ID target mengambil identitas dan status relasi secara
+paralel. Chat menunggu respons izin sebelum menampilkan penolakan. Popup
+Maintenance memakai status terpusat dan mengulang probe dengan sesi bila ada.
+[Panduan integrasi](../MOBILE_INTEGRATION_GUIDE.md).
+
+Bagian P5 berikut adalah catatan implementasi sebelum cutover.
+
 ## Follow/privasi kontak P5 — lokal, gate tertutup (25 Desember 2026)
 
 `api/follows.ts` adalah kontrak follow/contact untuk mode baru.

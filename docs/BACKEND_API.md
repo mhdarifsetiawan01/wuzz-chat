@@ -1,10 +1,26 @@
 # Wuzz Chat — Backend API & Integration Reference
 
-## Kompatibilitas kontak P7 — lokal, NO-GO rilis
+## Kompatibilitas kontak P7 — aktif di produksi
 
 Sesudah seal cutover, POST `/api/connections/request`, POST `/api/connections/respond`, DELETE `/api/connections/{userId}` serta GET `/api/connections/pending` memberi HTTP 426 `{ "code": "UPGRADE_REQUIRED", "error": "Perbarui aplikasi untuk mengelola follow dan permintaan privat. Permintaan pertemanan lama telah diarsipkan." }`. Tidak mengubah follow/blokir/preferensi. GET friends tetap berbentuk legacy, sumber mutual accepted; status memakai can_send_dm/can_call server. Block/unblock tetap kompatibel.
 
-GET `/api/config` menambahkan boolean `follow_contact_enabled` (active dan bukan recovery) serta `contact_policy_enforced` (active termasuk recovery). Ini petunjuk, bukan otorisasi; tidak otomatis membuka gate build klien P5/P6. Sebelum seal, endpoint baru tetap 503; paused menolak startup. `FOLLOW_CONTACT_RECOVERY=true` menahan mutasi follow/review/PATCH privasi (503), termasuk toggle privat pada profil. DM/call/revoke/block tetap menegakkan aturan baru. Detail gate P2–P4 di bawah berlaku sebelum seal. [Kontrak dan perintah P7](plans/active/FOLLOW_P7_HANDOVER.md).
+GET `/api/config` melaporkan `follow_contact_enabled` (active di luar recovery)
+dan `contact_policy_enforced` (active termasuk recovery). Server mengotorisasi
+setiap aksi. `FOLLOW_CONTACT_RECOVERY=true` menahan mutasi follow, review, dan
+privasi kontak. DM dan panggilan tetap memakai aturan baru. Bagian P2–P4
+di bawah mencatat keadaan pra-seal. [Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
+
+## Pemeriksaan Maintenance dan panel operator
+
+- `GET /api/config` memakai bearer sesi ketika pengguna sudah login. Bootstrap
+  belum login memakai `?maintenance_probe=login`. Keduanya memakai no-store.
+  Klien yang ditahan menerima HTTP 503 `MAINTENANCE_MODE` dan `Retry-After`.
+  Maintenance Fitur menyertakan `maintenance_mode: feature`. Maintenance Penuh
+  di Nginx juga dapat mengembalikan payload tanpa field tersebut.
+- `GET /api/ops/maintenance` dan `PUT /api/ops/maintenance` diteruskan Nginx
+  ke controller terpisah dan memakai bearer kunci operator. Panel membaca
+  dan mengubah mode `normal`, `feature`, atau `full` serta daftar akun.
+  [Runbook dashboard](OPERATIONS.md#dashboard-maintenance).
 
 Dokumen ini adalah **panduan integrasi resmi dan menyeluruh** bagi pengembang yang ingin membuat atau memelihara klien frontend (*Web*, *Mobile iOS/Android*, *Flutter*, *React Native*, dsb.) untuk ekosistem **Wuzz Chat**.
 

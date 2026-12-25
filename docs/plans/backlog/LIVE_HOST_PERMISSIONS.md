@@ -1,6 +1,6 @@
 # Live Host — Pemeriksaan Izin Kamera dan Mikrofon
 
-> Dicatat 24 Desember 2026. Status: **Diimplementasikan di mobile, lulus QA lokal Android 11. Verifikasi Oppo Android 15 masih terbuka.**
+> Implementasi sudah masuk ke AAB 1.53.1 (88). QA lokal Android 11 lulus. Verifikasi Oppo Android 15 dan LiveKit produksi masih terbuka.
 > Permintaan pengguna: tampilkan peringatan dan cegah mulai live selama izin yang dibutuhkan belum diberikan.
 
 ## Laporan dan hasil investigasi
@@ -8,7 +8,7 @@
 - Pelapor memakai HP Oppo, Android 15. Force close terjadi saat menjadi host dan membuat live; bergabung sebagai penonton biasa berjalan normal.
 - Pengguna mengonfirmasi force close tidak terjadi lagi setelah pelapor mengaktifkan izin yang dibutuhkan melalui pengaturan aplikasi. Izin mana yang sebelumnya ditolak belum diisolasi; stack trace crash belum diperiksa.
 - Sesi contoh **“Sawerrr euyy”**, 24 Desember 2026: pembuatan berhasil sekitar **21:39:09 WIB** (HTTP 201, aplikasi 1.51.0), koneksi WebSocket host putus sekitar **21:39:11 WIB**, sesi tercatat paused pada **21:41:30 WIB**, lalu dihentikan dari dashboard admin sekitar **21:42:24 WIB** (`admin_force_ended`).
-- Alur mobile saat ini membuat sesi backend sebelum memastikan izin kamera/mikrofon. Layar live langsung menjalankan layanan Android `camera|microphone` bagi peserta yang boleh menyiarkan. `startForeground()` di callback layanan native belum memiliki penanganan exception; ini kandidat jalur crash, belum dibuktikan melalui stack trace pelapor.
+- Alur mobile sebelum perbaikan membuat sesi backend sebelum memastikan izin kamera/mikrofon. Layar live langsung menjalankan layanan Android `camera|microphone` bagi peserta yang boleh menyiarkan. `startForeground()` di callback layanan native belum memiliki penanganan exception; ini kandidat jalur crash, belum dibuktikan melalui stack trace pelapor.
 
 ## Perilaku yang diminta
 
@@ -39,4 +39,4 @@
 
 Uji perangkat dilakukan pada RMX3506 Android 11, APK QA 1.51.0 (85), akun sintetis dan backend lokal dengan provider media tiruan. Penolakan kamera/mikrofon, pembukaan Pengaturan, sesi host tetap paused setelah izin dicabut, join sebagai penonton, serta undangan tertunda hingga izin lengkap terverifikasi. Foreground service Android aktif saat host atau tamu berhasil masuk dengan izin lengkap dan berhenti saat sesi akhir diuji. Kegagalan hasil layanan disimulasikan dalam unit test klien. Media LiveKit nyata dan exception native pada perangkat masih perlu diverifikasi pada Android 15.
 
-Perubahan mobile ini memerlukan build aplikasi baru agar diterima pengguna. AAB dan deployment belum dijalankan.
+[Distribusi AAB 1.53.1 (88)](../../PLAY_STORE_MIGRATION.md#rilis-android-1531-88).

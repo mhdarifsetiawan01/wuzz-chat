@@ -1,5 +1,17 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Android build 88 — 26 Desember 2026
+
+- Profil mengambil data identitas dan status Follow secara paralel ketika ID
+  target tersedia. Aksi Follow, Pesan, dan Telepon menunggu keputusan server.
+- Composer menunggu status izin sebelum menampilkan penolakan. Tiga kali
+  pembukaan chat dan alur profil diuji di APK utama build 87 tanpa bump.
+  TypeScript dan 70 tes unit lulus.
+- AAB 1.53.1 (88) membawa Follow, popup Maintenance, izin kamera/mikrofon
+  host dan tamu panggung Live, serta perbaikan chat/profil. Distribusi Internal
+  Testing terverifikasi. Persetujuan Production diasumsikan sesuai arahan
+  pengguna. [Riwayat Play](../PLAY_STORE_MIGRATION.md).
+
 ## Follow saat cutover dan popup pemeliharaan — 25 Desember 2026
 
 Aplikasi membaca `follow_contact_enabled` dan `contact_policy_enforced` dari
@@ -24,7 +36,7 @@ dari profil legacy ke Follow ketika fixture berubah, dan membuka DM
 mutual dengan Telepon dibatasi. Pada simulasi 503, popup menghitung jeda
 sesuai header, menutup otomatis setelah API sehat, dan draf DM tetap ada.
 TypeScript, 70 tes unit mobile, build web, tes dan vet backend lulus.
-Fixture lokal dihentikan. Aktivasi produksi dan AAB baru belum dilakukan.
+Fixture lokal dihentikan. Catatan ini mendahului cutover dan AAB produksi.
 
 ## Izin siaran Live Host dan tamu panggung — 25 Desember 2026
 

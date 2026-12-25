@@ -1,8 +1,18 @@
 # Panduan Integrasi Klien Mobile (Android & iOS) — Wuzz Chat
 
-## Kompatibilitas P7 — kontrak backend lokal
+## Follow dan Maintenance di produksi
 
-Setelah seal, APK semua versi memakai aturan DM/call server yang sama. Request/respond/unfriend/pending legacy membalas 426 UPGRADE_REQUIRED (pesan upgrade/arsip); block/unblock, riwayat dan clear tetap tersedia. GET `/api/config` menambah follow_contact_enabled dan contact_policy_enforced; klien lama dapat mengabaikannya. Recovery tidak menonaktifkan enforcement. Gate build P5 tetap false sampai artifact/rollout ditetapkan. QA existing pada satu HP + CLI kini lulus follow/DM/clear/revoke/call dan recovery lokal, termasuk penolakan nobody lewat WS saat foreground/background/keyguard. UI APK lama, dua HP, FCM/proses mati/audio tersambung belum diuji. [Bukti perangkat P7](plans/active/FOLLOW_P7_EVIDENCE/DEVICE_HANDOVER.md). [Serah terima P7](plans/active/FOLLOW_P7_HANDOVER.md).
+Android membaca `follow_contact_enabled` dan `contact_policy_enforced` dari
+`GET /api/config`. Enforced tetap memilih permukaan Follow saat recovery.
+Request, respond, unfriend dan pending lama menghasilkan 426
+`UPGRADE_REQUIRED`. Blokir, riwayat dan clear tetap tersedia. Composer
+menunggu keputusan server sebelum menampilkan penolakan.
+
+Aplikasi memakai bearer sesi untuk probe pengguna yang login. Bootstrap
+tanpa sesi memakai `?maintenance_probe=login`. Popup global menangani HTTP 503
+`MAINTENANCE_MODE`, menghormati `Retry-After`, memeriksa ulang dan menutup
+otomatis ketika probe berhasil. Saat koneksi WebSocket putus, aplikasi
+memeriksa config untuk mengenali Maintenance. [Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 
 ## Follow/privasi kontak P5 — kontrak klien lokal (25 Desember 2026)
 

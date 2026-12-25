@@ -1,5 +1,11 @@
 # Desain profil Follow yang ringkas
 
+**Pembaruan 26 Desember 2026.** Daftar koneksi memakai tab ringkas, permintaan
+dipisah dari daftar follower/mengikuti, dan pengaturan privasi memakai satu
+baris pilihan untuk DM dan satu untuk telepon. Profil mengambil status kontak
+secara paralel ketika ID tujuan tersedia. Status Follow menampilkan
+“Memuat…” selama menunggu jawaban. Perbaikan ini masuk ke AAB 1.53.1 (88).
+
 **Status** — Pengguna menyetujui implementasi pada 25 Desember 2026 setelah meninjau APK pratinjau. Layout diterapkan untuk profil sendiri dan profil orang lain pada mobile dan web. APK pratinjau memakai backend lokal dengan data sintetis. Aturan follow, privasi, dan migrasi mengikuti [rencana Follow](FOLLOW_RELATIONSHIPS_AND_CONTACT_PRIVACY.md).
 
 Android memilih alur pertemanan lama atau Follow dari kapabilitas `/api/config`.

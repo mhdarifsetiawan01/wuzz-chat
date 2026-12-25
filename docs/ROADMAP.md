@@ -1,13 +1,18 @@
 # Roadmap Arsitektur Wuzz Chat — Menuju Modern Chat Platform (WhatsApp / Telegram Grade)
 
-### Follow/privasi kontak P7 — lokal, verifikasi rilis tertahan
+### Follow dan privasi kontak
 
-P0–P6 lulus lokal. P7 mengintegrasikan seal/pause/preflight/delta/recovery dan
-kompatibilitas legacy, teruji SQLite/PostgreSQL; QA existing + CLI kini lulus lokal untuk DM/clear/revoke, call dan recovery. **TERBLOKIR / NO-GO** untuk rilis.
-Gate UI tetap mati. Lanjutkan P7 pada staging representatif, dua APK/dua HP,
-Redis/FCM/background/layar terkunci dan recovery staging; tetapkan artifact UI dan
-baseline rollout. [Serah terima P7](plans/active/FOLLOW_P7_HANDOVER.md).
+Cutover P0–P7 selesai pada 25 Desember 2026 dan aturan kontak aktif di backend
+produksi. Profil ringkas, privasi DM/telepon, dan alur follow tersedia di Android
+build 88. Paket tersedia di Internal Testing dan sudah diajukan ke Production.
+Instalasi publik, pengujian lintas versi di dua HP, serta push dan recovery
+produksi masih perlu diverifikasi. [Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 
+### Maintenance operasional
+
+Dashboard produksi mendukung Normal, Maintenance Fitur dengan whitelist yang
+dapat dikelola, serta Maintenance Penuh. Popup Android menangani pemulihan.
+[Panduan operasi](OPERATIONS.md#dashboard-maintenance).
 
 Dokumen ini mendefinisikan peta jalan (*strategic roadmap*), target arsitektur, dan tahapan evolusi aplikasi **Wuzz Chat** dari *proof-of-concept WebSocket* menjadi aplikasi chatting modern berskala industri dengan kapabilitas sekelas WhatsApp / Telegram.
 
@@ -21,16 +26,12 @@ Dokumen ini mendefinisikan peta jalan (*strategic roadmap*), target arsitektur, 
 
 ---
 
-### Follow dan privasi kontak — web P6
+### Follow dan privasi kontak di web
 
-P0–P6 **lulus lokal**. P6 memasang profil/follow/daftar pemilik/privasi di web,
-composer/typing dari status server, clear/revoke terpisah dan prepare call tanpa
-DM. Web build standar/typecheck (26 halaman), 7 unit/9 cache dan 18 skenario
-browser dua akun fixture desktop/mobile PASS. Bukti mobile P5 tetap berlaku.
-Gate mobile/web/backend checkout tertutup. Berikutnya **P7 setelah penugasan
-terpisah**, menangani integrasi/kompatibilitas/readiness/cutover; belum staging,
-push/audio nyata atau matriks perangkat/versi bersama. Tidak ada aktivasi/rilis.
-[File, tes, screenshot dan batas P6](plans/active/FOLLOW_P6_HANDOVER.md).
+P6 memasang profil, Follow, daftar pemilik, privasi, composer dan prepare call
+pada fixture lokal. Build web serta matriks browser lulus. Chat web umum masih
+dijeda dan gate Follow web tetap tertutup. Dashboard admin Maintenance berjalan
+di produksi. [Bukti P6](plans/active/FOLLOW_P6_HANDOVER.md).
 
 ### International Readiness Wave 1 — Singapura, Malaysia, Thailand
 

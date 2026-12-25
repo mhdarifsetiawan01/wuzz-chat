@@ -8,9 +8,14 @@ PostgreSQL lama dengan kolom TEXT juga kompatibel. Tidak ada konversi kolom
 existing saat startup. Tes regresi mencakup login, lookup, pencarian, dan
 penyimpanan metadata pada kedua tipe.
 
-## Integrasi P7 — lokal, belum rilis
+## Profil Follow setelah cutover P7
 
-Seal P7 mengaktifkan counter/profil kontak bersama enforcement. Payload metadata lama tidak menimpa enum kontak. Recovery menahan PATCH privasi dan toggle privat melalui profil; field profil lain tetap memakai alur yang sah. P7 TERBLOKIR pada bukti staging/perangkat; gate UI masih mati. [Serah terima P7](../plans/active/FOLLOW_P7_HANDOVER.md).
+Pengunjung melihat jumlah follower. Pemilik melihat jumlah follower dan
+mengikuti serta dapat membuka kedua daftarnya dan meninjau permintaan.
+Akun privat tetap dapat ditemukan dan follow baru menunggu persetujuan.
+Payload metadata lama menjaga pengaturan kontak tetap utuh. Recovery
+menahan perubahan privasi kontak tanpa menahan pembaruan field profil lain.
+[Bukti cutover dan rilis](../plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 
 
 **Web P6 (25 Desember 2026, lulus lokal, gate false):** profil sendiri pada

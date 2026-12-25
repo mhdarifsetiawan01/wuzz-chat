@@ -1,8 +1,15 @@
 # 💬 Domain: Messaging & Direct Chat (`MESSAGING_CHAT`)
 
-## Integrasi P7 — lokal, belum rilis
+## Aturan DM setelah cutover P7
 
-Sesudah seal P7, semua versi klien melewati guard DM/forward/revoke yang sama. Recovery menahan mutasi follow/privasi, tetap menegakkan revoked dan blokir; clear tetap terpisah dan tidak mengubah izin. P7 TERBLOKIR pada bukti staging/perangkat; gate UI masih mati. [Serah terima P7](../plans/active/FOLLOW_P7_HANDOVER.md).
+Izin membuka DM mengikuti pilihan penerima: Semua Orang, Hanya Teman, atau
+Hanya Follower. Pesan awal yang berhasil membuka izin balas dua arah.
+Menghapus pesan atau membersihkan riwayat untuk diri sendiri mempertahankan
+izin tersebut. Aksi Akhiri Izin Membalas mengembalikan pemeriksaan ke kebijakan
+penerima pada kiriman berikutnya. Guard DM, forward, dan revoke berlaku
+lintas versi klien, termasuk saat recovery. Saat status izin masih dimuat,
+Android build 88 menahan composer dan baru memperlihatkan penolakan setelah
+mendapat keputusan server. [Bukti cutover dan rilis](../plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 
 
 **Web follow P6 — lokal, gate tertutup (25 Desember 2026):** composer dan typing

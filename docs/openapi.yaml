@@ -5407,8 +5407,19 @@ paths:
       tags:
         - Utility & Diagnostics
       summary: Public Client Configuration
-      description: Media limits and contact capabilities. No authentication. Contact enforcement stays active during recovery even if follow UI and mutations are paused.
-      security: []
+      description: >
+        Media limits and contact capabilities. Authentication is optional in normal mode.
+        During feature maintenance, send a valid allowlisted session or use the unsigned
+        login bootstrap probe. Contact enforcement stays active during recovery.
+      security:
+        - {}
+        - BearerAuth: []
+      parameters:
+        - name: maintenance_probe
+          in: query
+          description: Unsigned login bootstrap probe for public configuration.
+          schema:
+            const: login
       responses:
         '200':
           description: Configuration
@@ -5445,6 +5456,99 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/GroupRoleLabel'
+
+        '503':
+          description: Application maintenance
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                example: 60
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, error]
+                properties:
+                  code:
+                    const: MAINTENANCE_MODE
+                  error:
+                    type: string
+                  maintenance_mode:
+                    type: string
+                    enum: [feature, full]
+                    description: May be omitted by the Nginx full-maintenance response.
+
+  /api/ops/maintenance:
+    get:
+      tags:
+        - Utility & Diagnostics
+      summary: Read Maintenance Status
+      description: Served by the VPS controller through Nginx, including while the application backend is stopped.
+      security:
+        - MaintenanceOperatorKey: []
+      responses:
+        '200':
+          $ref: '#/components/responses/MaintenanceStatusResponse'
+        '401':
+          $ref: '#/components/responses/MaintenanceControlError'
+        '500':
+          $ref: '#/components/responses/MaintenanceControlError'
+    put:
+      tags:
+        - Utility & Diagnostics
+      summary: Update Maintenance Mode and Allowlist
+      description: Feature mode requires a ready backend and at least one account. Full mode applies to all app accounts.
+      security:
+        - MaintenanceOperatorKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              oneOf:
+                - required: [mode]
+                - required: [enabled]
+              properties:
+                mode:
+                  $ref: '#/components/schemas/MaintenanceMode'
+                enabled:
+                  type: boolean
+                  description: Legacy selector. True sets full mode and false sets normal mode.
+                account_ids:
+                  type: array
+                  description: Omit to retain the current allowlist.
+                  items:
+                    type: string
+                    format: uuid
+                account_labels:
+                  type: object
+                  description: Display labels keyed by account ID, applied with account_ids.
+                  additionalProperties:
+                    type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/MaintenanceStatusResponse'
+        '400':
+          $ref: '#/components/responses/MaintenanceControlError'
+        '401':
+          $ref: '#/components/responses/MaintenanceControlError'
+        '409':
+          description: State change blocked by the manual flag or backend health and readiness.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceControlError'
+        '415':
+          $ref: '#/components/responses/MaintenanceControlError'
+        '500':
+          $ref: '#/components/responses/MaintenanceControlError'
 
   /api/admin/group-role-labels:
     get:
@@ -6403,6 +6507,18 @@ components:
         default: default
 
   responses:
+    MaintenanceStatusResponse:
+      description: Current maintenance status
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MaintenanceStatus'
+    MaintenanceControlError:
+      description: Maintenance controller returned an error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MaintenanceControlError'
     GameUnauthorized:
       description: Missing, invalid or expired session
       content:
@@ -6428,6 +6544,10 @@ components:
             $ref: '#/components/schemas/GameError'
 
   securitySchemes:
+    MaintenanceOperatorKey:
+      type: http
+      scheme: bearer
+      description: Dedicated VPS maintenance operator key.
     BearerAuth:
       type: http
       scheme: bearer
@@ -6445,6 +6565,39 @@ components:
       description: Third-party tenant secret key.
 
   schemas:
+    MaintenanceMode:
+      type: string
+      enum: [normal, feature, full]
+    MaintenanceControlError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    MaintenanceStatus:
+      type: object
+      required: [enabled, mode, manual_override, backend_healthy, feature_ready, account_ids]
+      properties:
+        enabled:
+          type: boolean
+          description: True in feature or full mode.
+        mode:
+          $ref: '#/components/schemas/MaintenanceMode'
+        manual_override:
+          type: boolean
+        backend_healthy:
+          type: boolean
+        feature_ready:
+          type: boolean
+        account_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        account_labels:
+          type: object
+          additionalProperties:
+            type: string
     FollowRelationship:
       type: object
       required:

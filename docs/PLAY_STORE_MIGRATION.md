@@ -1,6 +1,24 @@
 # PLAY_STORE_MIGRATION.md — Persiapan Rilis Play Store & Play In-App Updates
 
-> **Status per 2026-10-28: aplikasi LIVE di Google Play (Produksi, rilis 1.43.0 / versionCode 75 disetujui).** Web `chat.wuzzhub.id` dijeda dan `NEXT_PUBLIC_APK_URL` menunjuk ke Play Store. `MIN_MOBILE_BUILD=74`: APK Drive lama (tanda tangan keystore) kena ForceUpdate dan harus uninstall (keputusan pengguna). Bagian 1-2 di bawah adalah checklist dan riwayat persiapan (beberapa butir bertuliskan rencana awal, mis. impor keystore, padahal Play memakai **kunci tanda tangan buatan Google**). **Keadaan operasional sekarang, gerbang rilis, jebakan Console: [`OPERATIONS.md`](OPERATIONS.md) bagian 3-4.** **Play In-App Updates sengaja ditunda** (butuh build dari Play; tinjau bila perlu).
+> **Status 26 Desember 2026.** AAB `1.53.1 (88)` tersedia di Internal Testing dan dipromosikan ke Production dengan rollout 100% untuk Indonesia, Malaysia, Singapura, dan Thailand. Persetujuan Google diasumsikan atas arahan pengguna. Pemeriksaan terakhir menunjukkan review dengan Managed publishing aktif. Build publik terakhir yang terverifikasi adalah `1.51.0 (85)`. Pastikan build 88 tersedia untuk pengguna umum sebelum menaikkan `MIN_MOBILE_BUILD`. [Runbook Play Console](OPERATIONS.md#4-play-console).
+
+### Rilis Android 1.53.1 (88)
+
+| Item | Status |
+|---|---|
+| AAB | Paket `com.wuzzchat.mobile`, `main` di `6c12c64`, dibangun 25 Desember 2026 pukul 23.51 WIB |
+| Isi | Follow dan privasi kontak, popup Maintenance, pemeriksaan izin kamera dan mikrofon Live, perbaikan banner DM dan pemuatan aksi profil |
+| Instalasi uji | APK utama build 87 tanpa bump dari source yang sama diuji pada RMX3506 |
+| Catatan pengguna | Bahasa Indonesia dan Inggris, berfokus pada Follow, akun privat, dan pilihan izin DM dan telepon |
+
+[Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
+
+### Riwayat migrasi
+
+Rilis produksi Oktober 2026 mulai memakai Play App Signing dengan kunci
+tanda tangan buatan Google. Web chat dijeda dan `NEXT_PUBLIC_APK_URL`
+mengarah ke Play. Bagian berikut mengarsipkan persiapan awal dan konfigurasi
+dasar. Play In-App Updates masih ditunda.
 
 ---
 

@@ -1,10 +1,19 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Status produksi dan rilis — 26 Desember 2026
+
+Follow P0–P7 aktif setelah backup Supabase dan cutover terverifikasi. Dashboard
+Maintenance aktif dengan mode Fitur dan dua akun tester. APK produksi untuk
+pengujian memakai build 87 tanpa bump dan memverifikasi perbaikan chat/profil.
+AAB 1.53.1 (88) dari `6c12c64` tersedia di Internal Testing dan diajukan ke
+Production. Persetujuan Google diasumsikan sesuai arahan pengguna dan
+ketersediaan publik menunggu konfirmasi. [Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
+
 ## Android — konfigurasi Follow dan pemeliharaan, 25 Desember 2026
 
 APK Android memilih alur kontak dari konfigurasi backend. Popup maintenance
 menangani HTTP `503 MAINTENANCE_MODE`, menunggu `Retry-After`, dan menutup
-setelah API sehat. Implementasi ini disiapkan untuk AAB setelah versi 86.
+setelah API sehat. Catatan implementasi ini mendahului AAB 1.53.1 (88).
 [Panduan pemeliharaan](OPERATIONS.md#mode-pemeliharaan-api-di-nginx).
 
 ## Profil Follow ringkas — 25 Desember 2026
@@ -224,7 +233,7 @@ deploy VPS/rilis/migrasi produksi. P7 menunggu P6; VPS tidak diperlukan untuk uj
 
 ### Audit OpenAPI B8 untuk izin dan moderasi grup (`dev`)
 
-- Lima operasi izin grup, override admin, dan mute/unmute dicocokkan dengan handler. Kedua salinan OpenAPI, referensi API, dan kontrak REST grup sudah sinkron. **Tes lokal:** validasi YAML dan suite backend lulus. Audit operasi grup lain masih terbuka. Lihat [progres backend](progress/BACKEND.md#audit-openapi-b8-untuk-izin-dan-moderasi-grup-dev).
+- Lima operasi izin grup, override admin, dan mute/unmute dicocokkan dengan handler. Kedua salinan OpenAPI, referensi API, dan kontrak REST grup sudah sinkron. **Tes lokal:** validasi YAML dan suite backend lulus. **VPS `ae9f67c`:** health 200 dan spesifikasi baru tertanam pada binary yang berjalan. Audit operasi grup lain masih terbuka. Lihat [progres backend](progress/BACKEND.md#audit-openapi-b8-untuk-izin-dan-moderasi-grup-dev).
 
 ### Build APK uji tanpa bump dan signing lokal (24 Desember 2026, `dev`)
 

@@ -1,14 +1,83 @@
 # P7 — Kompatibilitas, simulasi cutover dan verifikasi rilis
 
-25 Desember 2026 · branch `dev`, HEAD `ae9f67c`.
+## Status produksi dan rilis Android
 
-**Status paket: TERBLOKIR pada verifikasi rilis; NO-GO.** Implementasi dan simulasi
-lokal lulus. Dependensi P1–P6 lulus lokal. Belum ada staging representatif atau
-bukti dua HP dengan APK lama/baru, push nyata, background dan layar terkunci.
-Tidak ada commit, push, deploy, rilis, instalasi APK atau migrasi produksi.
-Perubahan P0–P6 yang sudah ada dipertahankan. Rencana tetap aktif.
+**26 Desember 2026.** Follow dan aturan DM/telepon aktif di produksi. Backend
+VPS sehat pada `fbfbf62`. AAB Android `1.53.1 (88)` dibangun dari `main`
+`6c12c64`, tersedia di Internal Testing, dan diajukan ke Production dengan
+rollout 100% untuk Indonesia, Malaysia, Singapura, dan Thailand. Pemeriksaan
+terakhir di Console menunjukkan proses review dengan Managed publishing aktif.
+Untuk pencatatan, persetujuan Google diasumsikan sesuai arahan pengguna.
+Ketersediaan build 88 bagi pengguna umum masih perlu diverifikasi.
 
-**Tindak lanjut atas permintaan pengguna:** APK QA existing pada RMX3506 kini telah dipakai bersama CLI pada fixture P7 baru. Follow/DM E2EE/clear-cold-start/revoke/restore, penolakan nobody pada foreground/background/keyguard, overlay call saat DM tertutup dan recovery/restart lulus lokal. Tidak build/install ulang atau mengubah aplikasi utama. [Bukti perangkat dan batasnya](FOLLOW_P7_EVIDENCE/DEVICE_HANDOVER.md).
+### Cutover 25 Desember
+
+- Operator membuat dan memeriksa arsip backup online dan offline skema `public`
+  di PostgreSQL Supabase. Maintenance Penuh Nginx aktif saat backend berhenti.
+- Preflight pada seal `paused` mencatat satu tenant, 90 akun, 19 relasi, dan 68 DM.
+  Seluruh fase selesai dengan `source_unchanged=true`, `incomplete_phases=0`,
+  dan `unmapped_users=0`. Sumber mencatat 257 keanggotaan, 3.199 pesan, dan
+  118 room.
+- Backfill membuat 24 arah follow dari 12 pasangan pertemanan lama. Enam
+  permintaan lama diarsipkan dan satu pasangan invalid dilewati. Hasil ledger
+  DM mencatat 83 izin balas dan 31 arah yang belum terbuka. Sebelas room
+  dilewati karena keanggotaan invalid dan pemeriksaan menemukan nol pesan
+  dari nonanggota.
+- Seal diaktifkan, backend dinyalakan kembali, dan flag Maintenance Penuh
+  dilepas. Pemeriksaan produksi mengembalikan `follow_contact_enabled=true`
+  dan `contact_policy_enforced=true`.
+
+### Bukti perangkat dan operasional
+
+- APK utama `com.wuzzchat.mobile` build 87 tanpa bump diuji di RMX3506 dengan
+  backend produksi. Profil Semantic menampilkan 6 follower dan status Teman.
+  Unfollow menurunkan angka ke 5 serta membatasi telepon. Setelah permintaan
+  follow privat disetujui, angka kembali ke 6, status Teman pulih, dan aksi
+  telepon tersedia. Panggilan nyata ke Semantic tersambung dalam uji sebelum
+  aktivasi Follow dan Maintenance Fitur.
+- Popup Maintenance Penuh tampil dari HTTP 503, mengikuti `Retry-After` 60 detik,
+  lalu tertutup otomatis ketika API kembali siap. Dashboard Maintenance dan
+  controller VPS kemudian dipasang. Mode yang terverifikasi pada 26 Desember
+  adalah **Maintenance Fitur**, dengan dua akun uji dalam whitelist. HP penguji
+  dapat membuka chat melalui API dan WebSocket, sedangkan permintaan config
+  umum mendapat HTTP 503 `MAINTENANCE_MODE`. Uji itu mencakup akses chat dan
+  composer, dengan pengiriman pesan dan panggilan dalam mode ini masih terbuka.
+  [Operasi Maintenance](../../OPERATIONS.md#dashboard-maintenance).
+- APK 87 tanpa bump dari source build 88 memverifikasi bahwa banner penolakan
+  sementara hilang pada tiga kali pembukaan chat. Profil yang dibuka dari
+  header chat memakai satu permintaan profil dan mengambil status Follow
+  secara paralel. TypeScript dan 70 tes unit mobile lulus.
+- Bukti di bawah mengarsipkan simulasi pra-cutover. Uji FCM produksi,
+  background atau layar terkunci, matriks lintas versi di dua HP dan recovery
+  pada lingkungan representatif masih terbuka. Versi minimum menunggu
+  konfirmasi bahwa build rilis tersedia di Google Play.
+
+## Riwayat deploy dalam mode legacy — 25 Desember 2026
+
+Sebelum cutover, backend `41e3e2b` berjalan sehat di VPS tanpa restart.
+Maintenance manual mengembalikan HTTP 503 ketika aktif. Setelah flag
+dilepas, HTTPS health kembali 200, rute terlindungi tanpa sesi memberi
+401, dan kedua flag kontak masih false.
+
+- APK utama `1.50.0 (84)` pada RMX3506 berhasil menyegarkan daftar chat dan
+  menyambung media WebRTC saat panggilan uji ke Semantic.
+- APK utama `1.51.0 (85)` dari build tanpa bump lulus pemasangan di tempat,
+  cold start, dan pembacaan riwayat. Pengguna di HP penerima mengonfirmasi
+  panggilan ulang tersambung. Otomasi UI pemanggil hanya menangkap proses
+  panggil hingga kembali ke chat.
+- Satu DM sintetis dikirim. Login ulang Google memberi HTTP 200 dan riwayat
+  pada APK pengirim menampilkan kembali teks DM tersebut. Penerimaan pesan
+  pada HP lawan belum dikonfirmasi.
+- APK QA terpisah build 85 dengan gate Follow dipaksa aktif lulus cek versi,
+  tanda tangan, dan kesamaan bundle antar-ABI. APK tersebut tidak dipasang.
+  Uji APK utama memakai alur legacy karena server belum mengaktifkan Follow.
+
+## Riwayat verifikasi lokal pra-cutover
+
+Catatan di bawah berasal dari 25 Desember 2026 saat pekerjaan masih berada di
+`dev` dan produksi belum diaktifkan. APK QA fixture pada RMX3506 bersama CLI
+lulus uji follow, DM E2EE, clear dan revoke, kebijakan telepon, serta restart
+recovery. [Bukti perangkat dan batasnya](FOLLOW_P7_EVIDENCE/DEVICE_HANDOVER.md).
 
 ## File dan kontrak
 
@@ -194,7 +263,7 @@ perkirakan jendela restart berdasarkan lock serta volume VPS.
 
 Tidak ada perubahan kode, backfill, seal, atau koneksi produksi. Backend dan
 PostgreSQL uji ditutup. Bukti ini memperkuat penilaian deploy dengan fitur
-mati. Status aktivasi produksi tetap **NO-GO** sesuai checklist di bawah.
+mati. Keputusan saat simulasi lokal masih **NO-GO**.
 
 **Tindak lanjut kompatibilitas.** Default PostgreSQL baru sekarang JSONB.
 Query pengguna mendukung kolom TEXT lama tanpa perubahan tipe saat startup.
@@ -205,23 +274,23 @@ Pemeriksaan log VPS 24 jam mencatat dua login HTTP 200 dan tidak menemukan
 pesan mismatch yang dicari. Pemeriksaan log tidak menetapkan tipe kolom
 produksi. Akses langsung ke database produksi tidak dilakukan.
 
-## Checklist staging dan keputusan rilis
+## Checklist staging pra-cutover dan cakupan verifikasi tersisa
 
-| Skenario | Lokal | Bukti wajib sebelum GO |
+| Skenario | Bukti lokal pra-cutover | Target verifikasi lanjutan |
 |---|---|---|
 | Historis, resume, tenant, delta dan seal | PASS SQLite/PG sintetis | Staging representatif, backup/restore, biaya DDL dan durasi pause. |
-| Legacy/new, status, follow, daftar, clear/revoke, game | PASS otomatis; QA existing + CLI P7 kini lulus lokal, browser P6 historis | Artifact P7 dan gate UI yang ditetapkan, APK lama/baru bersama; 426 dan cache sesudah upgrade. |
+| Legacy/new, status, follow, daftar, clear/revoke, game | PASS otomatis; QA existing + CLI P7 kini lulus lokal, browser P6 historis | APK lama/baru bersama, respons 426 dan cache sesudah upgrade. |
 | Penolakan DM/offer tanpa push | PASS transaksi/race/dispatcher spy; nobody ditolak pada HP foreground/background/keyguard lewat WS lokal | Redis lintas node dan FCM/web push nyata; dua HP, foreground/background/layar terkunci. |
 | Recovery mempertahankan nobody/revoked/block | PASS runner/runtime; restart fixture dengan HP/CLI dan pemulihan pengirim sah kini lulus | Latihan staging pada binary P7, restart seluruh node dan matriks perangkat. |
 | Volume dan observabilitas | Agregat fixture | Baseline latency/lock, error DM/call, antrean/anomali dan batas rollback dari staging. |
 
-**NO-GO** sampai kolom kanan memiliki bukti. Gate minimum: delta 0, incomplete
+Kriteria yang dicatat sebelum cutover: delta 0, incomplete
 phase 0, enum belum dipetakan 0, kebocoran tenant/grant terlarang 0. Latensi dan
 durasi pause belum diukur; batas produksi belum ditetapkan tanpa staging.
 
-**Pekerjaan tersisa / paket berikutnya:** bukti QA fisik + CLI lokal telah ditambahkan; lanjutkan verifikasi **P7** pada staging
-yang tersedia/diizinkan, dua HP dan versi artifact bersama; tetapkan rollout UI,
-ukur baseline dan ulang recovery. Tidak ada P8 dalam runbook. P0–P6 tetap lulus.
+Verifikasi lanjutan mencakup dua HP lintas versi, baseline produksi, dan
+latihan recovery dengan lingkungan representatif. Artifact Android dan cakupan
+rollout tercatat di bagian status produksi.
 
 Instruksi deploy untuk penugasan rilis terpisah sesuai PROMPT.md:
-`ssh deploy@<VPS_IP> ./deploy-chat.sh`. Tidak dieksekusi; status sekarang NO-GO.
+`ssh deploy@<VPS_IP> ./deploy-chat.sh`. Perintah contoh untuk prosedur pra-cutover.

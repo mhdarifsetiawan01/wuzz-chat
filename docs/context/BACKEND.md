@@ -1,8 +1,17 @@
 # ⚙️ Backend Domain Context Primer — Wuzz Chat
 
-## Integrasi P7 — lokal, verifikasi rilis tertahan
+## Follow P7 dan Maintenance produksi
 
-`store/follow_contact_cutover.go` dan runner `cmd/follow-contact-migrate` menyediakan pause/preflight/activate. Wiring membaca seal persisten sebelum merakit layanan: paused menolak startup; active mengaktifkan semua gate dan game mutual bersama. `connection/compatibility.go` + `infra/compatibility.go` memproyeksikan legacy dari follow; request/respond/unfriend/pending legacy 426. `FOLLOW_CONTACT_RECOVERY=true` menahan mutasi follow/review/privasi tetapi mempertahankan enforcement. `/api/config` membedakan kapabilitas UI dan enforcement. Tidak ada seal pada aplikasi utama; UI checkout masih false. Penjelasan gate false P2–P4 di bawah adalah keadaan pra-seal. [Manifest, perintah dan NO-GO P7](../plans/active/FOLLOW_P7_HANDOVER.md).
+Runner `cmd/follow-contact-migrate` melakukan pause, preflight, dan activate.
+Seal aktif mengalihkan follow, DM, call, profil dan game mutual. Recovery
+menahan mutasi follow/privasi dan mempertahankan enforcement. Operasi lama
+untuk request, respond, unfriend, dan pending menghasilkan 426. Pembahasan
+gate di P2–P4 di bawah mencatat keadaan sebelum cutover. [Bukti cutover dan rilis](../plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
+
+`cmd/maintenance-control` dan Nginx menyediakan operasi Maintenance Penuh
+secara independen. Backend membaca file kebijakan untuk Maintenance Fitur
+dan memeriksa akses API, WebSocket, dan push.
+[Runbook dashboard](../OPERATIONS.md#dashboard-maintenance).
 
 Dokumen ini adalah acuan konteks utama untuk pengembangan, perbaikan bug, refactoring, dan penambahan fitur pada layer **Backend (Golang)**.
 

@@ -1,6 +1,6 @@
 # Panduan Eksekusi Follow dan Privasi Komunikasi
 
-**Status** — P0–P6 **LULUS LOKAL**. P7: implementasi dan simulasi SQLite/PostgreSQL lokal lulus; **TERBLOKIR pada verifikasi rilis / NO-GO** (25 Desember 2026). Seal persisten mengoordinasikan backend; gate UI checkout tetap mati. Belum staging representatif, matriks APK lama/baru dua HP, Redis/push nyata dan background/layar terkunci. Tidak ada aktivasi utama, commit, push, deploy, rilis atau migrasi produksi. [File, perintah, recovery, bukti dan pekerjaan tersisa P7](FOLLOW_P7_HANDOVER.md).
+**Status 26 Desember 2026.** Follow P0–P7 aktif di produksi sejak 25 Desember. AAB 1.53.1 (88) tersedia di Internal Testing dan diajukan ke Production. Persetujuan Google diasumsikan dan ketersediaan publik menunggu verifikasi. Tabel dan catatan tanggal lama mendokumentasikan tahap pra-cutover. [Bukti produksi dan matriks verifikasi](FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 
 Baca [rencana produk dan arsitektur](FOLLOW_RELATIONSHIPS_AND_CONTACT_PRIVACY.md) untuk aturan yang disepakati. Dokumen ini memecah pekerjaan, menentukan kontrak awal, dan menyediakan kriteria selesai per paket.
 
@@ -39,7 +39,7 @@ perintah tes, hasil, pekerjaan tersisa, dan paket berikutnya.
 | P4 | Kebijakan telepon dan jalur panggilan dari profil | P2 | LULUS LOKAL — [kontrak, tes dan gate](FOLLOW_P4_HANDOVER.md) |
 | P5 | API dan antarmuka mobile | P2, P3, P4 | LULUS LOKAL — typecheck/68 berkas unit, APK QA + dua akun HP/CLI fixture lokal; [hasil dan batas](FOLLOW_P5_HANDOVER.md) |
 | P6 | API dan antarmuka web | P2, P3, P4 | LULUS LOKAL — build/typecheck, 7 unit/9 cache, 18 skenario browser dua akun; [bukti dan batas](FOLLOW_P6_HANDOVER.md) |
-| P7 | Kompatibilitas, simulasi cutover, verifikasi rilis | P1–P6 | TERBLOKIR verifikasi rilis — simulasi lokal lulus; [NO-GO dan sisa P7](FOLLOW_P7_HANDOVER.md) |
+| P7 | Kompatibilitas, simulasi cutover, verifikasi rilis | P1–P6 | Cutover produksi selesai. [Bukti dan verifikasi tersisa](FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android). |
 
 ## Kontrak yang dipakai antar paket
 
@@ -438,7 +438,7 @@ Status awal terblokir manual telah digantikan bukti lulus lokal di
 - **Paket berikutnya:** lanjut verifikasi P7 setelah prasarana tersedia/diizinkan; tidak ada P8. Tidak commit/push/deploy/rilis/migrasi produksi. Semua layanan fixture dihentikan.
 
 
-#### Tindak lanjut P7 — QA existing + CLI (25 Desember 2026)
+#### Verifikasi P7 pra-cutover — QA existing + CLI (25 Desember 2026)
 
 - Pengguna meminta memakai QA terpasang; **LULUS lokal perangkat**, bukan staging. APK `com.wuzzchat.mobile.p5qa` 1.51.0 (85) pada RMX3506 + dua akun CLI fixture; aplikasi utama 1.50.0 (84) dan sesi produksinya tidak diubah. Tidak build/install APK.
 - File baru: `FOLLOW_P7_EVIDENCE/device-qa.py`, `device-runner.go`, `device-peer.py`, `DEVICE_HANDOVER.md` dan tujuh screenshot sintetis; results.json diperbarui. Source copy /tmp memakai app.New dan seal P7 nyata, tanpa `.env` atau DB produksi.

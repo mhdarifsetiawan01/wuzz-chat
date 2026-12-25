@@ -1,9 +1,22 @@
 # PLAY_STORE_LISTING.md — Draf Data Safety, Deklarasi, dan Naskah Toko
 
-> **Status: DRAF (dibuat 5 Okt 2026, diperbarui 7 Okt 2026)**, disusun dari kode (izin manifest, tabel data, penyedia pihak ketiga). Belum dimasukkan ke Play Console
-> (akun masih diverifikasi). Formulir Play berubah dari waktu ke waktu: **cocokkan setiap isian dengan pertanyaan yang tampil di Console**
-> dan tandai bagian bertanda ⚠️ sebelum mengirim. Bila kode berubah (mis. menambah Crashlytics/Sentry, lokasi, kontak), perbarui dokumen ini.
-> Sumber kebenaran isi privasi: `frontend/app/privacy/page.tsx`. Jawaban di formulir **tidak boleh bertentangan** dengan halaman itu.
+Dokumen ini menyimpan bahan listing dan riwayat deklarasi Play. Bagian Data
+Safety awal disusun pada Oktober 2026. Cocokkan deklarasi dengan Console dan
+[kebijakan privasi](../frontend/app/privacy/page.tsx) saat ada perubahan data,
+izin, atau SDK.
+
+## Fokus catatan rilis 1.53.1 (88)
+
+Catatan yang diajukan dalam bahasa Indonesia dan Inggris berfokus pada
+perubahan yang terlihat oleh pengguna. Berikut ringkasan bilingualnya.
+
+- **Indonesia** — Ikuti pengguna lain dan jadi teman saat kalian saling mengikuti.
+  Akun privat dapat menyetujui permintaan pengikut. Atur siapa yang dapat
+  mengirim pesan atau menelepon Anda.
+- **English** — Follow other users and become friends when you follow each other.
+  Approve follow requests on private accounts. Choose who can message or call you.
+
+[Status distribusi build 88](PLAY_STORE_MIGRATION.md#rilis-android-1531-88).
 
 ---
 

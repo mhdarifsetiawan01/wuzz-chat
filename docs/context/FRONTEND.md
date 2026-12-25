@@ -1,5 +1,12 @@
 # 💻 Frontend Domain Context Primer — Wuzz Chat
 
+## Dashboard Maintenance produksi
+
+`/admin/maintenance` memakai controller VPS untuk mode Normal, Fitur, dan
+Penuh. Pencarian akun mengisi daftar akun berdasarkan ID terverifikasi. Kunci
+panel hanya berada di memori tab. Gate Follow web terpisah dan tetap tertutup.
+[Runbook dashboard](../OPERATIONS.md#dashboard-maintenance).
+
 Dokumen ini adalah acuan konteks utama untuk pengembangan, perbaikan UI/UX, refactoring komponen, dan penataan style pada layer **Web Frontend (Next.js)**.
 
 

@@ -1,9 +1,13 @@
 # 📞 Domain: WebRTC Real-Time Calling (`WEBRTC_CALLING`)
 
-## Integrasi P7 — lokal, belum rilis
+## Kebijakan panggilan setelah cutover P7
 
-Seal P7 mengaktifkan prepare dan checker offer bersama DM/follow; recovery mempertahankan nobody/blokir serta pemeriksaan setiap offer baru. APK lama tidak mendapat pengecualian; bila jalur membuat room memerlukan DM yang ditolak, gunakan upgrade. P7 TERBLOKIR pada bukti staging/perangkat; gate UI masih mati. [Serah terima P7](../plans/active/FOLLOW_P7_HANDOVER.md).
-
+Setiap panggilan baru mengikuti kebijakan penerima dan blokir. Pilihan
+penerima adalah Semua Orang, Hanya Teman, Hanya Follower, atau Tidak Satupun.
+`POST /api/calls/prepare` dapat menyiapkan jalur signaling ketika DM tertutup.
+Guard di WebSocket memeriksa kembali offer dan mempertahankan aturan saat
+recovery. APK lama yang membuka DM sebelum memanggil dapat perlu diperbarui.
+[Bukti cutover dan rilis](../plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 
 **Web P6 — lokal, gate tertutup (25 Desember 2026):** telepon dari header dan
 semua profil kontak (termasuk pencarian dan link `/u/…`) memakai

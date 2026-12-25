@@ -1,10 +1,14 @@
 # 🤝 Domain: User Connections & Private Profile Shield (`USER_CONNECTIONS`)
 
-## Kontrak aktivasi P7 — 25 Desember 2026, lokal
+## Kontrak Follow setelah cutover P7
 
 Sumber hubungan sesudah seal adalah follow untuk semua versi; Teman legacy dan game hanya mutual accepted. Status legacy memproyeksikan mutual=accepted, satu pending=direction/ID aktif bila sisi lain none, dan accepted satu arah/pending silang=none. Grant DM/call tetap field kebijakan server. Request/respond/unfriend dan daftar pending lama memberi 426 UPGRADE_REQUIRED dengan penjelasan arsip; tidak membuat approval arah balik. Block/unblock tetap kompatibel tanpa memulihkan follow/izin.
 
-Seal global persisten mengaktifkan follow/DM/call/compatibility/game bersama. Paused menolak startup; source delta atau ledger/enum belum siap menahan active. Protokol offline mewajibkan seluruh writer dihentikan. Recovery tidak kembali ke legacy atau membuka nobody/revoked/block. UI checkout masih mati; P7 **TERBLOKIR verifikasi rilis**, bukan terbukti staging. [File, bukti dan prosedur P7](../plans/active/FOLLOW_P7_HANDOVER.md). Bagian gate P0–P6 di bawah menjelaskan kondisi pra-seal.
+Seal produksi aktif sejak 25 Desember 2026. Follow publik langsung diterima
+dan follow akun privat menunggu persetujuan. Mutual berarti kedua arah
+berstatus accepted. Visibilitas akun dan izin memulai kontak tetap merupakan
+pengaturan terpisah. Bagian P0–P6 di bawah mencatat kondisi pra-cutover.
+[Bukti cutover dan rilis](../plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 
 
 **Web P6 (25 Desember 2026, lokal, gate tertutup):** profil sendiri/sidebar dan

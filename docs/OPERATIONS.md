@@ -97,9 +97,9 @@ sedangkan waktu selesai bergantung pada hasil pemeriksaan backend.
 3. **Deploy dan cek lewat loopback VPS.** Periksa
    `curl -fsS http://127.0.0.1:8080/health` dan
    `curl -fsS http://127.0.0.1:8080/api/config`. Public `/health` juga memberi
-   `503` selama maintenance. Untuk deploy P7 dalam mode legacy, kedua field
-   `follow_contact_enabled` dan `contact_policy_enforced` harus `false`.
-   Tunda backfill dan aktivasi P7 ke jendela cutover tersendiri.
+   `503` selama maintenance. Sesudah cutover, kedua field
+   `follow_contact_enabled` dan `contact_policy_enforced` harus `true` pada
+   operasi normal. Saat recovery hanya `contact_policy_enforced` tetap `true`.
 4. **Buka kembali.** Setelah backend sehat, jalankan
    `sudo rm -f /etc/nginx/wuzz-chat-maintenance.enabled`. Cek API publik,
    login, DM, dan panggilan. Bila backend gagal, pertahankan flag sampai
@@ -112,9 +112,9 @@ penolakan origin di luar allowlist, penolakan upgrade WebSocket saat aktif,
 respons ketika backend mati, dan pemulihan setelah flag dihapus.
 
 **Terpasang di VPS, 25 Desember 2026.** Pengguna menjalankan pemasangan.
-Pemeriksaan SSH setelah reload mengonfirmasi konfigurasi maintenance ada,
-flag mati, serta HTTPS `/health` dan `/api/config` merespons 200.
-Respons 503 saat flag aktif dibuktikan pada uji lokal.
+Pemeriksaan SSH setelah pemasangan mengonfirmasi konfigurasi tersedia dan
+API sehat. Pengujian berikutnya membuktikan HTTP 503 selama Maintenance Penuh
+dan pemulihan popup di APK utama setelah flag dilepas.
 
 **Klien Android rilis Follow.** Aplikasi menampilkan satu popup saat menerima
 HTTP 503 dengan kode `MAINTENANCE_MODE`. Jika koneksi WebSocket gagal, aplikasi
@@ -125,6 +125,11 @@ pertemanan lama. Pada cutover atau recovery, kebijakan kontak tetap ditentukan
 oleh backend.
 
 #### Dashboard Maintenance
+
+**Status 26 Desember 2026.** Dashboard dan controller VPS sudah terpasang.
+Maintenance Fitur aktif dengan dua akun penguji awal. Backend dan akses chat
+penguji terverifikasi. Permintaan umum ke config mengembalikan HTTP 503
+`MAINTENANCE_MODE` dan `Retry-After` 60 detik. [Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 
 `/admin/maintenance` mengelola sakelar Nginx melalui proses
 `wuzz-maintenance-control` di VPS. Dashboard tetap dapat dibuka lewat tautan
@@ -194,15 +199,17 @@ sehat lalu hapus flag dashboard dengan
 `sudo rm -f /var/lib/wuzz-maintenance/enabled`. Bila flag manual juga ada,
 ikuti langkah pemulihan manual di atas.
 
-### Follow/privasi kontak P7 — simulasi lokal lulus, rilis NO-GO
+### Follow/privasi kontak P7 — cutover produksi selesai
 
-Tindak lanjut lokal memakai APK QA P5 existing, fixture P7 dengan seal nyata dan CLI: DM/clear/revoke, call serta restart recovery PASS. [Helper, perintah dan bukti perangkat](plans/active/FOLLOW_P7_EVIDENCE/DEVICE_HANDOVER.md). Tidak ada build/install atau perubahan aplikasi utama. QA masih Firebase dummy; ini bukan bukti FCM/staging.
+Operator melakukan cutover 25 Desember 2026 dengan backup online dan offline
+Supabase PostgreSQL serta preflight pada seal paused. Backend aktif dan
+`/api/config` mengonfirmasi kedua flag kontak bernilai true. [Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 
 Runner `backend/cmd/follow-contact-migrate` memakai DSN eksplisit
 `FOLLOW_MIGRATION_DSN`, tanpa `.env`. Prosedur baru: schema → stop seluruh
 writer/worker/cron/socket → pause -offline **sebelum snapshot** → backfill setiap
 tenant -offline → preflight → activate -offline → mulai binary P7 seragam.
-DB harus sudah mempunyai skema dasar. Tidak dijalankan pada produksi sesi ini.
+DB harus sudah mempunyai skema dasar. Urutan ini digunakan saat cutover produksi.
 
 Seal global `follow_contact_cutover` tanpa baris mempertahankan legacy, paused
 menolak startup P7, active mengaktifkan follow/DM/call/profil/legacy/game mutual
@@ -217,8 +224,7 @@ menebak grant; delta nonnol menahan cutover.
 node lama. Jangan menjalankan proses apa pun yang menulis sumber selama jeda,
 termasuk di antara preflight/activate/startup. Seal bukan pagar terhadap binary
 pra-P7 yang masih berjalan. Seluruh gate backend berasal dari seal, bukan env
-aktivasi terpisah. Checkout aplikasi utama belum memiliki seal active; UI web dan
-mobile tetap `FOLLOW_CONTACT_ENABLED=false`.
+aktivasi terpisah. Android aplikasi utama membaca flag server. Gate Follow web tetap tertutup.
 
 Env baru `FOLLOW_CONTACT_RECOVERY=true` lalu restart **binary P7 yang sama**
 menahan follow/unfollow/review/PATCH privasi, termasuk toggle privat lewat profil,
@@ -228,15 +234,14 @@ kebijakan baru. Jangan menghapus marker atau mengembalikan backup lama di atas
 keputusan pengguna setelah aktivasi.
 
 `/api/config` membedakan follow_contact_enabled (active dan bukan recovery) dari
-contact_policy_enforced (active termasuk recovery); cache existing 60 detik.
-Kapabilitas bukan grant atau pembuka otomatis konstanta UI P5/P6. Tetapkan artifact
-dan rollout setelah matriks versi bersama terbukti. Operasi legacy ambigu 426;
-block/unblock dan riwayat tetap tersedia.
+contact_policy_enforced (active termasuk recovery). Pemeriksaan Maintenance
+memakai no-store dan sesi pengguna bila tersedia. Otorisasi setiap aksi
+diperiksa server. Operasi legacy yang diganti menghasilkan 426. Block/unblock
+dan riwayat tetap tersedia.
 
-**NO-GO:** belum staging/data/volume/biaya DDL/durasi pause/latensi representatif,
-dua HP dengan APK lama/baru, Redis/FCM/web push/background/layar terkunci, serta
-latihan recovery staging. Belum menetapkan batas rollback latensi tanpa baseline.
-[Perintah lengkap, file, bukti dan checklist P7](plans/active/FOLLOW_P7_HANDOVER.md).
+Verifikasi yang masih terbuka mencakup matriks lintas versi di dua HP, FCM
+produksi pada background dan layar terkunci, dan latihan recovery dengan data
+representatif. [Prosedur dan bukti P7](plans/active/FOLLOW_P7_HANDOVER.md).
 
 ## 3. Rilis Mobile (Android)
 
@@ -253,7 +258,7 @@ latihan recovery staging. Belum menetapkan batas rollback latensi tanpa baseline
 - `mobile/android/` di-gitignore (hasil `expo prebuild`). Perubahan pengaturan native dari `app.json` atau plugin harus tercermin di pohon Android sebelum build. Rincian ada di [konteks mobile](context/MOBILE.md).
 - Pola pemeriksaan APK/AAB baru: versi dengan `aapt dump badging`, tanda tangan dengan `apksigner verify --print-certs`, cocokkan source map dengan working tree, cari string fitur baru di bundle kedua ABI, arsipkan.
 - Smart-bump: commit bertipe `feat` menaikkan MINOR; versionCode harus unik dan naik. Satu nomor build pernah dipakai beberapa biner berbeda: rilis berikutnya harus nomor baru.
-- Versi terakhir: **1.44.0 / versionCode 76** (tautan pendek + landing pratinjau), dibuat 28 Okt 2026 dan per 5 Nov 2026 sudah tersedia di Play (dikonfirmasi pengguna). Sebelumnya: 1.43.0 / 75 (Produksi Play, disetujui 28 Okt 2026). Log produksi 5 Nov 2026: dalam 72 jam ±26 dari 27 IP aktif sudah di 1.44.0 dan 0 permintaan dari 1.43.0 dalam 24 jam terakhir (perkiraan; log tidak membedakan pengguna Play dan APK Drive). `SHORT_LINKS_ENABLED` sudah menyala di produksi (lihat bagian 2).
+- Build terbaru **1.53.1 (88)** dibuat dari `main` `6c12c64`. APK utama uji di RMX3506 adalah build 87 tanpa bump dengan source yang sama. Lihat status distribusi di bagian 4.
 
 ### Dua kunci tanda tangan (penting)
 
@@ -265,6 +270,8 @@ latihan recovery staging. Belum menetapkan batas rollback latensi tanpa baseline
 Jangan menghapus klien OAuth Android lama (keystore). Klien Web `721755234013-ciptsooit78pk1vjmrevkmdaft0malhg.apps.googleusercontent.com` dipakai di `mobile/src/api/config.ts` dan server.
 
 ## 4. Play Console
+
+- **Build 1.53.1 (88), 26 Desember 2026.** AAB tersedia di Internal Testing dan diajukan ke Production untuk rollout 100% di empat negara target. Catatan Play ditulis dalam bahasa Indonesia dan Inggris. Pemeriksaan terakhir menunjukkan review dengan Managed publishing aktif. Persetujuan Google diasumsikan sesuai arahan pengguna. Verifikasi ketersediaan publik diperlukan sebelum mengubah `MIN_MOBILE_BUILD`. [Riwayat rilis](PLAY_STORE_MIGRATION.md).
 
 - **Wave 1 (24 Des 2026):** rilis Production `1.51.0 (85)` berstatus `Available on Google Play` dengan empat negara target (Indonesia, Malaysia, Singapura, Thailand). Verifikasi bahwa pengguna di negara target dapat memasang build sebelum menaikkan batas versi minimum mobile.
 - **Harga Star:** edit harga opsi `buy` untuk SKU `star_50`, `star_100`, dan `star_500` di **One-time products**. Perubahan harga saja bisa disimpan tanpa AAB baru. Jalankan ulang konversi untuk negara yang ingin mengikuti harga IDR baru. Lihat [harga Wave 1 dan petunjuk konversi](play-store/WAVE1_SEA_LISTING.md).

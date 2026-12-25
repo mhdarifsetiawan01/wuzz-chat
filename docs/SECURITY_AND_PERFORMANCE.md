@@ -1,10 +1,15 @@
 # Dokumentasi Keamanan & Performa Backend — Wuzz Chat
 
-## Follow P7 — kontrol cutover, tes lokal
+## Kontrol cutover dan Maintenance di produksi
 
 Seal persisten monotonic legacy → paused → active; tidak ada toggle env untuk melemahkan enforcement setelah active. Startup paused/gagal membaca seal ditolak. Cutover offline memerlukan seluruh writer berhenti; `-offline` bukan pemeriksaan proses. Fingerprint tanpa konten pesan mendeteksi delta termasuk perubahan status dengan hitungan tetap; enum belum terpetakan/ledger belum lengkap menahan seal. Recovery menahan mutasi baru sambil mempertahankan nobody/revoked/blokir. Legacy ambiguous 426; mutual tidak memakai cache lama.
 
-Race SQLite/PG serta dispatcher spy P4 lulus; belum merupakan bukti Redis/FCM/perangkat/latensi representatif. P7 NO-GO sampai checklist staging lengkap. [Bukti dan batas](plans/active/FOLLOW_P7_HANDOVER.md).
+Race SQLite/PostgreSQL serta dispatcher spy P4 lulus pada fixture. Seal
+produksi aktif setelah preflight dengan sumber utuh dan seluruh fase selesai.
+Uji Redis/FCM, matriks lintas perangkat dan baseline latensi produksi masih
+terbuka. Maintenance Fitur memakai identitas sesi terverifikasi dan menyaring
+akses realtime serta penerima push. Panel operator memakai kunci terpisah.
+[Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 
 
 **P6 web (25 Desember 2026, lulus lokal, gate false):** request kontak divalidasi
@@ -49,7 +54,7 @@ offer/room, tanpa data blokir/privasi target. Prepare tidak membuka izin DM.
 Default prepare 20/menit per akun/tenant, body maksimal 1024 byte dan no-store;
 offer tetap 30 sinyal/5 detik per koneksi. Tidak ada revokasi paket/push yang
 sudah dijadwalkan sesudah offer lolos, audio baru atau jaminan state multi-node
-baru. Gate call/DM/follow tetap tertutup untuk cutover P7.
+baru. Pada pengujian pra-cutover, gate call/DM/follow masih tertutup.
 [Kontrak dan bukti P4](plans/active/FOLLOW_P4_HANDOVER.md).
 1. [Ringkasan Eksekutif](#-1-ringkasan-eksekutif)
 2. [Arsitektur Keamanan Backend (Security Hardening)](#-2-arsitektur-keamanan-backend-security-hardening)

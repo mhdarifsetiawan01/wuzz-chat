@@ -1,6 +1,6 @@
 # Follower, Following, dan Privasi Komunikasi
 
-**Status** — P0–P6 **LULUS LOKAL**. P7: implementasi dan simulasi SQLite/PostgreSQL lokal lulus; **TERBLOKIR pada verifikasi rilis / NO-GO** (25 Desember 2026). Seal persisten mengoordinasikan backend; gate UI checkout tetap mati. Belum staging representatif, matriks APK lama/baru dua HP, Redis/push nyata dan background/layar terkunci. Tidak ada aktivasi utama, commit, push, deploy, rilis atau migrasi produksi. [File, perintah, recovery, bukti dan pekerjaan tersisa P7](FOLLOW_P7_HANDOVER.md).
+**Status 26 Desember 2026.** Follow P0–P7 aktif di produksi sejak 25 Desember. AAB 1.53.1 (88) tersedia di Internal Testing dan diajukan ke Production. Persetujuan Google diasumsikan dan ketersediaan publik menunggu verifikasi. Tabel dan catatan tanggal lama mendokumentasikan tahap pra-cutover. [Bukti produksi dan matriks verifikasi](FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 
 Untuk mengerjakan rencana ini per paket, gunakan [panduan eksekusi](FOLLOW_IMPLEMENTATION_RUNBOOK.md).
 

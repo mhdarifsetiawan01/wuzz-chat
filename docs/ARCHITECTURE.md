@@ -7,9 +7,18 @@ SQLite. Pembacaan PostgreSQL mendukung juga instalasi lama yang menyimpan
 metadata sebagai TEXT, tanpa migrasi perubahan tipe kolom pada tabel yang ada.
 Lihat [aturan metadata profil](domains/PROFILE_IDENTITY.md#metadata-profil-pada-postgresql).
 
-## Cutover follow P7 — 25 Desember 2026, tes lokal
+## Cutover Follow P7 — aktif di produksi
 
-`follow_contact_cutover(id INTEGER PRIMARY KEY CHECK(id=1),state VARCHAR(16),source_digest VARCHAR(64),paused_at TIMESTAMP,activated_at TIMESTAMP NULL)` adalah seal global; state CHECK paused/active. Tanpa baris tetap legacy. Pause sebelum snapshot menyimpan digest input migrasi tanpa konten pesan; active hanya setelah semua tenant/phase selesai, enum terpetakan dan delta nol. Startup paused/gagal baca menolak aplikasi sebelum hub/worker; active mengalihkan follow, DM, call, proyeksi legacy dan game bersama. Tidak ada dual-write. Recovery menahan mutasi baru, tetap menegakkan aturan terbaru. [Protokol offline dan batas P7](plans/active/FOLLOW_P7_HANDOVER.md).
+`follow_contact_cutover(id INTEGER PRIMARY KEY CHECK(id=1),state VARCHAR(16),source_digest VARCHAR(64),paused_at TIMESTAMP,activated_at TIMESTAMP NULL)` adalah seal global. State paused menahan startup. State active mengaktifkan Follow, DM, panggilan, proyeksi legacy, dan relasi mutual untuk game. Dalam recovery, enforcement tetap aktif dan mutasi Follow/privasi ditahan. [Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
+
+## Penyimpanan dan enforcement Maintenance
+
+Maintenance Penuh memakai flag pada VPS yang dibaca Nginx. Maintenance Fitur
+menyimpan status dan whitelist ID akun di `/var/lib/wuzz-maintenance/feature.json`
+tanpa tabel database baru. Backend membaca mount read-only untuk enforcement
+pada login, API, WebSocket dan penerima push. Controller loopback tetap
+tersedia dengan kunci operator saat backend berhenti.
+[Runbook Maintenance](OPERATIONS.md#dashboard-maintenance).
 
 **Cache mobile P5 (25 Desember 2026, lokal):** SQLite perangkat menambah
 `local_room_clears(user_id TEXT, room_id TEXT, cleared_at TEXT,

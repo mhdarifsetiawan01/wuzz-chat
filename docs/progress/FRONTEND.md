@@ -1,5 +1,13 @@
 # 💻 Frontend Progress Log — Wuzz Chat
 
+## Dashboard Maintenance — 26 Desember 2026
+
+Panel produksi `/admin/maintenance` mendukung Normal, Maintenance Fitur dan
+Maintenance Penuh. Operator bisa mencari dan menambahkan akun serta menghapusnya
+dari whitelist. Kunci operator tetap diperlukan untuk mengakses panel saat
+backend chat berhenti. Gate Follow di chat web umum masih tertutup.
+[Runbook Maintenance](../OPERATIONS.md#dashboard-maintenance).
+
 ### Profil Follow ringkas — 25 Desember 2026
 
 - Profil kontak menampilkan jumlah follower, status relasi, dan aksi kontak

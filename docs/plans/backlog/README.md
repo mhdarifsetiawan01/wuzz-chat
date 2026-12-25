@@ -73,7 +73,7 @@ Production `1.51.0 (85)` sudah tayang di Google Play sejak 24 Desember 2026. Ind
 
 | Berkas | Status | Catatan |
 |---|---|---|
-| [`LIVE_HOST_PERMISSIONS.md`](LIVE_HOST_PERMISSIONS.md) | **Diimplementasikan di mobile, QA Android 15 terbuka** | Periksa izin sebelum host mulai/lanjutkan live dan sebelum tamu naik panggung. Layanan Android mengonfirmasi keberhasilan sebelum media diaktifkan. |
+| [`LIVE_HOST_PERMISSIONS.md`](LIVE_HOST_PERMISSIONS.md) | **Masuk AAB 1.53.1 (88), QA Android 15 terbuka** | Periksa izin sebelum host mulai/lanjutkan live dan sebelum tamu naik panggung. Layanan Android mengonfirmasi keberhasilan sebelum media diaktifkan. |
 | [`ADS_AND_REWARDS_PLAN.md`](ADS_AND_REWARDS_PLAN.md) | Draf. **Belum boleh dieksekusi** | Akun AdMob sudah dibuat dan `app-ads.txt` tayang (28 Okt); SDK iklan baru setelah perintah eksplisit. Setiap fitur baru wajib dicek terhadap rencana ini. |
 | [`FORUM_MONETIZATION_PLAN.md`](FORUM_MONETIZATION_PLAN.md) + [`_BACKLOG.md`](FORUM_MONETIZATION_BACKLOG.md) | Live (Free/Pro, Perpanjang forum) | Tenggat 1 Nov dan ±20 Des 2026; bug B1-B10, fitur F1-F8, keputusan produk di berkas backlog. |
 | [`GOOGLE_LOGIN.md`](GOOGLE_LOGIN.md) | Fase 1-4 live, fase 5 ditunda | Pembekuan otomatis 30 Okt 2026 23:59:59 WIB. |

@@ -1,5 +1,14 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
+## Follow cutover dan Maintenance — 26 Desember 2026
+
+- Cutover produksi selesai pada 25 Desember setelah backup Supabase online
+  dan offline serta preflight dengan sumber utuh dan semua fase selesai.
+  Seal active, backend sehat, dan kedua flag kontak true.
+- Controller Maintenance dan konfigurasi Nginx berjalan. Mode Fitur aktif
+  dengan dua akun uji. Whitelist berbasis ID akun dan disimpan sebagai file
+  konfigurasi VPS. [Bukti cutover dan rilis](../plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
+
 ## Kompatibilitas metadata PostgreSQL — 25 Desember 2026
 
 Instalasi PostgreSQL baru membuat `users.metadata` sebagai JSONB. Pembacaan
@@ -8,8 +17,8 @@ Tes regresi PostgreSQL untuk TEXT dan JSONB, suite backend (33 paket), `go vet`,
 dan build frontend lulus. Smoke test P7 dengan fitur
 mati pada fixture TEXT berisi 500.000 pesan lulus login, pertemanan legacy,
 DM, signaling dan blokir. Log VPS ditinjau secara read-only. Tipe kolom
-produksi belum diverifikasi secara langsung dan perbaikan belum dideploy.
-[Bukti dan batas pengujian](../plans/active/FOLLOW_P7_HANDOVER.md#simulasi-lokal-deploy-dengan-fitur-mati--25-desember-2026).
+produksi belum diverifikasi langsung pada saat pengujian fixture.
+[Bukti dan batas pengujian](../plans/active/FOLLOW_P7_HANDOVER.md#simulasi-lokal-deploy-dengan-fitur-mati--25-desember-2026). Perbaikan masuk backend `41e3e2b` dan terpasang sebelum cutover. [Verifikasi deploy legacy](../plans/active/FOLLOW_P7_HANDOVER.md#riwayat-deploy-dalam-mode-legacy--25-desember-2026).
 
 ## P7 — tindak lanjut QA terpasang, 25 Desember 2026
 
@@ -176,6 +185,7 @@ produksi. Semua layanan fixture dihentikan setelah verifikasi.
 
 - Cocokkan lima operasi pada tiga rute dengan `group_permissions_handler.go` dan `store/group_permissions.go`. Spesifikasi mencakup akses baca grup publik/privat, respons `permissions` dan status pemanggil, akses tulis berdasarkan peran, semantik penggantian objek izin, override admin melalui `permissions`, serta payload dan galat mute/unmute.
 - **Tes lokal:** kedua salinan OpenAPI identik. Parsing YAML, pemeriksaan kunci ganda dan referensi lokal, delapan tes terfokus, serta `go test -v ./...` lulus. Tes live Groq dan integrasi Redis dilewati oleh suite. Spesifikasi tertanam belum diverifikasi di VPS.
+- **Verifikasi VPS pada `ae9f67c`.** Kontainer sehat tanpa restart. Health memberi 200 dan rute izin grup tanpa sesi memberi 401. Spesifikasi pada binary sama dengan spesifikasi yang dideploy. `/api/docs` dan `/api/openapi.yaml` memberi 404 saat `ENABLE_API_DOCS` mati.
 - **Sisa B8:** audit operasi grup lain, lalu domain berikutnya berdasarkan urutan audit. B9 tetap terbuka untuk dokumen domain lain.
 
 ### Label role grup English opsional (24 Des 2026, `dev`)
