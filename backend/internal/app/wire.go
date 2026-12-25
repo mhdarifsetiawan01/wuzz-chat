@@ -99,6 +99,7 @@ type Application struct {
 	ModerationHandler     *api.ModerationHandler
 	RoleLabelsHandler     *api.RoleLabelsHandler
 	UploadSettingsHandler *api.UploadSettingsHandler
+	VPSStatusHandler      *api.VPSStatusHandler
 	EntitlementHandler    *api.EntitlementHandler
 	ShortLinkHandler      *api.ShortLinkHandler
 	// StarsHandler: Star & grup berbayar (V2 Tahap 2a). nil = STARS_ENABLED mati.
@@ -184,7 +185,7 @@ func New(cfg *config.Config) (*Application, error) {
 	var tenantSvc tenant.TenantService
 	var accountEraser store.AccountEraser
 	var reportStore store.ReportStore
-	var moderationStore store.ModerationStore
+	var moderationStore *store.SQLModerationStore
 	var suspension *authz.SuspensionPolicy
 	var rolePolicy *authz.RolePolicy
 	var roleResolver auth.RoleResolver // peran istimewa diverifikasi ke database; nil bila alat moderasi tidak aktif
@@ -586,6 +587,9 @@ func New(cfg *config.Config) (*Application, error) {
 		app.ReportHandler = api.NewReportHandler(reportStore)
 	}
 	app.Suspension = suspension
+	if dir := os.Getenv("VPS_STATUS_DIR"); moderationStore != nil && dir != "" {
+		app.VPSStatusHandler = api.NewVPSStatusHandler(dir, moderationStore, app.Maintenance.Mode, cfg.MinMobileBuild)
+	}
 	// Selalu dipasang (juga nil) agar resolver instans lain/tes sebelumnya tidak tertinggal.
 	auth.SetRoleResolver(roleResolver)
 	limitsEnforced := cfg != nil && cfg.ForumLimitsEnabled

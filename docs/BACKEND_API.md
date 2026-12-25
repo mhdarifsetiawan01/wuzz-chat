@@ -22,6 +22,15 @@ di bawah mencatat keadaan pra-seal. [Bukti cutover dan rilis](plans/active/FOLLO
   dan mengubah mode `normal`, `feature`, atau `full` serta daftar akun.
   [Runbook dashboard](OPERATIONS.md#dashboard-maintenance).
 
+## Status VPS untuk Admin Utama
+
+`GET /api/admin/vps-status` memakai bearer, pemeriksaan pencabutan sesi, dan
+peran Admin Utama yang dibaca dari database pada tiap permintaan. Akses hanya
+berlaku pada tenant default. Respons `private, no-store` berisi snapshot
+terbatas atau `snapshot: null` bila belum tersedia. Label kedaluwarsa
+menggunakan waktu pengukuran, dengan ambang lima menit.
+[Runbook Status VPS](OPERATIONS.md#status-vps-di-dashboard-admin).
+
 Dokumen ini adalah **panduan integrasi resmi dan menyeluruh** bagi pengembang yang ingin membuat atau memelihara klien frontend (*Web*, *Mobile iOS/Android*, *Flutter*, *React Native*, dsb.) untuk ekosistem **Wuzz Chat**.
 
 > 🚀 **Spesifikasi Mesin & Panduan B2B**:

@@ -1428,3 +1428,47 @@ dialog.adm-dialog::backdrop {
   border-bottom: 1px solid var(--adm-border);
   padding: 6px 0;
 }
+
+.adm-vps-section {
+  margin-block: 16px;
+}
+
+.adm-vps-rows {
+  margin: 0;
+}
+
+.adm-vps-rows > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--adm-border);
+}
+
+.adm-vps-rows > div:last-child {
+  border-bottom: 0;
+}
+
+.adm-vps-rows dt {
+  color: var(--adm-text-secondary);
+}
+
+.adm-vps-rows dd {
+  margin: 0;
+  text-align: end;
+}
+
+.adm-vps-trend {
+  display: flex;
+  gap: 2px;
+  height: 30px;
+  align-items: flex-end;
+}
+
+.adm-vps-trend span {
+  flex: 1;
+  min-height: 1px;
+  border-radius: 2px 2px 0 0;
+  background: var(--adm-accent-text);
+}

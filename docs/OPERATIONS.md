@@ -199,6 +199,32 @@ sehat lalu hapus flag dashboard dengan
 `sudo rm -f /var/lib/wuzz-maintenance/enabled`. Bila flag manual juga ada,
 ikuti langkah pemulihan manual di atas.
 
+### Status VPS di dashboard admin
+
+`/admin/vps-status` menyediakan pemakaian disk, tren CPU dan RAM dua jam,
+ukuran cache build, status backend/Nginx/Coturn, backup terbaru, commit checkout,
+minimum build Android, dan mode layanan. Panel tersedia untuk Admin Utama.
+Snapshot lebih lama dari lima menit diberi label **Data kedaluwarsa**.
+
+1. Setelah checkout VPS memuat fitur ini, jalankan
+   `bash "$HOME/wuzz-chat/backend/ops/install-vps-status.sh"` sebagai akun
+   deploy. Installer mengambil snapshot awal dan menjadwalkan pengumpulan
+   setiap dua menit lewat cron akun itu.
+2. Deploy ulang backend supaya volume baca-saja dan endpoint ikut aktif.
+   Pengumpul menulis ke `~/.wuzz-vps/status/status.json` secara atomik.
+   Runtime backend hanya menerima direktori snapshot. Berkas operasi dan log
+   pengumpul tetap berada di direktori induk yang hanya dapat diakses deploy.
+3. Buka **Sistem → Status VPS** dari dashboard yang sudah dibuild dan cek
+   waktu pemeriksaan. Bila data kosong, cek `~/.wuzz-vps/collect.log` di VPS.
+   Panel mengikuti ketersediaan backend. Saat Maintenance Penuh panel ini
+   menampilkan status tidak tersedia. Panel Maintenance biasa tetap terpisah.
+
+Pengumpul otomatis menampilkan arsip terbaru dari folder backup cutover dan
+menggunakan `pg_restore --list` secara lokal jika image `postgres:18-alpine`
+tersedia. Hasil `Daftar isi terbaca` memverifikasi daftar isi arsip. Pengujian
+restore adalah prosedur terpisah. Angka target cache berasal dari pengaturan
+cron 8 GB. Jadwal pengumpul dan jadwal penghapusan cache berjalan terpisah.
+
 ### Follow/privasi kontak P7 — cutover produksi selesai
 
 Operator melakukan cutover 25 Desember 2026 dengan backup online dan offline

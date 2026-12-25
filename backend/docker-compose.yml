@@ -8,9 +8,11 @@ services:
     env_file: .env
     environment:
       MAINTENANCE_STATE_DIR: /run/wuzz-maintenance
+      VPS_STATUS_DIR: /run/wuzz-vps-status
     volumes:
       - uploads:/app/uploads
       - /var/lib/wuzz-maintenance:/run/wuzz-maintenance:ro
+      - ${HOME}/.wuzz-vps/status:/run/wuzz-vps-status:ro
     cap_drop:
       - ALL
     security_opt:

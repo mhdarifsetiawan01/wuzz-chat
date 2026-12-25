@@ -1,5 +1,15 @@
 # Dokumentasi Keamanan & Performa Backend — Wuzz Chat
 
+## Akses Status VPS
+
+API Status VPS menerima GET dengan bearer sesi. Permintaan diperiksa untuk
+tenant default, token dicabut, dan peran `wuzz_admin` yang masih berlaku di
+database. Pemeriksaan otorisasi yang gagal karena gangguan penyimpanan menahan
+akses. Respons memakai `private, no-store` dan skema metrik berukuran terbatas.
+Snapshot host di-mount baca saja dengan proses pengumpulan terpisah.
+Kontainer backend tidak mendapat akses Docker socket dari fitur ini.
+[Runbook Status VPS](OPERATIONS.md#status-vps-di-dashboard-admin).
+
 ## Kontrol cutover dan Maintenance di produksi
 
 Seal persisten monotonic legacy → paused → active; tidak ada toggle env untuk melemahkan enforcement setelah active. Startup paused/gagal membaca seal ditolak. Cutover offline memerlukan seluruh writer berhenti; `-offline` bukan pemeriksaan proses. Fingerprint tanpa konten pesan mendeteksi delta termasuk perubahan status dengan hitungan tetap; enum belum terpetakan/ledger belum lengkap menahan seal. Recovery menahan mutasi baru sambil mempertahankan nobody/revoked/blokir. Legacy ambiguous 426; mutual tidak memakai cache lama.

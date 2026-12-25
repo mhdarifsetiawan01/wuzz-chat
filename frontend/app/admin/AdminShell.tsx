@@ -68,6 +68,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Sistem',
     items: [
+      { href: '/admin/vps-status', label: 'Status VPS', icon: 'activity', adminOnly: true },
       { href: '/admin/maintenance', label: 'Maintenance', icon: 'sliders', adminOnly: true },
       { href: '/admin/uploads', label: 'Kuota & Upload', icon: 'upload', adminOnly: true },
       { href: '/admin/roles', label: 'Label Role & UI', icon: 'sliders', adminOnly: true },
@@ -85,6 +86,7 @@ function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith('/admin/live')) return 'Live Streaming'
   if (pathname.startsWith('/admin/stars')) return 'Star & Kreator'
   if (pathname.startsWith('/admin/plans')) return 'Paket Pro'
+  if (pathname === '/admin/vps-status') return 'Status VPS'
   if (pathname === '/admin/maintenance') return 'Maintenance'
   if (pathname.startsWith('/admin/uploads')) return 'Kuota & Upload'
   if (pathname.startsWith('/admin/roles')) return 'Label Role & UI'

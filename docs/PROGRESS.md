@@ -1,5 +1,12 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Status VPS untuk Admin Utama
+
+Dashboard menampilkan snapshot VPS, tren CPU/RAM, cache build, backup,
+layanan dan rilis. API memverifikasi peran serta pencabutan sesi untuk setiap
+permintaan. Hanya data yang sudah disaring dari snapshot yang dikirim ke
+browser. [Runbook Status VPS](OPERATIONS.md#status-vps-di-dashboard-admin).
+
 ## Status produksi dan rilis — 26 Desember 2026
 
 Follow P0–P7 aktif setelah backup Supabase dan cutover terverifikasi. Dashboard

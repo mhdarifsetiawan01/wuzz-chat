@@ -5483,6 +5483,47 @@ paths:
                     enum: [feature, full]
                     description: May be omitted by the Nginx full-maintenance response.
 
+  /api/admin/vps-status:
+    get:
+      tags:
+        - Utility & Diagnostics
+      summary: Read VPS Status
+      description: >
+        Requires an active bearer session and current wuzz_admin role in the default tenant.
+        Returns a sanitized host snapshot or null when it is unavailable. Responses are not cached.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: VPS status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [snapshot, stale, maintenance_mode, min_mobile_build]
+                properties:
+                  snapshot:
+                    oneOf:
+                      - $ref: '#/components/schemas/VPSSnapshot'
+                      - type: 'null'
+                  stale:
+                    type: boolean
+                    description: A returned snapshot older than five minutes.
+                  maintenance_mode:
+                    $ref: '#/components/schemas/MaintenanceMode'
+                  min_mobile_build:
+                    type: integer
+        '401':
+          description: Missing, invalid, expired, or revoked bearer session
+        '403':
+          description: Current default-tenant Admin role required
+        '404':
+          description: VPS status is disabled
+        '429':
+          description: Rate limited
+        '503':
+          description: Authorization temporarily unavailable or application maintenance
+
   /api/ops/maintenance:
     get:
       tags:
@@ -6565,6 +6606,88 @@ components:
       description: Third-party tenant secret key.
 
   schemas:
+    VPSUsage:
+      type: object
+      required: [total_bytes, available_bytes]
+      properties:
+        total_bytes:
+          type: integer
+          minimum: 1
+        available_bytes:
+          type: integer
+          minimum: 0
+    VPSServiceState:
+      type: string
+      enum: [healthy, running, starting, unhealthy, stopped, unknown]
+    VPSSnapshot:
+      type: object
+      required: [collected_at, disk, memory, history, services]
+      properties:
+        collected_at:
+          type: string
+          format: date-time
+        disk:
+          $ref: '#/components/schemas/VPSUsage'
+        memory:
+          $ref: '#/components/schemas/VPSUsage'
+        history:
+          type: array
+          minItems: 1
+          maxItems: 60
+          items:
+            type: object
+            required: [at, cpu_percent, memory_percent]
+            properties:
+              at:
+                type: string
+                format: date-time
+              cpu_percent:
+                type: number
+                minimum: 0
+                maximum: 100
+              memory_percent:
+                type: number
+                minimum: 0
+                maximum: 100
+        build_cache:
+          type: object
+          required: [used_bytes, target_bytes]
+          properties:
+            used_bytes:
+              type: integer
+            target_bytes:
+              type: integer
+            last_prune_at:
+              type: string
+              format: date-time
+              description: Last scheduled prune attempt.
+        services:
+          type: object
+          required: [backend, nginx, coturn]
+          properties:
+            backend:
+              $ref: '#/components/schemas/VPSServiceState'
+            nginx:
+              $ref: '#/components/schemas/VPSServiceState'
+            coturn:
+              $ref: '#/components/schemas/VPSServiceState'
+        backup:
+          type: object
+          required: [created_at, size_bytes, archive]
+          properties:
+            created_at:
+              type: string
+              format: date-time
+            size_bytes:
+              type: integer
+            archive:
+              type: string
+              enum: [readable, unreadable, unknown]
+              description: Result of listing the archive contents. This is not a restore test.
+        checkout_revision:
+          type: string
+          pattern: '^[a-f0-9]{12}$'
+          description: Commit of the VPS checkout.
     MaintenanceMode:
       type: string
       enum: [normal, feature, full]

@@ -44,8 +44,9 @@ func (a *Application) maintenanceMiddleware(next http.Handler) http.Handler {
 			}
 			if !conflict && token != "" {
 				claims, err := auth.ValidateToken(token)
-				// The staff lookup still verifies the actual current operator role.
-				operatorLookup := r.Method == http.MethodGet && path == "/api/admin/staff/lookup"
+				// The operator handlers still verify the current role after this gate.
+				operatorLookup := r.Method == http.MethodGet &&
+					(path == "/api/admin/staff/lookup" || path == api.VPSStatusPath)
 				if err == nil && claims.UserID != "" && (operatorLookup || a.Maintenance.Allows(claims.UserID)) {
 					revocation, err := auth.CheckClaimsRevocation(claims)
 					if err == nil && revocation == auth.NotRevoked {
