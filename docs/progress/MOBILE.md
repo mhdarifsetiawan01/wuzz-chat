@@ -8,9 +8,8 @@
   pembukaan chat dan alur profil diuji di APK utama build 87 tanpa bump.
   TypeScript dan 70 tes unit lulus.
 - AAB 1.53.1 (88) membawa Follow, popup Maintenance, izin kamera/mikrofon
-  host dan tamu panggung Live, serta perbaikan chat/profil. Distribusi Internal
-  Testing terverifikasi. Persetujuan Production diasumsikan sesuai arahan
-  pengguna. [Riwayat Play](../PLAY_STORE_MIGRATION.md).
+  host dan tamu panggung Live, serta perbaikan chat/profil. Build aktif di Play Production dan menjadi batas minimum VPS.
+  Probe build 87 mendapat HTTP 426 dan build 88 mendapat HTTP 200. [Riwayat Play](../PLAY_STORE_MIGRATION.md).
 
 ## Follow saat cutover dan popup pemeliharaan — 25 Desember 2026
 

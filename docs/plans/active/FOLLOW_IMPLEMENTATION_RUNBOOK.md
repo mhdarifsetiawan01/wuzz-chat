@@ -1,6 +1,6 @@
 # Panduan Eksekusi Follow dan Privasi Komunikasi
 
-**Status 26 Desember 2026.** Follow P0–P7 aktif di produksi sejak 25 Desember. AAB 1.53.1 (88) tersedia di Internal Testing dan diajukan ke Production. Persetujuan Google diasumsikan dan ketersediaan publik menunggu verifikasi. Tabel dan catatan tanggal lama mendokumentasikan tahap pra-cutover. [Bukti produksi dan matriks verifikasi](FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
+**Status 26 Desember 2026.** Follow P0–P7 aktif di produksi sejak 25 Desember. AAB 1.53.1 (88) aktif di Play Production dan merupakan build minimum di VPS. Tabel dan catatan tanggal lama mendokumentasikan tahap pra-cutover. [Bukti produksi dan matriks verifikasi](FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 
 Baca [rencana produk dan arsitektur](FOLLOW_RELATIONSHIPS_AND_CONTACT_PRIVACY.md) untuk aturan yang disepakati. Dokumen ini memecah pekerjaan, menentukan kontrak awal, dan menyediakan kriteria selesai per paket.
 

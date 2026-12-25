@@ -1,6 +1,6 @@
 # PLAY_STORE_MIGRATION.md — Persiapan Rilis Play Store & Play In-App Updates
 
-> **Status 26 Desember 2026.** AAB `1.53.1 (88)` tersedia di Internal Testing dan dipromosikan ke Production dengan rollout 100% untuk Indonesia, Malaysia, Singapura, dan Thailand. Persetujuan Google diasumsikan atas arahan pengguna. Pemeriksaan terakhir menunjukkan review dengan Managed publishing aktif. Build publik terakhir yang terverifikasi adalah `1.51.0 (85)`. Pastikan build 88 tersedia untuk pengguna umum sebelum menaikkan `MIN_MOBILE_BUILD`. [Runbook Play Console](OPERATIONS.md#4-play-console).
+> **Status 26 Desember 2026.** Play Console menampilkan AAB `1.53.1 (88)` aktif di Production untuk Indonesia, Malaysia, Singapura, dan Thailand. VPS memakai `MIN_MOBILE_BUILD=88`, `LATEST_MOBILE_BUILD=88`, dan `LATEST_MOBILE_VERSION=1.53.1`. Probe production build 87 mendapat HTTP 426 dan build 88 mendapat HTTP 200. [Runbook Play Console](OPERATIONS.md#4-play-console).
 
 ### Rilis Android 1.53.1 (88)
 

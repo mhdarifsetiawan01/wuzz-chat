@@ -5,9 +5,9 @@
 Follow P0–P7 aktif setelah backup Supabase dan cutover terverifikasi. Dashboard
 Maintenance aktif dengan mode Fitur dan dua akun tester. APK produksi untuk
 pengujian memakai build 87 tanpa bump dan memverifikasi perbaikan chat/profil.
-AAB 1.53.1 (88) dari `6c12c64` tersedia di Internal Testing dan diajukan ke
-Production. Persetujuan Google diasumsikan sesuai arahan pengguna dan
-ketersediaan publik menunggu konfirmasi. [Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
+AAB 1.53.1 (88) dari `6c12c64` aktif di Play Production. VPS menerapkan
+minimum 88 dan latest 88 / 1.53.1. Build 87 mendapat HTTP 426, build 88
+mendapat HTTP 200 pada probe, dan backend kembali sehat. [Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 
 ## Android — konfigurasi Follow dan pemeliharaan, 25 Desember 2026
 

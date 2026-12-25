@@ -4,11 +4,10 @@
 
 **26 Desember 2026.** Follow dan aturan DM/telepon aktif di produksi. Backend
 VPS sehat pada `fbfbf62`. AAB Android `1.53.1 (88)` dibangun dari `main`
-`6c12c64`, tersedia di Internal Testing, dan diajukan ke Production dengan
-rollout 100% untuk Indonesia, Malaysia, Singapura, dan Thailand. Pemeriksaan
-terakhir di Console menunjukkan proses review dengan Managed publishing aktif.
-Untuk pencatatan, persetujuan Google diasumsikan sesuai arahan pengguna.
-Ketersediaan build 88 bagi pengguna umum masih perlu diverifikasi.
+`6c12c64` dan aktif di Play Production untuk Indonesia, Malaysia, Singapura,
+dan Thailand. VPS menerapkan minimum dan latest build 88. Probe HTTPS
+menolak build 87 dengan 426 dan menerima build 88 dengan 200. Backend sehat
+dan Maintenance Fitur masih aktif saat pengecekan.
 
 ### Cutover 25 Desember
 
@@ -49,8 +48,7 @@ Ketersediaan build 88 bagi pengguna umum masih perlu diverifikasi.
   secara paralel. TypeScript dan 70 tes unit mobile lulus.
 - Bukti di bawah mengarsipkan simulasi pra-cutover. Uji FCM produksi,
   background atau layar terkunci, matriks lintas versi di dua HP dan recovery
-  pada lingkungan representatif masih terbuka. Versi minimum menunggu
-  konfirmasi bahwa build rilis tersedia di Google Play.
+  pada lingkungan representatif masih terbuka.
 
 ## Riwayat deploy dalam mode legacy — 25 Desember 2026
 

@@ -4,8 +4,8 @@
 
 Cutover P0–P7 selesai pada 25 Desember 2026 dan aturan kontak aktif di backend
 produksi. Profil ringkas, privasi DM/telepon, dan alur follow tersedia di Android
-build 88. Paket tersedia di Internal Testing dan sudah diajukan ke Production.
-Instalasi publik, pengujian lintas versi di dua HP, serta push dan recovery
+build 88, yang aktif di Play Production dan menjadi build minimum di VPS.
+Pengujian lintas versi di dua HP serta push dan recovery
 produksi masih perlu diverifikasi. [Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 
 ### Maintenance operasional
