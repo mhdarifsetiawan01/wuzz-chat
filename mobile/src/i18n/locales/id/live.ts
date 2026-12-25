@@ -8,4 +8,13 @@ export const live = {
   'live.banner.joinA11y': 'Gabung siaran Live {{title}}',
   'live.banner.viewers': '{{count}} penonton',
   'live.banner.ticket': 'Tiket',
+  'live.permission.title': 'Izin siaran langsung',
+  'live.permission.both': 'Izinkan akses kamera dan mikrofon untuk mulai bersiaran.',
+  'live.permission.camera': 'Izinkan akses kamera untuk mulai bersiaran.',
+  'live.permission.microphone': 'Izinkan akses mikrofon untuk mulai bersiaran.',
+  'live.permission.settings': 'Buka Pengaturan',
+  'live.permission.cancel': 'Batal',
+  'live.permission.unavailable': 'Izin kamera atau mikrofon tidak dapat diperiksa. Coba lagi.',
+  'live.broadcast.unavailable': 'Kamera dan mikrofon belum bisa diaktifkan.',
+  'live.broadcast.retry': 'Coba aktifkan siaran',
 } as const;

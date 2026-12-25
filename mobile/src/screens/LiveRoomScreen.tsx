@@ -27,6 +27,8 @@ import { LiveMediaViewport } from '../components/live/LiveMediaViewport';
 import { StageControlSheet } from '../components/live/StageControlSheet';
 import { useAuth } from '../context/AuthContext';
 import { LiveChatEntry, useLive } from '../context/LiveContext';
+import { useLiveBroadcast } from '../hooks/useLiveBroadcast';
+import { useI18n } from '../i18n';
 import { showAlert } from '../services/dialog';
 import { liveForegroundService } from '../services/liveForegroundService';
 import { websocketClient } from '../services/websocket';
@@ -67,6 +69,7 @@ export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
   onOpenStarsWallet,
 }) => {
   const { colors } = useTheme();
+  const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
@@ -106,7 +109,12 @@ export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
   const isHostOrCreator = Boolean(
     session && user?.id && (session.host_user_id === user.id || session.creator_id === user.id)
   );
-  const canPublish = Boolean(activeRoom?.canPublish);
+  const eligibleToPublish = Boolean(activeRoom?.canPublish && !activeRoom.isKicked && !activeRoom.endedReason && session?.status === 'live');
+  const { canPublish, broadcastError, retry } = useLiveBroadcast(
+    eligibleToPublish ? session?.id : undefined,
+    session?.title ?? '',
+    Boolean(activeRoom?.isHost)
+  );
 
   // Pastikan WS tergabung ke room grup agar event Live (chat, gift, stage, viewer) tetap diterima
   // walau LiveRoomScreen dibuka dari Dashboard Manajemen Live tanpa lewat ChatScreen.
@@ -126,18 +134,6 @@ export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
       unsub();
     };
   }, [session?.group_id]);
-
-  // Android Foreground Service kamera/mikrofon untuk Host & tamu yang sedang on_stage
-  useEffect(() => {
-    if (!session || !canPublish) {
-      liveForegroundService.stopLiveBroadcast();
-      return;
-    }
-    void liveForegroundService.startLiveBroadcast(session.title, Boolean(activeRoom?.isHost));
-    return () => {
-      liveForegroundService.stopLiveBroadcast();
-    };
-  }, [session?.id, session?.title, canPublish, activeRoom?.isHost]);
 
   // Jaga layar HP tetap menyala selama sesi Live berjalan (Host, tamu panggung, maupun penonton),
   // lalu lepaskan otomatis saat keluar layar Live atau sesi dijeda/berakhir agar baterai tetap hemat.
@@ -318,6 +314,15 @@ export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
         </View>
       </View>
 
+      {broadcastError && (
+        <View style={styles.endedNotice}>
+          <Text accessibilityRole="alert" style={styles.endedNoticeText}>{broadcastError}</Text>
+          <TouchableOpacity onPress={retry} style={styles.broadcastRetry} accessibilityRole="button">
+            <Text style={styles.endedNoticeText}>{t('live.broadcast.retry')}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Banner status saat sesi dijeda atau selesai dari jarak jauh */}
       {activeRoom.endedReason ? (
         <View style={styles.endedNotice}>
@@ -444,8 +449,9 @@ export const LiveRoomScreen: React.FC<LiveRoomScreenProps> = ({
         participants={activeRoom.stageParticipants}
         onClose={() => setShowStageSheet(false)}
         onRequestStage={async () => {
-          await requestStage();
-          showAlert('Permintaan Terkirim', 'Menunggu persetujuan Host untuk naik ke panggung.');
+          if (await requestStage()) {
+            showAlert('Permintaan Terkirim', 'Menunggu persetujuan Host untuk naik ke panggung.');
+          }
         }}
         onManageStage={async (uid, action) => {
           await manageStage(uid, action);
@@ -668,6 +674,12 @@ const makeStyles = (colors: ColorTokens) =>
       backgroundColor: 'rgba(0,0,0,0.75)',
       gap: spacing.sm,
       alignItems: 'center',
+    },
+    broadcastRetry: {
+      minHeight: 44,
+      alignSelf: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.sm,
     },
     endedNoticeText: {
       fontSize: 13.5,

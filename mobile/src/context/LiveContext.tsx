@@ -22,6 +22,7 @@ import {
 } from '../api/live';
 import { websocketClient } from '../services/websocket';
 import { mediaSessionGuard } from '../services/mediaSessionGuard';
+import { requireLiveMediaPermissions } from '../services/liveMediaPermissions';
 import {
   LiveGiftBroadcastEvent,
   LiveGiftComboItem,
@@ -196,6 +197,10 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (mediaSessionGuard.isCallActive()) {
         throw new Error('Akhiri panggilan suara aktif terlebih dahulu sebelum memulai Siaran Langsung.');
       }
+      await requireLiveMediaPermissions();
+      if (mediaSessionGuard.isCallActive()) {
+        throw new Error('Akhiri panggilan suara aktif terlebih dahulu sebelum memulai Siaran Langsung.');
+      }
       const res = await liveApi.startLive(groupId, input);
       await enterRoomFromResponse(res);
       return res;
@@ -217,6 +222,10 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const resumeLiveSession = useCallback(
     async (liveId: string) => {
+      if (mediaSessionGuard.isCallActive()) {
+        throw new Error('Akhiri panggilan suara aktif terlebih dahulu sebelum melanjutkan Siaran Langsung.');
+      }
+      await requireLiveMediaPermissions();
       if (mediaSessionGuard.isCallActive()) {
         throw new Error('Akhiri panggilan suara aktif terlebih dahulu sebelum melanjutkan Siaran Langsung.');
       }
@@ -282,12 +291,18 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const requestStage = useCallback(async () => {
     const room = activeRoomRef.current;
     if (!room) return null;
+    await requireLiveMediaPermissions();
+    if (activeRoomRef.current?.session.id !== room.session.id || activeRoomRef.current.isKicked || activeRoomRef.current.endedReason) return null;
     return liveApi.requestStage(room.session.id);
   }, []);
 
   const manageStage = useCallback(async (userId: string, action: LiveStageAction) => {
     const room = activeRoomRef.current;
     if (!room) return null;
+    if (action === 'accept') {
+      await requireLiveMediaPermissions();
+      if (activeRoomRef.current?.session.id !== room.session.id || activeRoomRef.current.isKicked || activeRoomRef.current.endedReason) return null;
+    }
     return liveApi.manageStage(room.session.id, userId, action);
   }, []);
 

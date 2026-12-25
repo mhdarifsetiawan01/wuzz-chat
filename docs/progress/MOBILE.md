@@ -1,5 +1,20 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Izin siaran Live Host dan tamu panggung — 25 Desember 2026
+
+Pembuatan dan pelanjutan live serta permintaan dan penerimaan undangan
+panggung menunggu izin kamera dan mikrofon. Penonton tetap dapat bergabung
+tanpa izin. Android menahan publikasi sampai layanan native berhasil
+masuk foreground. Jika izin atau layanan gagal, ruang live menunjukkan
+status dan aksi untuk mencoba mengaktifkan siaran kembali.
+
+QA lokal memakai APK 1.51.0 (85), RMX3506 Android 11, dan backend dengan
+media tiruan. Izin ditolak, pembukaan pengaturan, undangan yang tetap
+tertunda sampai izin lengkap, dan layanan host/tamu aktif sudah diuji.
+TypeScript, 69 tes unit mobile, build web, tes dan vet backend lulus.
+Oppo Android 15 dan publikasi media LiveKit nyata masih perlu diuji.
+[Rencana dan hasil verifikasi](../plans/backlog/LIVE_HOST_PERMISSIONS.md).
+
 ## Profil Follow ringkas — 25 Desember 2026
 
 Profil sendiri menampilkan jumlah follower dan following yang membuka daftar,

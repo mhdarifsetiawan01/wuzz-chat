@@ -173,6 +173,12 @@ deploy VPS/rilis/migrasi produksi. P7 menunggu P6; VPS tidak diperlukan untuk uj
   arsitektur, konteks backend, operasi, status produk, roadmap, runbook dan
   PROMPT telah disinkronkan. Perubahan P0/P1 yang sudah ada dipertahankan.
 
+### Izin Live Host dan tamu panggung (25 Desember 2026)
+
+- Dicatat [pemeriksaan izin kamera/mikrofon sebelum host mulai live](plans/backlog/LIVE_HOST_PERMISSIONS.md): blokir pembuatan sesi selama izin belum lengkap, tampilkan peringatan dan akses pengaturan, serta lindungi layanan Android dari kegagalan native.
+- Laporan pengguna: host Oppo Android 15 mengalami force close, penonton biasa tidak; setelah izin yang dibutuhkan diaktifkan, host dapat live normal. Jenis exception belum diverifikasi dari stack trace.
+- **Status: diimplementasikan di mobile dan diuji di Android 11.** Verifikasi pada Oppo Android 15 dan media LiveKit nyata masih terbuka.
+
 ### Follow dan privasi kontak — P1 (24 Desember 2026, `dev`)
 
 - **LULUS LOKAL, tes saja:** skema aditif, model penyimpanan, snapshot dan ledger

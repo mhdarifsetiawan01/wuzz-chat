@@ -27,6 +27,7 @@ import { GroupedRow, GroupedSection } from '../components/ui/GroupedList';
 import { useAuth } from '../context/AuthContext';
 import { useLive } from '../context/LiveContext';
 import { showAlert } from '../services/dialog';
+import { showLivePermissionFailure } from '../services/liveMediaPermissions';
 import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../theme';
 import { formatLiveDuration } from '../utils/liveSession';
 
@@ -139,6 +140,7 @@ export const LiveManagementScreen: React.FC<LiveManagementScreenProps> = ({
       }
       onOpenLiveRoom();
     } catch (err: any) {
+      if (showLivePermissionFailure(err)) return;
       showAlert('Gagal Masuk Live', err?.message || 'Tidak dapat melanjutkan sesi Live.');
     } finally {
       setBusyId(null);

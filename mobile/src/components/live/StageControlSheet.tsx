@@ -8,6 +8,7 @@ import { LiveModerationAction, LiveStageAction, LiveStageParticipant } from '../
 import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../../theme';
 import { BottomSheetModal } from '../BottomSheetModal';
 import { Icon } from '../Icon';
+import { showLivePermissionFailure } from '../../services/liveMediaPermissions';
 
 export interface StageControlSheetProps {
   visible: boolean;
@@ -50,7 +51,7 @@ export const StageControlSheet: React.FC<StageControlSheetProps> = ({
     try {
       await fn();
     } catch (err: any) {
-      setError(err?.message || 'Gagal memproses aksi panggung.');
+      if (!showLivePermissionFailure(err)) setError(err?.message || 'Gagal memproses aksi panggung.');
     } finally {
       setBusyKey(null);
     }

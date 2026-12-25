@@ -92,6 +92,7 @@ import { isSystemMessage } from '../utils/systemMessage';
 import { getClusterPosition } from '../utils/groupBubble';
 import { useGroupRoleLabels } from '../services/appConfigStore';
 import { showAlert } from '../services/dialog';
+import { showLivePermissionFailure } from '../services/liveMediaPermissions';
 
 export interface ChatScreenProps {
   sourceMessageId?: string;
@@ -354,6 +355,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     resumeLiveSession,
   } = useLive();
   const [showCreateLiveModal, setShowCreateLiveModal] = useState(false);
+  const openCreatedLive = useRef(false);
   const [showLiveTicketSheet, setShowLiveTicketSheet] = useState(false);
 
   // Derived: room type flags (immutable ID-based checks — DEC-008)
@@ -401,9 +403,16 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       await resumeLiveSession(activeLiveInfo.session.id);
       onOpenLiveRoom?.();
     } catch (err: any) {
+      if (showLivePermissionFailure(err)) return;
       showAlert('Gagal Melanjutkan Live', err?.message || 'Tidak dapat melanjutkan sesi Live.');
     }
   }, [activeLiveInfo, onOpenLiveRoom, resumeLiveSession]);
+
+  useEffect(() => {
+    if (showCreateLiveModal || !openCreatedLive.current) return;
+    openCreatedLive.current = false;
+    onOpenLiveRoom?.();
+  }, [showCreateLiveModal, onOpenLiveRoom]);
   const isGroup =
     conversation.is_group === true ||
     conversation.type === 'group' ||
@@ -3142,7 +3151,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           config={liveConfig}
           onSubmit={async (input) => {
             await startGroupLive(conversation.id, input);
-            onOpenLiveRoom?.();
+            openCreatedLive.current = true;
           }}
           onOpenDashboard={onOpenLiveManagement}
         />

@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { LivePublicConfig } from '../../api/live';
+import { showLivePermissionFailure } from '../../services/liveMediaPermissions';
 import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../../theme';
 import { validateLiveTitle, validateTicketPrice } from '../../utils/liveSession';
 import { BottomSheetModal } from '../BottomSheetModal';
@@ -77,6 +78,7 @@ export const CreateLiveModal: React.FC<CreateLiveModalProps> = ({
       setIsPaid(false);
       onClose();
     } catch (err: any) {
+      if (showLivePermissionFailure(err)) return;
       const code = err?.code || err?.data?.code;
       if (code === 'paused_slot_limit_reached') {
         setSlotLimitHit(true);

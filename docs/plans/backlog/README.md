@@ -73,6 +73,7 @@ Production `1.51.0 (85)` sudah tayang di Google Play sejak 24 Desember 2026. Ind
 
 | Berkas | Status | Catatan |
 |---|---|---|
+| [`LIVE_HOST_PERMISSIONS.md`](LIVE_HOST_PERMISSIONS.md) | **Diimplementasikan di mobile, QA Android 15 terbuka** | Periksa izin sebelum host mulai/lanjutkan live dan sebelum tamu naik panggung. Layanan Android mengonfirmasi keberhasilan sebelum media diaktifkan. |
 | [`ADS_AND_REWARDS_PLAN.md`](ADS_AND_REWARDS_PLAN.md) | Draf. **Belum boleh dieksekusi** | Akun AdMob sudah dibuat dan `app-ads.txt` tayang (28 Okt); SDK iklan baru setelah perintah eksplisit. Setiap fitur baru wajib dicek terhadap rencana ini. |
 | [`FORUM_MONETIZATION_PLAN.md`](FORUM_MONETIZATION_PLAN.md) + [`_BACKLOG.md`](FORUM_MONETIZATION_BACKLOG.md) | Live (Free/Pro, Perpanjang forum) | Tenggat 1 Nov dan ±20 Des 2026; bug B1-B10, fitur F1-F8, keputusan produk di berkas backlog. |
 | [`GOOGLE_LOGIN.md`](GOOGLE_LOGIN.md) | Fase 1-4 live, fase 5 ditunda | Pembekuan otomatis 30 Okt 2026 23:59:59 WIB. |
@@ -90,6 +91,7 @@ Production `1.51.0 (85)` sudah tayang di Google Play sejak 24 Desember 2026. Ind
 ## 2. Sisa dari rencana yang sudah diarsipkan
 
 **Exclusive Group Live Streaming V1 (diarsipkan 23 Des 2026 ke `../archived/23-12-2026-group-live-streaming/`):**
+- [Pemeriksaan izin kamera/mikrofon untuk siaran live](LIVE_HOST_PERMISSIONS.md) sudah diterapkan dan diuji pada Android 11. Verifikasi Oppo Android 15 masih diperlukan.
 - Fase 0.1–0.2 (LiveKit Cloud `wuzz-chat-live`, webhook produksi, SDK mobile, FGS `camera`/`microphone` disetujui di Play Console rilis `81 / 1.47.1`), Fase 1–5, audit & hardening Security/Perf (16 Des 2026), keep-awake (`3c60410`), dan audit mutual exclusion M2 (`f36feec`) telah selesai.
 - Sisa di sisi pengguna: uji silang 2 HP (*mutual exclusion* Call ↔ Live pada build `1.48.0 (82)+`) dan keputusan menyalakan `live_enabled=true` permanen di `/admin/live`.
 
