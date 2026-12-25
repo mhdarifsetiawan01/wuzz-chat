@@ -1,17 +1,45 @@
 .follow-stack { display: flex; flex-direction: column; gap: var(--space-3); }
-.follow-actions, .follow-counts { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.follow-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.follow-profile-header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-1); }
+.follow-profile-header-actions button { min-height: 44px; flex-shrink: 0; }
+.follow-profile-text-action { padding: 0 var(--space-2); white-space: nowrap; }
+.follow-owner-modal { background: var(--bg-card); }
+.follow-owner-hero { flex: 0 0 auto; background: radial-gradient(ellipse at 50% 0, var(--tint-accent-15), transparent 75%); }
+.follow-owner-hero .modal-header-unified { padding-block: var(--space-2); border-bottom: 0; }
+.follow-owner-hero .follow-profile-identity { padding: var(--space-1) var(--space-4) var(--space-2); }
+.follow-owner-hero > .follow-stack { padding: 0 var(--space-4) var(--space-2); }
+.follow-profile-identity { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); text-align: center; }
+.follow-profile-name { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-1); max-width: 100%; }
+.follow-profile-name h3 { margin: 0; font-size: 1.25rem; line-height: 1.2; overflow-wrap: anywhere; }
+.follow-profile-identity .follow-status { font-size: .875rem; overflow-wrap: anywhere; }
+.follow-profile-controls { display: grid; gap: var(--space-2); }
+.follow-contact-count { color: var(--text-secondary); min-height: 1.5em; margin: 0; text-align: center; }
+.follow-contact-count strong { color: var(--text-primary); }
+.follow-mutual { color: var(--accent-300); font-weight: 600; }
+.follow-quick-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
+.follow-quick-actions .btn { flex: 1 1 5rem; min-width: 0; min-height: 44px; padding: var(--space-2); white-space: normal; overflow-wrap: anywhere; }
+.follow-contact-hint { font-size: .8125rem; text-align: center; }
+.follow-owner-counts { display: flex; justify-content: center; }
+.follow-owner-counts button { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 44px; flex: 0 1 8rem; color: var(--text-secondary); background: transparent; border: 0; padding: var(--space-1) var(--space-2); font: inherit; font-size: .8125rem; cursor: pointer; }
+.follow-owner-counts button + button { border-inline-start: 1px solid var(--border-default); }
+.follow-owner-counts button:hover { color: var(--accent-300); }
+.follow-owner-counts strong { color: var(--text-primary); font-size: 1.0625rem; }
+.follow-request-dot { background: var(--accent-400); border-radius: var(--radius-full); width: .375rem; height: .375rem; flex: 0 0 auto; }
+.follow-profile-detail { margin: var(--space-3) 0 0; padding: var(--space-3); border-radius: var(--radius-md); background: var(--bg-elevated); color: var(--text-primary); overflow-wrap: anywhere; white-space: pre-wrap; }
+.follow-profile-qr { align-self: center; border-radius: var(--radius-sm); }
 .follow-box { padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--bg-elevated); color: var(--text-primary); }
 .follow-row { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: space-between; align-items: center; }
 .follow-list { padding: 0; margin: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-3); }
 .follow-select { width: 100%; padding: var(--space-2); background: var(--bg-input); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); }
 .follow-dialog { max-height: 90dvh; }
 .follow-dialog:focus { outline: none; }
-.follow-dialog :focus-visible, .follow-box :focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
-.follow-box button:disabled { opacity: 0.65; cursor: not-allowed; }
+.follow-dialog :focus-visible, .follow-box :focus-visible, .follow-owner-modal :focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.follow-box button:disabled, .follow-quick-actions button:disabled { opacity: 0.65; cursor: not-allowed; }
 .follow-status { color: var(--text-secondary); margin: 0; }
 .follow-error { color: var(--color-error); margin: 0; }
 .follow-search-button { appearance: none; border: 0; background: transparent; color: inherit; width: 100%; text-align: left; font: inherit; cursor: pointer; }
 .follow-banner { margin: var(--space-2) var(--space-3); flex-shrink: 0; }
 @media (max-width: 640px) { .follow-dialog { max-height: calc(100dvh - var(--space-4)); padding-bottom: max(var(--space-3), env(safe-area-inset-bottom)); } }
+@media (max-width: 360px) { .follow-owner-modal .profile-segmented-nav { flex-wrap: wrap; } }
 
 .follow-call-error { position: fixed; bottom: max(var(--space-4), env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: var(--z-toast); width: min(90vw, 30rem); display: flex; flex-direction: column; gap: var(--space-2); box-shadow: var(--shadow-lg); }

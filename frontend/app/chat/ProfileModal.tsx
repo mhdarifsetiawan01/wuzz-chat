@@ -13,7 +13,8 @@ import { getActiveServiceWorkerVersion } from '@/lib/pushNotification'
 import { DeviceTransferModal } from './DeviceTransferModal'
 import { VerifiedBadge } from './VerifiedBadge'
 import { UserAvatar } from './UserAvatar'
-import { FollowOwner, type ProfileCall } from './FollowControls'
+import { FollowOwner, FollowProfileIdentity, ProfileShare, type ProfileCall } from './FollowControls'
+import { FOLLOW_CONTACT_ENABLED } from '@/lib/follows'
 import { AvatarStudio } from './AvatarStudio'
 import { getOrCreateDeviceId } from '@/lib/crypto/keyStore'
 
@@ -39,6 +40,7 @@ export function ProfileModal({ isOpen, onClose, onCall }: ProfileModalProps) {
 
   // Tab State
   const [activeTab, setActiveTab] = useState<'profile' | 'devices' | 'media' | 'security'>('profile')
+  const [editingProfile, setEditingProfile] = useState(false)
   const [isAvatarStudioOpen, setIsAvatarStudioOpen] = useState(false)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
 
@@ -88,6 +90,7 @@ export function ProfileModal({ isOpen, onClose, onCall }: ProfileModalProps) {
       setSuccessMsg('')
       setIsAvatarStudioOpen(false)
       setActiveTab('profile')
+      setEditingProfile(false)
       setCompressImages(isImageCompressionEnabled())
       getMediaCacheStats().then(setCacheStats)
       getActiveServiceWorkerVersion().then(setSwVersion)
@@ -397,7 +400,9 @@ export function ProfileModal({ isOpen, onClose, onCall }: ProfileModalProps) {
         padding: 'var(--space-4)',
       }}
     >
-      <div className="modal-card profile-modal-card" onClick={e => e.stopPropagation()}>
+      <div className={`modal-card profile-modal-card${FOLLOW_CONTACT_ENABLED ? ' follow-owner-modal' : ''}`} onClick={e => e.stopPropagation()}
+        role={FOLLOW_CONTACT_ENABLED ? 'dialog' : undefined} aria-modal={FOLLOW_CONTACT_ENABLED || undefined}
+        aria-label={FOLLOW_CONTACT_ENABLED ? 'Profil Anda' : undefined}>
         {/* Mobile Drag Indicator */}
         <div
           style={{
@@ -411,6 +416,18 @@ export function ProfileModal({ isOpen, onClose, onCall }: ProfileModalProps) {
           className="mobile-drag-handle"
         />
 
+        {FOLLOW_CONTACT_ENABLED ? <div className="follow-owner-hero">
+          <div className="modal-header-unified">
+            <h2 className="modal-title-unified">Profil Anda</h2>
+            <div className="follow-profile-header-actions">
+              <ProfileShare username={user.username} />
+              <button type="button" className="btn-ghost text-accent follow-profile-text-action" aria-expanded={activeTab === 'profile' && editingProfile}
+                onClick={() => { setActiveTab('profile'); setEditingProfile(activeTab !== 'profile' || !editingProfile) }}>Edit</button>
+              <button type="button" className="modal-close-btn" aria-label="Tutup" title="Tutup (Esc)" onClick={handleClose}>✕</button>
+            </div>
+          </div>
+          {activeTab === 'profile' && !editingProfile ? <FollowOwner onCall={onCall} /> : <FollowProfileIdentity profile={user} />}
+        </div> : <>
         {/* 1. Hero Aurora Banner */}
         <div className="profile-hero-banner">
           {/* Close Button */}
@@ -517,12 +534,14 @@ export function ProfileModal({ isOpen, onClose, onCall }: ProfileModalProps) {
           </div>
         </div>
 
+        </>}
+
         {/* 3. Segmented Navigation Tabs */}
         <div className="profile-segmented-nav">
           <button
             type="button"
             className={`profile-tab-btn ${activeTab === 'profile' ? 'active' : ''}`}
-            onClick={() => setActiveTab('profile')}
+            onClick={() => { setActiveTab('profile'); setEditingProfile(false) }}
           >
             <span>👤</span> Profil
           </button>
@@ -599,9 +618,15 @@ export function ProfileModal({ isOpen, onClose, onCall }: ProfileModalProps) {
           {/* ========================================================
               TAB 1: PROFIL PENGGUNA
               ======================================================== */}
-          {activeTab === 'profile' && (
+          {FOLLOW_CONTACT_ENABLED && activeTab === 'profile' && !editingProfile && <>
+            {user.bio?.trim() && <p className="follow-profile-detail">{user.bio}</p>}
+            {!user.bio?.trim() && user.status_message?.trim() && user.status_message.trim() !== 'Tersedia untuk mengobrol' && <p className="follow-profile-detail">{user.status_message}</p>}
+          </>}
+          {activeTab === 'profile' && (!FOLLOW_CONTACT_ENABLED || editingProfile) && (
             <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-              <FollowOwner onCall={onCall} />
+              {FOLLOW_CONTACT_ENABLED && <button type="button" className="btn btn-secondary" onClick={() => setIsAvatarStudioOpen(!isAvatarStudioOpen)}>
+                Ubah avatar
+              </button>}
               {/* Avatar Studio Pop-down */}
               {isAvatarStudioOpen && (
                 <AvatarStudio

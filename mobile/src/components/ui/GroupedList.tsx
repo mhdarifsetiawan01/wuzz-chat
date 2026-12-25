@@ -47,6 +47,7 @@ export interface GroupedRowProps {
   iconColor?: string;
   iconBg?: string;
   title: string;
+  titleExpanded?: boolean;
   subtitle?: string;
   value?: string;
   valueColor?: string;
@@ -66,6 +67,7 @@ export const GroupedRow: React.FC<GroupedRowProps> = ({
   iconColor,
   iconBg,
   title,
+  titleExpanded = false,
   subtitle,
   value,
   valueColor,
@@ -101,7 +103,7 @@ export const GroupedRow: React.FC<GroupedRowProps> = ({
         <View style={styles.rowBody}>
           <Text
             style={[styles.rowTitle, destructive && styles.rowTitleDestructive]}
-            numberOfLines={2}
+            numberOfLines={titleExpanded ? undefined : 2}
           >
             {title}
           </Text>
@@ -170,6 +172,8 @@ export interface QuickActionTileProps {
   disabled?: boolean;
   isLoading?: boolean;
   badge?: number;
+  compact?: boolean;
+  indicator?: boolean;
   accessibilityLabel?: string;
 }
 
@@ -181,6 +185,8 @@ export const QuickActionTile: React.FC<QuickActionTileProps> = ({
   disabled = false,
   isLoading = false,
   badge,
+  compact = false,
+  indicator = false,
   accessibilityLabel,
 }) => {
   const { colors } = useTheme();
@@ -198,6 +204,7 @@ export const QuickActionTile: React.FC<QuickActionTileProps> = ({
     <TouchableOpacity
       style={[
         styles.tile,
+        compact ? styles.tileCompact : styles.tileRegular,
         isPrimary && styles.tilePrimary,
         isDanger && styles.tileDanger,
         disabled && styles.tileDisabled,
@@ -207,6 +214,7 @@ export const QuickActionTile: React.FC<QuickActionTileProps> = ({
       activeOpacity={0.72}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel || label}
+      accessibilityState={{ disabled: disabled || !onPress, busy: isLoading }}
     >
       <View style={styles.tileIconBox}>
         {isLoading ? (
@@ -215,21 +223,22 @@ export const QuickActionTile: React.FC<QuickActionTileProps> = ({
             color={isPrimary ? colors.textOnAccent : colors.accentPrimary}
           />
         ) : (
-          <Icon name={icon} size={21} color={iconColor} />
+          <Icon name={icon} size={compact ? 16 : 21} color={iconColor} />
         )}
         {badge !== undefined && badge > 0 ? (
           <View style={styles.tileBadge}>
             <Text style={styles.tileBadgeText}>{badge > 99 ? '99+' : String(badge)}</Text>
           </View>
-        ) : null}
+        ) : indicator ? <View style={styles.tileIndicator} /> : null}
       </View>
       <Text
         style={[
           styles.tileLabel,
+          compact && styles.tileLabelCompact,
           isPrimary && styles.tileLabelPrimary,
           isDanger && styles.tileLabelDanger,
         ]}
-        numberOfLines={1}
+        numberOfLines={compact ? undefined : 1}
       >
         {label}
       </Text>
@@ -356,13 +365,21 @@ const makeStyles = (colors: ColorTokens) =>
     },
     tile: {
       flex: 1,
-      height: 68,
       borderRadius: 14,
       backgroundColor: colors.bgSurface,
       alignItems: 'center',
       justifyContent: 'center',
       paddingHorizontal: 6,
       gap: 6,
+    },
+    tileRegular: { height: 68 },
+    tileCompact: {
+      flexDirection: 'row',
+      minHeight: 46,
+      minWidth: 84,
+      paddingVertical: spacing.sm,
+      borderRadius: radius.md,
+      gap: spacing.xs,
     },
     tilePrimary: {
       backgroundColor: colors.accentFill,
@@ -395,11 +412,21 @@ const makeStyles = (colors: ColorTokens) =>
       fontWeight: '700',
       color: colors.textOnAccent,
     },
+    tileIndicator: {
+      position: 'absolute',
+      width: 6,
+      height: 6,
+      borderRadius: radius.full,
+      backgroundColor: colors.accentPrimary,
+      top: -2,
+      right: -3,
+    },
     tileLabel: {
       fontSize: 12,
       fontWeight: '600',
       color: colors.textPrimary,
     },
+    tileLabelCompact: { flexShrink: 1, textAlign: 'center' },
     tileLabelPrimary: {
       color: colors.textOnAccent,
     },

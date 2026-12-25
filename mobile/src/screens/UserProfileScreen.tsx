@@ -90,6 +90,8 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   const [showUnfriendConfirm, setShowUnfriendConfirm] = useState<boolean>(false);
   const [showBlockConfirm, setShowBlockConfirm] = useState<boolean>(false);
   const [showReport, setShowReport] = useState<boolean>(false);
+  const [profileMenuScope, setProfileMenuScope] = useState<string | null>(null);
+  const [expandedBioScope, setExpandedBioScope] = useState<string | null>(null);
   const [peerPublicKey, setPeerPublicKey] = useState<string | null>(null);
   const [safetyNumber, setSafetyNumber] = useState<string>('');
   const [isSafetyVerified, setIsSafetyVerified] = useState<boolean>(false);
@@ -456,7 +458,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
 
   const metadata = user?.metadata || {};
   const socialLinks = metadata.social_links || {};
-  const bio = user?.bio || metadata.bio || user?.status_message || '';
+  const bio = user?.bio || metadata.bio || (!FOLLOW_CONTACT_ENABLED ? user?.status_message : '') || '';
   const role = user?.role || metadata.role || '';
   const location = metadata.location || '';
   const website = metadata.website || '';
@@ -496,7 +498,11 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
 
   const hasExtraInfo = Boolean(location || website);
   const infoItemsCount =
-    (user?.username ? 1 : 0) + (bio ? 1 : 0) + (location ? 1 : 0) + (website ? 1 : 0);
+    (user?.username && !FOLLOW_CONTACT_ENABLED ? 1 : 0) + (bio ? 1 : 0) + (location ? 1 : 0) + (website ? 1 : 0);
+  const openEditor = (section: EditProfileSection) => {
+    setEditModalSection(section);
+    setShowEditModal(true);
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -517,7 +523,29 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
         </TouchableOpacity>
         <View style={styles.topBarSpacer} />
         <View style={styles.topRightSlot}>
-          {isSelf ? (
+          {FOLLOW_CONTACT_ENABLED && user ? (
+            <>
+              <TouchableOpacity
+                onPress={handleShareProfile}
+                style={styles.topIconBtn}
+                accessibilityRole="button"
+                accessibilityLabel={t('common.share')}
+              >
+                <Icon name="qr" size={20} color={colors.textPrimary} />
+              </TouchableOpacity>
+              {isSelf ? (
+                <TouchableOpacity onPress={() => openEditor('main')} style={styles.topTextBtn}
+                  accessibilityRole="button" accessibilityLabel={t('settings.editProfileA11y')}>
+                  <Text style={styles.topEditText}>{t('common.edit')}</Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity onPress={() => setProfileMenuScope(profileScope)} style={styles.topIconBtn}
+                  accessibilityRole="button" accessibilityLabel={t('follow.profileActions')}>
+                  <Icon name="more" size={21} color={colors.textPrimary} />
+                </TouchableOpacity>
+              )}
+            </>
+          ) : isSelf ? (
             <TouchableOpacity
               onPress={() => {
                 setEditModalSection('main');
@@ -581,12 +609,12 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           showsVerticalScrollIndicator={false}
         >
           {/* Hero Identity Header (tanpa kotak border berat) */}
-          <View style={styles.modernHero}>
-            <View style={styles.modernAvatarRing}>
+          <View style={[styles.modernHero, FOLLOW_CONTACT_ENABLED && styles.compactHero]}>
+            <View style={[styles.modernAvatarRing, FOLLOW_CONTACT_ENABLED && styles.compactAvatarRing]}>
               <Avatar
                 name={user.display_name || user.username}
                 avatarUrl={user.avatar_url}
-                size={96}
+                size={FOLLOW_CONTACT_ENABLED ? 88 : 96}
                 shape="circle"
                 isOnline={isSelf}
               />
@@ -603,7 +631,18 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
               ) : null}
             </View>
 
-            {role ? (
+            {FOLLOW_CONTACT_ENABLED ? (
+              <>
+                <View style={styles.compactIdentityMeta}>
+                  {user.username ? <Text style={styles.compactUsername}>@{user.username}</Text> : null}
+                  {isPrivate ? <View style={styles.compactPrivate}>
+                    <Icon name="lock" size={12} color={colors.textSecondary} />
+                    <Text style={styles.compactUsername}>{t('follow.private')}</Text>
+                  </View> : null}
+                </View>
+                {role ? <Text style={styles.modernSubtitle} numberOfLines={1}>{role}</Text> : null}
+              </>
+            ) : role ? (
               <Text style={styles.modernSubtitle} numberOfLines={1}>
                 {role}
               </Text>
@@ -611,7 +650,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
               <Text style={styles.modernSubtitleMuted}>@{user.username}</Text>
             ) : null}
 
-            {isPrivate && !isSelf ? (
+            {!FOLLOW_CONTACT_ENABLED && isPrivate && !isSelf ? (
               <View style={styles.privateStatusPill}>
                 <Icon name="lock" size={13} color={colors.accentPrimary} />
                 <Text style={styles.privateStatusPillText}>{t('follow.private')}</Text>
@@ -620,8 +659,12 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           </View>
 
           {/* Baris Quick-Action Tiles langsung di bawah nama */}
-          {FOLLOW_CONTACT_ENABLED ? <FollowProfileActions key={profileScope} profile={user} onStartChat={onStartChat} onOpenList={(kind) => onOpenFollowList?.(kind)} /> : null}
-          {isSelf ? (
+          {FOLLOW_CONTACT_ENABLED ? (
+            <FollowProfileActions key={profileScope} profile={user} onStartChat={onStartChat} onOpenList={onOpenFollowList}
+              onPrivacy={() => openEditor('privacy')} menuVisible={profileMenuScope === profileScope}
+              onCloseMenu={() => setProfileMenuScope(null)} onCopyUsername={handleCopyUsername}
+              usernameCopied={copiedUsername} onReport={() => setShowReport(true)} />
+          ) : isSelf ? (
             <QuickActionBar style={styles.modernActionBar}>
               <QuickActionTile
                 icon="edit"
@@ -646,7 +689,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                 }}
               />
             </QuickActionBar>
-          ) : FOLLOW_CONTACT_ENABLED ? null : showFullActions ? (
+          ) : showFullActions ? (
             <QuickActionBar style={styles.modernActionBar}>
               <QuickActionTile
                 icon="chat"
@@ -709,7 +752,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           {/* Kartu Info Akun (Inset Grouped ala Telegram, nilai di atas & label halus di bawah) */}
           {infoItemsCount > 0 ? (
             <GroupedSection>
-              {user.username ? (
+              {!FOLLOW_CONTACT_ENABLED && user.username ? (
                 <GroupedRow
                   title={`@${user.username}`}
                   subtitle="Username"
@@ -727,7 +770,14 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
               ) : null}
 
               {bio ? (
-                <GroupedRow title={bio} subtitle="Bio" showChevron={false} isLast={!hasExtraInfo} />
+                <GroupedRow
+                  title={bio}
+                  titleExpanded={expandedBioScope === profileScope}
+                  subtitle={t('follow.profileBio')}
+                  showChevron={false}
+                  isLast={!hasExtraInfo}
+                  onPress={FOLLOW_CONTACT_ENABLED ? () => setExpandedBioScope(expandedBioScope === profileScope ? null : profileScope) : undefined}
+                />
               ) : null}
 
               {location ? (
@@ -853,10 +903,9 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           </GroupedSection>
 
           {/* Aksi Destruktif Lembut di Bawah (hanya profil orang lain) */}
-          {!isSelf && user ? (
+          {!FOLLOW_CONTACT_ENABLED && !isSelf && user ? (
             <GroupedSection>
-              {!FOLLOW_CONTACT_ENABLED ? <GroupedRow
-                disabled={FOLLOW_CONTACT_ENABLED}
+              <GroupedRow
                 icon="ban"
                 title={
                   isBlockedByMe
@@ -866,7 +915,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                 destructive={!isBlockedByMe}
                 showChevron={false}
                 onPress={() => setShowBlockConfirm(true)}
-              /> : null}
+              />
               <GroupedRow
                 icon="alert"
                 title={t('feed.profile.reportUser')}
@@ -1495,6 +1544,18 @@ const makeStyles = (colors: ColorTokens) => {
     paddingTop: spacing.xs,
     paddingBottom: spacing.lg,
   },
+  compactHero: { paddingBottom: spacing.xs },
+  compactAvatarRing: { marginBottom: spacing.sm },
+  compactIdentityMeta: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  compactUsername: { color: colors.textSecondary, fontSize: 13, flexShrink: 1, textAlign: 'center' },
+  compactPrivate: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 1 },
   modernAvatarRing: {
     padding: 3,
     borderRadius: radius.full,

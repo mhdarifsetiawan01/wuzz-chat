@@ -1,5 +1,12 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Profil Follow ringkas — 25 Desember 2026
+
+Profil sendiri dan profil pengunjung diterapkan di Android dan web sesuai
+desain yang disetujui. Build web dan tes browser lokal lulus. APK preview
+1.51.0 (85) terpasang pada RMX3506 dan kedua profil dibuka dengan data
+sintetis. [Desain profil](plans/active/FOLLOW_PROFILE_DESIGN.md).
+
 ## P7 — tindak lanjut QA terpasang, 25 Desember 2026
 
 **LULUS perangkat lokal** memakai QA existing 1.51.0 (85) pada RMX3506 dan CLI

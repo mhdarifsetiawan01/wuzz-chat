@@ -38,8 +38,8 @@ export const followsApi = {
   unfollow: (target: string, options?: RequestOptions) => apiClient<void>(`/api/follows/${id(target)}`, { ...options, method: 'DELETE' }),
   review: (request: string, decision: 'accept' | 'decline', options?: RequestOptions) =>
     apiClient<Relationship>(`/api/follows/requests/${id(request)}`, { ...options, method: 'PATCH', body: JSON.stringify({ decision }) }),
-  list: (kind: FollowList, cursor?: string | null, options?: RequestOptions) => {
-    const query = new URLSearchParams({ limit: '50' });
+  list: (kind: FollowList, cursor?: string | null, options?: RequestOptions, limit = 50) => {
+    const query = new URLSearchParams({ limit: String(limit) });
     if (cursor) query.set('cursor', cursor);
     const path = kind === 'incoming' || kind === 'outgoing' ? `requests?direction=${kind}&${query}` : `${kind}?${query}`;
     return apiClient<FollowPage>(`/api/follows/${path}`, options);

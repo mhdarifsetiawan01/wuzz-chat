@@ -60,9 +60,9 @@ export async function contactRequest<T>(path: string, options: ContactOptions, m
   }
 }
 const id = encodeURIComponent
-export function followListPath(kind: FollowList, cursor?: string | null) {
+export function followListPath(kind: FollowList, cursor?: string | null, limit = 50) {
   if (!['followers', 'following', 'incoming', 'outgoing'].includes(kind)) throw new Error('Invalid list')
-  const query = new URLSearchParams({ limit: '50' })
+  const query = new URLSearchParams({ limit: String(limit) })
   if (cursor) query.set('cursor', cursor)
   return `/api/follows/${kind === 'incoming' || kind === 'outgoing' ? `requests?direction=${kind}&` : `${kind}?`}${query}`
 }
@@ -71,7 +71,7 @@ export const followsApi = {
   follow: (target: string, o: ContactOptions) => contactRequest<Relationship>(`/api/follows/${id(target)}`, o, 'PUT', {}),
   unfollow: (target: string, o: ContactOptions) => contactRequest<void>(`/api/follows/${id(target)}`, o, 'DELETE'),
   review: (request: string, decision: 'accept' | 'decline', o: ContactOptions) => contactRequest<Relationship>(`/api/follows/requests/${id(request)}`, o, 'PATCH', { decision }),
-  list: (kind: FollowList, cursor: string | null, o: ContactOptions) => contactRequest<FollowPage>(followListPath(kind, cursor), o),
+  list: (kind: FollowList, cursor: string | null, o: ContactOptions, limit = 50) => contactRequest<FollowPage>(followListPath(kind, cursor, limit), o),
   privacy: (o: ContactOptions) => contactRequest<ContactPrivacy>('/api/auth/me/contact-privacy', o),
   patchPrivacy: (patch: Partial<ContactPrivacy>, o: ContactOptions) => contactRequest<ContactPrivacy>('/api/auth/me/contact-privacy', o, 'PATCH', patch),
   revokeReply: (room: string, o: ContactOptions) => contactRequest<void>(`/api/conversations/${id(room)}/reply-permission`, o, 'DELETE'),

@@ -109,6 +109,8 @@ Gunakan kode error yang stabil untuk kebutuhan UI seperti permintaan stale, kont
 
 ## 6. Web dan mobile
 
+Tata letak yang disetujui untuk profil sendiri dan profil kontak ada di [desain profil Follow yang ringkas](FOLLOW_PROFILE_DESIGN.md).
+
 | Permukaan | Hasil yang diharapkan |
 |---|---|
 | Profil orang lain | Jumlah **Follower** tanpa tautan daftar. Tombol **Ikuti**, **Diminta**, **Mengikuti**, atau **Ikuti Balik** sesuai status. Tanda **Teman** saat mutual. Gunakan izin server untuk aksi Pesan dan Telepon. |

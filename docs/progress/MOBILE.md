@@ -1,5 +1,45 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Profil Follow ringkas — 25 Desember 2026
+
+Profil sendiri menampilkan jumlah follower dan following yang membuka daftar,
+serta tombol Privasi dan Permintaan. Profil pengunjung menampilkan jumlah
+follower, status mutual, dan satu baris Ikuti, Pesan, serta Telepon sesuai izin
+server. Opsi pengunjung dipindah ke menu, dengan QR di header. Bio dapat
+diperluas di tempat. [Spesifikasi desain](../plans/active/FOLLOW_PROFILE_DESIGN.md).
+
+APK terpisah **Wuzz Chat Preview 1.51.0 (85)** untuk ARM64 lulus verifikasi
+tanda tangan, dipasang, dan dibuka di RMX3506 tanpa bump. Pengujian perangkat
+membuka kedua daftar milik sendiri, profil privat pengunjung dengan Pesan
+aktif dan Telepon nonaktif, serta menu pengunjung. TypeScript dan 68 berkas
+tes unit lulus. Preview memakai fixture sintetis di loopback melalui ADB
+reverse dengan jendela review 30 menit. Konfigurasi build reguler dipulihkan.
+
+Setelah review di HP, layar Permintaan memakai header panah kembali dan dua
+tab Masuk/Keluar. Aksi Terima/Tolak berada dalam satu baris pada kartu akun.
+Daftar Koneksi memakai tab Follower/Following sendiri. Pesan saat daftar
+kosong mengikuti tab yang dipilih.
+APK Preview 1.51.0 (85) dibangun ulang dan dipasang di RMX3506. Kedua
+tab kosong, daftar masuk berisi dua akun, serta persetujuan yang mengubah
+satu permintaan menjadi follower terverifikasi di HP dengan fixture lokal.
+TypeScript dan 68 berkas tes unit lulus.
+
+Daftar Koneksi kemudian dipadatkan menjadi satu baris per pengguna, dengan
+avatar 36 dp, identitas di kiri, dan tombol Mengikuti di kanan pada tab
+Following. Aksi berhenti mengikuti dibuka dari tombol itu dan dikonfirmasi
+sebelum dikirim. Tab Koneksi menggunakan garis aksen.
+APK Preview 1.51.0 (85) terpasang kembali tanpa bump. Kedua tab, pembatalan
+dialog, dan penghapusan arah Following dengan arah Follower tetap aktif
+terverifikasi di HP. TypeScript dan 68 berkas tes unit lulus.
+
+Editor Privasi diringkas menjadi satu kelompok Akun Privat, Pesan, dan
+Telepon. Nilai Pesan dan Telepon ditampilkan di kanan. Panel pilihan
+muncul saat baris diketuk, dan pengguna menyimpan perubahan lewat header.
+APK Preview 1.51.0 (85) terpasang kembali tanpa bump. Pengujian pada RMX3506
+memastikan editor menampilkan tiga baris, DM memiliki tiga pilihan, telepon
+memiliki empat pilihan, dan masing-masing pengaturan baru berubah setelah
+Simpan tanpa mengubah pengaturan lainnya. TypeScript dan 68 tes unit lulus.
+
 ## P7 — tindak lanjut QA terpasang, 25 Desember 2026
 
 **LULUS perangkat lokal** memakai QA existing 1.51.0 (85) pada RMX3506 dan CLI

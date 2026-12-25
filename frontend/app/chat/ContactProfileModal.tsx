@@ -6,7 +6,7 @@ import { useContactResource } from '@/lib/useContactResource'
 import { FOLLOW_CONTACT_ENABLED, contactRequest } from '@/lib/follows'
 import type { User } from '@/lib/types'
 import { FollowDialog } from './FollowDialog'
-import { FollowActions, FollowOwner, ContactLoadState, type ProfileCall } from './FollowControls'
+import { FollowActions, FollowOwner, FollowProfileIdentity, ProfileShare, ContactLoadState, type ProfileCall } from './FollowControls'
 import { UserAvatar } from './UserAvatar'
 import { VerifiedBadge } from './VerifiedBadge'
 
@@ -25,6 +25,7 @@ function ContactProfile({ onClose, user: initialUser, userId, username, onCall }
   const [legacy, setLegacy] = useState<User | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [retry, setRetry] = useState(0)
+  const [menuOpen, setMenuOpen] = useState(false)
   useEffect(() => {
     if (FOLLOW_CONTACT_ENABLED) return
     const controller = new AbortController()
@@ -37,16 +38,24 @@ function ContactProfile({ onClose, user: initialUser, userId, username, onCall }
   }, [path, retry])
   const profile = FOLLOW_CONTACT_ENABLED ? resource.data : legacy
   const owner = profile?.id === self?.id
+  if (FOLLOW_CONTACT_ENABLED) return <FollowDialog title={owner ? 'Profil Anda' : 'Info Kontak'} onClose={onClose} headerActions={profile && <>
+    <ProfileShare username={profile.username} />
+    {!owner && <button type="button" className="btn-ghost text-accent follow-profile-text-action" aria-label="Opsi profil" onClick={() => setMenuOpen(true)}>⋯</button>}
+  </>}>
+    {!profile ? <ContactLoadState error={resource.error} loading={resource.loading} retry={() => void resource.refresh()} /> : <>
+      {owner ? <FollowOwner onCall={onCall} /> : <>
+        <FollowProfileIdentity profile={profile} />
+        <FollowActions target={profile} onCall={onCall} onClose={onClose} menuOpen={menuOpen} onCloseMenu={() => setMenuOpen(false)} />
+      </>}
+      {profile.bio?.trim() && <p className="follow-profile-detail">{profile.bio}</p>}
+    </>}
+  </FollowDialog>
   return <FollowDialog title={owner ? 'Profil Anda' : 'Info Kontak'} onClose={onClose}>
-    <ContactLoadState error={FOLLOW_CONTACT_ENABLED ? resource.error : error} loading={FOLLOW_CONTACT_ENABLED ? resource.loading : !legacy && !error} retry={() => FOLLOW_CONTACT_ENABLED ? void resource.refresh() : setRetry(n => n + 1)} />
+    <ContactLoadState error={error} loading={!legacy && !error} retry={() => setRetry(n => n + 1)} />
     {profile && <>
       <UserAvatar avatarUrl={profile.avatar_url} name={profile.display_name || profile.username} id={profile.id} size={84} fontSize="2.4rem" />
       <h3>{profile.display_name} {profile.is_verified && <VerifiedBadge size={18} />}</h3>
       <p>@{profile.username}</p><p>{profile.status_message || 'Tersedia untuk mengobrol'}</p>
-      {FOLLOW_CONTACT_ENABLED && (owner ? <FollowOwner onCall={onCall} /> : <>
-        <p aria-label="Jumlah follower">{profile.follower_count ?? '—'} Follower</p>
-        <FollowActions key={profile.id} target={profile} onCall={onCall} onClose={onClose} />
-      </>)}
     </>}
   </FollowDialog>
 }

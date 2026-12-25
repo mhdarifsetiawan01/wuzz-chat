@@ -1,5 +1,14 @@
 # 💻 Frontend Progress Log — Wuzz Chat
 
+### Profil Follow ringkas — 25 Desember 2026
+
+- Profil kontak menampilkan jumlah follower, status relasi, dan aksi kontak
+  dalam satu baris. Profil sendiri menampilkan kedua jumlah dengan tautan
+  ke daftar serta tombol Privasi dan Permintaan. QR dan aksi profil ada
+  di header. [Spesifikasi desain](../plans/active/FOLLOW_PROFILE_DESIGN.md).
+- Build web dan delapan pemeriksaan Chrome dengan akun uji lokal lulus,
+  mencakup viewport 390 px/desktop, keyboard, pembatasan DM versus telepon,
+  follow privat, perubahan privasi, dan persetujuan permintaan.
 
 ### Follow dan privasi kontak P6 — 25 Desember 2026 (`dev`, lulus lokal)
 

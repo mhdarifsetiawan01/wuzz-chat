@@ -193,6 +193,8 @@ export interface UserDevice {
 export interface User {
   follower_count?: number
   following_count?: number
+  is_private_account?: boolean
+  bio?: string
   id: string
   username: string
   display_name: string
