@@ -1,6 +1,16 @@
 # PLAY_STORE_MIGRATION.md — Persiapan Rilis Play Store & Play In-App Updates
 
-> **Status 26 Desember 2026.** Play Console menampilkan AAB `1.53.1 (88)` aktif di Production untuk Indonesia, Malaysia, Singapura, dan Thailand. VPS memakai `MIN_MOBILE_BUILD=88`, `LATEST_MOBILE_BUILD=88`, dan `LATEST_MOBILE_VERSION=1.53.1`. Probe production build 87 mendapat HTTP 426 dan build 88 mendapat HTTP 200. [Runbook Play Console](OPERATIONS.md#4-play-console).
+> **Status 27 Desember 2026.** AAB **`1.54.0 (89)`** sudah dibangun dari `c66aa02` dan dikirim ke Google Play Console (menunggu persetujuan review; `1.53.1 (88)` masih aktif di Production untuk Indonesia, Malaysia, Singapura, dan Thailand). Produk one-time product **`star_verified_30d`** sudah **Active** di Play Console untuk keempat negara. VPS memakai `MIN_MOBILE_BUILD=88`, `LATEST_MOBILE_BUILD=89`, dan `LATEST_MOBILE_VERSION=1.54.0` (`GET /health` 200). [Runbook Play Console](OPERATIONS.md#4-play-console).
+
+### Rilis Android 1.54.0 (89)
+
+| Item | Status |
+|---|---|
+| AAB | Paket `com.wuzzchat.mobile`, `main` di `c66aa02`, dibangun 27 Desember 2026 (menunggu persetujuan Play Console) |
+| Isi | Sistem Verifikasi Akun (`is_verified` via Star Escrow + SKU `star_verified_30d` + Profile Lock Opsi A + UI Telegram Modern), serta Transfer Kepemilikan & Hapus Grup 7 hari |
+| Produk Play | `star_verified_30d` (`buy`, `Digital app sales` / `Digital content`, Age `13+`, Multi-quantity OFF) **Active** di ID (`IDR 50,000`), MY (`MYR 11.99`), SG (`SGD 3.98`), TH (`THB 99.00`) |
+| Instalasi uji | APK QA `1.53.1 (88)` tanpa bump dari `a8d46c0` teruji live di `RMX3506` + VPS (`apply`, delegasi, anti self-review `403`, approve + push FCM, renew instan `30 → 60 hari`, Profile Lock + re-review, 0 error `logcat`) |
+| Catatan pengguna | Bahasa Indonesia (`id-ID`) dan Inggris (`en-US`), merangkum Verifikasi Akun (Star) serta Transfer Kepemilikan & Hapus Grup 7 hari |
 
 ### Rilis Android 1.53.1 (88)
 
