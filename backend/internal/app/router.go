@@ -440,6 +440,24 @@ func (a *Application) setupRouter() http.Handler {
 		}))
 	}
 
+	// Sistem Verifikasi Akun (is_verified)
+	if a.VerificationHandler != nil {
+		verifUserLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(30, time.Minute), "Terlalu banyak permintaan verifikasi, coba lagi sebentar lagi.", 60)
+		verifAdminLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(60, time.Minute), "Terlalu banyak permintaan admin, coba lagi sebentar lagi.", 60)
+		verifManualGrantLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(10, 15*time.Minute), "Terlalu banyak percobaan pemberian lencana manual. Coba lagi dalam 15 menit.", 900)
+		for _, p := range []string{"/api/me/verification", "/api/me/verification/"} {
+			mux.HandleFunc(p, withCORS(func(w http.ResponseWriter, r *http.Request) {
+				auth.RequireJWT()(verifUserLimit(http.HandlerFunc(a.VerificationHandler.RouteMe))).ServeHTTP(w, r)
+			}))
+		}
+		mux.HandleFunc("/api/admin/verifications/manual", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(verifManualGrantLimit(http.HandlerFunc(a.VerificationHandler.RouteAdmin))).ServeHTTP(w, r)
+		}))
+		mux.HandleFunc("/api/admin/verifications/", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(verifAdminLimit(http.HandlerFunc(a.VerificationHandler.RouteAdmin))).ServeHTTP(w, r)
+		}))
+	}
+
 	// Status paket milik pemanggil (batas forum aktif, durasi yang diizinkan).
 	if a.EntitlementHandler != nil {
 		mux.HandleFunc("/api/me/entitlement", withCORS(func(w http.ResponseWriter, r *http.Request) {

@@ -10,6 +10,7 @@ import { calls } from './calls';
 import { stars } from './stars';
 import { live } from './live';
 import { game } from './game';
+import { verification } from './verification';
 
 export const idMessages = {
   ...common,
@@ -24,6 +25,7 @@ export const idMessages = {
   ...stars,
   ...live,
   ...game,
+  ...verification,
 } as const;
 
 export type TranslationKey = keyof typeof idMessages;

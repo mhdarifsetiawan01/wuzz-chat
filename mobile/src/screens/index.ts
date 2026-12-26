@@ -19,5 +19,6 @@ export * from './PostReaderScreen';
 export * from './GameScreen';
 export * from './InviteScreen';
 export * from './StarsScreen';
+export * from './VerificationScreen';
 export * from './LiveRoomScreen';
 export * from './LiveManagementScreen';

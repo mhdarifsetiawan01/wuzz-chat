@@ -448,8 +448,9 @@ func (s *StarStore) ExpireEscrowsBatch(ctx context.Context, limit int) ([]Expire
 	now := s.now()
 
 	// Ambil kandidat ID terlebih dulu, lalu proses tiap escrow dalam transaksi terisolasi (mencegah lock panjang).
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT id FROM star_escrows WHERE status = ? AND expires_at <= ? ORDER BY expires_at ASC LIMIT ?`),
-		EscrowStatusHeld, now, limit)
+	// Escrow verified_badge dikelola oleh VerificationStore.ExpireOverdueApplicationsBatch agar status aplikasi & audit ikut tersinkron.
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT id FROM star_escrows WHERE status = ? AND expires_at <= ? AND COALESCE(item_type, 'group_access') <> ? ORDER BY expires_at ASC LIMIT ?`),
+		EscrowStatusHeld, now, StarItemVerifiedBadge, limit)
 	if err != nil {
 		return nil, err
 	}

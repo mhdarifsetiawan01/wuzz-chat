@@ -946,6 +946,98 @@ func (s *SQLMessageStore) autoMigrate() error {
 			updated_by VARCHAR(64) NOT NULL DEFAULT '',
 			updated_at TIMESTAMP NOT NULL
 		);`,
+		// Sistem Verifikasi Akun (is_verified) — Dual-Track Scalable (5 tabel aditif).
+		`CREATE TABLE IF NOT EXISTS verification_settings (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			paid_registration_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+			show_free_coming_soon BOOLEAN NOT NULL DEFAULT TRUE,
+			show_entry_in_settings BOOLEAN NOT NULL DEFAULT TRUE,
+			show_entry_in_profile BOOLEAN NOT NULL DEFAULT TRUE,
+			require_admin_review BOOLEAN NOT NULL DEFAULT TRUE,
+			renewal_instant_if_unchanged BOOLEAN NOT NULL DEFAULT TRUE,
+			require_google_linked BOOLEAN NOT NULL DEFAULT TRUE,
+			min_account_age_days INTEGER NOT NULL DEFAULT 7,
+			reject_cooldown_hours INTEGER NOT NULL DEFAULT 24,
+			review_expiry_days INTEGER NOT NULL DEFAULT 7,
+			paid_price_stars INTEGER NOT NULL DEFAULT 150,
+			paid_duration_days INTEGER NOT NULL DEFAULT 30,
+			verified_play_product_id VARCHAR(64) NOT NULL DEFAULT 'star_verified_30d',
+			verified_play_product_stars INTEGER NOT NULL DEFAULT 150,
+			updated_by VARCHAR(64) NOT NULL DEFAULT '',
+			updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);`,
+		`CREATE TABLE IF NOT EXISTS account_verifications (
+			user_id VARCHAR(64) PRIMARY KEY,
+			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
+			status VARCHAR(24) NOT NULL DEFAULT 'none',
+			source VARCHAR(24) NOT NULL DEFAULT 'paid_star',
+			category VARCHAR(24) NOT NULL DEFAULT 'individual',
+			verified_at TIMESTAMP NULL,
+			verified_until TIMESTAMP NULL,
+			approved_display_name VARCHAR(128) NOT NULL DEFAULT '',
+			approved_username VARCHAR(64) NOT NULL DEFAULT '',
+			last_application_id VARCHAR(64) NOT NULL DEFAULT '',
+			last_spend_ledger_id VARCHAR(64) NOT NULL DEFAULT '',
+			external_sub_id VARCHAR(128) NOT NULL DEFAULT '',
+			revoke_reason TEXT NOT NULL DEFAULT '',
+			revoked_by VARCHAR(64) NOT NULL DEFAULT '',
+			revoked_at TIMESTAMP NULL,
+			reminder_h3_sent_at TIMESTAMP NULL,
+			cooldown_until TIMESTAMP NULL,
+			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_account_verifications_status_until ON account_verifications(status, verified_until);`,
+		`CREATE INDEX IF NOT EXISTS idx_account_verifications_h3_reminder ON account_verifications(status, reminder_h3_sent_at, verified_until);`,
+		`CREATE TABLE IF NOT EXISTS verification_applications (
+			id VARCHAR(64) PRIMARY KEY,
+			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
+			user_id VARCHAR(64) NOT NULL,
+			kind VARCHAR(24) NOT NULL DEFAULT 'paid_initial',
+			track VARCHAR(24) NOT NULL DEFAULT 'paid_star',
+			status VARCHAR(24) NOT NULL DEFAULT 'pending_review',
+			category VARCHAR(24) NOT NULL DEFAULT 'individual',
+			evidence_json TEXT NOT NULL DEFAULT '[]',
+			applicant_note TEXT NOT NULL DEFAULT '',
+			stars_amount INTEGER NOT NULL DEFAULT 0,
+			duration_days INTEGER NOT NULL DEFAULT 30,
+			escrow_id VARCHAR(64) NOT NULL DEFAULT '',
+			prev_display_name VARCHAR(128) NOT NULL DEFAULT '',
+			new_display_name VARCHAR(128) NOT NULL DEFAULT '',
+			prev_username VARCHAR(64) NOT NULL DEFAULT '',
+			new_username VARCHAR(64) NOT NULL DEFAULT '',
+			reviewed_by VARCHAR(64) NOT NULL DEFAULT '',
+			review_note TEXT NOT NULL DEFAULT '',
+			reviewed_at TIMESTAMP NULL,
+			expires_at TIMESTAMP NULL,
+			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_verification_apps_status_created ON verification_applications(status, created_at);`,
+		`CREATE INDEX IF NOT EXISTS idx_verification_apps_user_created ON verification_applications(user_id, created_at DESC);`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_verification_apps_one_pending_per_user ON verification_applications(user_id) WHERE status = 'pending_review';`,
+		`CREATE INDEX IF NOT EXISTS idx_verification_apps_status_expires ON verification_applications(status, expires_at);`,
+		`CREATE TABLE IF NOT EXISTS verification_reviewers (
+			user_id VARCHAR(64) PRIMARY KEY,
+			active BOOLEAN NOT NULL DEFAULT TRUE,
+			granted_by VARCHAR(64) NOT NULL,
+			note TEXT NOT NULL DEFAULT '',
+			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);`,
+		`CREATE TABLE IF NOT EXISTS verification_audit_logs (
+			id VARCHAR(64) PRIMARY KEY,
+			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
+			target_user_id VARCHAR(64) NOT NULL,
+			actor_user_id VARCHAR(64) NOT NULL,
+			action VARCHAR(32) NOT NULL,
+			application_id VARCHAR(64) NOT NULL DEFAULT '',
+			reason TEXT NOT NULL DEFAULT '',
+			meta_json TEXT NOT NULL DEFAULT '{}',
+			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_verification_audit_created ON verification_audit_logs(created_at DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_verification_audit_target ON verification_audit_logs(target_user_id, created_at DESC);`,
 	}
 
 	for _, query := range migrations {
@@ -982,6 +1074,7 @@ func (s *SQLMessageStore) autoMigrate() error {
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_feed_posts_tenant_pinned ON feed_posts(tenant_id, is_pinned DESC, created_at DESC);`)
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;`)
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT false;`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_users_is_verified_true ON users(id) WHERE is_verified = TRUE;`)
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS public_key TEXT DEFAULT '';`)
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS key_version INTEGER DEFAULT 1;`)
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS active_device_id TEXT DEFAULT '';`)
@@ -1088,6 +1181,7 @@ func (s *SQLMessageStore) autoMigrate() error {
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN avatar_url TEXT DEFAULT '';`)
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN metadata TEXT DEFAULT '{}';`)
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN is_verified BOOLEAN DEFAULT false;`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_users_is_verified_true ON users(id) WHERE is_verified = TRUE;`)
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN public_key TEXT DEFAULT '';`)
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN key_version INTEGER DEFAULT 1;`)
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN active_device_id TEXT DEFAULT '';`)
@@ -1212,6 +1306,9 @@ func (s *SQLMessageStore) autoMigrate() error {
 	if err := s.ensureFollowContactSchema(context.Background()); err != nil {
 		return fmt.Errorf("follow contact schema gagal: %w", err)
 	}
+
+	// Seed singleton verification_settings (id = 1) secara idempoten.
+	_, _ = s.db.Exec(rebindQuery(s.driverName, `INSERT INTO verification_settings (id, updated_at) VALUES (1, ?) ON CONFLICT(id) DO NOTHING`), time.Now().UTC())
 
 	log.Printf("🛠️ [Auto-Migration] Tabel 'users' (dengan tenant_id & is_verified), 'tenants', 'tenant_api_keys', 'conversations', 'conversation_members', dan 'messages' berhasil dipastikan ada!")
 	return nil

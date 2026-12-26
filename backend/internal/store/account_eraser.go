@@ -253,6 +253,20 @@ func (s *SQLAccountEraser) EraseUser(ctx context.Context, userID string) error {
 		return fmt.Errorf("gagal melepaskan escrow pembeli: %w", err)
 	}
 
+	// Sinkronkan status verifikasi akun: batalkan pengajuan pending, tandai account_verifications 'revoked',
+	// cabut delegasi peninjau, namun pertahankan verification_audit_logs & star_ledger sebagai jejak audit.
+	if err := exec(`UPDATE verification_applications SET status = ?, reviewed_by = 'system', review_note = 'account_deleted', reviewed_at = ?, updated_at = ? WHERE user_id = ? AND status = ?`,
+		VerifAppStatusCancelled, now, now, userID, VerifAppStatusPending); err != nil {
+		return err
+	}
+	if err := exec(`UPDATE account_verifications SET status = ?, revoke_reason = 'account_deleted', revoked_by = 'system', revoked_at = ?, updated_at = ? WHERE user_id = ? AND status IN (?, ?)`,
+		VerifStatusRevoked, now, now, userID, VerifStatusActive, VerifStatusPendingReReview); err != nil {
+		return err
+	}
+	if err := exec(`DELETE FROM verification_reviewers WHERE user_id = ?`, userID); err != nil {
+		return err
+	}
+
 	// 2. Pesan yang ditulis user (DM dan grup) beserta pin-nya.
 	if err := exec(`DELETE FROM pinned_messages WHERE pinned_by = ? OR message_id IN (SELECT id FROM messages WHERE from_id = ?)`, userID, userID); err != nil {
 		return err
@@ -333,7 +347,7 @@ func (s *SQLAccountEraser) EraseUser(ctx context.Context, userID string) error {
 	if err := exec(`UPDATE users SET
 		username = ?, display_name = 'Akun Terhapus', password_hash = '', status_message = '', bio = '',
 		avatar_url = '', metadata = '{}', public_key = '', active_device_id = '', external_user_id = '',
-		is_private_account = TRUE
+		is_verified = FALSE, is_private_account = TRUE
 		WHERE id = ?`, tombstone, userID); err != nil {
 		return err
 	}

@@ -7,15 +7,7 @@
 
 ### Pengajuan akun terverifikasi
 
-- [ ] Rancang pengajuan dari aplikasi dan peninjauan di Dashboard Admin.
-- **Kondisi saat ini.** Lencana publik membaca `users.is_verified`. Belum
-  tersedia jalur pengajuan pengguna atau pengelolaan lencana di Dashboard Admin,
-  sehingga pemberian lencana saat ini mengandalkan pengaturan manual pada data
-  akun. Status ini terpisah dari KYC kreator.
-- **Cakupan usulan.** Pengguna dapat mengajukan permohonan dan melihat statusnya.
-  Admin yang berwenang dapat menyetujui, menolak dengan alasan, atau mencabut
-  lencana. Catat keputusan untuk audit dan pertahankan status akun yang sudah
-  terverifikasi. Tentukan dulu kriteria dan bukti minimal yang diperlukan.
+- [x] Rancang dan implementasi pengajuan dari aplikasi (`VerificationScreen`, `VerificationApplyModal`), integrasi Star Escrow + SKU Play `star_verified_30d`, Profile Lock Opsi A, serta peninjauan, delegasi & bypass manual step-up password di Dashboard Admin (`/admin/verifications`) pada branch `dev` (*tes saja*: semua tes otomatis lulus; menunggu deploy VPS/Vercel, uji perangkat, pembuatan SKU Play Console, dan build AAB baru sebelum menyalakan `paid_registration_enabled`). Arsip: [`../archived/26-12-2026-account-verification/HANDOVER.md`](../archived/26-12-2026-account-verification/HANDOVER.md).
 
 ### Ganti foto grup
 

@@ -173,6 +173,13 @@ export function isStaffToken(token: string): boolean {
   return STAFF_ROLES.includes(c.system_role)
 }
 
+export function hasAdminSessionToken(token: string): boolean {
+  const c = decodeClaims(token)
+  if (!c) return false
+  if (c.exp && c.exp * 1000 < Date.now()) return false
+  return true
+}
+
 export interface AdminResult<T> {
   data?: T
   error?: string

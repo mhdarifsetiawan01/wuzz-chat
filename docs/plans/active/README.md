@@ -1,5 +1,9 @@
 # Rencana aktif
 
+- Rencana terakhir **Pengajuan Akun Terverifikasi (`is_verified`)** telah diarsipkan ke [26-12-2026-account-verification](../archived/26-12-2026-account-verification/HANDOVER.md) (*tes otomatis lulus di `dev`; menunggu deploy VPS/Vercel, SKU Play `star_verified_30d`, & rilis AAB baru*).
+
+## Follow & Privasi Kontak (P0–P7 aktif di produksi)
+
 - [Follower, Following, dan Privasi Komunikasi](FOLLOW_RELATIONSHIPS_AND_CONTACT_PRIVACY.md) · Rencana produk dan teknis.
 - [Follow dan privasi kontak](FOLLOW_IMPLEMENTATION_RUNBOOK.md) · P0–P7 aktif di produksi. [Bukti produksi, rilis Android dan verifikasi tersisa](FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 - [Serah terima P0](FOLLOW_P0_HANDOVER.md) · Inventaris jalur aktual, pemetaan privasi historis, kontrak final antar paket, bukti fixture dan batas verifikasi.

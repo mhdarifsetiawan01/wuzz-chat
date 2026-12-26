@@ -11,6 +11,7 @@ import { calls } from './calls';
 import { stars } from './stars';
 import { live } from './live';
 import { game } from './game';
+import { verification } from './verification';
 
 export const enMessages: TranslationDict = {
   ...common,
@@ -25,4 +26,5 @@ export const enMessages: TranslationDict = {
   ...stars,
   ...live,
   ...game,
+  ...verification,
 };

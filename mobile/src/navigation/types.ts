@@ -76,6 +76,8 @@ export type RootStackParamList = {
   Invite: { token: string };
   /** Saldo & Riwayat Star (V2 Tahap 2a; hanya terjangkau bila STARS_ENABLED) */
   Stars: undefined;
+  /** Halaman Verifikasi Akun (Centang Biru) */
+  Verification: undefined;
   /** Ruang siaran Exclusive Group Live Streaming (V1) */
   LiveRoom: undefined;
   /** Dashboard Manajemen Streaming (Telegram Modern: slot jeda, aktif/jeda, riwayat, laporan per Host) */

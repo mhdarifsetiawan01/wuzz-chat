@@ -1,5 +1,13 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Sistem Verifikasi Akun (`is_verified`) — Backend, Web Admin & Mobile (26 Des 2026)
+
+Implementasi penuh fitur Verifikasi Akun (`is_verified`) pada branch `dev` (**status: *tes saja*** — seluruh tes otomatis lulus; belum deploy VPS/Vercel, belum uji perangkat, belum buat SKU Play `star_verified_30d`, sakelar `paid_registration_enabled` bawaan `false`). Arsip rencana: [`docs/plans/archived/26-12-2026-account-verification/HANDOVER.md`](plans/archived/26-12-2026-account-verification/HANDOVER.md).
+- **Backend (`backend/`):** 5 tabel baru (`verification_settings`, `account_verifications`, `verification_applications`, `verification_reviewers`, `verification_audit_logs`), integrasi Star Escrow (`item_type = 'verified_badge'`), SKU Play khusus via `PlayProductStarsWithExtras`, anti-fraud `VoidPlayPurchaseDetailed` Lapis 1 & 4, Profile Lock Opsi A di `UpdateProfile`, `VerificationWorker` (kedaluwarsa lencana/escrow + pengingat H-3), endpoint `/api/me/verification*`, `/api/admin/verifications/*` (delegasi peninjau DB-backed + bypass manual step-up bcrypt & rate limit 10/15m), cache `/api/config` 30 dtk, serta sinkronisasi `openapi.yaml` & `BACKEND_API.md`.
+- **Web Admin (`frontend/`):** `adminVerifications.ts`, dukungan akses delegasi non-staff terisolasi di `AdminShell.tsx`, dan halaman `/admin/verifications` dengan 4 tab modular (`QueueTab`, `ActiveTab` + pratinjau bypass 2-langkah, `AuditTab`, `SettingsTab`).
+- **Mobile (`mobile/`):** `api/verification.ts`, `utils/verificationUi.ts`, i18n ID & EN (`locales/{id,en}/verification.ts`), `VerificationScreen.tsx` (Telegram Modern `ProfileHeroBackdrop`, 6 state), `VerificationApplyModal.tsx` (Form A layar penuh ramah keyboard + 2-path Star/Play SKU), pintu masuk dinamis dengan pengaman escrow di `SettingsScreen.tsx` & `UserProfileScreen.tsx`, serta dialog *Profile Lock* di `EditProfileModal.tsx`.
+- **Bukti Tes Otomatis:** `security-scan.sh` (`PASS=10 WARN=1 FAIL=0`), `go vet`/`go build`/`go test -count=1 ./...` (100% PASS seluruh paket + `TestOpenAPISpecCopiesInSync` + `TestVerificationRefundSpendReturnsActualRefundAmount`), `frontend` `npm run build` + `admin-verifications.cjs` (0 error, PASS), `mobile` `npx tsc --noEmit` + `run-all.js` (72/72 suite PASS).
+
 ## Perbaikan grup yatim, audit Dashboard Admin, transfer kepemilikan & hapus grup (26 Des 2026)
 
 Rilis **`49fa754`** (`e58838a` + hotfix urutan migrasi `2c638a9` + optimasi 1 query CTE `49fa754`) **terbukti live di VPS produksi & dashboard Vercel**; rencana diarsipkan ke `docs/plans/archived/26-12-2026-group-ownership-and-orphan-audit/`:

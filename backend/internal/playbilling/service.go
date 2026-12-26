@@ -52,14 +52,16 @@ type detailedVoidStore interface {
 
 // Service memverifikasi pembelian Star ke Google Play, mengkreditkan, dan menyapu konsumsi/voided.
 type Service struct {
-	api                API
-	store              Store
-	now                func() time.Time
-	onVoidKick         func(groupID, userID string)
-	onLiveTicketVoided func(liveID, userID string)
-	testAllowlist      map[string]bool
-	testAllowAll       bool
-	lookupUser         func(ctx context.Context, userID string) (string, error)
+	api                  API
+	store                Store
+	now                  func() time.Time
+	onVoidKick           func(groupID, userID string)
+	onLiveTicketVoided   func(liveID, userID string)
+	onVerificationVoided func(userID string)
+	extraProductStars    func(ctx context.Context) map[string]int
+	testAllowlist        map[string]bool
+	testAllowAll         bool
+	lookupUser           func(ctx context.Context, userID string) (string, error)
 }
 
 func NewService(api API, st Store) *Service {
@@ -74,6 +76,14 @@ func (s *Service) SetOnVoidKick(fn func(groupID, userID string)) { s.onVoidKick 
 
 // SetOnLiveTicketVoided mendaftarkan callback untuk mengeluarkan penonton dari ruang LiveKit aktif saat tiket di-void.
 func (s *Service) SetOnLiveTicketVoided(fn func(liveID, userID string)) { s.onLiveTicketVoided = fn }
+
+// SetOnVerificationVoided mendaftarkan callback saat lencana verifikasi dicabut akibat pembelian Play di-void.
+func (s *Service) SetOnVerificationVoided(fn func(userID string)) { s.onVerificationVoided = fn }
+
+// SetExtraProductStarsProvider memasang penyedia SKU tambahan (mis. paket khusus verifikasi) untuk VerifyAndCredit.
+func (s *Service) SetExtraProductStarsProvider(fn func(ctx context.Context) map[string]int) {
+	s.extraProductStars = fn
+}
 
 // SetTestPurchaseAllowlist mengatur daftar putih username (atau userID, tidak peka huruf besar/kecil; "*" = semua
 // untuk staging) yang diizinkan menerima kredit pembelian uji Google Play (p.IsTest == true).
@@ -168,7 +178,11 @@ func (s *Service) VerifyAndCredit(ctx context.Context, userID, productID, token 
 	if err != nil {
 		return nil, err
 	}
-	starsPerUnit, ok := st.PlayProductStars(productID)
+	var extras map[string]int
+	if s.extraProductStars != nil {
+		extras = s.extraProductStars(ctx)
+	}
+	starsPerUnit, ok := st.PlayProductStarsWithExtras(productID, extras)
 	if !ok {
 		return nil, store.ErrPlayUnknownProduct
 	}
@@ -271,9 +285,10 @@ func (s *Service) consume(ctx context.Context, productID, token, hash string) bo
 
 // SweepResult merangkum satu putaran sapuan.
 type SweepResult struct {
-	Consumed  int
-	Voided    int
-	Truncated bool // true bila daftar voided melebihi maxVoidedPages (kursor tidak dimajukan)
+	Consumed                   int
+	Voided                     int
+	Truncated                  bool // true bila daftar voided melebihi maxVoidedPages (kursor tidak dimajukan)
+	RevokedVerificationUserIDs []string
 }
 
 // Sweep mencoba ulang konsumsi yang tertunda lalu membalik pembelian yang dibatalkan Google sejak putaran terakhir.
@@ -323,6 +338,12 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 				if s.onLiveTicketVoided != nil {
 					for _, lt := range vres.RevokedLiveTicketsList {
 						s.onLiveTicketVoided(lt.LiveID, lt.UserID)
+					}
+				}
+				if vres.RevokedVerificationUserID != "" {
+					r.RevokedVerificationUserIDs = append(r.RevokedVerificationUserIDs, vres.RevokedVerificationUserID)
+					if s.onVerificationVoided != nil {
+						s.onVerificationVoided(vres.RevokedVerificationUserID)
 					}
 				}
 				continue

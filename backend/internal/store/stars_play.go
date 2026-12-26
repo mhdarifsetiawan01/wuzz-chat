@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -50,6 +52,21 @@ func (st StarSettings) PlayProductStars(productID string) (int, bool) {
 	}
 	if slices.Contains(st.Packages, n) {
 		return n, true
+	}
+	return 0, false
+}
+
+// PlayProductStarsWithExtras memetakan ID produk Play reguler (star_<N>) maupun SKU tambahan
+// seperti paket khusus verifikasi (mis. star_verified_30d) ke jumlah Star.
+func (st StarSettings) PlayProductStarsWithExtras(productID string, extras map[string]int) (int, bool) {
+	if n, ok := st.PlayProductStars(productID); ok {
+		return n, true
+	}
+	pid := strings.TrimSpace(productID)
+	if pid != "" && len(extras) > 0 {
+		if n, ok := extras[pid]; ok && n > 0 {
+			return n, true
+		}
 	}
 	return 0, false
 }
@@ -303,12 +320,13 @@ type RevokedLiveTicket struct {
 }
 
 type VoidPlayResult struct {
-	Voided                 bool
-	CancelledEscrows       int
-	DisputedEarnings       int
-	RevokedLiveTickets     int
-	RevokedLiveTicketsList []RevokedLiveTicket
-	Kicked                 []VoidKickInfo
+	Voided                    bool
+	CancelledEscrows          int
+	DisputedEarnings          int
+	RevokedLiveTickets        int
+	RevokedLiveTicketsList    []RevokedLiveTicket
+	RevokedVerificationUserID string
+	Kicked                    []VoidKickInfo
 }
 
 // DisputedEarning adalah baris creator_earnings berstatus disputed untuk panel moderasi /admin/stars.
@@ -442,6 +460,12 @@ func (s *StarStore) VoidPlayPurchaseDetailed(ctx context.Context, tokenHash stri
 			if hr.joinReqID != "" {
 				_, _ = tx.ExecContext(ctx, s.q(`UPDATE conversation_join_requests SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'pending'`), now, hr.joinReqID)
 			}
+			if hr.itemType == StarItemVerifiedBadge && hr.itemID != "" {
+				_, _ = tx.ExecContext(ctx, s.q(`UPDATE verification_applications
+					SET status = ?, reviewed_by = 'system', review_note = ?, reviewed_at = ?, updated_at = ?
+					WHERE id = ? AND status = ?`),
+					VerifAppStatusCancelled, "buyer_play_voided", now, now, hr.itemID, VerifAppStatusPending)
+			}
 			bal += hr.stars
 			take = min(remaining, bal)
 			out.CancelledEscrows++
@@ -530,6 +554,47 @@ func (s *StarStore) VoidPlayPurchaseDetailed(ctx context.Context, tokenHash stri
 						out.Kicked = append(out.Kicked, VoidKickInfo{GroupID: er.groupID, UserID: p.UserID})
 					}
 				}
+			}
+		}
+
+		// Lapis 4 (Verifikasi Akun): pembelian verifikasi adalah 100% pendapatan platform (0 baris creator_earnings),
+		// sehingga cek langsung account_verifications dengan source = 'paid_star' saat terjadi kekurangan (short > 0).
+		// Urutan lock ketat: verification_applications -> account_verifications -> users.
+		var verifStatus string
+		verifCheckErr := tx.QueryRowContext(ctx, s.q(`SELECT status FROM account_verifications
+			WHERE user_id = ? AND source = ? AND status IN (?, ?)`),
+			p.UserID, VerifSourcePaidStar, VerifStatusActive, VerifStatusPendingReReview).Scan(&verifStatus)
+		if verifCheckErr != nil && !errors.Is(verifCheckErr, sql.ErrNoRows) {
+			return VoidPlayResult{}, verifCheckErr
+		}
+		if verifCheckErr == nil {
+			if _, err := tx.ExecContext(ctx, s.q(`UPDATE verification_applications
+				SET status = ?, reviewed_by = 'system', review_note = ?, reviewed_at = ?, updated_at = ?
+				WHERE user_id = ? AND kind = ? AND status = ?`),
+				VerifAppStatusCancelled, "buyer_play_voided", now, now,
+				p.UserID, VerifAppProfileReReview, VerifAppStatusPending); err != nil {
+				return VoidPlayResult{}, err
+			}
+			vres, verr := tx.ExecContext(ctx, s.q(`UPDATE account_verifications
+				SET status = ?, revoke_reason = ?, revoked_by = 'system', revoked_at = ?, updated_at = ?
+				WHERE user_id = ? AND source = ? AND status IN (?, ?)`),
+				VerifStatusRevoked, "buyer_play_voided", now, now,
+				p.UserID, VerifSourcePaidStar, VerifStatusActive, VerifStatusPendingReReview)
+			if verr != nil {
+				return VoidPlayResult{}, verr
+			}
+			if vn, _ := vres.RowsAffected(); vn == 1 {
+				if _, err := tx.ExecContext(ctx, s.q(`UPDATE users SET is_verified = ? WHERE id = ?`), false, p.UserID); err != nil {
+					return VoidPlayResult{}, err
+				}
+				auditID := "vaud_" + uuid.New().String()
+				if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO verification_audit_logs
+					(id, tenant_id, target_user_id, actor_user_id, action, application_id, reason, meta_json, created_at)
+					VALUES (?, ?, ?, 'system', ?, '', ?, '{}', ?)`),
+					auditID, starTenantDefault, p.UserID, VerifAuditVoidedRevoke, "buyer_play_voided:"+tokenHash[:min(12, len(tokenHash))], now); err != nil {
+					return VoidPlayResult{}, err
+				}
+				out.RevokedVerificationUserID = p.UserID
 			}
 		}
 	}

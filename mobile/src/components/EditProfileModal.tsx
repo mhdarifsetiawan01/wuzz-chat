@@ -41,6 +41,8 @@ import {
   useThemedStyles,
 } from '../theme';
 import { showAlert } from '../services/dialog';
+import { useAuth } from '../context/AuthContext';
+import { useI18n } from '../i18n';
 import {
   buildProfileUpdatePayload,
   createProfileDraft,
@@ -178,6 +180,8 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   onProfileUpdated,
 }) => {
   const followEnabled = useFollowContactEnabled();
+  const { user } = useAuth();
+  const { t } = useI18n();
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
@@ -346,6 +350,24 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       return;
     }
 
+    if (user?.is_verified && trimmedName !== currentDisplayName.trim()) {
+      showAlert(t('verification.lockDialogTitle'), t('verification.lockDialogBody'), [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('verification.lockDialogConfirm'),
+          style: 'default',
+          onPress: () => {
+            void executeSave();
+          },
+        },
+      ]);
+      return;
+    }
+
+    await executeSave();
+  };
+
+  const executeSave = async () => {
     setIsSaving(true);
     setErrorMessage('');
 
@@ -531,6 +553,9 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                       maxLength={50}
                       returnKeyType="next"
                     />
+                    {user?.is_verified ? (
+                      <Text style={styles.verifEditHint}>{t('verification.editHint')}</Text>
+                    ) : null}
                   </View>
                   <View style={styles.hairlineFlush} />
                   <View style={styles.inlineField}>
@@ -972,5 +997,11 @@ const makeStyles = (colors: ColorTokens) =>
     segmentedOptionTextActive: {
       color: colors.accentPrimary,
       fontWeight: '700',
+    },
+    verifEditHint: {
+      fontSize: 12,
+      color: colors.colorWarning,
+      marginTop: 6,
+      lineHeight: 17,
     },
   });

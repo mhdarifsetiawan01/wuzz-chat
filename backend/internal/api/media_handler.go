@@ -64,8 +64,9 @@ type AppConfigResponse struct {
 	StorageDriver         string                 `json:"storage_driver"`
 	MediaRetentionDays    int                    `json:"media_retention_days"`
 	AutoDeleteOnDownload  bool                   `json:"auto_delete_on_download"`
-	ConfigVersion         string                 `json:"config_version,omitempty"`
-	GroupRoleLabels       []store.GroupRoleLabel `json:"group_role_labels,omitempty"`
+	ConfigVersion         string                        `json:"config_version,omitempty"`
+	GroupRoleLabels       []store.GroupRoleLabel        `json:"group_role_labels,omitempty"`
+	Verification          *store.VerificationPublicConfig `json:"verification,omitempty"`
 }
 
 // MediaAckRequest payload untuk konfirmasi download file oleh client.
@@ -99,6 +100,8 @@ type MediaHandler struct {
 	quotaStore UploadQuotaReader
 	// rolePolicy (opsional): resolusi effective system role untuk pengecualian kuota wuzz_admin.
 	rolePolicy *authz.RolePolicy
+	// verifStore (opsional): menyediakan flag UI verifikasi akun dari RAM TTL cache 30 dtk.
+	verifStore *store.VerificationStore
 	// quotaLocks menyerialisasi cek+reservasi kuota harian per user agar request konkuren tidak race TOCTOU (MED-15).
 	quotaMu    sync.Mutex
 	quotaLocks map[string]*sync.Mutex
@@ -297,6 +300,11 @@ func (h *MediaHandler) SetEnabled(enabled bool) {
 	h.enabled = enabled
 }
 
+// SetVerificationStore memasang store verifikasi akun untuk mengekspos flag UI pada GET /api/config.
+func (h *MediaHandler) SetVerificationStore(vs *store.VerificationStore) {
+	h.verifStore = vs
+}
+
 // Config menyajikan status fitur publik ke frontend.
 func (h *MediaHandler) Config(w http.ResponseWriter, r *http.Request) {
 	driverName := "none"
@@ -310,6 +318,13 @@ func (h *MediaHandler) Config(w http.ResponseWriter, r *http.Request) {
 		roleLabels, cfgVersion = h.roleLabels.GetPublicConfig(r.Context())
 	} else {
 		roleLabels = store.DefaultGroupRoleLabels()
+	}
+
+	var verifCfg *store.VerificationPublicConfig
+	if h.verifStore != nil {
+		if vc, err := h.verifStore.GetPublicConfig(r.Context()); err == nil {
+			verifCfg = &vc
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -330,6 +345,7 @@ func (h *MediaHandler) Config(w http.ResponseWriter, r *http.Request) {
 		AutoDeleteOnDownload:  h.autoDeleteOnDownload,
 		ConfigVersion:         cfgVersion,
 		GroupRoleLabels:       roleLabels,
+		Verification:          verifCfg,
 	})
 }
 

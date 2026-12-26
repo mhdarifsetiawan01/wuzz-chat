@@ -3124,3 +3124,29 @@ Forward ke beberapa room saat P3 aktif bersifat atomik: satu tujuan gagal berart
 tidak ada pesan atau izin baru pada semua tujuan; room tujuan ganda hanya satu
 salinan. Sumber yang sudah di-clear/terhapus bagi pemanggil tidak dapat diteruskan.
 Penolakan kebijakan memakai 403 `CONTACT_RESTRICTED` generik.
+
+---
+
+## Verifikasi Akun (`is_verified`)
+
+Sistem verifikasi akun berbayar Star, tinjau ulang otomatis (*Profile Lock*), delegasi peninjau, dan bypass manual oleh `wuzz_admin` (tenant `'default'`):
+
+### Endpoint Pengguna
+- `GET /api/config`: menyertakan blok `verification` (`paid_registration_enabled`, `show_free_coming_soon`, `show_entry_in_settings`, `show_entry_in_profile`) dari cache TTL 30 detik.
+- `GET /api/me/verification`: status verifikasi efektif (termasuk kompatibilitas akun *legacy* `users.is_verified = true`), syarat kelayakan otomatis (`eligibility`), paket aktif/SKU Play, saldo Star, aplikasi aktif/terakhir, dan `ui_flags`.
+- `POST /api/me/verification/apply` (`Idempotency-Key` wajib): pengajuan Form A (`category`, `reference_links` maks 2 URL publik, `note` maks 250 char) dengan penahanan `star_escrows` (`item_type = 'verified_badge'`) atau aktivasi instan jika `require_admin_review = false`.
+- `DELETE /api/me/verification/applications/{id}`: membatalkan pengajuan `pending_review` milik sendiri dan mengembalikan escrow Star penuh (*debt-first*).
+- `POST /api/me/verification/renew` (`Idempotency-Key` wajib): perpanjangan instan masa aktif tanpa menghanguskan sisa hari (`GREATEST(verified_until, NOW()) + duration_days`).
+
+### Endpoint Admin & Delegasi (`/api/admin/verifications/*`)
+- `GET /api/admin/verifications/access`: mengecek hak akses (`allowed`, `is_admin`, `can_review`, `can_manage_settings`, `can_manual_grant`).
+- `GET /api/admin/verifications/applications`: antrean pengajuan (`status`, `kind`, `q`, `limit` maks 100) dalam 1 query SQL tunggal.
+- `POST /api/admin/verifications/applications/{id}/approve` & `reject`: persetujuan atau penolakan oleh `wuzz_admin` atau delegasi `verification_reviewers` (menolak *self-review* dengan `403 self_review_forbidden`).
+- `GET /api/admin/verifications/active`: daftar akun terverifikasi aktif & `pending_rereview` (termasuk akun *legacy*).
+- `GET /api/admin/verifications/lookup?username=`: pratinjau target eksak `@username` sebelum bypass (`wuzz_admin` saja).
+- `POST /api/admin/verifications/manual`: aktivasi manual bypass by `@username` (`wuzz_admin` saja, rate limit `10 req / 15 menit`, wajib `admin_password` step-up bcrypt, otomatis melepas escrow pending target).
+- `POST /api/admin/verifications/{userId}/revoke`: mencabut lencana (`reason` wajib, opsional `refund_last_spend`).
+- `GET /api/admin/verifications/audit`: audit log immutabel (`wuzz_admin` saja).
+- `GET` / `PUT /api/admin/verifications/settings`: konfigurasi dinamis (`wuzz_admin` saja).
+- `GET` / `POST /api/admin/verifications/reviewers` & `DELETE /api/admin/verifications/reviewers/{userId}`: kelola delegasi peninjau (`wuzz_admin` saja).
+

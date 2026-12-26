@@ -1,23 +1,30 @@
 'use client'
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState, createContext } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import {
   adminLogin,
   adminLogout,
   clearAdminToken,
   decodeClaims,
   getAdminToken,
+  hasAdminSessionToken,
   isStaffToken,
   setAdminToken,
 } from '@/lib/admin-api'
+import {
+  canAccessAdminPath,
+  filterVisibleNavGroups,
+  getVerificationAccess,
+} from '@/lib/adminVerifications'
 import { AdminIcon, type AdminIconName } from './components/AdminIcons'
 import { AdminThemeToggle, useAdminTheme } from './components/AdminThemeToggle'
 
 interface AdminSession {
   username: string
   role: string
+  canReviewVerifications: boolean
   // Dipanggil halaman saat API menjawab 401 (sesi habis atau dicabut).
   expire: () => void
 }
@@ -38,6 +45,7 @@ interface NavItem {
   icon: AdminIconName
   exact?: boolean
   adminOnly?: boolean
+  verificationReview?: boolean
 }
 
 interface NavGroup {
@@ -62,6 +70,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/admin/live', label: 'Live Streaming', icon: 'video', adminOnly: true },
       { href: '/admin/stars', label: 'Star & Kreator', icon: 'star', adminOnly: true },
+      { href: '/admin/verifications', label: 'Verifikasi Akun', icon: 'shield', verificationReview: true },
       { href: '/admin/plans', label: 'Paket Pro', icon: 'crown', adminOnly: true },
     ],
   },
@@ -87,6 +96,7 @@ function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith('/admin/users')) return 'Pengguna'
   if (pathname.startsWith('/admin/live')) return 'Live Streaming'
   if (pathname.startsWith('/admin/stars')) return 'Star & Kreator'
+  if (pathname.startsWith('/admin/verifications')) return 'Verifikasi Akun'
   if (pathname.startsWith('/admin/plans')) return 'Paket Pro'
   if (pathname === '/admin/vps-status') return 'Status VPS'
   if (pathname === '/admin/storage') return 'Penyimpanan'
@@ -104,28 +114,50 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   const [phase, setPhase] = useState<Phase>('loading')
   const [username, setUsername] = useState('')
   const [role, setRole] = useState('')
+  const [canReviewVerifications, setCanReviewVerifications] = useState(false)
   const [notice, setNotice] = useState('')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const pathname = usePathname() || '/admin'
+  const router = useRouter()
   const { theme, toggleTheme } = useAdminTheme()
 
-  const syncFromStorage = useCallback(() => {
+  const syncFromStorage = useCallback(async () => {
     const token = getAdminToken()
-    if (token && isStaffToken(token)) {
-      const c = decodeClaims(token)
+    if (!token || !hasAdminSessionToken(token)) {
+      if (token) clearAdminToken()
+      setCanReviewVerifications(false)
+      setPhase('anon')
+      return
+    }
+    const c = decodeClaims(token)
+    if (isStaffToken(token)) {
       setUsername(c?.username || '')
       setRole(c?.system_role || '')
+      setCanReviewVerifications(c?.system_role === 'wuzz_admin')
       setPhase('ready')
-      return true
+      // Sinkronkan hak delegasi untuk moderator di background.
+      const acc = await getVerificationAccess(token)
+      if (acc.data?.can_review) {
+        setCanReviewVerifications(true)
+      }
+      return
     }
-    if (token) clearAdminToken()
-    return false
+    // Non-staff: hanya diizinkan jika didelegasikan sebagai peninjau verifikasi.
+    const acc = await getVerificationAccess(token)
+    if (acc.data?.can_review) {
+      setUsername(c?.username || '')
+      setRole(c?.system_role || 'user')
+      setCanReviewVerifications(true)
+      setPhase('ready')
+      return
+    }
+    clearAdminToken()
+    setCanReviewVerifications(false)
+    setPhase('anon')
   }, [])
 
   useEffect(() => {
-    if (!syncFromStorage()) {
-      setPhase('anon')
-    }
+    void syncFromStorage()
   }, [syncFromStorage])
 
   // Security guard: cek kadaluarsa sesi setiap kali tab admin kembali fokus
@@ -134,15 +166,16 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     const onVisibility = () => {
       if (document.visibilityState !== 'visible') return
       const token = getAdminToken()
-      if (!token || !isStaffToken(token)) {
+      if (!token || (!isStaffToken(token) && !(hasAdminSessionToken(token) && canReviewVerifications))) {
         clearAdminToken()
+        setCanReviewVerifications(false)
         setNotice('Sesi berakhir, silakan masuk kembali.')
         setPhase('anon')
       }
     }
     document.addEventListener('visibilitychange', onVisibility)
     return () => document.removeEventListener('visibilitychange', onVisibility)
-  }, [phase])
+  }, [phase, canReviewVerifications])
 
   // Tutup mobile drawer saat route berubah atau menekan Esc
   useEffect(() => {
@@ -160,15 +193,17 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
   const expire = useCallback(() => {
     clearAdminToken()
+    setCanReviewVerifications(false)
     setNotice('Sesi berakhir, silakan masuk lagi.')
     setPhase('anon')
   }, [])
 
-  const onLoggedIn = (token: string) => {
+  const onLoggedIn = (token: string, canReview: boolean) => {
     const c = decodeClaims(token)
     setAdminToken(token)
     setUsername(c?.username || '')
-    setRole(c?.system_role || '')
+    setRole(c?.system_role || 'user')
+    setCanReviewVerifications(canReview || c?.system_role === 'wuzz_admin')
     setNotice('')
     setPhase('ready')
   }
@@ -177,18 +212,24 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     await adminLogout()
     setUsername('')
     setRole('')
+    setCanReviewVerifications(false)
     setNotice('')
     setDrawerOpen(false)
     setPhase('anon')
   }
 
   const isAdmin = role === 'wuzz_admin'
+  const isStaff = role === 'wuzz_admin' || role === 'wuzz_moderator'
   const visibleGroups = useMemo(() => {
-    return NAV_GROUPS.map((g) => ({
-      ...g,
-      items: g.items.filter((item) => !item.adminOnly || isAdmin),
-    })).filter((g) => g.items.length > 0)
-  }, [isAdmin])
+    return filterVisibleNavGroups(NAV_GROUPS, { isAdmin, isStaff, canReviewVerifications })
+  }, [isAdmin, isStaff, canReviewVerifications])
+
+  const pathAllowed = canAccessAdminPath(pathname, { isStaff, canReviewVerifications })
+  useEffect(() => {
+    if (phase === 'ready' && !pathAllowed) {
+      router.replace('/admin/verifications')
+    }
+  }, [phase, pathAllowed, router])
 
   const pageTitle = resolvePageTitle(pathname)
 
@@ -237,7 +278,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   }
 
   return (
-    <AdminSessionContext.Provider value={{ username, role, expire }}>
+    <AdminSessionContext.Provider value={{ username, role, canReviewVerifications, expire }}>
       <div className="adm-root" data-admin-theme={theme}>
         <div className="adm-shell">
           {/* Mobile backdrop */}
@@ -253,7 +294,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             aria-label="Navigasi panel admin"
           >
             <div className="adm-sidebar-brand">
-              <Link href="/admin" className="adm-brand-link">
+              <Link href={!isStaff && canReviewVerifications ? '/admin/verifications' : '/admin'} className="adm-brand-link">
                 <span className="adm-brand-mark" aria-hidden="true">W</span>
                 <span className="adm-brand-text">
                   <span className="adm-brand-name">WuzzChat</span>
@@ -302,7 +343,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                 <div className="adm-user-info">
                   <div className="adm-user-name">{username || 'Staf'}</div>
                   <div className="adm-user-role">
-                    {isAdmin ? 'Administrator' : 'Moderator'}
+                    {isAdmin ? 'Administrator' : isStaff ? 'Moderator' : 'Peninjau Verifikasi'}
                   </div>
                 </div>
               </div>
@@ -335,14 +376,16 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
               <div className="adm-topbar-right">
                 <span className={`adm-badge ${isAdmin ? 'adm-badge-accent' : 'adm-badge-muted'}`}>
-                  {isAdmin ? 'Admin' : 'Moderator'}
+                  {isAdmin ? 'Admin' : isStaff ? 'Moderator' : 'Peninjau'}
                 </span>
                 <AdminThemeToggle theme={theme} onToggle={toggleTheme} />
               </div>
             </header>
 
             <div className="adm-scroll-area">
-              <main className="adm-main">{children}</main>
+              <main className="adm-main">
+                {pathAllowed ? children : <p className="adm-muted">Mengalihkan ke Verifikasi Akun…</p>}
+              </main>
             </div>
           </div>
         </div>
@@ -351,7 +394,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   )
 }
 
-function LoginCard({ notice, onLoggedIn }: { notice: string; onLoggedIn: (token: string) => void }) {
+function LoginCard({ notice, onLoggedIn }: { notice: string; onLoggedIn: (token: string, canReview: boolean) => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -363,12 +406,13 @@ function LoginCard({ notice, onLoggedIn }: { notice: string; onLoggedIn: (token:
     setBusy(true)
     setError('')
     const res = await adminLogin(username, password)
-    setBusy(false)
     if (res.status === 401) {
+      setBusy(false)
       setError('Username atau password salah.')
       return
     }
     if (res.status === 403) {
+      setBusy(false)
       setError(
         res.code === 'ACCOUNT_SUSPENDED'
           ? 'Akun ini ditangguhkan.'
@@ -377,15 +421,21 @@ function LoginCard({ notice, onLoggedIn }: { notice: string; onLoggedIn: (token:
       return
     }
     if (!res.data?.token) {
+      setBusy(false)
       setError(res.error || 'Gagal masuk, coba lagi.')
       return
     }
-    // Pemeriksaan di sini hanya agar pesan jelas; backend tetap menolak non-staf di setiap endpoint.
-    if (!isStaffToken(res.data.token)) {
-      setError('Akun ini bukan staf admin atau moderator.')
+    const token = res.data.token
+    const acc = await getVerificationAccess(token)
+    setBusy(false)
+    const canReview = Boolean(acc.data?.can_review)
+    // Pemeriksaan di sini hanya agar pesan jelas; backend tetap menolak non-staf/non-delegasi di setiap endpoint.
+    if (!isStaffToken(token) && !canReview) {
+      clearAdminToken()
+      setError('Akun ini bukan staf admin, moderator, atau peninjau verifikasi.')
       return
     }
-    onLoggedIn(res.data.token)
+    onLoggedIn(token, canReview)
   }
 
   return (

@@ -130,3 +130,19 @@ CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
 - **Rencana Mendatang (Web Fallback Landing Page)**:
   - Rute: `frontend/app/u/[username]/page.tsx`.
   - Fungsi: Menampilkan kartu profil ringkas (avatar, display name, username, verified badge) beserta tombol *"Buka di Aplikasi WuzzChat"* (`intent/custom scheme`) dan tombol fallback *"Lanjutkan di Web"*.
+
+---
+
+## 7. Sistem Verifikasi Akun (`is_verified` — 26 Des 2026)
+
+- **Jalur Berbayar (Star Escrow + Google Play SKU)**:
+  - Pengguna mengajukan verifikasi via `/api/me/verification/apply` (menahan Star di `star_escrows` dengan `item_type = 'verified_badge'`) dan dapat membatalkan sebelum ditinjau (`DELETE /api/me/verification/applications/{id}`).
+  - SKU Google Play khusus `star_verified_30d` (bawaan 150 Star / 30 hari) didukung di `PlayProductStarsWithExtras` dan dicabut otomatis pada `VoidPlayPurchaseDetailed` (Lapis 1 & 4).
+  - Perpanjangan instan (`POST /api/me/verification/renew`) menambah durasi di atas `verified_until` yang tersisa jika nama tampilan & username tidak berubah.
+- **Profile Lock (Opsi A)**:
+  - Jika pengguna terverifikasi mengubah `display_name` (`PUT /api/users/profile`), `users.is_verified` dijeda sementara (`status = 'pending_rereview'`), masa aktif (`verified_until`) tetap aman, dan dibuat tiket `profile_rereview` untuk ditinjau ulang. Foto profil & bio tetap bebas diubah.
+- **Dashboard Admin & Delegasi (`/admin/verifications`)**:
+  - `wuzz_admin` dapat menyetujui/menolak pengajuan (dengan preset alasan & refund escrow), mengatur sakelar & harga/SKU, mendelegasikan peninjau (`verification_reviewers`), mencabut lencana, serta memberikan lencana manual (*bypass* by `@username`) dengan **step-up password admin** + rate limit ketat (`10 req / 15 menit`).
+  - Akun existing dengan `users.is_verified = true` tanpa baris `account_verifications` tetap terbaca aktif permanen (`source = 'free_manual'`).
+- **Mobile (`mobile/`)**:
+  - `VerificationScreen.tsx` (Telegram Modern `ProfileHeroBackdrop`, 6 state lengkap), `VerificationApplyModal.tsx` (modal layar penuh dengan header di luar `KeyboardAvoidingView`, Form A, 2-path Star/Play SKU), pintu masuk dinamis server-driven di `SettingsScreen.tsx` dan `UserProfileScreen.tsx` (khusus `isSelf`), serta dialog konfirmasi *Profile Lock* di `EditProfileModal.tsx` (i18n ID & EN).

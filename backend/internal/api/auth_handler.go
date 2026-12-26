@@ -34,6 +34,9 @@ type AuthHandler struct {
 	// mediaReleaser (opsional): melepas foto profil lama yang diganti agar berkasnya dibersihkan PurgeWorker.
 	mediaReleaser MediaReleaser
 
+	// verificationStore (opsional): menegakkan Profile Lock Opsi A bila akun terverifikasi mengubah display_name.
+	verificationStore *store.VerificationStore
+
 	// googleLinkDeadline: batas waktu pengumuman penautan Google (zero = tidak ada pengumuman).
 	googleLinkDeadline time.Time
 
@@ -86,6 +89,9 @@ type MediaReleaser interface {
 
 // SetMediaReleaser memasang pelepas media untuk foto profil yang diganti. nil = berkas lama dibiarkan.
 func (h *AuthHandler) SetMediaReleaser(r MediaReleaser) { h.mediaReleaser = r }
+
+// SetVerificationStore memasang hook Profile Lock verifikasi akun pada UpdateProfile.
+func (h *AuthHandler) SetVerificationStore(vs *store.VerificationStore) { h.verificationStore = vs }
 
 func (h *AuthHandler) SetAuthService(authSvc *authz.AuthService) {
 	h.authSvc = authSvc
@@ -491,11 +497,11 @@ func (h *AuthHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	req.Bio = strings.TrimSpace(req.Bio)
 	req.Role = strings.TrimSpace(req.Role)
 
-	// Foto profil lama dicatat sebelum diganti supaya bisa dilepas sesudahnya.
-	oldAvatar := ""
-	if h.mediaReleaser != nil && req.AvatarURL != "" {
+	// Foto profil lama & status verifikasi dicatat sebelum diganti (zero query tambahan bila tidak mengubah avatar/nama).
+	var prevUser *store.User
+	if (h.mediaReleaser != nil && req.AvatarURL != "") || (h.verificationStore != nil && req.DisplayName != "") {
 		if prev, perr := h.userStore.GetUserByID(claims.UserID); perr == nil && prev != nil {
-			oldAvatar = prev.AvatarURL
+			prevUser = prev
 		}
 	}
 
@@ -504,8 +510,19 @@ func (h *AuthHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"Gagal memperbarui profil"}`, http.StatusInternalServerError)
 		return
 	}
-	if oldAvatar != "" && oldAvatar != updatedUser.AvatarURL {
-		h.mediaReleaser.Release(r.Context(), oldAvatar)
+	if prevUser != nil && prevUser.AvatarURL != "" && prevUser.AvatarURL != updatedUser.AvatarURL && h.mediaReleaser != nil {
+		h.mediaReleaser.Release(r.Context(), prevUser.AvatarURL)
+	}
+
+	// Profile Lock (Opsi A): hanya dipanggil bila akun terverifikasi mengubah display_name (0 overhead pada >99% request).
+	if h.verificationStore != nil && prevUser != nil && prevUser.IsVerified && prevUser.DisplayName != updatedUser.DisplayName {
+		if paused, _, perr := h.verificationStore.OnProfileIdentityChanged(
+			r.Context(), updatedUser.ID, prevUser.DisplayName, updatedUser.DisplayName, prevUser.Username, updatedUser.Username,
+		); perr != nil {
+			log.Printf("⚠️ [Verification] gagal memicu Profile Lock untuk user %s: %v", updatedUser.ID, perr)
+		} else if paused {
+			updatedUser.IsVerified = false
+		}
 	}
 
 	if req.IsPrivateAccount != nil {

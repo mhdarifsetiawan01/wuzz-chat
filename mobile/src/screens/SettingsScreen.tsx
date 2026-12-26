@@ -1,4 +1,4 @@
-import { useFollowContactEnabled } from '../services/appConfigStore';
+import { appConfigStore, useFollowContactEnabled } from '../services/appConfigStore';
 /**
  * WuzzChat Mobile UI — SettingsScreen
  * Tab Pengaturan & Profil bergaya Telegram modern:
@@ -7,7 +7,7 @@ import { useFollowContactEnabled } from '../services/appConfigStore';
  *  - Akses langsung ke Profil Saya, Edit Profil, Privasi Interaksi, Star, Perangkat & Keamanan
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ScrollView,
   Share,
@@ -67,6 +67,12 @@ import { useLinkGoogle } from '../hooks/useLinkGoogle';
 import { useReplaceGoogle } from '../hooks/useReplaceGoogle';
 import { formatDeadlineDate, getLinkDeadlineState } from '../utils/googleLinkDeadline';
 import { formatStars, starsApi } from '../api/stars';
+import { verificationApi, VerificationMeResponse } from '../api/verification';
+import {
+  getSettingsVerificationDisplay,
+  shouldPrefetchVerificationOnSettings,
+  shouldShowSettingsVerificationRow,
+} from '../utils/verificationUi';
 import { useLive } from '../context/LiveContext';
 
 const THEME_MODE_LABEL: Record<ThemeMode, string> = {
@@ -100,6 +106,9 @@ export const SettingsScreen: React.FC = () => {
   // Saldo Star (V2 Tahap 2a): baris hanya tampil bila server menjawab (sakelar STARS_ENABLED menyala).
   // 404 = sakelar mati, baris disembunyikan; galat jaringan tidak mengubah keadaan terakhir.
   const [starBalance, setStarBalance] = useState<number | null>(null);
+  const [verifStatus, setVerifStatus] = useState<VerificationMeResponse | null>(null);
+  const verifCheckedOnceRef = useRef(false);
+  const verifHasActiveRef = useRef(false);
   useFocusEffect(
     useCallback(() => {
       const controller = new AbortController();
@@ -111,8 +120,30 @@ export const SettingsScreen: React.FC = () => {
         .catch((err: any) => {
           if (!controller.signal.aborted && err?.status === 404) setStarBalance(null);
         });
+      const shouldFetchVerif = shouldPrefetchVerificationOnSettings(
+        appConfigStore.getSnapshot().raw,
+        Boolean(user?.is_verified),
+        verifCheckedOnceRef.current,
+        verifHasActiveRef.current,
+      );
+      if (shouldFetchVerif) {
+        verificationApi
+          .getStatus(controller.signal)
+          .then((v) => {
+            if (controller.signal.aborted) return;
+            verifCheckedOnceRef.current = true;
+            verifHasActiveRef.current =
+              v.verification.status === 'active' ||
+              v.verification.status === 'pending_rereview' ||
+              v.active_application?.status === 'pending_review';
+            setVerifStatus(v);
+          })
+          .catch(() => {
+            // 404 / non-default tenant / network error: biarkan state terakhir
+          });
+      }
       return () => controller.abort();
-    }, [])
+    }, [user?.is_verified])
   );
 
   // Modals state
@@ -394,6 +425,27 @@ export const SettingsScreen: React.FC = () => {
               onPress={() => navigation.navigate('Stars')}
             />
           ) : null}
+          {(() => {
+            if (!shouldShowSettingsVerificationRow(verifStatus) || !verifStatus) return null;
+            const display = getSettingsVerificationDisplay(verifStatus, t);
+            const toneColors = {
+              warning: colors.colorWarning,
+              success: colors.colorOnline,
+              accent: colors.accentPrimary,
+              muted: colors.textMuted,
+            };
+            return (
+              <GroupedRow
+                icon="checkCircle"
+                iconColor={colors.accentPrimary}
+                iconBg={colors.tintAccent10}
+                title={t('verification.settingsRowTitle')}
+                value={display.value}
+                valueColor={toneColors[display.tone]}
+                onPress={() => navigation.navigate('Verification')}
+              />
+            );
+          })()}
           {liveEnabled ? (
             <GroupedRow
               icon="video"

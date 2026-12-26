@@ -109,6 +109,9 @@ type Application struct {
 	ShortLinkHandler      *api.ShortLinkHandler
 	// StarsHandler: Star & grup berbayar (V2 Tahap 2a). nil = STARS_ENABLED mati.
 	StarsHandler *api.StarsHandler
+	// VerificationHandler & VerificationWorker: Sistem verifikasi akun (is_verified).
+	VerificationHandler *api.VerificationHandler
+	VerificationWorker  *worker.VerificationWorker
 	// EvidenceWorker menghapus bukti laporan yang melewati masa simpan; nil bila alat moderasi/retensi tidak aktif.
 	EvidenceWorker *worker.EvidenceRetentionWorker
 	// PlayBillingWorker: konsumsi tertunda + pembalikan voided pembelian Star (Tahap 2b); nil bila STARS_PLAY_BILLING mati.
@@ -339,6 +342,8 @@ func New(cfg *config.Config) (*Application, error) {
 	var messagingRepo *messaginginfra.SQLMessagingRepository
 	var forumContextSource *groupinfra.ForumContextSource
 	var memoryRegistry *memory.Registry
+	var verifStore *store.VerificationStore
+	var starStore *store.StarStore
 
 	if userStore != nil {
 		authRepo := authzinfra.NewSQLAuthRepository(userStore, sessionStore, deviceStore, tokenStore, transferStore)
@@ -430,6 +435,10 @@ func New(cfg *config.Config) (*Application, error) {
 		forumSvc := group.NewForumService(groupRepo, groupRepo, jobStore, nil, nil)
 		app.GroupHandler = api.NewGroupHandlerWithServices(groupSvc, forumSvc, groupStore, userStore)
 		if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
+			verifStore = store.NewVerificationStore(sqlStore.DB(), sqlStore.DriverName())
+			if app.AuthHandler != nil {
+				app.AuthHandler.SetVerificationStore(verifStore)
+			}
 			permStore := store.NewGroupPermissionStore(sqlStore.DB(), sqlStore.DriverName())
 			app.GroupHandler.SetPermissionStore(permStore)
 			groupModChecker = ws.NewStoreGroupModerationChecker(permStore)
@@ -467,7 +476,7 @@ func New(cfg *config.Config) (*Application, error) {
 			app.GroupHandler.SetInviteService(inviteSvc)
 			// Star & grup berbayar: semua sakelar bawaan mati (STARS_ENABLED, PAID_GROUPS_ENABLED, STARS_TEST_GRANTS).
 			if cfg != nil && cfg.StarsEnabled {
-				starStore := store.NewStarStore(sqlStore.DB(), sqlStore.DriverName(), inviteStore)
+				starStore = store.NewStarStore(sqlStore.DB(), sqlStore.DriverName(), inviteStore)
 				liveSvc.SetStarStore(starStore)
 				if cfg.PaidGroupsEnabled {
 					inviteStore.SetStarStore(starStore)
@@ -519,6 +528,25 @@ func New(cfg *config.Config) (*Application, error) {
 									defer cancel()
 									liveSvc.EvictViewerFromLive(ctx, liveID, userID)
 								}()
+							}
+						})
+						if verifStore != nil {
+							svc.SetExtraProductStarsProvider(func(ctx context.Context) map[string]int {
+								vst, err := verifStore.GetSettings(ctx)
+								if err != nil || vst.VerifiedPlayProductID == "" || vst.VerifiedPlayProductStars <= 0 {
+									return nil
+								}
+								return map[string]int{vst.VerifiedPlayProductID: vst.VerifiedPlayProductStars}
+							})
+						}
+						svc.SetOnVerificationVoided(func(userID string) {
+							if app.Hub != nil && userStore != nil {
+								if u, err := userStore.GetUserByID(userID); err == nil && u != nil {
+									app.Hub.UpdateClientProfile(u.ID, u.DisplayName, u.AvatarURL, false)
+								}
+							}
+							if pushService != nil {
+								go pushService.NotifyUsers([]string{userID}, "Lencana Verifikasi Dicabut", "Lencana verifikasi dinonaktifkan karena pembelian Google Play dibatalkan.", "verification-voided-"+userID, "/settings/verification")
 							}
 						})
 						app.StarsHandler.SetPlayBilling(svc)
@@ -582,6 +610,35 @@ func New(cfg *config.Config) (*Application, error) {
 		}
 		app.MediaHandler.SetRolePolicy(rolePolicy)
 		app.UploadSettingsHandler = api.NewUploadSettingsHandler(uploadSettingsStore, uploadTickets, rolePolicy)
+		if verifStore == nil {
+			verifStore = store.NewVerificationStore(sqlStore.DB(), sqlStore.DriverName())
+		}
+		if app.AuthHandler != nil {
+			app.AuthHandler.SetVerificationStore(verifStore)
+		}
+		app.MediaHandler.SetVerificationStore(verifStore)
+		app.VerificationHandler = api.NewVerificationHandler(verifStore, starStore, userStore)
+		app.VerificationHandler.SetSuspension(suspension)
+		app.VerificationWorker = worker.NewVerificationWorker(verifStore, starStore, 15*time.Minute, worker.VerificationWorkerHooks{
+			OnVerificationExpired: func(ctx context.Context, userID string) {
+				if app.Hub != nil && userStore != nil {
+					if u, err := userStore.GetUserByID(userID); err == nil && u != nil {
+						app.Hub.UpdateClientProfile(u.ID, u.DisplayName, u.AvatarURL, false)
+					}
+				}
+			},
+			OnApplicationExpired: func(ctx context.Context, n store.ExpiredVerifAppNotice) {
+				if pushService != nil {
+					go pushService.NotifyUsers([]string{n.UserID}, "Pengajuan Verifikasi Kedaluwarsa", fmt.Sprintf("Pengajuan verifikasi melewati batas waktu tinjauan. %d Star telah dikembalikan.", n.Stars), "verification-expired-"+n.ApplicationID, "/settings/verification")
+				}
+			},
+			OnH3Reminder: func(ctx context.Context, target store.VerifReminderTarget) error {
+				if pushService != nil {
+					pushService.NotifyUsers([]string{target.UserID}, "Verifikasi Segera Berakhir", "Masa aktif centang biru Anda tersisa kurang dari 3 hari. Perpanjang sekarang agar tidak terputus.", "verification-h3-"+target.UserID, "/settings/verification")
+				}
+				return nil
+			},
+		})
 	}
 
 	app.LinkPreviewHandler = api.NewLinkPreviewHandler(messageBroker)
@@ -652,6 +709,9 @@ func New(cfg *config.Config) (*Application, error) {
 			}
 			if app.StarsHandler != nil {
 				app.StarsHandler.SetNotifier(app.Notifier)
+			}
+			if app.VerificationHandler != nil {
+				app.VerificationHandler.SetNotifier(app.Notifier)
 			}
 		}
 	}
@@ -882,6 +942,10 @@ func New(cfg *config.Config) (*Application, error) {
 	if app.AuthHandler != nil {
 		app.AuthHandler.SetHub(hub)
 	}
+	if app.VerificationHandler != nil {
+		app.VerificationHandler.SetHub(hub)
+		app.VerificationHandler.SetPushService(pushService)
+	}
 	if app.DeviceHandler != nil {
 		app.DeviceHandler.SetHub(hub)
 	}
@@ -954,6 +1018,7 @@ func (a *Application) Run() error {
 	a.PlayBillingWorker.Start()
 	a.EscrowExpiryWorker.Start()
 	a.LiveWorker.Start()
+	a.VerificationWorker.Start()
 
 	// 2. Banner info server
 	log.Printf("🚀 Wuzz Chat backend berjalan di ws://localhost%s/ws", a.Server.Addr)
@@ -977,6 +1042,7 @@ func (a *Application) Shutdown(ctx context.Context) error {
 	a.PlayBillingWorker.Stop()
 	a.EscrowExpiryWorker.Stop()
 	a.LiveWorker.Stop()
+	a.VerificationWorker.Stop()
 	if a.AuthCleanupWorker != nil {
 		a.AuthCleanupWorker.Stop()
 	}

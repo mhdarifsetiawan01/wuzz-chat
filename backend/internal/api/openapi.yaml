@@ -4678,6 +4678,418 @@ paths:
         '400':
           description: settings_invalid
 
+  /api/me/verification:
+    get:
+      tags: [Verification]
+      summary: Get caller verification status, eligibility, plan, and UI flags
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Verification status, wallet summary, eligibility, and UI flags
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationMeResponse'
+        '404':
+          description: not_available (non-default tenant)
+
+  /api/me/verification/apply:
+    post:
+      tags: [Verification]
+      summary: Submit paid account verification application (Form A)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [category]
+              properties:
+                category:
+                  type: string
+                  enum: [individual, business, community, public_figure]
+                reference_links:
+                  type: array
+                  maxItems: 2
+                  items:
+                    type: string
+                    format: uri
+                note:
+                  type: string
+                  maxLength: 250
+      responses:
+        '200':
+          description: Application submitted (escrow hold) or instant verification activated
+        '400':
+          description: "invalid_category, invalid_reference_link, note_too_long, or missing_idempotency_key"
+        '402':
+          description: "insufficient_stars or stars_debt"
+        '403':
+          description: "registration_closed, not_eligible, cooldown_active, or account_suspended"
+        '409':
+          description: "already_verified or application_already_pending"
+
+  /api/me/verification/applications/{id}:
+    delete:
+      tags: [Verification]
+      summary: Cancel pending verification application and refund held Stars
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Application cancelled and escrow Stars refunded
+        '404':
+          description: application_not_found
+        '409':
+          description: application_already_resolved
+
+  /api/me/verification/renew:
+    post:
+      tags: [Verification]
+      summary: Renew active paid verification without losing remaining days
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+      responses:
+        '200':
+          description: Verification extended
+        '402':
+          description: "insufficient_stars or stars_debt"
+        '409':
+          description: renewal_not_allowed
+
+  /api/admin/verifications/access:
+    get:
+      tags: [Verification]
+      summary: Check caller access level for verification admin panel
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Access flags (allowed, is_admin, can_review, can_manage_settings, can_manual_grant)
+
+  /api/admin/verifications/applications:
+    get:
+      tags: [Verification]
+      summary: List verification applications (wuzz_admin or delegated reviewer)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: kind
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 25
+            maximum: 100
+      responses:
+        '200':
+          description: List of applications
+        '403':
+          description: forbidden
+
+  /api/admin/verifications/applications/{id}/approve:
+    post:
+      tags: [Verification]
+      summary: Approve verification or profile re-review application (wuzz_admin or delegated reviewer)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+      responses:
+        '200':
+          description: Application approved
+        '403':
+          description: "forbidden or self_review_forbidden"
+
+  /api/admin/verifications/applications/{id}/reject:
+    post:
+      tags: [Verification]
+      summary: Reject verification or profile re-review application (wuzz_admin or delegated reviewer)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  minLength: 3
+                  maxLength: 300
+      responses:
+        '200':
+          description: Application rejected and escrow Stars refunded
+        '403':
+          description: "forbidden or self_review_forbidden"
+
+  /api/admin/verifications/active:
+    get:
+      tags: [Verification]
+      summary: List active and pending_rereview verified accounts (wuzz_admin or delegated reviewer)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: source
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 25
+            maximum: 100
+      responses:
+        '200':
+          description: Active verified accounts list
+
+  /api/admin/verifications/lookup:
+    get:
+      tags: [Verification]
+      summary: Lookup exact username before manual verification bypass (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: username
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Target user preview
+        '403':
+          description: admin_only
+        '404':
+          description: target_not_found
+
+  /api/admin/verifications/manual:
+    post:
+      tags: [Verification]
+      summary: Manual verification bypass by username with step-up admin password (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, category, duration_days, reason, admin_password]
+              properties:
+                username:
+                  type: string
+                category:
+                  type: string
+                  enum: [individual, business, community, public_figure]
+                duration_days:
+                  type: integer
+                  minimum: 0
+                reason:
+                  type: string
+                  minLength: 5
+                  maxLength: 300
+                admin_password:
+                  type: string
+      responses:
+        '200':
+          description: Manual verification granted
+        '401':
+          description: invalid_admin_password
+        '403':
+          description: admin_only
+        '409':
+          description: target_suspended_or_deleted
+
+  /api/admin/verifications/{userId}/revoke:
+    post:
+      tags: [Verification]
+      summary: Revoke active verification badge (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                refund_last_spend:
+                  type: boolean
+      responses:
+        '200':
+          description: Verification revoked
+        '403':
+          description: admin_only
+
+  /api/admin/verifications/audit:
+    get:
+      tags: [Verification]
+      summary: List immutable verification audit logs (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 25
+            maximum: 100
+      responses:
+        '200':
+          description: Audit logs
+
+  /api/admin/verifications/settings:
+    get:
+      tags: [Verification]
+      summary: Get verification settings (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Verification settings
+    put:
+      tags: [Verification]
+      summary: Update verification settings (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerificationSettings'
+      responses:
+        '200':
+          description: Saved
+        '400':
+          description: invalid_settings
+
+  /api/admin/verifications/reviewers:
+    get:
+      tags: [Verification]
+      summary: List delegated verification reviewers (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Reviewers list
+    post:
+      tags: [Verification]
+      summary: Grant delegated verification reviewer role (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user]
+              properties:
+                user:
+                  type: string
+                note:
+                  type: string
+      responses:
+        '200':
+          description: Reviewer granted
+
+  /api/admin/verifications/reviewers/{userId}:
+    delete:
+      tags: [Verification]
+      summary: Revoke delegated verification reviewer role (wuzz_admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Reviewer revoked
+
   /api/groups/{id}/join:
     post:
       tags:
@@ -5553,6 +5965,8 @@ paths:
                   config_version:
                     type: string
                     description: Deterministic hash version of server-driven UI configuration.
+                  verification:
+                    $ref: '#/components/schemas/VerificationPublicConfig'
                   group_role_labels:
                     type: array
                     items:
@@ -7411,6 +7825,77 @@ components:
         metadata:
           type: object
           additionalProperties: true
+
+    VerificationPublicConfig:
+      type: object
+      properties:
+        paid_registration_enabled:
+          type: boolean
+        show_free_coming_soon:
+          type: boolean
+        show_entry_in_settings:
+          type: boolean
+        show_entry_in_profile:
+          type: boolean
+
+    VerificationSettings:
+      type: object
+      properties:
+        paid_registration_enabled:
+          type: boolean
+        show_free_coming_soon:
+          type: boolean
+        show_entry_in_settings:
+          type: boolean
+        show_entry_in_profile:
+          type: boolean
+        require_admin_review:
+          type: boolean
+        renewal_instant_if_unchanged:
+          type: boolean
+        require_google_linked:
+          type: boolean
+        min_account_age_days:
+          type: integer
+        reject_cooldown_hours:
+          type: integer
+        review_expiry_days:
+          type: integer
+        paid_price_stars:
+          type: integer
+        paid_duration_days:
+          type: integer
+        verified_play_product_id:
+          type: string
+        verified_play_product_stars:
+          type: integer
+
+    VerificationMeResponse:
+      type: object
+      properties:
+        ui_flags:
+          type: object
+          additionalProperties: true
+        plan:
+          type: object
+          additionalProperties: true
+        wallet:
+          type: object
+          additionalProperties: true
+        verification:
+          type: object
+          additionalProperties: true
+        eligibility:
+          type: object
+          additionalProperties: true
+        active_application:
+          type: object
+          nullable: true
+          additionalProperties: true
+        last_application:
+          type: object
+          nullable: true
+          additionalProperties: true
         is_verified:
           type: boolean
         is_private_account:
@@ -8490,6 +8975,77 @@ components:
           type: object
           additionalProperties: true
 
+    VerificationPublicConfig:
+      type: object
+      properties:
+        paid_registration_enabled:
+          type: boolean
+        show_free_coming_soon:
+          type: boolean
+        show_entry_in_settings:
+          type: boolean
+        show_entry_in_profile:
+          type: boolean
+
+    VerificationSettings:
+      type: object
+      properties:
+        paid_registration_enabled:
+          type: boolean
+        show_free_coming_soon:
+          type: boolean
+        show_entry_in_settings:
+          type: boolean
+        show_entry_in_profile:
+          type: boolean
+        require_admin_review:
+          type: boolean
+        renewal_instant_if_unchanged:
+          type: boolean
+        require_google_linked:
+          type: boolean
+        min_account_age_days:
+          type: integer
+        reject_cooldown_hours:
+          type: integer
+        review_expiry_days:
+          type: integer
+        paid_price_stars:
+          type: integer
+        paid_duration_days:
+          type: integer
+        verified_play_product_id:
+          type: string
+        verified_play_product_stars:
+          type: integer
+
+    VerificationMeResponse:
+      type: object
+      properties:
+        ui_flags:
+          type: object
+          additionalProperties: true
+        plan:
+          type: object
+          additionalProperties: true
+        wallet:
+          type: object
+          additionalProperties: true
+        verification:
+          type: object
+          additionalProperties: true
+        eligibility:
+          type: object
+          additionalProperties: true
+        active_application:
+          type: object
+          nullable: true
+          additionalProperties: true
+        last_application:
+          type: object
+          nullable: true
+          additionalProperties: true
+
     GroupRoleLabelInput:
       type: object
       required: [display_label]
@@ -8517,4 +9073,75 @@ components:
           type: integer
         metadata:
           type: object
+          additionalProperties: true
+
+    VerificationPublicConfig:
+      type: object
+      properties:
+        paid_registration_enabled:
+          type: boolean
+        show_free_coming_soon:
+          type: boolean
+        show_entry_in_settings:
+          type: boolean
+        show_entry_in_profile:
+          type: boolean
+
+    VerificationSettings:
+      type: object
+      properties:
+        paid_registration_enabled:
+          type: boolean
+        show_free_coming_soon:
+          type: boolean
+        show_entry_in_settings:
+          type: boolean
+        show_entry_in_profile:
+          type: boolean
+        require_admin_review:
+          type: boolean
+        renewal_instant_if_unchanged:
+          type: boolean
+        require_google_linked:
+          type: boolean
+        min_account_age_days:
+          type: integer
+        reject_cooldown_hours:
+          type: integer
+        review_expiry_days:
+          type: integer
+        paid_price_stars:
+          type: integer
+        paid_duration_days:
+          type: integer
+        verified_play_product_id:
+          type: string
+        verified_play_product_stars:
+          type: integer
+
+    VerificationMeResponse:
+      type: object
+      properties:
+        ui_flags:
+          type: object
+          additionalProperties: true
+        plan:
+          type: object
+          additionalProperties: true
+        wallet:
+          type: object
+          additionalProperties: true
+        verification:
+          type: object
+          additionalProperties: true
+        eligibility:
+          type: object
+          additionalProperties: true
+        active_application:
+          type: object
+          nullable: true
+          additionalProperties: true
+        last_application:
+          type: object
+          nullable: true
           additionalProperties: true

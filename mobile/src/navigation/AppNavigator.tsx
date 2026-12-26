@@ -26,6 +26,7 @@ import {
   GameScreen,
   InviteScreen,
   StarsScreen,
+  VerificationScreen,
   LiveRoomScreen,
   LiveManagementScreen,
 } from '../screens';
@@ -343,6 +344,22 @@ export const AppNavigator: React.FC = () => {
         }}
       >
         {({ navigation }) => <StarsScreen onBack={() => navigation.goBack()} />}
+      </Stack.Screen>
+
+      {/* 11b. Verifikasi Akun (Centang Biru) */}
+      <Stack.Screen
+        name="Verification"
+        options={{
+          animation: 'slide_from_right',
+          gestureEnabled: true,
+        }}
+      >
+        {({ navigation }) => (
+          <VerificationScreen
+            onBack={() => navigation.goBack()}
+            onOpenStars={() => navigation.navigate('Stars')}
+          />
+        )}
       </Stack.Screen>
 
       {/* 12. Ruang Exclusive Group Live Streaming */}

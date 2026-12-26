@@ -1,4 +1,4 @@
-import { useFollowContactEnabled } from '../services/appConfigStore';
+import { appConfigStore, useFollowContactEnabled } from '../services/appConfigStore';
 /**
  * WuzzChat Mobile UI - UserProfileScreen
  * Modular, developer-extensible public user profile screen.
@@ -37,6 +37,12 @@ import { ReportModal } from '../components/ReportModal';
 import { connectionsApi } from '../api/connections';
 import { generateSafetyNumber, isContactSafetyVerified } from '../services/e2eeService';
 import { useAuth } from '../context/AuthContext';
+import { verificationApi, VerificationMeResponse } from '../api/verification';
+import {
+  getProfileVerificationDisplay,
+  shouldPrefetchVerificationOnProfile,
+  shouldShowProfileVerificationRow,
+} from '../utils/verificationUi';
 import { useI18n } from '../i18n';
 import { useCall } from '../context/CallContext';
 import { useConnection } from '../context/ConnectionContext';
@@ -118,6 +124,26 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   });
 
   const isSelf = Boolean(currentUser && user && currentUser.id === user.id);
+  const [verifStatus, setVerifStatus] = useState<VerificationMeResponse | null>(null);
+
+  useEffect(() => {
+    if (!isSelf) {
+      setVerifStatus(null);
+      return;
+    }
+    if (!shouldPrefetchVerificationOnProfile(appConfigStore.getSnapshot().raw, Boolean(user?.is_verified))) {
+      setVerifStatus(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    verificationApi
+      .getStatus(ctrl.signal)
+      .then((res) => {
+        if (!ctrl.signal.aborted) setVerifStatus(res);
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [isSelf, user?.is_verified, user?.display_name]);
   const isPrivate = Boolean(user?.is_private_account || (!followEnabled && connStatus?.is_private_account));
 
   const profileGeneration = useRef(0);
@@ -804,6 +830,26 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
               </QuickActionBar>
             </View>
           )}
+
+          {/* Baris Kontekstual Verifikasi Akun (Khusus isSelf) */}
+          {(() => {
+            if (!shouldShowProfileVerificationRow(verifStatus, isSelf) || !verifStatus) return null;
+            const display = getProfileVerificationDisplay(verifStatus, t);
+            const isWarn = display.tone === 'warning';
+            return (
+              <GroupedSection>
+                <GroupedRow
+                  icon="checkCircle"
+                  iconColor={isWarn ? colors.colorWarning : colors.accentPrimary}
+                  iconBg={isWarn ? colors.tintWarning10 : colors.tintAccent10}
+                  title={display.title}
+                  subtitle={display.subtitle}
+                  onPress={() => navigation.navigate('Verification')}
+                  isLast
+                />
+              </GroupedSection>
+            );
+          })()}
 
           {/* Kartu Info Akun (Inset Grouped ala Telegram, nilai di atas & label halus di bawah) */}
           {infoItemsCount > 0 ? (
