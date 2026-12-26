@@ -146,7 +146,6 @@ func (s *SQLMessageStore) autoMigrate() error {
 			created_at TIMESTAMP NOT NULL,
 			updated_at TIMESTAMP NOT NULL
 		);`,
-		`CREATE INDEX IF NOT EXISTS idx_conversations_pending_purge ON conversations(status, purge_after);`,
 		// Audit log append-only untuk transfer kepemilikan, soft-delete, pemulihan, dan purge grup.
 		`CREATE TABLE IF NOT EXISTS group_ownership_audit (
 			id VARCHAR(64) PRIMARY KEY,

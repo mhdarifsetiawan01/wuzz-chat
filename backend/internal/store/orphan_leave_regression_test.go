@@ -25,6 +25,50 @@ func TestGroupOwnershipSchema_Idempotent(t *testing.T) {
 	}
 }
 
+func TestGroupOwnershipSchema_LegacyConversationsUpgrade(t *testing.T) {
+	// Simulasikan database lama yang sudah memiliki tabel conversations TANPA kolom deleted_at/deleted_by/purge_after.
+	dbPath := t.TempDir() + "/legacy_upgrade.db"
+	msInit, err := NewSQLMessageStore("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("init db: %v", err)
+	}
+	// Buat ulang tabel conversations versi lama (tanpa 3 kolom baru) lalu jalankan autoMigrate lagi.
+	_, err = msInit.DB().Exec(`
+		DROP INDEX IF EXISTS idx_conversations_pending_purge;
+		DROP TABLE conversations;
+		CREATE TABLE conversations (
+			id VARCHAR(128) PRIMARY KEY,
+			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
+			type VARCHAR(32) NOT NULL,
+			title VARCHAR(128) DEFAULT '',
+			is_public BOOLEAN NOT NULL DEFAULT false,
+			group_username VARCHAR(64) DEFAULT '',
+			parent_id VARCHAR(128) DEFAULT NULL,
+			expires_at TIMESTAMP DEFAULT NULL,
+			created_by VARCHAR(64) DEFAULT '',
+			avatar_url TEXT DEFAULT '',
+			description TEXT DEFAULT '',
+			is_e2ee BOOLEAN DEFAULT false,
+			status VARCHAR(32) NOT NULL DEFAULT 'active',
+			ai_summary TEXT DEFAULT '',
+			extended_days INTEGER NOT NULL DEFAULT 0,
+			created_at TIMESTAMP NOT NULL,
+			updated_at TIMESTAMP NOT NULL
+		);
+	`)
+	if err != nil {
+		t.Fatalf("siapkan tabel legacy conversations: %v", err)
+	}
+	_ = msInit.Close()
+
+	// Re-open memicu autoMigrate: wajib lulus tanpa error "no such column: purge_after".
+	msUpgraded, err := NewSQLMessageStore("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("upgrade tabel legacy conversations gagal: %v", err)
+	}
+	defer msUpgraded.Close()
+}
+
 func TestOrphanLeave_SoloCreatorCannotLeaveMainGroup(t *testing.T) {
 	gs, us, cleanup := setupTestGroupStore(t)
 	defer cleanup()
