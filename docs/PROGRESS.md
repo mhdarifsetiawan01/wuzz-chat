@@ -2,8 +2,7 @@
 
 ## Perbaikan grup yatim, audit Dashboard Admin, transfer kepemilikan & hapus grup (26 Des 2026)
 
-Implementasi lokal pada branch `dev` (menunggu konfirmasi "selesai", commit, dan
-deploy VPS/Vercel/APK):
+Rilis **`49fa754`** (`e58838a` + hotfix urutan migrasi `2c638a9` + optimasi 1 query CTE `49fa754`) **terbukti live di VPS produksi & dashboard Vercel**; rencana diarsipkan ke `docs/plans/archived/26-12-2026-group-ownership-and-orphan-audit/`:
 - **Fix bug grup yatim:** `SQLGroupStore.RemoveGroupMember` kini transaksional
   dengan kunci baris `conversations` (`FOR UPDATE` di Postgres), tanpa mengabaikan
   error query, dan menolak *self-leave* `creator` pada grup induk (`grp_`) dengan
@@ -29,8 +28,13 @@ deploy VPS/Vercel/APK):
   - **Grup Tim QA (2 anggota):** Keluar → dialog `Transfer Ownership First` → `TransferOwnershipModal` → konfirmasi → transfer atomik (pemilik lama → Admin) → prompt `Leave Now` → keluar bersih & grup hilang dari daftar obrolan.
   - Perbaikan temuan QA perangkat: penambahan event WS terstruktur `group_ownership_transferred`, `group_pending_deletion`, dan `group_restored` (`backend/internal/ws/message.go`, `ownership_service.go`) + pembaruan optimistis status di `ChatScreen.tsx`.
 
+**Terbukti produksi (VPS & Vercel `49fa754`, 26 Des 2026):**
+- `wuzz-backend` sehat (`CPU = 0.00%`, `RAM = 8.24 MiB / 512 MiB`), migrasi kolom `deleted_at`/`deleted_by`/`purge_after`, indeks `idx_conversations_pending_purge`, dan tabel `group_ownership_audit` sukses di Supabase PostgreSQL; `GroupPurgeWorker` aktif (interval 15 menit).
+- Probe VPS: `GET /health 200`, `GET /api/config 200`, `GET /api/admin/orphan-groups` anon `401`, `POST` `405`.
+- Panel `/admin/orphan-groups` dibuka dari sesi Admin Utama: `GET /api/admin/orphan-groups 200` (`982ms` lalu `601ms` pasca optimasi 1 query CTE, turun dari `2.603s`/`2.225s`), 0 error/warning/panic; menemukan **3 grup kosong Kategori 1** dan **0 grup Kategori 2** (tindak lanjut pembersihan 3 grup kosong ditunda atas arahan pengguna).
+
 **Tes saja:** seluruh suite backend (`go vet`, `go test ./...`, `TestOpenAPISpecCopiesInSync`, `security-scan.sh` `PASS=10 WARN=1 FAIL=0`), frontend (`admin-orphan-groups.cjs`, `npm run build`), dan mobile (`npx tsc --noEmit`, 71/71 unit test).
-**Belum:** deploy ke VPS/Vercel produksi, pemeriksaan nyata `/admin/orphan-groups` pada DB produksi, dan rilis APK/AAB produksi.
+**Belum:** rilis APK/AAB produksi mobile ke Google Play dan tindak lanjut pembersihan 3 grup kosong Kategori 1 (ditunda).
 
 ## Status penyimpanan untuk Admin Utama
 

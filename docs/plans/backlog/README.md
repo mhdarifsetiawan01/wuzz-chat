@@ -34,14 +34,14 @@
 
 ### Hapus grup, transfer kepemilikan, dan keluar dari grup
 
-- [x] Rancang & implementasi aksi **Hapus Grup** (soft-delete 7 hari + `GroupPurgeWorker` + `POST /api/groups/{id}/restore`), **Transfer Kepemilikan** atomik (`POST /api/groups/{id}/transfer-ownership`, pemilik lama → `admin`), dan alur pemilik keluar di mobile (*tes saja*, 26 Des 2026; belum dideploy ke VPS/Vercel/APK).
+- [x] Rancang & implementasi aksi **Hapus Grup** (soft-delete 7 hari + `GroupPurgeWorker` + `POST /api/groups/{id}/restore`), **Transfer Kepemilikan** atomik (`POST /api/groups/{id}/transfer-ownership`, pemilik lama → `admin`), dan alur pemilik keluar di mobile (**backend & web terbukti live di VPS/Vercel `49fa754`**, **mobile terbukti di HP fisik `RMX3506` pada APK QA `com.wuzzchat.mobile.p5qa`**; mobile masuk rilis APK/AAB Play berikutnya).
 - **Aturan final yang diterapkan:** blokir hapus/transfer bila ada Live aktif/`paused`; transfer mematikan `paid_groups` & mengembalikan escrow `held`; hapus grup menolak (`409 pending_creator_earnings`) selama masih ada `creator_earnings` `pending`/`disputed` 14 hari; semua aksi mencatat `group_ownership_audit`; pemilik tunggal yang menekan Keluar diarahkan ke konfirmasi Hapus Grup.
 
 ### Bug grup yatim tanpa pemilik
 
-- [x] Perbaiki alur keluar pemilik terakhir (`RemoveGroupMember` transaksional + `FOR UPDATE`, anti-swallow error, fail-closed `409 creator_must_transfer`/`creator_must_delete` khusus `grp_`) + tes regresi grup beranggota 1 & concurrent join (*tes saja*, 26 Des 2026; belum dideploy).
-- [x] Siapkan audit baca saja di Dashboard Admin (`/admin/orphan-groups`, `GET /api/admin/orphan-groups`, Admin Utama saja, ekspor CSV/JSON) memisahkan grup 0 anggota vs grup masih beranggota + kandidat pewaris (*tes saja*, 26 Des 2026; belum dideploy).
-- [ ] Jalankan tinjauan kandidat nyata di produksi melalui `/admin/orphan-groups` setelah backend & dashboard dideploy, lalu sepakati prosedur pembersihan/pemulihan berdasarkan temuan nyata.
+- [x] Perbaiki alur keluar pemilik terakhir (`RemoveGroupMember` transaksional + `FOR UPDATE`, anti-swallow error, fail-closed `409 creator_must_transfer`/`creator_must_delete` khusus `grp_`) + tes regresi SQLite & PostgreSQL 16 (**terbukti live di VPS `49fa754`**).
+- [x] Siapkan audit baca saja di Dashboard Admin (`/admin/orphan-groups`, `GET /api/admin/orphan-groups`, 1 query CTE terindeks dalam transaksi `READ ONLY`, Admin Utama saja, ekspor CSV/JSON) memisahkan grup 0 anggota vs grup masih beranggota + kandidat pewaris (**terbukti live di VPS & Vercel `49fa754`**, latensi `601ms–982ms`, `CPU 0.00%`, `RAM 8.24 MiB`).
+- [ ] **Tindak lanjut kandidat produksi (ditunda sesuai arahan pengguna 26 Des 2026):** hasil audit nyata di `/admin/orphan-groups` menemukan **3 grup di Kategori 1 (0 anggota)** dan **0 grup di Kategori 2 (masih beranggota)**. Pembahasan pembersihan 3 grup kosong Kategori 1 ditunda untuk sesi mendatang (wajib tinjau sangkutan data + *re-check* atomik sebelum eksekusi).
 
 ## Wave 1 International Readiness — Verifikasi dan rilis
 
