@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatDate } from '@/lib/admin-api'
 import {
   ACTION_LABEL,
@@ -16,17 +16,32 @@ export function AuditTab() {
   const [logs, setLogs] = useState<VerificationAuditItem[]>([])
   const [actionFilter, setActionFilter] = useState('')
   const [query, setQuery] = useState('')
+  const [appliedQuery, setAppliedQuery] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const abortRef = useRef<AbortController | null>(null)
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    const trimmed = query.trim()
+    if (trimmed === appliedQuery) return
+    const timer = setTimeout(() => setAppliedQuery(trimmed), 350)
+    return () => clearTimeout(timer)
+  }, [query, appliedQuery])
+
+  const load = useCallback(async (overrideQuery?: string) => {
+    abortRef.current?.abort()
+    const ctrl = new AbortController()
+    abortRef.current = ctrl
     setLoading(true)
     setError('')
+    const qVal = overrideQuery !== undefined ? overrideQuery.trim() : appliedQuery
     const res = await listVerificationAuditLogs({
       action: actionFilter,
-      q: query.trim(),
+      q: qVal,
       limit: 50,
+      signal: ctrl.signal,
     })
+    if (ctrl.signal.aborted) return
     setLoading(false)
     if (res.status === 401) return expire()
     if (!res.data) {
@@ -34,10 +49,11 @@ export function AuditTab() {
       return
     }
     setLogs(res.data.logs)
-  }, [actionFilter, expire, query])
+  }, [actionFilter, appliedQuery, expire])
 
   useEffect(() => {
     void load()
+    return () => abortRef.current?.abort()
   }, [load])
 
   return (
@@ -63,7 +79,12 @@ export function AuditTab() {
             className="adm-row"
             onSubmit={(e) => {
               e.preventDefault()
-              void load()
+              const trimmed = query.trim()
+              if (trimmed !== appliedQuery) {
+                setAppliedQuery(trimmed)
+              } else {
+                void load(trimmed)
+              }
             }}
           >
             <input

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatDate } from '@/lib/admin-api'
 import {
   type AdminVerificationApplication,
@@ -31,22 +31,37 @@ export function QueueTab({ onQueueCountChange }: { onQueueCountChange?: (n: numb
   const [items, setItems] = useState<AdminVerificationApplication[]>([])
   const [kindFilter, setKindFilter] = useState<KindFilter>('')
   const [query, setQuery] = useState('')
+  const [appliedQuery, setAppliedQuery] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
   const [rejectingId, setRejectingId] = useState<string | null>(null)
   const [rejectReason, setRejectReason] = useState('')
+  const abortRef = useRef<AbortController | null>(null)
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    const trimmed = query.trim()
+    if (trimmed === appliedQuery) return
+    const timer = setTimeout(() => setAppliedQuery(trimmed), 350)
+    return () => clearTimeout(timer)
+  }, [query, appliedQuery])
+
+  const load = useCallback(async (overrideQuery?: string) => {
+    abortRef.current?.abort()
+    const ctrl = new AbortController()
+    abortRef.current = ctrl
     setLoading(true)
     setError('')
+    const qVal = overrideQuery !== undefined ? overrideQuery.trim() : appliedQuery
     const res = await listVerificationApplications({
       status: 'pending_review',
       kind: kindFilter,
-      q: query.trim(),
+      q: qVal,
       limit: 50,
+      signal: ctrl.signal,
     })
+    if (ctrl.signal.aborted) return
     setLoading(false)
     if (res.status === 401) return expire()
     if (!res.data) {
@@ -54,13 +69,14 @@ export function QueueTab({ onQueueCountChange }: { onQueueCountChange?: (n: numb
       return
     }
     setItems(res.data.applications)
-    if (!kindFilter && !query.trim() && onQueueCountChange) {
+    if (!kindFilter && !qVal && onQueueCountChange) {
       onQueueCountChange(res.data.applications.length)
     }
-  }, [expire, kindFilter, onQueueCountChange, query])
+  }, [appliedQuery, expire, kindFilter, onQueueCountChange])
 
   useEffect(() => {
     void load()
+    return () => abortRef.current?.abort()
   }, [load])
 
   const handleApprove = async (app: AdminVerificationApplication) => {
@@ -139,7 +155,12 @@ export function QueueTab({ onQueueCountChange }: { onQueueCountChange?: (n: numb
             className="adm-row"
             onSubmit={(e) => {
               e.preventDefault()
-              void load()
+              const trimmed = query.trim()
+              if (trimmed !== appliedQuery) {
+                setAppliedQuery(trimmed)
+              } else {
+                void load(trimmed)
+              }
             }}
           >
             <input

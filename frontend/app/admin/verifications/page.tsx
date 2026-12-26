@@ -1,10 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import {
   type VerificationAccess,
   getVerificationAccess,
-  listVerificationApplications,
   verificationErrorMessage,
 } from '@/lib/adminVerifications'
 import { useAdminSession } from '../AdminShell'
@@ -17,9 +16,19 @@ import { SettingsTab } from './components/SettingsTab'
 type Tab = 'queue' | 'active' | 'audit' | 'settings'
 
 export default function AdminVerificationsPage() {
-  const { expire } = useAdminSession()
-  const [access, setAccess] = useState<VerificationAccess | null>(null)
-  const [loading, setLoading] = useState(true)
+  const { role, canReviewVerifications, expire } = useAdminSession()
+  const sessionIsAdmin = role === 'wuzz_admin'
+  const sessionCanReview = sessionIsAdmin || canReviewVerifications
+
+  // Gunakan status izin yang sudah dimuat oleh AdminShell untuk menghindari double-fetch /access & /applications.
+  const [access, setAccess] = useState<VerificationAccess>(() => ({
+    allowed: sessionCanReview,
+    is_admin: sessionIsAdmin,
+    can_review: sessionCanReview,
+    can_manage_settings: sessionIsAdmin,
+    can_manual_grant: sessionIsAdmin,
+  }))
+  const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [tab, setTab] = useState<Tab>('queue')
   const [queueCount, setQueueCount] = useState<number | null>(null)
@@ -39,15 +48,7 @@ export default function AdminVerificationsPage() {
     }
     setAccess(res.data)
     setLoading(false)
-    if (res.data.can_review) {
-      const qRes = await listVerificationApplications({ status: 'pending_review', limit: 100 })
-      if (qRes.data) setQueueCount(qRes.data.applications.length)
-    }
   }, [expire])
-
-  useEffect(() => {
-    void loadAccess()
-  }, [loadAccess])
 
   if (loading) {
     return (

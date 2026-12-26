@@ -319,7 +319,7 @@ export function getVerificationAccess(tokenOverride?: string) {
 }
 
 export function listVerificationApplications(
-  params: { status?: string; kind?: string; q?: string; limit?: number } = {},
+  params: { status?: string; kind?: string; q?: string; limit?: number; signal?: AbortSignal } = {},
 ) {
   const q = new URLSearchParams()
   if (params.status) q.set('status', params.status)
@@ -328,6 +328,7 @@ export function listVerificationApplications(
   q.set('limit', String(params.limit ?? 50))
   return adminFetch<{ applications: AdminVerificationApplication[] }>(
     `/api/admin/verifications/applications?${q.toString()}`,
+    { signal: params.signal },
   )
 }
 
@@ -345,13 +346,16 @@ export function rejectVerificationApplication(id: string, reason: string) {
   )
 }
 
-export function listActiveVerifications(params: { source?: string; q?: string; limit?: number } = {}) {
+export function listActiveVerifications(
+  params: { source?: string; q?: string; limit?: number; signal?: AbortSignal } = {},
+) {
   const q = new URLSearchParams()
   if (params.source) q.set('source', params.source)
   if (params.q) q.set('q', params.q)
   q.set('limit', String(params.limit ?? 50))
   return adminFetch<{ items: ActiveVerificationItem[] }>(
     `/api/admin/verifications/active?${q.toString()}`,
+    { signal: params.signal },
   )
 }
 
@@ -384,13 +388,16 @@ export function revokeVerification(
   )
 }
 
-export function listVerificationAuditLogs(params: { action?: string; q?: string; limit?: number } = {}) {
+export function listVerificationAuditLogs(
+  params: { action?: string; q?: string; limit?: number; signal?: AbortSignal } = {},
+) {
   const q = new URLSearchParams()
   if (params.action) q.set('action', params.action)
   if (params.q) q.set('q', params.q)
   q.set('limit', String(params.limit ?? 50))
   return adminFetch<{ logs: VerificationAuditItem[] }>(
     `/api/admin/verifications/audit?${q.toString()}`,
+    { signal: params.signal },
   )
 }
 

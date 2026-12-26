@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatDate } from '@/lib/admin-api'
 import {
   type ActiveVerificationItem,
@@ -25,9 +25,11 @@ export function ActiveTab({ isAdmin }: { isAdmin: boolean }) {
   const [items, setItems] = useState<ActiveVerificationItem[]>([])
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('')
   const [query, setQuery] = useState('')
+  const [appliedQuery, setAppliedQuery] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const abortRef = useRef<AbortController | null>(null)
 
   // Panel 2-langkah Bypass Manual (khusus wuzz_admin)
   const [showBypass, setShowBypass] = useState(false)
@@ -47,16 +49,30 @@ export function ActiveTab({ isAdmin }: { isAdmin: boolean }) {
   const [refundLastSpend, setRefundLastSpend] = useState(false)
   const [revokeBusy, setRevokeBusy] = useState(false)
 
-  const load = useCallback(async () => {
+  // Debounce pencarian 350ms agar mengetik username tidak menembak request per huruf.
+  useEffect(() => {
+    const trimmed = query.trim()
+    if (trimmed === appliedQuery) return
+    const timer = setTimeout(() => setAppliedQuery(trimmed), 350)
+    return () => clearTimeout(timer)
+  }, [query, appliedQuery])
+
+  const load = useCallback(async (overrideQuery?: string) => {
+    abortRef.current?.abort()
+    const ctrl = new AbortController()
+    abortRef.current = ctrl
     setLoading(true)
     setError('')
     const backendSource =
       sourceFilter === 'paid_star' || sourceFilter === 'free_manual' ? sourceFilter : ''
+    const qVal = overrideQuery !== undefined ? overrideQuery.trim() : appliedQuery
     const res = await listActiveVerifications({
       source: backendSource,
-      q: query.trim(),
+      q: qVal,
       limit: 100,
+      signal: ctrl.signal,
     })
+    if (ctrl.signal.aborted) return
     setLoading(false)
     if (res.status === 401) return expire()
     if (!res.data) {
@@ -64,10 +80,11 @@ export function ActiveTab({ isAdmin }: { isAdmin: boolean }) {
       return
     }
     setItems(res.data.items)
-  }, [expire, query, sourceFilter])
+  }, [appliedQuery, expire, sourceFilter])
 
   useEffect(() => {
     void load()
+    return () => abortRef.current?.abort()
   }, [load])
 
   const filteredItems = useMemo(() => {
@@ -205,7 +222,12 @@ export function ActiveTab({ isAdmin }: { isAdmin: boolean }) {
               className="adm-row"
               onSubmit={(e) => {
                 e.preventDefault()
-                void load()
+                const trimmed = query.trim()
+                if (trimmed !== appliedQuery) {
+                  setAppliedQuery(trimmed)
+                } else {
+                  void load(trimmed)
+                }
               }}
             >
               <input
