@@ -7,7 +7,7 @@
 
 ### Pengajuan akun terverifikasi
 
-- [x] Rancang dan implementasi pengajuan dari aplikasi (`VerificationScreen`, `VerificationApplyModal`), integrasi Star Escrow + SKU Play `star_verified_30d`, Profile Lock Opsi A, serta peninjauan, delegasi & bypass manual step-up password di Dashboard Admin (`/admin/verifications`) pada branch `dev` (*tes saja*: semua tes otomatis lulus; menunggu deploy VPS/Vercel, uji perangkat, pembuatan SKU Play Console, dan build AAB baru sebelum menyalakan `paid_registration_enabled`). Arsip: [`../archived/26-12-2026-account-verification/HANDOVER.md`](../archived/26-12-2026-account-verification/HANDOVER.md).
+- [x] Rancang dan implementasi pengajuan dari aplikasi (`VerificationScreen`, `VerificationApplyModal`), integrasi Star Escrow + SKU Play `star_verified_30d` (**Active** di Play Console 4 negara, harga final 500 Star / 30 hari), Profile Lock Opsi A, serta peninjauan, delegasi & bypass manual step-up password di Dashboard Admin (`/admin/verifications`) pada `main` (`6c60453`, **terbukti live di VPS, Vercel & HP fisik `RMX3506`**; menunggu build & publish AAB `1.54.0 (89)` oleh pengguna). Arsip: [`../archived/26-12-2026-account-verification/HANDOVER.md`](../archived/26-12-2026-account-verification/HANDOVER.md).
 
 ### Ganti foto grup
 
