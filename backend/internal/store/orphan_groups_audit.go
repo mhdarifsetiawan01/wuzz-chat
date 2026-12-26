@@ -60,7 +60,8 @@ type OrphanGroupsReport struct {
 }
 
 // AuditOrphanGroups memindai grup induk (grp_) yang tidak memiliki anggota berperan 'creator'
-// secara 100% baca-saja dalam dua fase terindeks (0 N+1 dan 0 full-table scan pada tabel messages/star).
+// secara 100% baca-saja dalam 1 query CTE terindeks (meminimalkan round-trip VPS <-> Postgres,
+// 0 full-table scan pada tabel messages/star, dan 0 N+1 query).
 func (s *SQLGroupStore) AuditOrphanGroups(ctx context.Context) (*OrphanGroupsReport, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -84,40 +85,66 @@ func (s *SQLGroupStore) AuditOrphanGroups(ctx context.Context) (*OrphanGroupsRep
 		MemberGroups: []OrphanGroupItem{},
 	}
 
-	// Fase 1: Ambil hanya ID & metadata dasar grup induk tanpa creator (memakai idx_conv_members_role).
-	// Limit +1 untuk mendeteksi truncated tanpa query COUNT tambahan.
-	baseQuery := fmt.Sprintf(`
+	// Satu query CTE statis (tanpa interpolasi input pengguna):
+	// 1) orphan_groups menyaring hanya grup induk (grp_) tanpa creator (LIMIT 501).
+	// 2) Subquery skalar berkorelasi hanya dievaluasi untuk baris orphan_groups memakai indeks masing-masing
+	//    (idx_conv_members_conv, idx_conv_members_role, idx_messages_room_time, idx_conv_parent, PK paid_groups).
+	query := fmt.Sprintf(`
+WITH orphan_groups AS (
+	SELECT
+		c.id,
+		COALESCE(c.tenant_id, 'default') AS tenant_id,
+		COALESCE(c.title, '') AS title,
+		COALESCE(c.is_public, FALSE) AS is_public,
+		COALESCE(c.status, 'active') AS status,
+		COALESCE(c.created_by, '') AS created_by,
+		c.created_at,
+		c.updated_at
+	FROM conversations c
+	WHERE c.id LIKE 'grp_%%'
+	  AND COALESCE(c.parent_id, '') = ''
+	  AND NOT EXISTS (
+		SELECT 1
+		FROM conversation_members cmc
+		WHERE cmc.conversation_id = c.id AND cmc.role = 'creator'
+	  )
+	ORDER BY c.created_at DESC
+	LIMIT %d
+)
 SELECT
-	c.id,
-	COALESCE(c.tenant_id, 'default'),
-	COALESCE(c.title, ''),
-	COALESCE(c.is_public, FALSE),
-	COALESCE(c.status, 'active'),
-	COALESCE(c.created_by, ''),
-	c.created_at,
-	c.updated_at
-FROM conversations c
-WHERE c.id LIKE 'grp_%%'
-  AND COALESCE(c.parent_id, '') = ''
-  AND NOT EXISTS (
-	SELECT 1
-	FROM conversation_members cmc
-	WHERE cmc.conversation_id = c.id AND cmc.role = 'creator'
-  )
-ORDER BY c.created_at DESC
-LIMIT %d`, orphanGroupsAuditLimit+1)
+	og.id,
+	og.tenant_id,
+	og.title,
+	og.is_public,
+	og.status,
+	og.created_by,
+	og.created_at,
+	og.updated_at,
+	(SELECT COUNT(*) FROM conversation_members cm WHERE cm.conversation_id = og.id) AS member_count,
+	(SELECT COUNT(*) FROM conversation_members cm WHERE cm.conversation_id = og.id AND cm.role = 'admin') AS admin_count,
+	(SELECT COUNT(*) FROM messages m WHERE m.room_id = og.id) AS message_count,
+	(SELECT COUNT(*) FROM messages m WHERE m.room_id = og.id AND COALESCE(m.media_url, '') <> '' AND COALESCE(m.media_status, 'active') <> 'expired') AS media_count,
+	(SELECT COUNT(*) FROM conversations sg WHERE sg.parent_id = og.id) AS subgroup_count,
+	(SELECT COUNT(*) FROM group_invite_links il WHERE il.conversation_id = og.id AND il.revoked_at IS NULL) AS active_invite_links,
+	EXISTS(SELECT 1 FROM paid_groups pg WHERE pg.group_id = og.id AND pg.enabled = TRUE) AS paid_group_enabled,
+	(SELECT COUNT(*) FROM star_escrows se WHERE se.group_id = og.id AND se.status = 'held') AS held_escrow_count,
+	(SELECT COUNT(*) FROM creator_earnings ce WHERE ce.group_id = og.id)
+		+ (SELECT COUNT(*) FROM paid_group_access pga WHERE pga.group_id = og.id) AS star_txn_refs,
+	(SELECT COUNT(*) FROM live_sessions ls WHERE ls.group_id = og.id AND ls.status IN ('live', 'paused') AND ls.ended_at IS NULL) AS active_live_sessions
+FROM orphan_groups og
+ORDER BY og.created_at DESC`, orphanGroupsAuditLimit+1)
 
-	rows, err := tx.QueryContext(auditCtx, baseQuery)
+	rows, err := tx.QueryContext(auditCtx, query)
 	if err != nil {
 		return nil, fmt.Errorf("gagal menjalankan audit grup yatim: %w", err)
 	}
 
-	items := make([]OrphanGroupItem, 0, 16)
-	byID := make(map[string]int, 16)
-	groupIDs := make([]string, 0, 16)
+	var memberGroupIDs []string
+	totalSeen := 0
 
 	for rows.Next() {
-		if len(items) >= orphanGroupsAuditLimit {
+		totalSeen++
+		if totalSeen > orphanGroupsAuditLimit {
 			report.Truncated = true
 			break
 		}
@@ -131,71 +158,20 @@ LIMIT %d`, orphanGroupsAuditLimit+1)
 			&item.CreatedBy,
 			&item.CreatedAt,
 			&item.UpdatedAt,
+			&item.MemberCount,
+			&item.AdminCount,
+			&item.MessageCount,
+			&item.MediaCount,
+			&item.SubGroupCount,
+			&item.ActiveInviteLinks,
+			&item.PaidGroupEnabled,
+			&item.HeldEscrowCount,
+			&item.StarTxnRefs,
+			&item.ActiveLiveSessions,
 		); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("gagal memindai baris audit grup yatim: %w", err)
 		}
-		byID[item.ID] = len(items)
-		items = append(items, item)
-		groupIDs = append(groupIDs, item.ID)
-	}
-	_ = rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("gagal menyelesaikan pembacaan audit grup yatim: %w", err)
-	}
-
-	// Fast-path: bila 0 grup yatim, jangan menyentuh tabel messages/star/live sama sekali!
-	if len(groupIDs) == 0 {
-		return report, nil
-	}
-
-	// Fase 2: Agregasi batch terindeks khusus untuk daftar groupIDs yatim (O(orphans), bukan O(total_db)).
-	inClause, args := s.buildInClause(groupIDs)
-
-	if err := s.fillMemberCountsTx(auditCtx, tx, inClause, args, items, byID); err != nil {
-		return nil, err
-	}
-	if err := s.fillMessageCountsTx(auditCtx, tx, inClause, args, items, byID); err != nil {
-		return nil, err
-	}
-	if err := s.fillSimpleCountTx(auditCtx, tx,
-		`SELECT parent_id, COUNT(*) FROM conversations WHERE parent_id IN (`+inClause+`) GROUP BY parent_id`,
-		args, func(id string, n int) { items[byID[id]].SubGroupCount = n }); err != nil {
-		return nil, err
-	}
-	if err := s.fillSimpleCountTx(auditCtx, tx,
-		`SELECT conversation_id, COUNT(*) FROM group_invite_links WHERE conversation_id IN (`+inClause+`) AND revoked_at IS NULL GROUP BY conversation_id`,
-		args, func(id string, n int) { items[byID[id]].ActiveInviteLinks = n }); err != nil {
-		return nil, err
-	}
-	if err := s.fillSimpleCountTx(auditCtx, tx,
-		`SELECT group_id, 1 FROM paid_groups WHERE group_id IN (`+inClause+`) AND enabled = TRUE`,
-		args, func(id string, n int) { items[byID[id]].PaidGroupEnabled = n > 0 }); err != nil {
-		return nil, err
-	}
-	if err := s.fillSimpleCountTx(auditCtx, tx,
-		`SELECT group_id, COUNT(*) FROM star_escrows WHERE group_id IN (`+inClause+`) AND status = 'held' GROUP BY group_id`,
-		args, func(id string, n int) { items[byID[id]].HeldEscrowCount = n }); err != nil {
-		return nil, err
-	}
-	if err := s.fillSimpleCountTx(auditCtx, tx,
-		`SELECT group_id, COUNT(*) FROM creator_earnings WHERE group_id IN (`+inClause+`) GROUP BY group_id`,
-		args, func(id string, n int) { items[byID[id]].StarTxnRefs += n }); err != nil {
-		return nil, err
-	}
-	if err := s.fillSimpleCountTx(auditCtx, tx,
-		`SELECT group_id, COUNT(*) FROM paid_group_access WHERE group_id IN (`+inClause+`) GROUP BY group_id`,
-		args, func(id string, n int) { items[byID[id]].StarTxnRefs += n }); err != nil {
-		return nil, err
-	}
-	if err := s.fillSimpleCountTx(auditCtx, tx,
-		`SELECT group_id, COUNT(*) FROM live_sessions WHERE group_id IN (`+inClause+`) AND status IN ('live', 'paused') AND ended_at IS NULL GROUP BY group_id`,
-		args, func(id string, n int) { items[byID[id]].ActiveLiveSessions = n }); err != nil {
-		return nil, err
-	}
-
-	var memberGroupIDs []string
-	for _, item := range items {
 		if item.MemberCount == 0 {
 			report.EmptyGroups = append(report.EmptyGroups, item)
 		} else {
@@ -203,7 +179,12 @@ LIMIT %d`, orphanGroupsAuditLimit+1)
 			memberGroupIDs = append(memberGroupIDs, item.ID)
 		}
 	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("gagal menyelesaikan pembacaan audit grup yatim: %w", err)
+	}
 
+	// Hanya dijalankan bila ada Kategori 2 (grup beranggota tanpa creator).
 	if len(memberGroupIDs) > 0 {
 		heirs, err := s.loadSuggestedHeirsTx(auditCtx, tx, memberGroupIDs)
 		if err != nil {
@@ -237,70 +218,6 @@ func (s *SQLGroupStore) buildInClause(ids []string) (string, []any) {
 		args[i] = id
 	}
 	return strings.Join(placeholders, ","), args
-}
-
-func (s *SQLGroupStore) fillMemberCountsTx(ctx context.Context, tx *sql.Tx, inClause string, args []any, items []OrphanGroupItem, byID map[string]int) error {
-	rows, err := tx.QueryContext(ctx,
-		`SELECT conversation_id, COUNT(*), SUM(CASE WHEN role = 'admin' THEN 1 ELSE 0 END)
-		 FROM conversation_members WHERE conversation_id IN (`+inClause+`) GROUP BY conversation_id`,
-		args...)
-	if err != nil {
-		return fmt.Errorf("gagal menghitung anggota grup yatim: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var id string
-		var cnt, admins int
-		if err := rows.Scan(&id, &cnt, &admins); err != nil {
-			return err
-		}
-		if idx, ok := byID[id]; ok {
-			items[idx].MemberCount = cnt
-			items[idx].AdminCount = admins
-		}
-	}
-	return rows.Err()
-}
-
-func (s *SQLGroupStore) fillMessageCountsTx(ctx context.Context, tx *sql.Tx, inClause string, args []any, items []OrphanGroupItem, byID map[string]int) error {
-	rows, err := tx.QueryContext(ctx,
-		`SELECT room_id, COUNT(*),
-		        SUM(CASE WHEN COALESCE(media_url, '') <> '' AND COALESCE(media_status, 'active') <> 'expired' THEN 1 ELSE 0 END)
-		 FROM messages WHERE room_id IN (`+inClause+`) GROUP BY room_id`,
-		args...)
-	if err != nil {
-		return fmt.Errorf("gagal menghitung pesan/media grup yatim: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var id string
-		var msgs, media int
-		if err := rows.Scan(&id, &msgs, &media); err != nil {
-			return err
-		}
-		if idx, ok := byID[id]; ok {
-			items[idx].MessageCount = msgs
-			items[idx].MediaCount = media
-		}
-	}
-	return rows.Err()
-}
-
-func (s *SQLGroupStore) fillSimpleCountTx(ctx context.Context, tx *sql.Tx, q string, args []any, assign func(id string, n int)) error {
-	rows, err := tx.QueryContext(ctx, q, args...)
-	if err != nil {
-		return fmt.Errorf("gagal menghitung sangkutan grup yatim: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var id string
-		var n int
-		if err := rows.Scan(&id, &n); err != nil {
-			return err
-		}
-		assign(id, n)
-	}
-	return rows.Err()
 }
 
 func (s *SQLGroupStore) loadSuggestedHeirsTx(ctx context.Context, tx *sql.Tx, groupIDs []string) (map[string]OrphanHeirCandidate, error) {

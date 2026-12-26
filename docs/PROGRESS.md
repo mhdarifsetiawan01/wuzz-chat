@@ -10,7 +10,7 @@ deploy VPS/Vercel/APK):
   `409 creator_must_transfer` / `creator_must_delete` (forum `sub_` tetap boleh
   ditinggalkan pembuatnya).
 - **Audit grup yatim read-only di Dashboard Admin:** endpoint `GET /api/admin/orphan-groups`
-  (transaksi `READ ONLY`, 0 N+1 query, gerbang `requireAdminDiagnostics` khusus Admin Utama)
+  (transaksi `READ ONLY`, 1 query CTE statis terindeks, 0 N+1 & 0 *full-table scan*, gerbang `requireAdminDiagnostics` khusus Admin Utama)
   dan halaman `/admin/orphan-groups` (menu **Sistem**) memisahkan kategori 0 anggota vs
   masih beranggota + kandidat pewaris baca-saja serta ekspor CSV (anti formula-injection) & JSON.
 - **Transfer kepemilikan, soft-delete 7 hari, pemulihan & purge worker:**
