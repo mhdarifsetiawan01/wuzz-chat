@@ -40,6 +40,7 @@ import {
   formatSlowModeLabel,
   isMemberCurrentlyMuted,
 } from '../utils/groupModeration';
+import { formatOwnershipDate, isGroupPendingDeletion } from '../utils/groupOwnership';
 import { getUserPublicKey } from '../api/users';
 import { groupsApi } from '../api/groups';
 import { mediaApi } from '../api/media';
@@ -622,10 +623,49 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         });
       }
     });
+    const refreshOwnership = (data: any) => {
+      if (data?.room !== effectiveParentGroupId && data?.room !== roomId) return;
+      if (data?.type === 'group_pending_deletion') {
+        setGroupDetails((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: 'pending_deletion',
+                deleted_at: data?.metadata?.deleted_at ?? prev.deleted_at ?? null,
+                purge_after: data?.metadata?.purge_after ?? prev.purge_after ?? null,
+              }
+            : prev
+        );
+      } else if (data?.type === 'group_restored') {
+        setGroupDetails((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: 'active',
+                deleted_at: null,
+                purge_after: null,
+              }
+            : prev
+        );
+      }
+      groupsApi
+        .getGroupDetails(roomId)
+        .then((fresh) => {
+          if (fresh) setGroupDetails(fresh);
+        })
+        .catch(() => {});
+      refreshGroupModerationState();
+    };
+    const unsubTransfer = websocketClient.on('group_ownership_transferred', refreshOwnership);
+    const unsubPendingDel = websocketClient.on('group_pending_deletion', refreshOwnership);
+    const unsubRestored = websocketClient.on('group_restored', refreshOwnership);
     return () => {
       unsubPerms();
       unsubMuted();
       unsubUnmuted();
+      unsubTransfer();
+      unsubPendingDel();
+      unsubRestored();
     };
   }, [effectiveParentGroupId, currentUserId, refreshGroupModerationState]);
 
@@ -657,6 +697,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
 
   const isAdminOnlyLocked = isParentGroup && isOrdinaryGroupMember && !groupMemberPerms.send_messages;
   const isMediaBlockedForMember = isParentGroup && isOrdinaryGroupMember && !groupMemberPerms.send_media;
+  const isGroupLockedForDeletion = isGroupPendingDeletion((groupDetails as any)?.status);
 
   const isForumExpired = useMemo(() => {
     if (!isSubGroup) return false;
@@ -2853,8 +2894,19 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           </View>
         )}
 
+        {/* Banner grup dijadwalkan dihapus (7 hari masa pemulihan) */}
+        {isGroupLockedForDeletion && (
+          <View style={styles.expiredBanner}>
+            <Text style={styles.expiredBannerText}>
+              {t('groups.ownership.pendingBannerBody', {
+                date: formatOwnershipDate((groupDetails as any)?.purge_after, language === 'en' ? 'en' : 'id'),
+              })}
+            </Text>
+          </View>
+        )}
+
         {/* M-Mobile-8.2B: Fail-Closed Read-Only Banner for expired forum topics */}
-        {isForumExpired && (
+        {!isGroupLockedForDeletion && isForumExpired && (
           <View style={styles.expiredBanner}>
             <IconText style={styles.expiredBannerText}>
               {t('chat.screen.forumEndedBanner')}
@@ -2863,17 +2915,17 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         )}
 
         {/* Group Moderation Banner: Muted / Admin-Only / Active Slow Mode */}
-        {!isForumExpired && isCurrentUserMuted ? (
+        {!isGroupLockedForDeletion && !isForumExpired && isCurrentUserMuted ? (
           <View style={styles.expiredBanner}>
             <Text style={styles.expiredBannerText}>{activeMuteLabel}</Text>
           </View>
-        ) : !isForumExpired && isAdminOnlyLocked ? (
+        ) : !isGroupLockedForDeletion && !isForumExpired && isAdminOnlyLocked ? (
           <View style={styles.expiredBanner}>
             <Text style={styles.expiredBannerText}>
               {t('chat.screen.announcementBanner')}
             </Text>
           </View>
-        ) : !isForumExpired && isParentGroup && isOrdinaryGroupMember && (groupMemberPerms.slow_mode_seconds > 0 || !groupMemberPerms.send_links || !groupMemberPerms.send_media) ? (
+        ) : !isGroupLockedForDeletion && !isForumExpired && isParentGroup && isOrdinaryGroupMember && (groupMemberPerms.slow_mode_seconds > 0 || !groupMemberPerms.send_links || !groupMemberPerms.send_media) ? (
           <View style={styles.expiredBanner}>
             <Text style={styles.expiredBannerText}>
               {[
@@ -2990,18 +3042,18 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           </> : null}
           <FollowFeedback error={contact.error} retry={contact.refresh} />
         </> : null}
-        {/* Chat Input Bar — disabled when forum expired, muted, admin-only, or slow mode active */}
+        {/* Chat Input Bar — disabled when pending deletion, forum expired, muted, admin-only, or slow mode active */}
         <ChatInputBar
           onSend={handleSendMessage}
-          onSendAudio={dmRestricted || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handleSendAudio}
-          disabled={(dmRestricted && !editingMessage) || isSending || isUploadingMedia || isPreparingMedia || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || slowModeRemainingSec > 0}
+          onSendAudio={dmRestricted || isGroupLockedForDeletion || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handleSendAudio}
+          disabled={(dmRestricted && !editingMessage) || isSending || isUploadingMedia || isPreparingMedia || isGroupLockedForDeletion || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || slowModeRemainingSec > 0}
           stagedMedia={stagedMedia}
           isUploading={isUploadingMedia}
           isPreparingMedia={isPreparingMedia}
           mediaProgress={mediaProgress}
-          onPickCamera={dmRestricted || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handlePickCamera}
-          onPickVideo={dmRestricted || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handlePickVideo}
-          onPickGallery={dmRestricted || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handlePickGallery}
+          onPickCamera={dmRestricted || isGroupLockedForDeletion || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handlePickCamera}
+          onPickVideo={dmRestricted || isGroupLockedForDeletion || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handlePickVideo}
+          onPickGallery={dmRestricted || isGroupLockedForDeletion || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handlePickGallery}
           onCancelStagedMedia={handleCancelStagedMedia}
           replyTo={replyingTo ? { ...replyingTo, content: safeQuotePreview(replyingTo) } : null}
           onEmojiPickerChange={setEmojiPickerOpen}

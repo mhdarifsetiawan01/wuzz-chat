@@ -223,12 +223,29 @@ func (s *GroupPermissionStore) RequireApproval(ctx context.Context, groupID stri
 	return p.RequireApproval, nil
 }
 
+func (s *GroupPermissionStore) ensureGroupNotPendingDeletion(ctx context.Context, groupID string) error {
+	var status string
+	if err := s.db.QueryRowContext(ctx, s.q(`SELECT COALESCE(status, 'active') FROM conversations WHERE id = ?`), groupID).Scan(&status); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrGroupNotFound
+		}
+		return err
+	}
+	if status == "pending_deletion" {
+		return ErrGroupPendingDeletion
+	}
+	return nil
+}
+
 // Update memperbarui kebijakan izin grup induk.
 // - Mengubah default_admin_permissions hanya boleh oleh pembuat grup (role=creator).
 // - Mengubah require_approval / member_permissions boleh oleh creator atau admin yang punya izin edit_info.
 func (s *GroupPermissionStore) Update(ctx context.Context, groupID, actorID string, patch GroupPermissionsPatch) (*GroupPermissions, error) {
 	if !strings.HasPrefix(groupID, "grp_") {
 		return nil, ErrGroupNotFound
+	}
+	if err := s.ensureGroupNotPendingDeletion(ctx, groupID); err != nil {
+		return nil, err
 	}
 	role, overrideRaw, err := s.memberRoleAndOverride(ctx, groupID, actorID)
 	if err != nil {
@@ -294,6 +311,9 @@ func (s *GroupPermissionStore) Update(ctx context.Context, groupID, actorID stri
 
 // SetAdminOverride mengatur izin khusus untuk seorang admin tertentu (hanya creator; nil = kembali ke bawaan grup).
 func (s *GroupPermissionStore) SetAdminOverride(ctx context.Context, groupID, actorID, targetUserID string, perms *AdminPermissions) error {
+	if err := s.ensureGroupNotPendingDeletion(ctx, groupID); err != nil {
+		return err
+	}
 	role, _, err := s.memberRoleAndOverride(ctx, groupID, actorID)
 	if err != nil {
 		return err
@@ -401,6 +421,9 @@ func sanitizeMuteReason(reason string) string {
 func (s *GroupPermissionStore) verifyMuteAuthority(ctx context.Context, groupID, actorID, targetUserID string) error {
 	if !strings.HasPrefix(groupID, "grp_") {
 		return ErrGroupNotFound
+	}
+	if err := s.ensureGroupNotPendingDeletion(ctx, groupID); err != nil {
+		return err
 	}
 	if actorID == "" || targetUserID == "" {
 		return ErrMuteTargetNotFound

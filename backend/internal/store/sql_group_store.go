@@ -269,7 +269,7 @@ func (s *SQLGroupStore) GetGroupDetails(conversationID, currentUserID string) (*
 				c.id, COALESCE(c.tenant_id, 'default'), c.title, c.description, c.avatar_url, c.is_public, 
 				COALESCE(c.group_username, ''), COALESCE(c.parent_id, ''),
 				c.created_by, c.created_at, c.updated_at,
-				COALESCE(c.status, 'active'), c.expires_at, COALESCE(c.ai_summary, ''),
+				COALESCE(c.status, 'active'), c.deleted_at, c.purge_after, c.expires_at, COALESCE(c.ai_summary, ''),
 				gp.require_approval, gp.member_permissions, pg.enabled
 			FROM conversations c
 			LEFT JOIN group_permissions gp ON gp.group_id = c.id
@@ -282,7 +282,7 @@ func (s *SQLGroupStore) GetGroupDetails(conversationID, currentUserID string) (*
 				c.id, COALESCE(c.tenant_id, 'default'), c.title, c.description, c.avatar_url, c.is_public, 
 				COALESCE(c.group_username, ''), COALESCE(c.parent_id, ''),
 				c.created_by, c.created_at, c.updated_at,
-				COALESCE(c.status, 'active'), c.expires_at, COALESCE(c.ai_summary, ''),
+				COALESCE(c.status, 'active'), c.deleted_at, c.purge_after, c.expires_at, COALESCE(c.ai_summary, ''),
 				gp.require_approval, gp.member_permissions, pg.enabled
 			FROM conversations c
 			LEFT JOIN group_permissions gp ON gp.group_id = c.id
@@ -297,7 +297,7 @@ func (s *SQLGroupStore) GetGroupDetails(conversationID, currentUserID string) (*
 	err := s.db.QueryRowContext(ctx, convQuery, conversationID).Scan(
 		&g.ID, &g.TenantID, &g.Title, &g.Description, &g.AvatarURL, &g.IsPublic,
 		&g.GroupUsername, &g.ParentID, &g.CreatedBy, &g.CreatedAt, &g.UpdatedAt,
-		&g.Status, &g.ExpiresAt, &g.AISummary, &reqApp, &memPermsRaw, &paidEnabled,
+		&g.Status, &g.DeletedAt, &g.PurgeAfter, &g.ExpiresAt, &g.AISummary, &reqApp, &memPermsRaw, &paidEnabled,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrGroupNotFound
@@ -479,27 +479,30 @@ func (s *SQLGroupStore) JoinPublicGroup(conversationID, userID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	// 1. Pastikan grup ada dan bersifat publik, sekaligus ambil tenant_id & require_approval grup
+	// 1. Pastikan grup ada, aktif, dan bersifat publik, sekaligus ambil tenant_id & require_approval grup
 	var isPublic bool
-	var groupTenantID string
+	var groupTenantID, convStatus string
 	var reqApp sql.NullBool
 	var checkQuery string
 	if s.driverName == "postgres" {
-		checkQuery = `SELECT c.is_public, COALESCE(c.tenant_id, 'default'), gp.require_approval
+		checkQuery = `SELECT c.is_public, COALESCE(c.tenant_id, 'default'), COALESCE(c.status, 'active'), gp.require_approval
 			FROM conversations c LEFT JOIN group_permissions gp ON gp.group_id = c.id
 			WHERE c.id = $1 AND c.type = 'group'`
 	} else {
-		checkQuery = `SELECT c.is_public, COALESCE(c.tenant_id, 'default'), gp.require_approval
+		checkQuery = `SELECT c.is_public, COALESCE(c.tenant_id, 'default'), COALESCE(c.status, 'active'), gp.require_approval
 			FROM conversations c LEFT JOIN group_permissions gp ON gp.group_id = c.id
 			WHERE c.id = ? AND c.type = 'group'`
 	}
 
-	err := s.db.QueryRowContext(ctx, checkQuery, conversationID).Scan(&isPublic, &groupTenantID, &reqApp)
+	err := s.db.QueryRowContext(ctx, checkQuery, conversationID).Scan(&isPublic, &groupTenantID, &convStatus, &reqApp)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrGroupNotFound
 	}
 	if err != nil {
 		return err
+	}
+	if convStatus == "pending_deletion" {
+		return ErrGroupPendingDeletion
 	}
 	if !isPublic {
 		return ErrNotPublicGroup
@@ -567,16 +570,19 @@ func (s *SQLGroupStore) AddGroupMembers(conversationID, actorUserID string, user
 		return ErrUnauthorizedGroup
 	}
 
-	// Ambil tenant_id grup untuk mencegah injeksi anggota dari tenant lain
-	var groupTenantID string
+	// Ambil tenant_id & status grup untuk mencegah injeksi anggota lintas tenant atau ke grup pending_deletion
+	var groupTenantID, convStatus string
 	var convQuery string
 	if s.driverName == "postgres" {
-		convQuery = `SELECT COALESCE(tenant_id, 'default') FROM conversations WHERE id = $1`
+		convQuery = `SELECT COALESCE(tenant_id, 'default'), COALESCE(status, 'active') FROM conversations WHERE id = $1`
 	} else {
-		convQuery = `SELECT COALESCE(tenant_id, 'default') FROM conversations WHERE id = ?`
+		convQuery = `SELECT COALESCE(tenant_id, 'default'), COALESCE(status, 'active') FROM conversations WHERE id = ?`
 	}
-	if err := s.db.QueryRowContext(ctx, convQuery, conversationID).Scan(&groupTenantID); err != nil {
+	if err := s.db.QueryRowContext(ctx, convQuery, conversationID).Scan(&groupTenantID, &convStatus); err != nil {
 		return ErrGroupNotFound
+	}
+	if convStatus == "pending_deletion" {
+		return ErrGroupPendingDeletion
 	}
 
 	now := time.Now().UTC()
@@ -620,19 +626,55 @@ func (s *SQLGroupStore) AddGroupMembers(conversationID, actorUserID string, user
 }
 
 // RemoveGroupMember mengeluarkan anggota dari grup (Kick oleh Admin/Creator, atau Self-Leave).
+// Berjalan atomik dalam satu transaksi dengan penguncian baris conversations (FOR UPDATE di Postgres)
+// untuk mencegah grup induk (grp_) menjadi yatim tanpa pemilik akibat error query atau race condition.
 func (s *SQLGroupStore) RemoveGroupMember(conversationID, actorUserID, targetUserID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	targetRole, err := s.GetUserRoleInGroup(conversationID, targetUserID)
-	if err != nil || targetRole == "" {
-		return errors.New("pengguna bukan anggota grup")
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("gagal memulai transaksi keluar grup: %w", err)
 	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Kunci baris percakapan paling awal (urutan kunci deterministik: conversations -> ... -> conversation_members).
+	var convType, convStatus, parentID string
+	var lockQuery string
+	if s.driverName == "postgres" {
+		lockQuery = `SELECT COALESCE(type, ''), COALESCE(status, 'active'), COALESCE(parent_id, '') FROM conversations WHERE id = $1 FOR UPDATE`
+	} else {
+		lockQuery = `SELECT COALESCE(type, ''), COALESCE(status, 'active'), COALESCE(parent_id, '') FROM conversations WHERE id = ?`
+	}
+	if err := tx.QueryRowContext(ctx, lockQuery, conversationID).Scan(&convType, &convStatus, &parentID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrGroupNotFound
+		}
+		return fmt.Errorf("gagal membaca status percakapan: %w", err)
+	}
+
+	var roleQuery string
+	if s.driverName == "postgres" {
+		roleQuery = `SELECT role FROM conversation_members WHERE conversation_id = $1 AND user_id = $2`
+	} else {
+		roleQuery = `SELECT role FROM conversation_members WHERE conversation_id = ? AND user_id = ?`
+	}
+
+	var targetRole string
+	if err := tx.QueryRowContext(ctx, roleQuery, conversationID, targetUserID).Scan(&targetRole); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return errors.New("pengguna bukan anggota grup")
+		}
+		return fmt.Errorf("gagal membaca status keanggotaan target: %w", err)
+	}
+
+	isMainGroup := !strings.HasPrefix(conversationID, "sub_") && strings.TrimSpace(parentID) == "" &&
+		(strings.HasPrefix(conversationID, "grp_") || convType == "group")
 
 	// Skenario 1: Self-Leave (pengguna keluar secara mandiri)
 	if actorUserID == targetUserID {
-		if targetRole == "creator" {
-			// Periksa apakah masih ada member lain
+		if isMainGroup && targetRole == "creator" {
+			// Fail-closed: pemilik grup induk TIDAK boleh keluar langsung agar grup tidak pernah menjadi yatim.
 			var memberCount int
 			var cQuery string
 			if s.driverName == "postgres" {
@@ -640,15 +682,27 @@ func (s *SQLGroupStore) RemoveGroupMember(conversationID, actorUserID, targetUse
 			} else {
 				cQuery = `SELECT COUNT(*) FROM conversation_members WHERE conversation_id = ?`
 			}
-			_ = s.db.QueryRowContext(ctx, cQuery, conversationID).Scan(&memberCount)
-			if memberCount > 1 {
-				return errors.New("pembuat grup wajib mengalihkan status creator ke anggota lain sebelum keluar")
+			if err := tx.QueryRowContext(ctx, cQuery, conversationID).Scan(&memberCount); err != nil {
+				return fmt.Errorf("gagal memeriksa jumlah anggota grup: %w", err)
 			}
+			if memberCount > 1 {
+				return ErrCreatorMustTransfer
+			}
+			return ErrCreatorMustDelete
 		}
 	} else {
-		// Skenario 2: Kick oleh user lain
-		actorRole, err := s.GetUserRoleInGroup(conversationID, actorUserID)
-		if err != nil || (actorRole != "creator" && actorRole != "admin") {
+		// Skenario 2: Kick oleh user lain — ditolak bila grup sedang dijadwalkan dihapus.
+		if convStatus == "pending_deletion" {
+			return ErrGroupPendingDeletion
+		}
+		var actorRole string
+		if err := tx.QueryRowContext(ctx, roleQuery, conversationID, actorUserID).Scan(&actorRole); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrUnauthorizedGroup
+			}
+			return fmt.Errorf("gagal membaca peran pelaku: %w", err)
+		}
+		if actorRole != "creator" && actorRole != "admin" {
 			return ErrUnauthorizedGroup
 		}
 		// Admin/Creator tidak boleh menendang Creator
@@ -668,12 +722,28 @@ func (s *SQLGroupStore) RemoveGroupMember(conversationID, actorUserID, targetUse
 		delQuery = `DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?`
 	}
 
-	if _, err := s.db.ExecContext(ctx, delQuery, conversationID, targetUserID); err != nil {
+	res, err := tx.ExecContext(ctx, delQuery, conversationID, targetUserID)
+	if err != nil {
 		return fmt.Errorf("gagal mengeluarkan anggota dari grup: %w", err)
+	}
+	if affected, aerr := res.RowsAffected(); aerr == nil && affected == 0 {
+		return errors.New("pengguna bukan anggota grup")
 	}
 
 	now := time.Now().UTC()
-	s.touchConversation(ctx, conversationID, now)
+	var touchQuery string
+	if s.driverName == "postgres" {
+		touchQuery = `UPDATE conversations SET updated_at = $1 WHERE id = $2`
+	} else {
+		touchQuery = `UPDATE conversations SET updated_at = ? WHERE id = ?`
+	}
+	if _, err := tx.ExecContext(ctx, touchQuery, now, conversationID); err != nil {
+		return fmt.Errorf("gagal memperbarui waktu grup: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("gagal menyelesaikan transaksi keluar grup: %w", err)
+	}
 	return nil
 }
 
@@ -686,6 +756,10 @@ func (s *SQLGroupStore) UpdateMemberRole(conversationID, actorUserID, targetUser
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+
+	if status, serr := s.conversationStatus(ctx, conversationID); serr == nil && status == "pending_deletion" {
+		return ErrGroupPendingDeletion
+	}
 
 	actorRole, err := s.GetUserRoleInGroup(conversationID, actorUserID)
 	if err != nil || (actorRole != "creator" && actorRole != "admin") {
@@ -719,6 +793,10 @@ func (s *SQLGroupStore) UpdateMemberRole(conversationID, actorUserID, targetUser
 func (s *SQLGroupStore) UpdateGroupInfo(conversationID, actorUserID, title, description, avatarURL string, isPublic *bool, groupUsername *string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+
+	if status, serr := s.conversationStatus(ctx, conversationID); serr == nil && status == "pending_deletion" {
+		return ErrGroupPendingDeletion
+	}
 
 	actorRole, err := s.GetUserRoleInGroup(conversationID, actorUserID)
 	if err != nil || (actorRole != "creator" && actorRole != "admin") {
@@ -820,6 +898,7 @@ func (s *SQLGroupStore) SearchPublicGroupsWithContext(ctx context.Context, query
 			FROM conversations c
 			LEFT JOIN group_permissions gp ON gp.group_id = c.id
 			WHERE c.type = 'group' AND c.is_public = true AND c.tenant_id = $3
+			  AND COALESCE(c.status, 'active') = 'active'
 			  AND (LOWER(c.title) LIKE $1 ESCAPE '\' OR LOWER(c.group_username) LIKE $1 ESCAPE '\')
 			ORDER BY c.updated_at DESC
 			LIMIT $2
@@ -834,6 +913,7 @@ func (s *SQLGroupStore) SearchPublicGroupsWithContext(ctx context.Context, query
 			FROM conversations c
 			LEFT JOIN group_permissions gp ON gp.group_id = c.id
 			WHERE c.type = 'group' AND c.is_public = true AND c.tenant_id = ?
+			  AND COALESCE(c.status, 'active') = 'active'
 			  AND (LOWER(c.title) LIKE ? ESCAPE '\' OR LOWER(c.group_username) LIKE ? ESCAPE '\')
 			ORDER BY c.updated_at DESC
 			LIMIT ?
@@ -911,20 +991,23 @@ func (s *SQLGroupStore) CreateSubGroupWithContext(ctx context.Context, parentID,
 		}
 	}
 
-	// 1. Verifikasi bahwa parent group ada dan bertipe 'group'
-	var parentType string
+	// 1. Verifikasi bahwa parent group ada, aktif, dan bertipe 'group'
+	var parentType, parentStatus string
 	var parentCheckQuery string
 	if s.driverName == "postgres" {
-		parentCheckQuery = `SELECT type FROM conversations WHERE id = $1`
+		parentCheckQuery = `SELECT type, COALESCE(status, 'active') FROM conversations WHERE id = $1`
 	} else {
-		parentCheckQuery = `SELECT type FROM conversations WHERE id = ?`
+		parentCheckQuery = `SELECT type, COALESCE(status, 'active') FROM conversations WHERE id = ?`
 	}
-	err := s.db.QueryRowContext(ctx, parentCheckQuery, parentID).Scan(&parentType)
+	err := s.db.QueryRowContext(ctx, parentCheckQuery, parentID).Scan(&parentType, &parentStatus)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errors.New("grup utama tidak ditemukan")
 	}
 	if err != nil {
 		return nil, err
+	}
+	if parentStatus == "pending_deletion" {
+		return nil, ErrGroupPendingDeletion
 	}
 
 	// 2. Strict Parent-Membership Gate & RBAC: Pastikan creator adalah admin atau pembuat di parent group (UUID check)

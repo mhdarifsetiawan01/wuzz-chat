@@ -34,45 +34,14 @@
 
 ### Hapus grup, transfer kepemilikan, dan keluar dari grup
 
-- [ ] Rancang aksi **Hapus Grup** dan **Transfer Kepemilikan** yang hanya dapat
-  dilakukan oleh pemilik, serta rapikan alur pemilik keluar.
-- **Kondisi saat ini.** Rute grup belum menyediakan penghapusan grup atau
-  transfer kepemilikan manual. Perubahan peran yang tersedia hanya Admin dan
-  Anggota. Jika masih ada anggota lain, pemilik yang mencoba keluar diblokir
-  di Android dan backend. Android meminta pemilik mengalihkan kepemilikan
-  walaupun aksi itu belum ada. Jika pemilik adalah satu-satunya anggota,
-  backend menghapus keanggotaannya dan menyisakan grup tanpa pemilik.
-- **Jalur hapus akun.** Backend sudah memiliki jalur terpisah untuk penghapusan
-  akun pemilik. Jika masih ada anggota, jalur itu mendahulukan admin yang
-  paling lama bergabung, lalu anggota terlama. Jika pemilik sendirian,
-  jalur tersebut menghapus grup.
-- **Cakupan usulan.** Transfer harus atomik dan menjaga tepat satu pemilik,
-  dengan penerima dari anggota aktif. Tentukan apakah penerima harus menyetujui
-  dan apakah pemilik lama tetap sebagai Admin atau Anggota. Saat pemilik ingin
-  keluar dengan anggota tersisa, tawarkan transfer sebelum keluar. Untuk
-  pemilik tunggal, tentukan apakah keluar diarahkan ke konfirmasi hapus.
-  Kegagalan membaca status keanggotaan harus menghentikan aksi keluar.
-- **Penghapusan.** Tentukan dampak dan masa pemulihan untuk pesan, media,
-  forum, dan tautan undangan sebelum menetapkan penghapusan permanen.
-  Untuk grup berbayar dan siaran aktif, tentukan penutupan akses, penanganan
-  Star Escrow, serta kelanjutan catatan transaksi. Sediakan konfirmasi jelas
-  dan catatan audit untuk hapus dan transfer.
+- [x] Rancang & implementasi aksi **Hapus Grup** (soft-delete 7 hari + `GroupPurgeWorker` + `POST /api/groups/{id}/restore`), **Transfer Kepemilikan** atomik (`POST /api/groups/{id}/transfer-ownership`, pemilik lama → `admin`), dan alur pemilik keluar di mobile (*tes saja*, 26 Des 2026; belum dideploy ke VPS/Vercel/APK).
+- **Aturan final yang diterapkan:** blokir hapus/transfer bila ada Live aktif/`paused`; transfer mematikan `paid_groups` & mengembalikan escrow `held`; hapus grup menolak (`409 pending_creator_earnings`) selama masih ada `creator_earnings` `pending`/`disputed` 14 hari; semua aksi mencatat `group_ownership_audit`; pemilik tunggal yang menekan Keluar diarahkan ke konfirmasi Hapus Grup.
 
 ### Bug grup yatim tanpa pemilik
 
-- [ ] Perbaiki alur keluar pemilik terakhir agar grup aktif tidak tertinggal
-  dengan nol anggota dan tanpa pemilik. Uji regresi untuk grup beranggota satu
-  dan kondisi keluar yang bersamaan dengan anggota baru bergabung.
-- [ ] Siapkan audit baca saja untuk grup induk `grp_` yang tidak memiliki
-  anggota berperan `creator`. Laporkan dua kategori secara terpisah, yaitu
-  grup dengan nol anggota dan grup yang masih memiliki anggota. Jumlah
-  kandidat di produksi belum diketahui.
-- [ ] Tinjau kandidat sebelum pembersihan. Untuk grup kosong, periksa pesan,
-  media, forum, undangan, siaran, dan kewajiban transaksi sebelum menjalankan
-  prosedur hapus yang disepakati. Untuk grup yang masih memiliki anggota,
-  utamakan pemulihan kepemilikan melalui peninjauan admin. Periksa ulang
-  kondisi kandidat saat tindakan dijalankan agar grup yang sudah berubah
-  tidak ikut diproses.
+- [x] Perbaiki alur keluar pemilik terakhir (`RemoveGroupMember` transaksional + `FOR UPDATE`, anti-swallow error, fail-closed `409 creator_must_transfer`/`creator_must_delete` khusus `grp_`) + tes regresi grup beranggota 1 & concurrent join (*tes saja*, 26 Des 2026; belum dideploy).
+- [x] Siapkan audit baca saja di Dashboard Admin (`/admin/orphan-groups`, `GET /api/admin/orphan-groups`, Admin Utama saja, ekspor CSV/JSON) memisahkan grup 0 anggota vs grup masih beranggota + kandidat pewaris (*tes saja*, 26 Des 2026; belum dideploy).
+- [ ] Jalankan tinjauan kandidat nyata di produksi melalui `/admin/orphan-groups` setelah backend & dashboard dideploy, lalu sepakati prosedur pembersihan/pemulihan berdasarkan temuan nyata.
 
 ## Wave 1 International Readiness — Verifikasi dan rilis
 

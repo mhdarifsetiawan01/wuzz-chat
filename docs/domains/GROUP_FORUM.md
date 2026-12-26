@@ -10,16 +10,36 @@ Dokumen ini adalah spesifikasi definitif untuk domain **Obrolan Grup, Forum Topi
    - Grup Induk: Berawalan `grp_` (`grp_<UUIDv4>`).
    - Forum Topik: Berawalan `sub_` (`sub_<UUIDv4>`) dengan relasi `parent_id` menunjuk ke grup induk.
 2. **Peran & Akses RBAC (Role-Based Access Control)**:
-   - `creator`: Pemilik grup. Dapat mengubah info grup, menambah anggota, dan
-     mengangkat admin. API dan aplikasi belum menyediakan aksi hapus grup
-     atau transfer kepemilikan manual.
-   - **Keluar sebagai pemilik:** backend menolak jika masih ada anggota lain.
-     Jika pemilik adalah satu-satunya anggota, keluar hanya menghapus
-     keanggotaannya dan meninggalkan grup tanpa pemilik. Saat **menghapus
-     akun**, jalur terpisah dapat mewariskan grup atau membubarkannya jika
-     pemilik adalah satu-satunya anggota.
-     [Rencana pengelolaan kepemilikan](../plans/backlog/README.md#hapus-grup-transfer-kepemilikan-dan-keluar-dari-grup)
-     dan [backlog bug grup yatim](../plans/backlog/README.md#bug-grup-yatim-tanpa-pemilik).
+   - `creator`: Pemilik grup. Dapat mengubah info grup, menambah anggota,
+     mengangkat admin, **mengalihkan kepemilikan secara atomik**
+     (`POST /api/groups/{id}/transfer-ownership`; penerima langsung menjadi
+     `creator` dan pemilik lama otomatis menjadi `admin`), serta **menjadwalkan
+     penghapusan grup** (`DELETE /api/groups/{id}`, soft-delete 7 hari
+     berstatus `pending_deletion` dengan pemulihan lewat
+     `POST /api/groups/{id}/restore`). Kedua aksi ditolak (`409`) bila masih
+     ada sesi Live `live`/`paused`; transfer mematikan `paid_groups` dan
+     mengembalikan escrow `held`; hapus grup ditolak (`409
+     pending_creator_earnings`) selama masih ada `creator_earnings` berstatus
+     `pending`/`disputed` (masa tahan 14 hari), lalu mematikan `paid_groups`,
+     mengembalikan escrow `held`, dan mencabut tautan undangan.
+   - **Keluar sebagai pemilik (`grp_`):** `RemoveGroupMember` berjalan atomik
+     dalam transaksi dengan kunci baris `conversations` (`FOR UPDATE` di
+     Postgres) tanpa mengabaikan galat query, dan **selalu menolak *self-leave*
+     `creator` pada grup induk (`grp_`)** dengan `409 creator_must_transfer`
+     (jika masih ada anggota lain) atau `409 creator_must_delete` (jika
+     satu-satunya anggota). Pembuat forum topik (`sub_`) tetap boleh keluar
+     dari forumnya. Saat **menghapus akun**, jalur terpisah di
+     `account_eraser.go` tetap mewariskan atau membubarkan grup.
+   - **Soft-delete 7 hari & purge permanen (`GroupPurgeWorker`):** selama
+     `status = 'pending_deletion'`, grup induk dan seluruh forum `sub_`
+     anaknya terkunci (*read-only* di WS/forward), disembunyikan dari
+     pencarian publik dan tautan pendek/undangan, serta menolak join/mutasi/Live
+     baru; anggota biasa tetap boleh keluar. Setelah `purge_after` (7 hari)
+     lewat, `GroupPurgeWorker` melakukan *re-check* atomik, menghapus data
+     non-keuangan (`grp_`, `sub_`, pesan, memori, izin, tautan), melepas media
+     R2 lewat `MediaReleaser`, dan **mempertahankan 100%** catatan keuangan
+     Star, riwayat `live_sessions`, serta tabel audit append-only
+     `group_ownership_audit`.
    - `admin`: Mengatur anggota, menyetujui izin gabung, dan **membuat forum topik baru**.
    - `member`: Anggota biasa. Tombol "Buat Topik Baru" **disembunyikan** bagi member biasa.
 3. **Kontrol Akses Topik Forum (Terbuka vs Privat)**:
@@ -102,7 +122,11 @@ backend/internal/group/
 |---|---|---|
 | `POST` | `/api/groups` | Membuat grup induk baru |
 | `GET` | `/api/groups/search?q={query}` | Mencari grup publik |
-| `GET` | `/api/groups/{id}` | Detail informasi grup |
+| `GET` | `/api/groups/{id}` | Detail informasi grup (termasuk `status`, `deleted_at`, `purge_after` bila dijadwalkan dihapus) |
+| `DELETE` | `/api/groups/{id}` | Jadwalkan hapus grup induk (`pending_deletion`, 7 hari pemulihan, wajib `confirm_title`, khusus `creator`) |
+| `POST` | `/api/groups/{id}/transfer-ownership` | Alihkan kepemilikan grup induk secara atomik ke anggota aktif lain (pemilik lama → `admin`, khusus `creator`) |
+| `POST` | `/api/groups/{id}/restore` | Batalkan jadwal hapus grup induk dalam masa pemulihan 7 hari (khusus `creator`) |
+| `GET` | `/api/admin/orphan-groups` | Audit baca-saja grup induk (`grp_`) tanpa `creator` (dipisah 0 anggota vs beranggota, khusus Admin Utama) |
 | `GET` | `/api/groups/{id}/members` | Daftar anggota grup & peran |
 | `POST` | `/api/groups/{id}/join` | Bergabung ke grup publik terbuka gratis (menolak grup berbayar / `require_approval`) |
 | `POST` | `/api/groups/{id}/purchase` | Bayar Star untuk masuk grup publik berbayar (langsung atau tahan escrow bila `require_approval=true`) |

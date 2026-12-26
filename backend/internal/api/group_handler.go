@@ -72,6 +72,19 @@ func writeGroupJSONError(w http.ResponseWriter, code int, message string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
 }
 
+func writeGroupJSONErrorWithCode(w http.ResponseWriter, status int, errCode, message string, extra map[string]any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	body := map[string]any{
+		"error": message,
+		"code":  errCode,
+	}
+	for k, v := range extra {
+		body[k] = v
+	}
+	_ = json.NewEncoder(w).Encode(body)
+}
+
 func (h *GroupHandler) SetHub(hub *ws.Hub) {
 	h.hub = hub
 	if h.groupSvc != nil {
@@ -228,7 +241,29 @@ func (h *GroupHandler) RouteGroupRequest(w http.ResponseWriter, r *http.Request)
 			h.handleGetGroup(w, r, claims.UserID, groupID)
 		case http.MethodPatch:
 			h.handleUpdateGroup(w, r, claims.UserID, groupID)
+		case http.MethodDelete:
+			h.handleSoftDeleteGroup(w, r, claims.UserID, groupID)
 		default:
+			http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		}
+		return
+	}
+
+	// 1b. /api/groups/{id}/transfer-ownership
+	if len(parts) == 2 && parts[1] == "transfer-ownership" {
+		if r.Method == http.MethodPost {
+			h.handleTransferOwnership(w, r, claims.UserID, groupID)
+		} else {
+			http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		}
+		return
+	}
+
+	// 1c. /api/groups/{id}/restore
+	if len(parts) == 2 && parts[1] == "restore" {
+		if r.Method == http.MethodPost {
+			h.handleRestoreGroup(w, r, claims.UserID, groupID)
+		} else {
 			http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 		}
 		return
@@ -580,6 +615,22 @@ func (h *GroupHandler) handleRemoveMember(w http.ResponseWriter, r *http.Request
 		}
 		if errors.Is(err, store.ErrCannotKickCreator) {
 			writeGroupJSONError(w, http.StatusForbidden, "Pembuat grup tidak dapat dikeluarkan")
+			return
+		}
+		if errors.Is(err, store.ErrCreatorMustTransfer) {
+			writeGroupJSONErrorWithCode(w, http.StatusConflict, "creator_must_transfer", err.Error(), nil)
+			return
+		}
+		if errors.Is(err, store.ErrCreatorMustDelete) {
+			writeGroupJSONErrorWithCode(w, http.StatusConflict, "creator_must_delete", err.Error(), nil)
+			return
+		}
+		if errors.Is(err, store.ErrGroupPendingDeletion) {
+			writeGroupJSONErrorWithCode(w, http.StatusConflict, "group_pending_deletion", err.Error(), nil)
+			return
+		}
+		if errors.Is(err, store.ErrGroupNotFound) {
+			writeGroupJSONError(w, http.StatusNotFound, "Grup tidak ditemukan")
 			return
 		}
 		writeGroupJSONError(w, http.StatusBadRequest, "Gagal mengeluarkan anggota: "+err.Error())

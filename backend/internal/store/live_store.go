@@ -583,6 +583,12 @@ func (s *LiveStore) UpsertGift(ctx context.Context, g LiveGift) (*LiveGift, erro
 
 // CreateSession menyimpan sesi Live Streaming baru berstatus 'live' (ended_at = NULL).
 func (s *LiveStore) CreateSession(ctx context.Context, sess LiveSession) (*LiveSession, error) {
+	if sess.GroupID != "" {
+		var grpStatus string
+		if err := s.db.QueryRowContext(ctx, s.q(`SELECT COALESCE(status, 'active') FROM conversations WHERE id = ?`), sess.GroupID).Scan(&grpStatus); err == nil && grpStatus == "pending_deletion" {
+			return nil, ErrGroupPendingDeletion
+		}
+	}
 	if sess.ID == "" {
 		sess.ID = "live_" + uuid.NewString()
 	}

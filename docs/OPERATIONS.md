@@ -251,6 +251,29 @@ ada. Catatan kegagalan permanen mulai dikumpulkan sejak deploy backend. Periksa
 respons tanpa sesi (401), lalu verifikasi angka Docker, waktu pengukuran R2, dan
 bagian purge dari dashboard dengan sesi Admin Utama.
 
+### Audit grup yatim di dashboard admin
+
+Buka **Sistem → Audit Grup Yatim** (`/admin/orphan-groups`, khusus Admin Utama).
+Panel ini 100% baca-saja (`GET /api/admin/orphan-groups`, transaksi `READ ONLY`
+di PostgreSQL, gerbang `requireAdminDiagnostics`: 401 anonim, 403 non-Admin
+Utama, 405 non-GET, `Cache-Control: private, no-store`). Laporan memisahkan grup
+induk (`grp_`) tanpa anggota berperan `creator` menjadi dua kategori:
+1. **Kosong (0 anggota):** menampilkan sangkutan pesan, media, sub-forum,
+   tautan undangan, pengaturan berbayar, escrow `held`, referensi transaksi Star,
+   dan sesi Live aktif.
+2. **Masih beranggota (≥ 1 anggota):** menampilkan sangkutan yang sama beserta
+   kandidat pewaris teratas baca-saja (prioritas admin terlama, lalu anggota
+   terlama) untuk bahan tinjauan admin sebelum menyepakati tindakan pemulihan.
+
+Tersedia tombol **Ekspor CSV** (dengan proteksi *formula injection*) dan
+**Ekspor JSON**. Tidak ada aksi mutasi data di panel ini.
+
+Untuk penghapusan grup terjadwal (soft-delete 7 hari), backend menjalankan
+`GroupPurgeWorker` (interval 15 menit) yang melakukan *re-check* atomik terhadap
+grup berstatus `pending_deletion` dengan `purge_after <= now`, menghapus data
+non-keuangan, melepas media R2 lewat `MediaReleaser`, dan tetap mempertahankan
+catatan keuangan Star, riwayat Live, serta tabel `group_ownership_audit`.
+
 ### Follow/privasi kontak P7 — cutover produksi selesai
 
 Operator melakukan cutover 25 Desember 2026 dengan backup online dan offline

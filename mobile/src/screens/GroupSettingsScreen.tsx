@@ -34,6 +34,7 @@ import {
 } from '../utils/groupModeration';
 import { useI18n } from '../i18n';
 import { Avatar } from '../components/Avatar';
+import { DeleteGroupModal, TransferOwnershipModal } from '../components/group';
 import { Icon } from '../components/Icon';
 import { InviteLinkSection } from '../components/InviteLinkSection';
 import { PaidGroupSection } from '../components/PaidGroupSection';
@@ -42,6 +43,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLive } from '../context/LiveContext';
 import { showAlert } from '../services/dialog';
 import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../theme';
+import { formatOwnershipDate, isGroupPendingDeletion } from '../utils/groupOwnership';
 
 const GROUP_USERNAME_REGEX = /^[a-zA-Z0-9_]{3,32}$/;
 
@@ -82,6 +84,9 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
   const [showPaidSheet, setShowPaidSheet] = useState(false);
   const [showInviteSheet, setShowInviteSheet] = useState(false);
   const [showSlowModeSheet, setShowSlowModeSheet] = useState(false);
+  const [showTransferModal, setShowTransferModal] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [restoringGroup, setRestoringGroup] = useState(false);
   const [inviteRefreshKey, setInviteRefreshKey] = useState(0);
   const [memberPerms, setMemberPerms] = useState<MemberPermissions>(DEFAULT_MEMBER_PERMISSIONS);
   const [adminPerms, setAdminPerms] = useState<AdminPermissions>(DEFAULT_ADMIN_PERMISSIONS);
@@ -649,9 +654,115 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                 );
               })}
             </GroupedSection>
+
+            {/* Seksi 3: KEPEMILIKAN & ZONA BAHAYA (Khusus Pemilik Grup Induk) */}
+            {isCreator && group && !group.parent_id ? (
+              <GroupedSection title={t('groups.ownership.sectionTitle')}>
+                {isGroupPendingDeletion(group.status) ? (
+                  <GroupedRow
+                    icon="checkCircle"
+                    iconColor={colors.accentPrimary}
+                    title={t('groups.ownership.restoreTitle')}
+                    subtitle={t('groups.ownership.restoreSub', {
+                      date: formatOwnershipDate(group.purge_after, language === 'en' ? 'en' : 'id'),
+                    })}
+                    disabled={restoringGroup}
+                    isLast
+                    onPress={() => {
+                      showAlert(
+                        t('groups.ownership.restoreConfirmTitle'),
+                        t('groups.ownership.restoreConfirmBody'),
+                        [
+                          { text: t('common.cancel'), style: 'cancel' },
+                          {
+                            text: t('groups.ownership.restoreTitle'),
+                            onPress: async () => {
+                              setRestoringGroup(true);
+                              try {
+                                await groupsApi.restoreGroup(groupId);
+                                showAlert(
+                                  t('groups.ownership.restoreSuccessTitle'),
+                                  t('groups.ownership.restoreSuccessBody'),
+                                );
+                                loadData(false);
+                              } catch (err: any) {
+                                showAlert(t('common.error'), err?.message || t('common.error'));
+                              } finally {
+                                setRestoringGroup(false);
+                              }
+                            },
+                          },
+                        ],
+                      );
+                    }}
+                  />
+                ) : (
+                  <>
+                    {members.length > 1 ? (
+                      <GroupedRow
+                        icon="crown"
+                        iconColor={colors.colorWarning}
+                        iconBg={colors.tintWarning10}
+                        title={t('groups.ownership.transferTitle')}
+                        subtitle={t('groups.ownership.transferSub')}
+                        onPress={() => setShowTransferModal(true)}
+                      />
+                    ) : null}
+                    <GroupedRow
+                      icon="trash"
+                      title={t('groups.ownership.deleteTitle')}
+                      subtitle={t('groups.ownership.deleteSub')}
+                      destructive
+                      isLast
+                      onPress={() => setShowDeleteModal(true)}
+                    />
+                  </>
+                )}
+              </GroupedSection>
+            ) : null}
           </ScrollView>
         </KeyboardAvoidingView>
       )}
+
+      {group && currentUser?.id ? (
+        <>
+          <TransferOwnershipModal
+            visible={showTransferModal}
+            groupId={groupId}
+            currentUserId={currentUser.id}
+            members={members}
+            isPaid={Boolean(paidInfo?.paid?.enabled || group.is_paid)}
+            onClose={() => setShowTransferModal(false)}
+            onTransferred={(target) => {
+              setShowTransferModal(false);
+              showAlert(
+                t('groups.ownership.transferSuccessTitle'),
+                t('groups.ownership.transferSuccessBody', {
+                  name: target.display_name || `@${target.username}`,
+                }),
+              );
+              loadData(false);
+            }}
+          />
+          <DeleteGroupModal
+            visible={showDeleteModal}
+            groupId={groupId}
+            groupTitle={group.title}
+            isPaid={Boolean(paidInfo?.paid?.enabled || group.is_paid)}
+            onClose={() => setShowDeleteModal(false)}
+            onDeleted={(res) => {
+              setShowDeleteModal(false);
+              showAlert(
+                t('groups.ownership.deleteSuccessTitle'),
+                t('groups.ownership.deleteSuccessBody', {
+                  date: formatOwnershipDate(res.purge_after, language === 'en' ? 'en' : 'id'),
+                }),
+              );
+              loadData(false);
+            }}
+          />
+        </>
+      ) : null}
 
       {/* Bottom Sheet: Grup Berbayar (Flush Bottom) */}
       <Modal

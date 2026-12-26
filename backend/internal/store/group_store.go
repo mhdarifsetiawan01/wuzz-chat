@@ -9,15 +9,58 @@ import (
 // ─── Error Sentinels ─────────────────────────────────────────────────────────
 
 var (
-	ErrGroupNotFound       = errors.New("grup tidak ditemukan")
-	ErrUnauthorizedGroup   = errors.New("anda tidak memiliki izin untuk tindakan ini di grup")
-	ErrGroupUsernameTaken  = errors.New("username grup sudah digunakan oleh grup lain")
-	ErrCannotKickCreator   = errors.New("pembuat grup (creator) tidak dapat dikeluarkan")
-	ErrCannotDemoteCreator = errors.New("role pembuat grup (creator) tidak dapat diubah")
-	ErrAlreadyGroupMember  = errors.New("user sudah menjadi anggota grup ini")
-	ErrNotPublicGroup      = errors.New("grup ini adalah grup privat")
-	ErrApprovalRequired    = errors.New("grup ini memerlukan persetujuan admin")
+	ErrGroupNotFound           = errors.New("grup tidak ditemukan")
+	ErrUnauthorizedGroup       = errors.New("anda tidak memiliki izin untuk tindakan ini di grup")
+	ErrGroupUsernameTaken      = errors.New("username grup sudah digunakan oleh grup lain")
+	ErrCannotKickCreator       = errors.New("pembuat grup (creator) tidak dapat dikeluarkan")
+	ErrCannotDemoteCreator     = errors.New("role pembuat grup (creator) tidak dapat diubah")
+	ErrAlreadyGroupMember      = errors.New("user sudah menjadi anggota grup ini")
+	ErrNotPublicGroup          = errors.New("grup ini adalah grup privat")
+	ErrApprovalRequired        = errors.New("grup ini memerlukan persetujuan admin")
+	ErrCreatorMustTransfer     = errors.New("pembuat grup wajib mengalihkan kepemilikan ke anggota lain sebelum keluar")
+	ErrCreatorMustDelete       = errors.New("anda adalah satu-satunya anggota; hapus grup untuk menutupnya")
+	ErrGroupPendingDeletion    = errors.New("grup sedang dijadwalkan untuk dihapus dan terkunci")
+	ErrGroupNotPendingDeletion = errors.New("grup tidak dalam status dijadwalkan dihapus")
+	ErrGroupRestoreExpired     = errors.New("masa pemulihan grup telah berakhir")
+	ErrActiveLiveSession       = errors.New("akhiri sesi siaran langsung yang sedang aktif atau dijeda terlebih dahulu")
+	ErrPendingCreatorEarnings  = errors.New("grup belum dapat dihapus karena masih ada pendapatan Star dalam masa tahan")
+	ErrConfirmTitleMismatch    = errors.New("nama grup konfirmasi tidak cocok")
+	ErrInvalidTransferTarget   = errors.New("penerima kepemilikan harus anggota aktif lain di grup ini")
 )
+
+// PendingCreatorEarningsError membungkus ErrPendingCreatorEarnings dengan jadwal terawal seluruh
+// pendapatan Star yang tertahan akan bebas (bila tersedia) agar klien dapat menampilkannya.
+type PendingCreatorEarningsError struct {
+	EarliestClearAt *time.Time
+	PendingCount    int
+}
+
+func (e *PendingCreatorEarningsError) Error() string {
+	return ErrPendingCreatorEarnings.Error()
+}
+
+func (e *PendingCreatorEarningsError) Unwrap() error {
+	return ErrPendingCreatorEarnings
+}
+
+// TransferOwnershipResult adalah hasil transaksi transfer kepemilikan grup induk.
+type TransferOwnershipResult struct {
+	GroupID             string `json:"group_id"`
+	NewCreatorID        string `json:"new_creator_id"`
+	PreviousCreatorRole string `json:"previous_creator_role"`
+	PaidDisabled        bool   `json:"paid_disabled"`
+	EscrowsRefunded     int    `json:"escrows_refunded"`
+}
+
+// SoftDeleteGroupResult adalah hasil transaksi penjadwalan hapus grup (soft-delete 7 hari).
+type SoftDeleteGroupResult struct {
+	GroupID         string    `json:"group_id"`
+	Status          string    `json:"status"`
+	DeletedAt       time.Time `json:"deleted_at"`
+	PurgeAfter      time.Time `json:"purge_after"`
+	PaidDisabled    bool      `json:"paid_disabled"`
+	EscrowsRefunded int       `json:"escrows_refunded"`
+}
 
 // ─── Entity Types ─────────────────────────────────────────────────────────────
 
@@ -50,8 +93,10 @@ type GroupDetails struct {
 	CreatedAt     time.Time         `json:"created_at"`
 	UpdatedAt     time.Time         `json:"updated_at"`
 	MemberCount   int               `json:"member_count"`
-	MyRole        string            `json:"my_role,omitempty"`
+	MyRole            string            `json:"my_role,omitempty"`
 	Status            string            `json:"status,omitempty"`
+	DeletedAt         *time.Time        `json:"deleted_at,omitempty"`
+	PurgeAfter        *time.Time        `json:"purge_after,omitempty"`
 	ExpiresAt         *time.Time        `json:"expires_at,omitempty"`
 	AISummary         string            `json:"ai_summary,omitempty"`
 	RequireApproval   bool              `json:"require_approval"`

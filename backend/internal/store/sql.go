@@ -140,9 +140,25 @@ func (s *SQLMessageStore) autoMigrate() error {
 			status VARCHAR(32) NOT NULL DEFAULT 'active',
 			ai_summary TEXT DEFAULT '',
 			extended_days INTEGER NOT NULL DEFAULT 0,
+			deleted_at TIMESTAMP DEFAULT NULL,
+			deleted_by VARCHAR(64) DEFAULT '',
+			purge_after TIMESTAMP DEFAULT NULL,
 			created_at TIMESTAMP NOT NULL,
 			updated_at TIMESTAMP NOT NULL
 		);`,
+		`CREATE INDEX IF NOT EXISTS idx_conversations_pending_purge ON conversations(status, purge_after);`,
+		// Audit log append-only untuk transfer kepemilikan, soft-delete, pemulihan, dan purge grup.
+		`CREATE TABLE IF NOT EXISTS group_ownership_audit (
+			id VARCHAR(64) PRIMARY KEY,
+			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
+			group_id VARCHAR(128) NOT NULL,
+			action VARCHAR(32) NOT NULL,
+			actor_user_id VARCHAR(64) NOT NULL,
+			target_user_id VARCHAR(64) NOT NULL DEFAULT '',
+			metadata TEXT NOT NULL DEFAULT '{}',
+			created_at TIMESTAMP NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_group_ownership_audit_group ON group_ownership_audit(group_id, created_at DESC);`,
 		// Tabel Conversation Members
 		`CREATE TABLE IF NOT EXISTS conversation_members (
 			conversation_id VARCHAR(128) NOT NULL,
@@ -1060,6 +1076,11 @@ func (s *SQLMessageStore) autoMigrate() error {
 		// Kuota upload harian per user: kolom aditif file_size pada upload_tickets + indeks agregasi cepat.
 		_, _ = s.db.Exec(`ALTER TABLE upload_tickets ADD COLUMN IF NOT EXISTS file_size BIGINT NOT NULL DEFAULT 0;`)
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_upload_tickets_user_created ON upload_tickets(user_id, created_at);`)
+		// Soft-delete 7 hari grup induk + indeks purge permanen (PostgreSQL).
+		_, _ = s.db.Exec(`ALTER TABLE conversations ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP DEFAULT NULL;`)
+		_, _ = s.db.Exec(`ALTER TABLE conversations ADD COLUMN IF NOT EXISTS deleted_by VARCHAR(64) DEFAULT '';`)
+		_, _ = s.db.Exec(`ALTER TABLE conversations ADD COLUMN IF NOT EXISTS purge_after TIMESTAMP DEFAULT NULL;`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_conversations_pending_purge ON conversations(status, purge_after);`)
 	} else {
 		// SQLite ALTER TABLE ADD COLUMN
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN status_message VARCHAR(255) DEFAULT 'Tersedia untuk mengobrol';`)
@@ -1164,6 +1185,11 @@ func (s *SQLMessageStore) autoMigrate() error {
 		// Kuota upload harian per user: kolom aditif file_size pada upload_tickets + indeks agregasi cepat (SQLite).
 		_, _ = s.db.Exec(`ALTER TABLE upload_tickets ADD COLUMN file_size BIGINT NOT NULL DEFAULT 0;`)
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_upload_tickets_user_created ON upload_tickets(user_id, created_at);`)
+		// Soft-delete 7 hari grup induk + indeks purge permanen (SQLite).
+		_, _ = s.db.Exec(`ALTER TABLE conversations ADD COLUMN deleted_at TIMESTAMP DEFAULT NULL;`)
+		_, _ = s.db.Exec(`ALTER TABLE conversations ADD COLUMN deleted_by VARCHAR(64) DEFAULT '';`)
+		_, _ = s.db.Exec(`ALTER TABLE conversations ADD COLUMN purge_after TIMESTAMP DEFAULT NULL;`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_conversations_pending_purge ON conversations(status, purge_after);`)
 	}
 
 	// Auto-seeder tenant default (Milestone 1)

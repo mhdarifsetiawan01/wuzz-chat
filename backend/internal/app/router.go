@@ -362,9 +362,11 @@ func (a *Application) setupRouter() http.Handler {
 		}))
 		groupPurchaseLimiter := ratelimit.NewIPRateLimiter(10, time.Hour)
 		groupPaidEditLimiter := ratelimit.NewIPRateLimiter(20, time.Hour)
+		groupOwnershipLimiter := ratelimit.NewIPRateLimiter(15, time.Hour)
 		groupLiveLimiter := ratelimit.NewIPRateLimiter(60, time.Minute)
 		groupPurchaseRoute := api.UserRateLimitMsg(groupPurchaseLimiter, "Terlalu banyak permohonan atau pembayaran, coba lagi nanti.", 600)(http.HandlerFunc(a.GroupHandler.RouteGroupRequest))
 		groupPaidEditRoute := api.UserRateLimitMsg(groupPaidEditLimiter, "Terlalu banyak perubahan pengaturan grup berbayar, coba lagi nanti.", 300)(http.HandlerFunc(a.GroupHandler.RouteGroupRequest))
+		groupOwnershipRoute := api.UserRateLimitMsg(groupOwnershipLimiter, "Terlalu banyak permintaan pengelolaan kepemilikan/penghapusan grup, coba lagi nanti.", 300)(http.HandlerFunc(a.GroupHandler.RouteGroupRequest))
 		groupDefaultRoute := http.HandlerFunc(a.GroupHandler.RouteGroupRequest)
 		groupLiveLimit := api.UserRateLimitMsg(groupLiveLimiter, "Terlalu banyak permintaan live streaming, coba lagi sebentar.", 60)
 		mux.HandleFunc("/api/groups/", withCORS(func(w http.ResponseWriter, r *http.Request) {
@@ -377,6 +379,9 @@ func (a *Application) setupRouter() http.Handler {
 				next = groupPurchaseRoute
 			} else if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/paid") {
 				next = groupPaidEditRoute
+			} else if (r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/transfer-ownership") || strings.HasSuffix(r.URL.Path, "/restore"))) ||
+				(r.Method == http.MethodDelete && !strings.Contains(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/groups/"), "/"), "/")) {
+				next = groupOwnershipRoute
 			}
 			auth.RequireJWT()(next).ServeHTTP(w, r)
 		}))
@@ -546,6 +551,11 @@ func (a *Application) setupRouter() http.Handler {
 	if a.StorageStatusHandler != nil {
 		storageStatusLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(30, time.Minute), "Terlalu banyak permintaan status penyimpanan.", 30)
 		mux.HandleFunc(api.StorageStatusPath, withCORS(storageStatusLimit(a.StorageStatusHandler).ServeHTTP))
+	}
+
+	if a.OrphanGroupsHandler != nil {
+		orphanAuditLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(30, time.Minute), "Terlalu banyak permintaan audit grup yatim.", 30)
+		mux.HandleFunc(api.OrphanGroupsPath, withCORS(orphanAuditLimit(a.OrphanGroupsHandler).ServeHTTP))
 	}
 
 	// Tes notifikasi: sangat dibatasi supaya tidak bisa dipakai membanjiri chat moderator.

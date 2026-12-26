@@ -1,5 +1,17 @@
 # Wuzz Chat — Backend API & Integration Reference
 
+## Audit grup yatim untuk Admin Utama (26 Des 2026)
+
+`GET /api/admin/orphan-groups` memerlukan sesi bearer aktif dan peran
+`wuzz_admin` terkini pada tenant default (`requireAdminDiagnostics`, `401`
+anonim, `403 admin_only`, `405` non-GET, `Cache-Control: private, no-store`,
+rate limit 30 req/menit per IP). Menjalankan transaksi `READ ONLY` untuk
+memindai grup induk (`grp_`) tanpa anggota berperan `creator` dan mengembalikan
+`generated_at`, `truncated`, `summary` (`empty_count`, `member_count`,
+`total_count`), `empty_groups` (0 anggota), serta `member_groups` (≥ 1 anggota,
+memuat `suggested_heir` baca-saja dengan prioritas admin terlama lalu anggota
+terlama).
+
 ## Status penyimpanan untuk Admin Utama
 
 `GET /api/admin/storage-status` memerlukan sesi bearer aktif dan peran
@@ -1493,8 +1505,9 @@ Mengeluarkan anggota dari grup (*kick*), atau keluar dari grup (*leave group* ji
 - **Autentikasi**: `Bearer <token>`
 - **Hak Akses**:
   - Anggota biasa dapat mengeluarkan dirinya sendiri (*leave*).
-  - Admin/Creator dapat mengeluarkan anggota biasa.
+  - Admin/Creator dapat mengeluarkan anggota biasa (ditolak `409 group_pending_deletion` bila grup dijadwalkan dihapus).
   - Creator tidak dapat di-kick oleh siapapun.
+  - **Self-leave Creator pada grup induk (`grp_`):** selalu ditolak atomik dengan `409` `code: "creator_must_transfer"` (jika masih ada anggota lain) atau `code: "creator_must_delete"` (jika satu-satunya anggota). Pembuat forum topik (`sub_`) tetap boleh keluar dari forumnya.
 - **Success Response (200 OK)**:
   ```json
   {
@@ -1541,6 +1554,60 @@ Memperbarui metadata grup (judul, deskripsi, avatar, atau visibilitas publik/pri
   {
     "status": "success",
     "message": "Informasi grup berhasil diperbarui"
+  }
+  ```
+
+---
+
+#### 40a. `POST /api/groups/{id}/transfer-ownership`
+Mengalihkan kepemilikan grup induk (`grp_`) secara atomik ke anggota aktif lain. Pemilik lama otomatis turun menjadi `admin`.
+- **Autentikasi**: `Bearer <token>` (hanya `creator` grup induk)
+- **Request Body**: `{"target_user_id": "<user_id>"}` (maks 4 KB)
+- **Aturan**: Ditolak `409 active_live_session` bila ada sesi Live `live`/`paused` atau `409 group_pending_deletion`. Jika grup berbayar aktif, `paid_groups` dinonaktifkan otomatis dan seluruh Star Escrow `held` dikembalikan (*debt-first*). Mencatat `group_ownership_audit`.
+- **Success Response (200 OK)**:
+  ```json
+  {
+    "success": true,
+    "group_id": "grp_...",
+    "new_creator_id": "usr_...",
+    "previous_creator_role": "admin",
+    "paid_disabled": false,
+    "escrows_refunded": 0
+  }
+  ```
+
+---
+
+#### 40b. `DELETE /api/groups/{id}` (Soft-Delete 7 Hari)
+Menjadwalkan penghapusan grup induk (`grp_`) dengan masa pemulihan 7 hari (`status = "pending_deletion"`).
+- **Autentikasi**: `Bearer <token>` (hanya `creator` grup induk)
+- **Request Body**: `{"confirm_title": "<nama grup persis>"}` (maks 4 KB, case-insensitive trimmed)
+- **Aturan**: Ditolak `400 confirm_title_mismatch`, `409 active_live_session` (Live aktif/jeda), atau `409 pending_creator_earnings` (sertakan `pending_count` & `earliest_clear_at` bila masih ada `creator_earnings` `pending`/`disputed` dalam masa tahan 14 hari). Menonaktifkan `paid_groups`, mengembalikan escrow `held`, membatalkan join-request pending, dan mencabut tautan undangan aktif. Selama 7 hari ruang grup & forum `sub_` terkunci (*read-only*). Setelah `purge_after`, `GroupPurgeWorker` menghapus data non-keuangan dan melepas media R2 lewat `MediaReleaser` (tabel keuangan Star, riwayat Live, dan `group_ownership_audit` dipertahankan 10 tahun).
+- **Success Response (200 OK)**:
+  ```json
+  {
+    "success": true,
+    "group_id": "grp_...",
+    "status": "pending_deletion",
+    "deleted_at": "2026-12-26T05:00:00Z",
+    "purge_after": "2027-01-02T05:00:00Z",
+    "paid_disabled": false,
+    "escrows_refunded": 0
+  }
+  ```
+
+---
+
+#### 40c. `POST /api/groups/{id}/restore`
+Membatalkan jadwal penghapusan grup induk dalam masa pemulihan 7 hari dan mengembalikan status ke `active`.
+- **Autentikasi**: `Bearer <token>` (hanya `creator` grup induk)
+- **Aturan**: Ditolak `409 group_not_pending_deletion` atau `409 restore_window_expired`. Pengaturan `paid_groups` dan tautan undangan yang dimatikan/dicabut saat soft-delete tidak otomatis menyala kembali.
+- **Success Response (200 OK)**:
+  ```json
+  {
+    "success": true,
+    "group_id": "grp_...",
+    "status": "active"
   }
   ```
 

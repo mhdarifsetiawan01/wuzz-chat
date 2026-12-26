@@ -386,6 +386,9 @@ export interface GroupDetails {
   updated_at?: string;
   member_count: number;
   my_role?: GroupRole;
+  status?: 'active' | 'expired' | 'pending_deletion';
+  deleted_at?: string | null;
+  purge_after?: string | null;
   /** AI Memory aktif untuk grup ini (tahap uji terbatas, ditentukan server). */
   memory_enabled?: boolean;
   /** Apakah bergabung ke grup memerlukan persetujuan admin. */
@@ -426,6 +429,31 @@ export interface CreateGroupResponse {
   success: boolean;
   group: GroupDetails;
   message?: string;
+}
+
+export interface TransferOwnershipResponse {
+  success: boolean;
+  group_id: string;
+  new_creator_id: string;
+  previous_creator_role: 'admin';
+  paid_disabled: boolean;
+  escrows_refunded: number;
+}
+
+export interface SoftDeleteGroupResponse {
+  success: boolean;
+  group_id: string;
+  status: 'pending_deletion';
+  deleted_at: string;
+  purge_after: string;
+  paid_disabled: boolean;
+  escrows_refunded: number;
+}
+
+export interface RestoreGroupResponse {
+  success: boolean;
+  group_id: string;
+  status: 'active';
 }
 
 export interface ActiveDeviceItem {

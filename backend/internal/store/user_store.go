@@ -1506,7 +1506,8 @@ func (s *SQLUserStore) rebindQuery(query string) string {
 	return b.String()
 }
 
-// IsConversationExpired memeriksa apakah suatu percakapan / subgrup telah mencapai batas masa aktif (expires_at) atau berstatus 'expired'.
+// IsConversationExpired memeriksa apakah suatu percakapan / subgrup telah mencapai batas masa aktif (expires_at),
+// berstatus 'expired', atau berstatus 'pending_deletion' (termasuk forum sub_ yang grup induknya pending_deletion).
 func (s *SQLUserStore) IsConversationExpired(conversationID string) bool {
 	conversationID = strings.TrimSpace(conversationID)
 	if conversationID == "" {
@@ -1517,18 +1518,26 @@ func (s *SQLUserStore) IsConversationExpired(conversationID string) bool {
 
 	var query string
 	if s.driverName == "postgres" {
-		query = `SELECT COALESCE(status, 'active'), expires_at FROM conversations WHERE id = $1`
+		query = `
+			SELECT COALESCE(c.status, 'active'), c.expires_at, COALESCE(p.status, 'active')
+			FROM conversations c
+			LEFT JOIN conversations p ON p.id = c.parent_id
+			WHERE c.id = $1`
 	} else {
-		query = `SELECT COALESCE(status, 'active'), expires_at FROM conversations WHERE id = ?`
+		query = `
+			SELECT COALESCE(c.status, 'active'), c.expires_at, COALESCE(p.status, 'active')
+			FROM conversations c
+			LEFT JOIN conversations p ON p.id = c.parent_id
+			WHERE c.id = ?`
 	}
 
-	var status string
+	var status, parentStatus string
 	var expiresAt *time.Time
-	err := s.db.QueryRowContext(ctx, query, conversationID).Scan(&status, &expiresAt)
+	err := s.db.QueryRowContext(ctx, query, conversationID).Scan(&status, &expiresAt, &parentStatus)
 	if err != nil {
 		return false
 	}
-	if status == "expired" {
+	if status == "expired" || status == "pending_deletion" || parentStatus == "pending_deletion" {
 		return true
 	}
 	if expiresAt != nil && expiresAt.Before(time.Now().UTC()) {

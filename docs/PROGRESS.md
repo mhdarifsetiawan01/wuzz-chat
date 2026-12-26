@@ -1,5 +1,37 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Perbaikan grup yatim, audit Dashboard Admin, transfer kepemilikan & hapus grup (26 Des 2026)
+
+Implementasi lokal pada branch `dev` (menunggu konfirmasi "selesai", commit, dan
+deploy VPS/Vercel/APK):
+- **Fix bug grup yatim:** `SQLGroupStore.RemoveGroupMember` kini transaksional
+  dengan kunci baris `conversations` (`FOR UPDATE` di Postgres), tanpa mengabaikan
+  error query, dan menolak *self-leave* `creator` pada grup induk (`grp_`) dengan
+  `409 creator_must_transfer` / `creator_must_delete` (forum `sub_` tetap boleh
+  ditinggalkan pembuatnya).
+- **Audit grup yatim read-only di Dashboard Admin:** endpoint `GET /api/admin/orphan-groups`
+  (transaksi `READ ONLY`, 0 N+1 query, gerbang `requireAdminDiagnostics` khusus Admin Utama)
+  dan halaman `/admin/orphan-groups` (menu **Sistem**) memisahkan kategori 0 anggota vs
+  masih beranggota + kandidat pewaris baca-saja serta ekspor CSV (anti formula-injection) & JSON.
+- **Transfer kepemilikan, soft-delete 7 hari, pemulihan & purge worker:**
+  `POST /api/groups/{id}/transfer-ownership`, `DELETE /api/groups/{id}`,
+  `POST /api/groups/{id}/restore`, penguncian ruang `pending_deletion` (WS, forward,
+  search, join, invite, short links, Live), `GroupPurgeWorker` (purge pasca-7 hari +
+  `MediaReleaser`, mempertahankan catatan Star/Live/audit `group_ownership_audit`),
+  sinkronisasi kedua salinan `openapi.yaml`, serta UI mobile (`TransferOwnershipModal`,
+  `DeleteGroupModal`, `GroupSettingsScreen`, `GroupInfoScreen`, `ChatScreen`, i18n ID/EN).
+
+**Terbukti lokal (PostgreSQL 16 & HP fisik `RMX3506` dengan APK QA terpisah `com.wuzzchat.mobile.p5qa`, tanpa menyentuh `com.wuzzchat.mobile`):**
+- `TestGroupOwnershipAndOrphanAudit_Postgres` (PostgreSQL 16 nyata: `FOR UPDATE`, transaksi `READ ONLY`, *concurrent join + creator leave*, audit 2 kategori, transfer → leave → soft-delete → restore → purge) **PASS** (4,28 dtk).
+- Server QA lokal `127.0.0.1:18085` + `adb reverse`: `GET /api/admin/orphan-groups` (`401`/`403`/`405`/`200`, `empty_count=1`, `member_count=1`, `suggested_heir=qamember1`), halaman Next.js `/admin/orphan-groups` (`HTTP 200`), serta `DELETE /api/groups/{id}/members/{uid}` (`409 creator_must_transfer` / `creator_must_delete`).
+- UI HP `RMX3506` (`com.wuzzchat.mobile.p5qa`, 0 crash/error logcat):
+  - **Grup Solo QA (pemilik tunggal):** Keluar → otomatis buka `DeleteGroupModal` (flush bottom, KAV aman saat keyboard terbuka, tombol nonaktif sebelum judul cocok) → jadwalkan hapus 7 hari → banner `Group Scheduled for Deletion` + `Restore Group` di Info Grup & `GroupSettingsScreen` (`OWNERSHIP & DANGER ZONE`) → pulihkan grup → buka kembali chat terkunci dengan banner merah & composer nonaktif.
+  - **Grup Tim QA (2 anggota):** Keluar → dialog `Transfer Ownership First` → `TransferOwnershipModal` → konfirmasi → transfer atomik (pemilik lama → Admin) → prompt `Leave Now` → keluar bersih & grup hilang dari daftar obrolan.
+  - Perbaikan temuan QA perangkat: penambahan event WS terstruktur `group_ownership_transferred`, `group_pending_deletion`, dan `group_restored` (`backend/internal/ws/message.go`, `ownership_service.go`) + pembaruan optimistis status di `ChatScreen.tsx`.
+
+**Tes saja:** seluruh suite backend (`go vet`, `go test ./...`, `TestOpenAPISpecCopiesInSync`, `security-scan.sh` `PASS=10 WARN=1 FAIL=0`), frontend (`admin-orphan-groups.cjs`, `npm run build`), dan mobile (`npx tsc --noEmit`, 71/71 unit test).
+**Belum:** deploy ke VPS/Vercel produksi, pemeriksaan nyata `/admin/orphan-groups` pada DB produksi, dan rilis APK/AAB produksi.
+
 ## Status penyimpanan untuk Admin Utama
 
 Rilis `724c27d` tayang di Vercel dan backend VPS. Halaman Penyimpanan menampilkan

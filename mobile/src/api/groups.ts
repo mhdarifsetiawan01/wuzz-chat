@@ -16,6 +16,9 @@ import {
   MemberMuteStatus,
   MemberPermissions,
   MuteDurationCode,
+  RestoreGroupResponse,
+  SoftDeleteGroupResponse,
+  TransferOwnershipResponse,
 } from './types';
 
 export const groupsApi = {
@@ -248,6 +251,53 @@ export const groupsApi = {
       `/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/mute`,
       {
         method: 'DELETE',
+      }
+    );
+  },
+
+  /**
+   * POST /api/groups/{id}/transfer-ownership
+   * Atomically transfers top-level group ownership to another active member (Creator only).
+   */
+  async transferOwnership(
+    groupId: string,
+    targetUserId: string
+  ): Promise<TransferOwnershipResponse> {
+    return apiClient<TransferOwnershipResponse>(
+      `/api/groups/${encodeURIComponent(groupId)}/transfer-ownership`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ target_user_id: targetUserId }),
+      }
+    );
+  },
+
+  /**
+   * DELETE /api/groups/{id}
+   * Schedules a top-level group for permanent deletion after a 7-day recovery window (Creator only).
+   */
+  async deleteGroup(
+    groupId: string,
+    confirmTitle: string
+  ): Promise<SoftDeleteGroupResponse> {
+    return apiClient<SoftDeleteGroupResponse>(
+      `/api/groups/${encodeURIComponent(groupId)}`,
+      {
+        method: 'DELETE',
+        body: JSON.stringify({ confirm_title: confirmTitle }),
+      }
+    );
+  },
+
+  /**
+   * POST /api/groups/{id}/restore
+   * Cancels scheduled deletion within the 7-day recovery window (Creator only).
+   */
+  async restoreGroup(groupId: string): Promise<RestoreGroupResponse> {
+    return apiClient<RestoreGroupResponse>(
+      `/api/groups/${encodeURIComponent(groupId)}/restore`,
+      {
+        method: 'POST',
       }
     );
   },

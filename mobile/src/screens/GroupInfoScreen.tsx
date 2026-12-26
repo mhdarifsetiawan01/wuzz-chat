@@ -54,6 +54,8 @@ import { useAuth } from '../context/AuthContext';
 import { showAlert } from '../services/dialog';
 import { useGroupRoleLabels } from '../services/appConfigStore';
 import { getGroupRoleDisplayName } from '../utils/groupBubble';
+import { formatOwnershipDate, isGroupPendingDeletion } from '../utils/groupOwnership';
+import { DeleteGroupModal, TransferOwnershipModal } from '../components/group';
 import { ColorTokens, makeTypography, radius, spacing, useTheme, useThemedStyles } from '../theme';
 
 export interface GroupInfoScreenProps {
@@ -118,6 +120,10 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
   const [showJoinRequests, setShowJoinRequests] = useState(false);
   const [showPaidSheet, setShowPaidSheet] = useState(false);
   const [showInviteSheet, setShowInviteSheet] = useState(false);
+  const [showTransferModal, setShowTransferModal] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [leaveAfterTransfer, setLeaveAfterTransfer] = useState(false);
+  const [restoringGroup, setRestoringGroup] = useState(false);
   const [inviteRefreshKey, setInviteRefreshKey] = useState(0);
 
   // Add Member Modal State
@@ -485,12 +491,44 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
     );
   };
 
+  const executeLeaveGroup = async () => {
+    if (!currentUser?.id) return;
+    try {
+      await groupsApi.leaveGroup(groupId, currentUser.id);
+      if (onLeaveSuccess) {
+        onLeaveSuccess();
+      } else {
+        onBack();
+      }
+    } catch (err: any) {
+      showAlert('Gagal', err?.message || 'Gagal keluar dari grup');
+    }
+  };
+
   const handleLeaveGroup = () => {
-    if (isCreator && members.length > 1) {
-      showAlert(
-        'Tidak Dapat Keluar',
-        'Anda adalah pembuat grup. Alihkan status pembuat ke anggota lain terlebih dahulu sebelum keluar dari grup.',
-      );
+    const isMainGroup = !group?.parent_id;
+    if (isCreator && isMainGroup) {
+      if (members.length > 1) {
+        showAlert(
+          t('groups.ownership.mustTransferTitle'),
+          t('groups.ownership.mustTransferBody'),
+          [
+            { text: t('common.cancel'), style: 'cancel' },
+            {
+              text: t('groups.ownership.chooseNewOwnerBtn'),
+              onPress: () => {
+                setLeaveAfterTransfer(true);
+                setShowTransferModal(true);
+              },
+            },
+          ],
+        );
+        return;
+      }
+      // Pemilik tunggal (memberCount <= 1): arahkan langsung ke dialog konfirmasi Hapus Grup (DEC-OWN-07).
+      if (!isGroupPendingDeletion(group?.status)) {
+        setShowDeleteModal(true);
+      }
       return;
     }
     showAlert(
@@ -501,17 +539,35 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
         {
           text: 'Keluar',
           style: 'destructive',
+          onPress: () => {
+            void executeLeaveGroup();
+          },
+        },
+      ],
+    );
+  };
+
+  const handleRestoreGroup = () => {
+    showAlert(
+      t('groups.ownership.restoreConfirmTitle'),
+      t('groups.ownership.restoreConfirmBody'),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('groups.ownership.restoreTitle'),
           onPress: async () => {
-            if (!currentUser?.id) return;
+            setRestoringGroup(true);
             try {
-              await groupsApi.leaveGroup(groupId, currentUser.id);
-              if (onLeaveSuccess) {
-                onLeaveSuccess();
-              } else {
-                onBack();
-              }
+              await groupsApi.restoreGroup(groupId);
+              showAlert(
+                t('groups.ownership.restoreSuccessTitle'),
+                t('groups.ownership.restoreSuccessBody'),
+              );
+              loadGroupData(false);
             } catch (err: any) {
-              showAlert('Gagal', err?.message || 'Gagal keluar dari grup');
+              showAlert(t('common.error'), err?.message || t('common.error'));
+            } finally {
+              setRestoringGroup(false);
             }
           },
         },
@@ -655,6 +711,36 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
             />
           )}
         </QuickActionBar>
+
+        {/* Banner Jadwal Hapus Grup (7 Hari Masa Pemulihan) */}
+        {group && isGroupPendingDeletion(group.status) ? (
+          <GroupedSection>
+            <GroupedRow
+              icon="alert"
+              iconColor={colors.colorDanger}
+              iconBg={colors.tintError10}
+              title={t('groups.ownership.pendingBannerTitle')}
+              subtitle={t('groups.ownership.pendingBannerBody', {
+                date: formatOwnershipDate(group.purge_after, language === 'en' ? 'en' : 'id'),
+              })}
+              showChevron={false}
+              isLast={!isCreator}
+            />
+            {isCreator ? (
+              <GroupedRow
+                icon="checkCircle"
+                iconColor={colors.accentPrimary}
+                title={t('groups.ownership.restoreTitle')}
+                subtitle={t('groups.ownership.restoreSub', {
+                  date: formatOwnershipDate(group.purge_after, language === 'en' ? 'en' : 'id'),
+                })}
+                disabled={restoringGroup}
+                onPress={handleRestoreGroup}
+                isLast
+              />
+            ) : null}
+          </GroupedSection>
+        ) : null}
 
         {/* Seksi PENGELOLAAN GRUP (Inset Grouped, tanpa form inline berantakan) */}
         {showManagementSection ? (
@@ -883,17 +969,81 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
         ) : null}
 
         {/* Aksi destruktif lembut di paling bawah */}
-        <GroupedSection>
-          <GroupedRow
-            icon="exit"
-            title="Keluar dari Grup"
-            destructive
-            showChevron={false}
-            onPress={handleLeaveGroup}
-            isLast
-          />
-        </GroupedSection>
+        {!(isCreator && !group?.parent_id && isGroupPendingDeletion(group?.status)) ? (
+          <GroupedSection>
+            <GroupedRow
+              icon="exit"
+              title="Keluar dari Grup"
+              destructive
+              showChevron={false}
+              onPress={handleLeaveGroup}
+              isLast
+            />
+          </GroupedSection>
+        ) : null}
       </ScrollView>
+
+      {group && currentUser?.id ? (
+        <>
+          <TransferOwnershipModal
+            visible={showTransferModal}
+            groupId={groupId}
+            currentUserId={currentUser.id}
+            members={members}
+            isPaid={Boolean(paidInfo?.paid?.enabled || group.is_paid)}
+            onClose={() => {
+              setShowTransferModal(false);
+              setLeaveAfterTransfer(false);
+            }}
+            onTransferred={(target) => {
+              const shouldPromptLeave = leaveAfterTransfer;
+              setShowTransferModal(false);
+              setLeaveAfterTransfer(false);
+              loadGroupData(false);
+              if (shouldPromptLeave) {
+                showAlert(
+                  t('groups.ownership.transferAndLeaveTitle'),
+                  t('groups.ownership.transferAndLeaveBody'),
+                  [
+                    { text: t('groups.ownership.stayBtn'), style: 'cancel' },
+                    {
+                      text: t('groups.ownership.leaveNowBtn'),
+                      style: 'destructive',
+                      onPress: () => {
+                        void executeLeaveGroup();
+                      },
+                    },
+                  ],
+                );
+              } else {
+                showAlert(
+                  t('groups.ownership.transferSuccessTitle'),
+                  t('groups.ownership.transferSuccessBody', {
+                    name: target.display_name || `@${target.username}`,
+                  }),
+                );
+              }
+            }}
+          />
+          <DeleteGroupModal
+            visible={showDeleteModal}
+            groupId={groupId}
+            groupTitle={group.title}
+            isPaid={Boolean(paidInfo?.paid?.enabled || group.is_paid)}
+            onClose={() => setShowDeleteModal(false)}
+            onDeleted={(res) => {
+              setShowDeleteModal(false);
+              showAlert(
+                t('groups.ownership.deleteSuccessTitle'),
+                t('groups.ownership.deleteSuccessBody', {
+                  date: formatOwnershipDate(res.purge_after, language === 'en' ? 'en' : 'id'),
+                }),
+              );
+              loadGroupData(false);
+            }}
+          />
+        </>
+      ) : null}
 
       {/* Bottom Sheet: Grup Berbayar (Flush Bottom) */}
       <Modal

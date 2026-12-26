@@ -139,13 +139,13 @@ func (s *ShortLinkStore) Resolve(ctx context.Context, code string) (string, *Sho
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var (
-		id, title, avatar, parentID string
-		isPublic                    bool
+		id, title, avatar, parentID, status string
+		isPublic                            bool
 	)
 	err := s.db.QueryRowContext(ctx, rebindQuery(s.driverName,
-		`SELECT id, is_public, COALESCE(title, ''), COALESCE(avatar_url, ''), COALESCE(parent_id, '')
-		 FROM conversations WHERE short_code = ?`), code).Scan(&id, &isPublic, &title, &avatar, &parentID)
-	if errors.Is(err, sql.ErrNoRows) {
+		`SELECT id, is_public, COALESCE(title, ''), COALESCE(avatar_url, ''), COALESCE(parent_id, ''), COALESCE(status, 'active')
+		 FROM conversations WHERE short_code = ?`), code).Scan(&id, &isPublic, &title, &avatar, &parentID, &status)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && status == "pending_deletion") {
 		return "", nil, ErrShortLinkNotFound
 	}
 	if err != nil {

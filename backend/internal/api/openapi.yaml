@@ -3699,6 +3699,107 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Group'
+    delete:
+      tags:
+        - Groups & Communities
+      summary: Schedule Top-Level Group Deletion (7-Day Soft Delete)
+      description: >
+        Creator only (grp_). Marks the group as pending_deletion for 7 days, locks messaging/join/live,
+        disables paid_groups, refunds held Star escrows, and revokes active invite links.
+        Rejected with 409 if an active/paused Live session exists or if creator_earnings are still pending/disputed.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm_title]
+              properties:
+                confirm_title:
+                  type: string
+      responses:
+        '200':
+          description: Group scheduled for permanent purge after 7 days
+        '400':
+          description: Invalid payload or confirm_title_mismatch
+        '403':
+          description: Creator role required
+        '404':
+          description: Group not found
+        '409':
+          description: active_live_session, pending_creator_earnings, or group_pending_deletion
+
+  /api/groups/{id}/transfer-ownership:
+    post:
+      tags:
+        - Groups & Communities
+      summary: Transfer Top-Level Group Ownership Atomically
+      description: >
+        Creator only (grp_). Transfers creator role to another active member and demotes previous creator to admin.
+        Disables paid_groups and refunds held Star escrows. Rejected with 409 if an active/paused Live session exists.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_user_id]
+              properties:
+                target_user_id:
+                  type: string
+      responses:
+        '200':
+          description: Ownership transferred atomically
+        '400':
+          description: Invalid payload or invalid_target
+        '403':
+          description: Creator role required
+        '404':
+          description: Group not found
+        '409':
+          description: active_live_session or group_pending_deletion
+
+  /api/groups/{id}/restore:
+    post:
+      tags:
+        - Groups & Communities
+      summary: Restore Soft-Deleted Top-Level Group
+      description: >
+        Creator only (grp_). Cancels scheduled deletion within the 7-day recovery window and returns status to active.
+        Previously disabled paid_groups and revoked invite links remain inactive until explicitly re-enabled.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Group restored to active status
+        '403':
+          description: Creator role required
+        '404':
+          description: Group not found
+        '409':
+          description: group_not_pending_deletion or restore_window_expired
 
   /api/links:
     post:
@@ -5553,6 +5654,30 @@ paths:
           description: Rate limited
         '503':
           description: Authorization temporarily unavailable or application maintenance
+
+  /api/admin/orphan-groups:
+    get:
+      tags:
+        - Utility & Diagnostics
+      summary: Read-only audit of top-level groups without a creator
+      description: >
+        Read-only. Requires a current default-tenant Admin session.
+        Separates orphan top-level groups (grp_) into empty_groups (0 members) and member_groups (>= 1 member, 0 creator).
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Read-only orphan groups audit report
+        '401':
+          description: Missing, invalid, expired, or revoked bearer session
+        '403':
+          description: Current default-tenant Admin role required
+        '405':
+          description: GET required
+        '429':
+          description: Rate limited
+        '503':
+          description: Authorization or audit service temporarily unavailable
 
   /api/ops/maintenance:
     get:

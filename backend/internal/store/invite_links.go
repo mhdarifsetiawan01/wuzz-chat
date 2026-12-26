@@ -172,17 +172,17 @@ type inviteGroup struct {
 	isPublic                       bool
 }
 
-// loadMainGroup membaca grup utama (grp_, type group, tanpa parent).
+// loadMainGroup membaca grup utama aktif (grp_, type group, tanpa parent, bukan pending_deletion).
 func (s *InviteLinkStore) loadMainGroup(ctx context.Context, groupID string) (*inviteGroup, error) {
 	if !strings.HasPrefix(groupID, "grp_") {
 		return nil, ErrGroupNotFound
 	}
 	var g inviteGroup
-	var parentID string
+	var parentID, status string
 	err := s.db.QueryRowContext(ctx, s.q(`SELECT id, COALESCE(tenant_id, 'default'), COALESCE(title, ''), COALESCE(avatar_url, ''),
-		is_public, COALESCE(parent_id, '') FROM conversations WHERE id = ? AND type = 'group'`), groupID).
-		Scan(&g.id, &g.tenantID, &g.title, &g.avatarURL, &g.isPublic, &parentID)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && parentID != "") {
+		is_public, COALESCE(parent_id, ''), COALESCE(status, 'active') FROM conversations WHERE id = ? AND type = 'group'`), groupID).
+		Scan(&g.id, &g.tenantID, &g.title, &g.avatarURL, &g.isPublic, &parentID, &status)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (parentID != "" || status == "pending_deletion")) {
 		return nil, ErrGroupNotFound
 	}
 	if err != nil {

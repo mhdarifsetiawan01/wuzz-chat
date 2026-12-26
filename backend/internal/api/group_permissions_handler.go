@@ -62,6 +62,8 @@ func (h *GroupHandler) handleGroupPermissions(w http.ResponseWriter, r *http.Req
 				writeInviteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "invalid_slow_mode"})
 			case errors.Is(err, store.ErrGroupPermForbidden), errors.Is(err, store.ErrGroupPermCreator), errors.Is(err, store.ErrUnauthorizedGroup):
 				writeInviteJSON(w, http.StatusForbidden, map[string]string{"error": err.Error(), "code": "forbidden"})
+			case errors.Is(err, store.ErrGroupPendingDeletion):
+				writeInviteJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "group_pending_deletion"})
 			case errors.Is(err, store.ErrGroupNotFound):
 				writeInviteJSON(w, http.StatusNotFound, map[string]string{"error": "Grup tidak ditemukan", "code": "group_not_found"})
 			default:

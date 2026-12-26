@@ -74,6 +74,7 @@ type Application struct {
 
 	// Background Workers
 	PurgeWorker       *storage.PurgeWorker
+	GroupPurgeWorker  *worker.GroupPurgeWorker
 	SubGroupWorker    *groupworker.SubGroupTTLWorker
 	MemoryWorker      *worker.MemoryJobWorker
 	AuthCleanupWorker *authzworker.AuthCleanupWorker
@@ -101,6 +102,7 @@ type Application struct {
 	UploadSettingsHandler *api.UploadSettingsHandler
 	VPSStatusHandler      *api.VPSStatusHandler
 	StorageStatusHandler  *api.StorageStatusHandler
+	OrphanGroupsHandler   *api.OrphanGroupsHandler
 	storageHistory        func(context.Context)
 	stopStorageHistory    context.CancelFunc
 	EntitlementHandler    *api.EntitlementHandler
@@ -590,6 +592,11 @@ func New(cfg *config.Config) (*Application, error) {
 		app.ReportHandler = api.NewReportHandler(reportStore)
 	}
 	app.Suspension = suspension
+	if moderationStore != nil {
+		if sqlGroupStore, ok := groupStore.(*store.SQLGroupStore); ok {
+			app.OrphanGroupsHandler = api.NewOrphanGroupsHandler(moderationStore, sqlGroupStore)
+		}
+	}
 	if dir := os.Getenv("VPS_STATUS_DIR"); moderationStore != nil && dir != "" {
 		app.VPSStatusHandler = api.NewVPSStatusHandler(dir, moderationStore, app.Maintenance.Mode, cfg.MinMobileBuild)
 		if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
@@ -728,6 +735,13 @@ func New(cfg *config.Config) (*Application, error) {
 	if groupStore != nil {
 		groupRepo := groupinfra.NewSQLGroupRepository(groupStore, userStore)
 		app.SubGroupWorker = groupworker.NewSubGroupTTLWorker(groupRepo, cfg.SubGroupWorkerInterval)
+		if sqlGroupStore, ok := groupStore.(*store.SQLGroupStore); ok {
+			var groupReleaser worker.GroupMediaReleaser
+			if mediaReleaser != nil {
+				groupReleaser = mediaReleaser
+			}
+			app.GroupPurgeWorker = worker.NewGroupPurgeWorker(sqlGroupStore, groupReleaser, cfg.SubGroupWorkerInterval)
+		}
 		if jobStore != nil {
 			app.SubGroupWorker.SetMemoryStore(jobStore)
 		}
@@ -923,6 +937,9 @@ func (a *Application) Run() error {
 	if a.PurgeWorker != nil {
 		a.PurgeWorker.Start()
 	}
+	if a.GroupPurgeWorker != nil {
+		a.GroupPurgeWorker.Start()
+	}
 	if a.SubGroupWorker != nil {
 		a.SubGroupWorker.Start()
 	}
@@ -968,6 +985,9 @@ func (a *Application) Shutdown(ctx context.Context) error {
 	}
 	if a.PurgeWorker != nil {
 		a.PurgeWorker.Stop()
+	}
+	if a.GroupPurgeWorker != nil {
+		a.GroupPurgeWorker.Stop()
 	}
 	if a.MemoryWorker != nil {
 		a.MemoryWorker.Stop()
