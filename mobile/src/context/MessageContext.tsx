@@ -28,6 +28,7 @@ import React, {
 } from 'react';
 import { Message, normalizeReactions } from '../api/types';
 import { mergeOptimisticWithServer } from '../utils/optimisticMerge';
+import { resolveReconciledClientKey } from '../utils/chatBubbleAnimation';
 import { useAuth } from './AuthContext';
 import { websocketClient } from '../services/websocket';
 import {
@@ -579,11 +580,15 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
           if ((m as any).request_id) {
             existingMap.set((m as any).request_id, m);
           }
+          if (m.client_key) {
+            existingMap.set(m.client_key, m);
+          }
         });
 
         const mapped: Message[] = rawMessages.map((m: any) => {
           const msgId = m.id || `hist_${Math.random()}`;
-          const existingMsg = existingMap.get(msgId);
+          const existingMsg =
+            existingMap.get(msgId) || (m.request_id ? existingMap.get(m.request_id) : undefined);
 
           let content = m.content || '';
           let isEncrypted = false;
@@ -634,8 +639,10 @@ export const MessageProvider: React.FC<{ children: React.ReactNode }> = ({ child
             }
           }
 
+          const preservedClientKey = resolveReconciledClientKey(existingMsg, msgId);
           return {
             id: msgId,
+            ...(preservedClientKey ? { client_key: preservedClientKey } : {}),
             room_id: m.room || m.room_id || roomId,
             sender_id: m.sender_id || m.from_id || m.from || '',
             content,

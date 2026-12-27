@@ -20,6 +20,7 @@ import {
   ActivityIndicator,
   Keyboard,
   Animated,
+  Easing,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -43,6 +44,8 @@ import { useI18n } from '../i18n';
 import { IconText } from './IconText';
 import { Icon } from './Icon';
 import { spacing } from '../theme/spacing';
+import { useReduceMotion } from '../hooks/useReduceMotion';
+import { SEND_BUTTON_ANIMATION } from '../utils/chatBubbleAnimation';
 import { storedQuotePreviewText } from '../utils/quotePreview';
 import { showAlert } from '../services/dialog';
 
@@ -136,6 +139,13 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
   const { colors } = useTheme();
   const { language, t } = useI18n();
   const styles = useThemedStyles(makeStyles);
+  const reduceMotion = useReduceMotion();
+  const sendPressScale = useRef(new Animated.Value(1)).current;
+  const sendRevealAnim = useRef(new Animated.Value(1)).current;
+  const sendCombinedScale = useRef(
+    Animated.multiply(sendPressScale, sendRevealAnim)
+  ).current;
+  const prevSendActiveRef = useRef<boolean>(false);
   const [text, setText] = useState('');
   const [mentionTrigger, setMentionTrigger] = useState<MentionTrigger | null>(null);
   const selectionRef = useRef({ start: 0, end: 0 });
@@ -422,6 +432,54 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
 
   const isSendActive = (text.trim().length > 0 || Boolean(stagedMedia)) && !disabled && !isUploading;
 
+  useEffect(() => {
+    const wasActive = prevSendActiveRef.current;
+    prevSendActiveRef.current = isSendActive;
+    if (!isSendActive) {
+      // Pastikan skala tombol kirim kembali ke 1 saat tombol unmount setelah onPress/handleSend
+      sendPressScale.setValue(1);
+      sendRevealAnim.setValue(1);
+      return;
+    }
+    if (wasActive) return;
+    if (reduceMotion) {
+      sendRevealAnim.setValue(1);
+      return;
+    }
+    sendRevealAnim.setValue(SEND_BUTTON_ANIMATION.revealInitialScale);
+    const anim = Animated.timing(sendRevealAnim, {
+      toValue: 1,
+      duration: SEND_BUTTON_ANIMATION.revealDurationMs,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [isSendActive, reduceMotion, sendPressScale, sendRevealAnim]);
+
+  const handleSendPressIn = () => {
+    if (reduceMotion || disabled || isUploading) return;
+    Animated.spring(sendPressScale, {
+      toValue: SEND_BUTTON_ANIMATION.pressedScale,
+      friction: SEND_BUTTON_ANIMATION.springFriction,
+      tension: SEND_BUTTON_ANIMATION.springTension,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const handleSendPressOut = () => {
+    if (reduceMotion) {
+      sendPressScale.setValue(1);
+      return;
+    }
+    Animated.spring(sendPressScale, {
+      toValue: 1,
+      friction: SEND_BUTTON_ANIMATION.springFriction,
+      tension: SEND_BUTTON_ANIMATION.springTension,
+      useNativeDriver: true,
+    }).start();
+  };
+
   return (
     <View
       style={[
@@ -653,18 +711,26 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
 
           {/* Send Button or Microphone Button (WhatsApp Dynamic Switch) */}
           {isSendActive ? (
-            <TouchableOpacity
-              style={[styles.sendButton, styles.sendButtonActive]}
-              onPress={handleSend}
-              disabled={disabled || isUploading}
-              activeOpacity={0.7}
+            <Animated.View
+              style={{
+                transform: [{ scale: sendCombinedScale }],
+              }}
             >
-              {isUploading ? (
-                <ActivityIndicator size="small" color="#ffffff" />
-              ) : (
-                <Icon name={editingMessage ? 'check' : 'send'} size={20} color="#ffffff" />
-              )}
-            </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.sendButton, styles.sendButtonActive]}
+                onPress={handleSend}
+                onPressIn={handleSendPressIn}
+                onPressOut={handleSendPressOut}
+                disabled={disabled || isUploading}
+                activeOpacity={0.85}
+              >
+                {isUploading ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Icon name={editingMessage ? 'check' : 'send'} size={20} color="#ffffff" />
+                )}
+              </TouchableOpacity>
+            </Animated.View>
           ) : (
             <TouchableOpacity
               style={[styles.micButton, (disabled || isUploading) ? styles.micButtonDisabled : null]}

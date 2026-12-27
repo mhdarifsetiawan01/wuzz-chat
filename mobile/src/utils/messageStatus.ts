@@ -98,10 +98,12 @@ export function applyAckToMessages(
   }
 
   const updated = [...list];
+  const stableClientKey = target.client_key || (nextId !== target.id ? target.id : undefined);
   const nextMsg: Message = {
     ...target,
     id: nextId,
     status: nextStatus,
+    ...(stableClientKey ? { client_key: stableClientKey } : {}),
   };
   updated[matchIndex] = nextMsg;
   return { messages: updated, changed: nextMsg };
@@ -141,7 +143,13 @@ export function applyReceiptToMessages(
       if (nextStatus === msg.status && nextId === msg.id) {
         return msg;
       }
-      const nextMsg: Message = { ...msg, id: nextId, status: nextStatus };
+      const stableClientKey = msg.client_key || (nextId !== msg.id ? msg.id : undefined);
+      const nextMsg: Message = {
+        ...msg,
+        id: nextId,
+        status: nextStatus,
+        ...(stableClientKey ? { client_key: stableClientKey } : {}),
+      };
       changed.push(nextMsg);
       anyChanged = true;
       return nextMsg;

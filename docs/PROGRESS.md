@@ -1,5 +1,13 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Polish UI/UX Gelembung Chat di Android + Rencana Backlog Obrolan Suara Grup (27 Des 2026 — terbukti di HP fisik `RMX3506`)
+
+Implementasi perbaikan kehalusan animasi keluarnya gelembung chat khusus **Mobile Android** (`mobile/`, 0 perubahan backend/web/dependensi native — arsip: [`docs/plans/archived/27-12-2026-chat-bubble-animation/HANDOVER.md`](plans/archived/27-12-2026-chat-bubble-animation/HANDOVER.md)):
+- **Stable Key Anti-Kedip (`client_key`):** menambahkan `client_key?: string` non-persisten di `mobile/src/api/types.ts` serta helper murni `getStableMessageKey` & `resolveReconciledClientKey` di `mobile/src/utils/chatBubbleAnimation.ts`; dipertahankan pada seluruh jalur `mergeOptimisticWithServer`, `applyAckToMessages`, `applyReceiptToMessages`, dan `MessageContext.reconcileHistory` agar `MessageBubble` tidak unmount/remount saat `id` optimistik berganti `server_id`.
+- **Animasi Native Driver & Aksesibilitas:** entrance `Animated.View` terluar (`translateY: 18→0`, `scale: 0.94→1`, `opacity: 0→1`, `useNativeDriver: true`, terpisah dari `panX` *swipe-to-reply*) di `MessageBubble.tsx`, tracker pesan baru berbatas FIFO (`maxEntries=120`) dengan lazy-init di `ChatScreen.tsx` (hanya untuk pesan terkirim & pesan masuk real-time di dasar chat; 0 re-animasi saat buka riwayat/scroll), singleton `useReduceMotion.ts` (1 listener global `AccessibilityInfo`), `MessageStatusIcon.tsx` (micro-pop 160ms saat status berubah), serta *press feedback* & reveal tombol kirim di `ChatInputBar.tsx` (dengan `sendCombinedScale` termemoisasi & auto-reset saat `!isSendActive`).
+- **Bukti Verifikasi & Perangkat (`RMX3506`, APK QA `1.54.0 (89)`):** `npx tsc --noEmit` 0 error, `npm run test:unit` **74/74 lulus** (termasuk `chat-bubble-animation.test.js` 6/6, `optimistic-merge.test.js` 5/5, `message-status.test.js` 7/7), `security-scan.sh` `PASS=10 WARN=1 FAIL=0`; uji langsung di grup `Test Share Group` (kirim 2 pesan beruntun, scroll cepat naik-turun, *swipe-to-reply* + kirim balasan, balas lintas HP APK lama) **0 error / 0 warning native driver** di `logcat`.
+- **Backlog Baru:** menyepakati & mencatat spesifikasi awal **Obrolan Suara Grup (*Audio-Only Voice Room*, gaya Zoom/Podcast)** di [`docs/plans/backlog/GROUP_VOICE_ROOM.md`](plans/backlog/GROUP_VOICE_ROOM.md) (belum dieksekusi).
+
 ## Ganti & Hapus Foto Grup di Android — Backend & Mobile (27 Des 2026 — terbukti live di VPS `2994ec0` & HP fisik `RMX3506`)
 
 Implementasi fitur ganti, lihat, dan hapus foto grup pada `main` (`2994ec0`, **terbukti live di VPS & HP fisik `RMX3506`** — arsip: [`docs/plans/archived/27-12-2026-group-avatar-android/HANDOVER.md`](plans/archived/27-12-2026-group-avatar-android/HANDOVER.md)):

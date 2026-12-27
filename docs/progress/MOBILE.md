@@ -1,5 +1,13 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Polish UI/UX gelembung chat di Android — 27 Desember 2026 (terbukti di `RMX3506`)
+
+- Menambah `client_key?: string` non-persisten pada `Message` (`api/types.ts`) dan modul utilitas murni `utils/chatBubbleAnimation.ts` (`BUBBLE_ENTER_ANIMATION`, `STATUS_ICON_ANIMATION`, `SEND_BUTTON_ANIMATION`, `getStableMessageKey`, `resolveReconciledClientKey`, `createNewMessageAnimationTracker` berbatas FIFO 120 entri, 0 impor `react-native`).
+- Mempertahankan `client_key` di `utils/optimisticMerge.ts`, `utils/messageStatus.ts` (`applyAckToMessages` & `applyReceiptToMessages`), dan `context/MessageContext.tsx` (`reconcileHistory`, indeks `existingMap` oleh `client_key`) agar `FlatList` tidak melakukan unmount/remount bubble saat `id` optimistik berganti `server_id` atau reconnect.
+- Menambah singleton hook `hooks/useReduceMotion.ts` (1 listener global `AccessibilityInfo`) dan komponen `components/MessageStatusIcon.tsx` (micro-pop 160ms `useNativeDriver: true` saat status receipt berubah).
+- Memasang entrance animation native-driver (`translateY`, `scale`, `opacity`, 1x saat mount, terpisah dari `panX` *swipe-to-reply*) di `components/MessageBubble.tsx`, *press feedback* + reveal tombol kirim dengan `sendCombinedScale` termemoisasi & auto-reset di `components/ChatInputBar.tsx`, serta wiring tracker pesan baru & `getStableMessageKey` di `screens/ChatScreen.tsx` (tanpa `LayoutAnimation`).
+- **Status verifikasi:** **terbukti di perangkat fisik `RMX3506`** (APK QA `1.54.0 (89)` tanpa bump, grup `Test Share Group`: kirim 2 pesan beruntun tanpa kedip, scroll cepat naik-turun stabil, *swipe-to-reply* + kirim balasan normal, uji pesan masuk dari HP lain APK lama, **0 error / 0 warning native driver** di `logcat`; `npx tsc --noEmit` 0 error & **74/74** unit test lulus termasuk `chat-bubble-animation.test.js`).
+
 ## Ganti & hapus foto grup di Android — 27 Desember 2026 (terbukti di `RMX3506`)
 
 - Menambah `purpose?: 'feed' | 'avatar'` pada `mediaApi.uploadMedia`, `remove_avatar` & helper avatar di `api/types.ts` / `api/groups.ts`, pure helpers `utils/groupAvatar.ts`, layanan kompresi/upload + cleanup temp `services/groupAvatarUpload.ts`, serta dukungan URI lokal `file://` / `content://` di `Avatar.tsx`.

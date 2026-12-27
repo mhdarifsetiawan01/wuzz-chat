@@ -18,9 +18,11 @@ export function mergeOptimisticWithServer(optimistic: Message, server: Message):
   const media_url = isVideo
     ? server.media_url || optimistic.media_url
     : optimistic.media_url || server.media_url;
+  const stableClientKey = optimistic.client_key || optimistic.id;
   return {
     ...server,
     id: server.id || optimistic.id,
+    ...(stableClientKey ? { client_key: stableClientKey } : {}),
     media_url,
     ...(isVideo && optimistic.local_thumb_uri ? { local_thumb_uri: optimistic.local_thumb_uri } : {}),
   };

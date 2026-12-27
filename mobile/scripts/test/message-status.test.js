@@ -91,3 +91,26 @@ const serverMsg = {
 const merged = mergeHistoryWindow([serverMsg, failedMsg], [serverMsg]);
 assert.deepEqual(merged.map((m) => m.id), ['srv-1', 'tmp-fail']);
 console.log('6. mergeHistoryWindow pertahankan pesan failed      : OK');
+
+// 7. client_key dipertahankan saat ack / receipt mengganti id optimistik; lateOkAck tetap null
+const ackList = [
+  { id: 'tmp-ack-1', room_id: 'r1', sender_id: 'me', content: 'hi', status: 'sending' },
+];
+const okAck = applyAckToMessages(ackList, { id: 'srv-ack-1', request_id: 'tmp-ack-1', status: 'ok' });
+assert.equal(okAck.changed?.id, 'srv-ack-1');
+assert.equal(okAck.changed?.client_key, 'tmp-ack-1');
+assert.equal(okAck.messages[0].client_key, 'tmp-ack-1');
+
+const lateAck = applyAckToMessages(
+  [{ id: 'srv-ack-1', client_key: 'tmp-ack-1', room_id: 'r1', sender_id: 'me', content: 'hi', status: 'sent' }],
+  { id: 'srv-ack-1', request_id: 'tmp-ack-1', status: 'ok' }
+);
+assert.equal(lateAck.changed, null);
+
+const recList = [
+  { id: 'tmp-rec-1', room_id: 'r1', sender_id: 'me', content: 'yo', status: 'sending' },
+];
+const recRes = applyReceiptToMessages(recList, { id: 'srv-rec-1', request_id: 'tmp-rec-1', status: 'delivered' }, 'me');
+assert.equal(recRes.changed[0]?.id, 'srv-rec-1');
+assert.equal(recRes.changed[0]?.client_key, 'tmp-rec-1');
+console.log('7. client_key ACK/receipt & lateOkAck tetap null    : OK');

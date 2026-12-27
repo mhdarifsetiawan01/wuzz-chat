@@ -142,6 +142,12 @@ export interface RegisterRequest {
 
 export interface Message {
   id: string;
+  /**
+   * Kunci lokal stabil di memori untuk React FlatList keyExtractor.
+   * Menjaga MessageBubble tidak unmount/remount saat id optimistik diganti server_id.
+   * Tidak dikirim ke wire/backend dan tidak wajib disimpan ke SQLite.
+   */
+  client_key?: string;
   room_id: string;
   sender_id: string;
   content: string;

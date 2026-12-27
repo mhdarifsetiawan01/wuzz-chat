@@ -1,9 +1,19 @@
 # Backlog Wuzz Chat — Indeks dan Sisa Pekerjaan
 
-> Diperbarui 26 Des 2026. Serah terima 21 Nov ada di bagian 0a dan sesi 14–15 Nov di bagian 0. Sumber kebenaran sisa pekerjaan untuk sesi AI mana pun. Berkas selesai ada di `../archived/28-10-2026-backlog-selesai/`. Aturan kerja ada di `PROMPT.md`; runbook operasional di `docs/OPERATIONS.md`.
+> Diperbarui 27 Des 2026. Serah terima 21 Nov ada di bagian 0a dan sesi 14–15 Nov di bagian 0. Sumber kebenaran sisa pekerjaan untuk sesi AI mana pun. Berkas selesai ada di `../archived/28-10-2026-backlog-selesai/`. Aturan kerja ada di `PROMPT.md`; runbook operasional di `docs/OPERATIONS.md`.
 > **Kerjakan hanya yang diminta pengguna.** Memiliki item di sini bukan izin implementasi.
 
-## Rencana berikutnya — Identitas akun dan foto grup
+## Rencana berikutnya — Obrolan suara grup & polish UI gelembung chat (Desain Disepakati, Belum Dieksekusi)
+
+### Obrolan suara di dalam grup (Audio-Only Voice Room, gaya Zoom / Podcast)
+
+- [ ] **Spesifikasi awal disepakati (27 Des 2026) — menunggu perintah implementasi:** Ruang obrolan suara *audio-only* di dalam Grup Induk (`grp_`) berbasis LiveKit Cloud & FGS `microphone` yang sudah terpasang (**0 dep native baru, 0 izin Play baru**). Dual-mode **Rapat (gaya Zoom, open mic default muted)** ⇄ **Podcast (Kunci Mic + Angkat Tangan)**; minimizable ke **floating mini-bar** + audio latar; monetisasi **Gratis / Berbayar Star** (sejajar Live) + benefit durasi dasar **Paket Pro** (default Free 30 mnt / Pro 60 mnt, maks 20 peserta aktif) + **Tambah Durasi dengan Star** (default +10 mnt / 10 Star, V1 khusus Host/Owner, 100% platform, semua dinamis dari Web Admin); skema & API dirancang *scalable* untuk V2+ (Jeda/*Pause*, Gift, Sub-group/Forum, dan patungan Star oleh semua peserta). Rincian lengkap: [`GROUP_VOICE_ROOM.md`](GROUP_VOICE_ROOM.md).
+
+### Polish UI/UX gelembung chat saat pesan dikirim (*Mobile Only*)
+
+- [x] **Selesai & terbukti di HP fisik `RMX3506` (27 Des 2026):** Memperhalus keluarnya gelembung chat baru di **Mobile Android** saja (Web dikecualikan) dengan animasi native driver ringan (*slide-up + subtle scale + fade*, ~200–240ms, hormati *Reduce Motion* via singleton `useReduceMotion`), perbaikan *stable local key* (`client_key`: `temp_id → server_id` di `optimisticMerge`, `messageStatus`, dan `MessageContext.reconcileHistory`) agar tidak berkedip saat ACK/reconnect, komponen `MessageStatusIcon` (micro-pop 160ms), *press feedback* tombol kirim di `ChatInputBar`, serta tracker pesan baru berbatas FIFO di `ChatScreen` (tanpa re-animasi saat buka riwayat/scroll, 0 error `logcat`, `74/74` unit test lulus). Spesifikasi: [`CHAT_BUBBLE_ANIMATION.md`](CHAT_BUBBLE_ANIMATION.md) · Arsip: [`../archived/27-12-2026-chat-bubble-animation/HANDOVER.md`](../archived/27-12-2026-chat-bubble-animation/HANDOVER.md).
+
+## Selesai terbaru — Identitas akun dan foto grup
 
 ### Pengajuan akun terverifikasi
 
@@ -95,6 +105,8 @@ Production `1.51.0 (85)` sudah tayang di Google Play sejak 24 Desember 2026. Ind
 
 | Berkas | Status | Catatan |
 |---|---|---|
+| [`GROUP_VOICE_ROOM.md`](GROUP_VOICE_ROOM.md) | **Draf spesifikasi disepakati (27 Des 2026), belum dieksekusi** | Obrolan suara grup *audio-only* (Mode Rapat Zoom ⇄ Mode Podcast), LiveKit + FGS `microphone` eksisting, Gratis/Berbayar Star, benefit durasi Paket Pro, tambah durasi pakai Star (V1 Host/Owner, dinamis dari admin), arsitektur *scalable* untuk Pause/Gift/Forum/patungan Star. |
+| [`CHAT_BUBBLE_ANIMATION.md`](CHAT_BUBBLE_ANIMATION.md) | **SELESAI & *terbukti* di HP fisik `RMX3506` (27 Des 2026)** | Polish animasi gelembung chat baru di **Mobile Android** saja (`useNativeDriver`, anti-kedip *stable local key* `client_key`, `MessageStatusIcon`, tombol kirim `ChatInputBar`, singleton `useReduceMotion`, `74/74` unit test lulus). Arsip: [`../archived/27-12-2026-chat-bubble-animation/HANDOVER.md`](../archived/27-12-2026-chat-bubble-animation/HANDOVER.md). |
 | [`LIVE_HOST_PERMISSIONS.md`](LIVE_HOST_PERMISSIONS.md) | **Masuk AAB 1.53.1 (88), QA Android 15 terbuka** | Periksa izin sebelum host mulai/lanjutkan live dan sebelum tamu naik panggung. Layanan Android mengonfirmasi keberhasilan sebelum media diaktifkan. |
 | [`ADS_AND_REWARDS_PLAN.md`](ADS_AND_REWARDS_PLAN.md) | Draf. **Belum boleh dieksekusi** | Akun AdMob sudah dibuat dan `app-ads.txt` tayang (28 Okt); SDK iklan baru setelah perintah eksplisit. Setiap fitur baru wajib dicek terhadap rencana ini. |
 | [`FORUM_MONETIZATION_PLAN.md`](FORUM_MONETIZATION_PLAN.md) + [`_BACKLOG.md`](FORUM_MONETIZATION_BACKLOG.md) | Live (Free/Pro, Perpanjang forum) | Tenggat 1 Nov dan ±20 Des 2026; bug B1-B10, fitur F1-F8, keputusan produk di berkas backlog. |

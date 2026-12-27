@@ -14,6 +14,7 @@ import {
   Modal,
   Pressable,
   Animated,
+  Easing,
   PanResponder,
   ActivityIndicator,
 } from 'react-native';
@@ -41,6 +42,8 @@ import { getBubblePalette } from '../theme/bubblePalette';
 import { getDeletedBubblePalette } from '../theme/deletedBubble';
 import { IconText } from './IconText';
 import { Icon } from './Icon';
+import { MessageStatusIcon } from './MessageStatusIcon';
+import { BUBBLE_ENTER_ANIMATION } from '../utils/chatBubbleAnimation';
 import { spacing } from '../theme/spacing';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { SharedPostCard } from './SharedPostCard';
@@ -85,19 +88,14 @@ export interface MessageBubbleProps {
   onRetryDecrypt?: (message: Message) => void;
   /** Dipanggil saat pesan berstatus 'failed' diketuk untuk dikirim ulang */
   onRetry?: (message: Message) => void;
-}
-
-function getStatusIconName(status?: Message['status']): 'alert' | 'clock' | 'checkDouble' | 'check' {
-  if (status === 'failed') return 'alert';
-  if (status === 'sending') return 'clock';
-  if (status === 'read' || status === 'delivered') return 'checkDouble';
-  return 'check';
-}
-
-function getStatusIconColor(status?: Message['status']): string {
-  if (status === 'failed') return '#fecaca';
-  if (status === 'read') return '#ffffff';
-  return '#bae6fd';
+  /** True hanya untuk pesan baru (terkirim atau masuk real-time) yang belum dianimasikan. */
+  animateEnter?: boolean;
+  /** Kunci stabil pesan untuk melapor selesai ke tracker setelah animasi dimulai. */
+  enterAnimationKey?: string;
+  /** True bila preferensi aksesibilitas Reduce Motion aktif (diteruskan dari ChatScreen). */
+  reduceMotion?: boolean;
+  /** Callback stabil (useCallback) untuk menandai kunci pesan telah dikonsumsi. */
+  onEnterAnimated?: (key: string) => void;
 }
 
 const isLocalMediaUri = (uri?: string | null): boolean => Boolean(uri && /^(file|content):\/\//i.test(uri));
@@ -209,6 +207,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   onPressMention,
   onRetryDecrypt,
   onRetry,
+  animateEnter = false,
+  enterAnimationKey,
+  reduceMotion = false,
+  onEnterAnimated,
 }) => {
   const { colors, scheme } = useTheme();
   const { language, t } = useI18n();
@@ -254,6 +256,53 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       message.content === '🚫 Pesan ini telah dihapus' ||
       (typeof message.content === 'string' && message.content.startsWith('🚫 Pesan ini telah dihapus'))
   );
+
+  const shouldAnimateOnMountRef = useRef<boolean>(Boolean(animateEnter) && !reduceMotion);
+  const enterOpacity = useRef(
+    new Animated.Value(shouldAnimateOnMountRef.current ? 0 : 1)
+  ).current;
+  const enterTranslateY = useRef(
+    new Animated.Value(
+      shouldAnimateOnMountRef.current ? BUBBLE_ENTER_ANIMATION.initialTranslateY : 0
+    )
+  ).current;
+  const enterScale = useRef(
+    new Animated.Value(
+      shouldAnimateOnMountRef.current ? BUBBLE_ENTER_ANIMATION.initialScale : 1
+    )
+  ).current;
+
+  useEffect(() => {
+    if (!shouldAnimateOnMountRef.current) return;
+    if (enterAnimationKey && onEnterAnimated) {
+      onEnterAnimated(enterAnimationKey);
+    }
+    const anim = Animated.parallel([
+      Animated.timing(enterOpacity, {
+        toValue: 1,
+        duration: BUBBLE_ENTER_ANIMATION.opacityDurationMs,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.spring(enterTranslateY, {
+        toValue: 0,
+        damping: BUBBLE_ENTER_ANIMATION.springDamping,
+        stiffness: BUBBLE_ENTER_ANIMATION.springStiffness,
+        mass: BUBBLE_ENTER_ANIMATION.springMass,
+        useNativeDriver: true,
+      }),
+      Animated.spring(enterScale, {
+        toValue: 1,
+        damping: BUBBLE_ENTER_ANIMATION.springDamping,
+        stiffness: BUBBLE_ENTER_ANIMATION.springStiffness,
+        mass: BUBBLE_ENTER_ANIMATION.springMass,
+        useNativeDriver: true,
+      }),
+    ]);
+    anim.start();
+    return () => anim.stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // PanResponder for smooth Swipe-to-Reply
   const panX = useRef(new Animated.Value(0)).current;
@@ -610,7 +659,19 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   };
 
   return (
-    <View style={[styles.container, isSelf ? styles.selfContainer : styles.otherContainer, groupSpacingStyle]}>
+    <Animated.View
+      style={[
+        styles.container,
+        isSelf ? styles.selfContainer : styles.otherContainer,
+        groupSpacingStyle,
+        shouldAnimateOnMountRef.current
+          ? {
+              opacity: enterOpacity,
+              transform: [{ translateY: enterTranslateY }, { scale: enterScale }],
+            }
+          : null,
+      ]}
+    >
       {/* Swipe to reply reveal icon */}
       <Animated.View
         style={[
@@ -854,11 +915,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             {message.is_encrypted && !isDeleted ? <Icon name="lock" size={11} color={footerColor} /> : null}
             <Text style={[styles.timeText, !isSelf && styles.timeTextOther, footerOverImage && styles.footerOverImageText, isDeleted && styles.timeTextDeleted]}>{timeString}</Text>
             {isSelf && !isDeleted ? (
-              <Icon
-                name={getStatusIconName(message.status)}
-                size={14}
-                color={getStatusIconColor(message.status)}
-              />
+              <MessageStatusIcon status={message.status} reduceMotion={reduceMotion} />
             ) : null}
           </View>
         </Pressable>
@@ -923,7 +980,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           onClose={() => setIsFullscreen(false)}
         />
       ) : null}
-    </View>
+    </Animated.View>
   );
 };
 

@@ -2,7 +2,8 @@
 
 > **Standby:** Tidak ada rencana fitur baru yang sedang dikerjakan.
 
-- Rencana terakhir **Ganti & Hapus Foto Grup di Android** telah diarsipkan ke [27-12-2026-group-avatar-android](../archived/27-12-2026-group-avatar-android/HANDOVER.md) (*tes otomatis lulus di `dev`; menunggu deploy VPS & uji perangkat*).
+- Rencana terakhir **Polish UI/UX Gelembung Chat (Mobile Only)** telah diarsipkan ke [27-12-2026-chat-bubble-animation](../archived/27-12-2026-chat-bubble-animation/HANDOVER.md) (*74/74 unit test lulus & terbukti di perangkat fisik `RMX3506`*).
+- Rencana sebelumnya **Ganti & Hapus Foto Grup di Android** telah diarsipkan ke [27-12-2026-group-avatar-android](../archived/27-12-2026-group-avatar-android/HANDOVER.md) (*live di VPS & terbukti di perangkat fisik `RMX3506`*).
 - Rencana sebelumnya **Pengajuan Akun Terverifikasi (`is_verified`)** diarsipkan ke [26-12-2026-account-verification](../archived/26-12-2026-account-verification/HANDOVER.md).
 
 ## Follow & Privasi Kontak (P0–P7 aktif di produksi)

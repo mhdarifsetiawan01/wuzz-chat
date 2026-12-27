@@ -6,6 +6,12 @@ import { DMContactActions } from '../components/follow/DMContactActions';
 import { BottomSheetModal } from '../components/BottomSheetModal';
 import { Button } from '../components/Button';
 import { SourceRequest, SOURCE_UNAVAILABLE } from '../services/sourceMessage';
+import { useReduceMotion } from '../hooks/useReduceMotion';
+import {
+  createNewMessageAnimationTracker,
+  getStableMessageKey,
+  NewMessageAnimationTracker,
+} from '../utils/chatBubbleAnimation';
 /**
  * WuzzChat ChatScreen Component
  * WhatsApp-grade chat timeline with sticky header, realtime WebSocket messaging,
@@ -241,6 +247,14 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const messages = sourceWindow ?? latestMessages;
   const sourceModeRef = useRef(false);
   sourceModeRef.current = !!sourceMessageId && !sourceDismissed;
+  const reduceMotion = useReduceMotion();
+  const animTrackerRef = useRef<NewMessageAnimationTracker | null>(null);
+  if (!animTrackerRef.current) {
+    animTrackerRef.current = createNewMessageAnimationTracker(120);
+  }
+  useEffect(() => {
+    animTrackerRef.current?.clear();
+  }, [roomId]);
   const isLoading = sourceLoading || (!sourceWindow && latestLoading);
   useEffect(() => {
     setSourceDismissed(false);
@@ -1340,7 +1354,20 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         lastHandledMsgIdRef.current = incomingId;
       }
 
-      if (incoming.sender_id !== currentUserId && incoming.from !== currentUserId) {
+      const isIncomingFromOther =
+        incoming.sender_id !== currentUserId &&
+        incoming.from !== currentUserId &&
+        !(Boolean(user?.username) && incoming.from === user?.username);
+      if (
+        incomingId &&
+        isIncomingFromOther &&
+        !sourceModeRef.current &&
+        isNearBottomRef.current
+      ) {
+        animTrackerRef.current?.markNew(incomingId);
+      }
+
+      if (isIncomingFromOther) {
         websocketClient.sendReceipt(roomId, 'read');
         markConversationAsRead(roomId);
       }
@@ -1419,7 +1446,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       unsubscribeUnpinned();
       unsubscribeLiveEnded();
     };
-  }, [roomId, currentUserId, isAccessDenied, isSubGroup]);
+  }, [roomId, currentUserId, user?.username, isAccessDenied, isSubGroup]);
 
   // 3. Image Picker Handlers
   const handlePickCamera = async () => {
@@ -1714,6 +1741,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       // C. Render optimistic di timeline
       const optimisticMsg: Message = {
         id: msgId,
+        client_key: msgId,
         room_id: roomId,
         sender_id: currentUserId,
         content: trimmedText,
@@ -1730,6 +1758,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         file_size: uploadedFileSize || media?.fileSize,
       };
 
+      animTrackerRef.current?.markNew(msgId);
       setMessages((prev) => [...prev, optimisticMsg]);
       setStagedMedia(null);
       setReplyingTo(null);
@@ -1804,6 +1833,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       // A. Render optimistic audio bubble in timeline immediately (0ms)
       const optimisticMsg: Message = {
         id: msgId,
+        client_key: msgId,
         room_id: roomId,
         sender_id: currentUserId,
         content: '',
@@ -1818,6 +1848,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         file_size: fileSize,
       };
 
+      animTrackerRef.current?.markNew(msgId);
       setMessages((prev) => [...prev, optimisticMsg]);
       setReplyingTo(null);
       isNearBottomRef.current = true;
@@ -2156,7 +2187,10 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   }, [roomId]);
   const handleBubbleReply = useCallback((msg: Message) => setReplyingTo(msg), []);
   const handleBubbleLongPress = useCallback((msg: Message) => setActionSheetMessage(msg), []);
-  const messageKeyExtractor = useCallback((item: Message) => item.id, []);
+  const messageKeyExtractor = useCallback((item: Message) => getStableMessageKey(item), []);
+  const handleBubbleEnterAnimated = useCallback((key: string) => {
+    animTrackerRef.current?.markDone(key);
+  }, []);
   const username = user?.username;
   const groupRoleLabels = useGroupRoleLabels();
 
@@ -2199,6 +2233,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         }
       }
 
+      const stableKey = getStableMessageKey(item);
       const bubble = isSystemMessage(item) ? (
         <SystemMessageRow text={item.content} />
       ) : (
@@ -2226,6 +2261,10 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           onPressMention={handlePressMention}
           onRetryDecrypt={handleRetryDecrypt}
           onRetry={handleRetryFailedMessage}
+          enterAnimationKey={stableKey}
+          animateEnter={!reduceMotion && Boolean(animTrackerRef.current?.shouldAnimate(stableKey))}
+          reduceMotion={reduceMotion}
+          onEnterAnimated={handleBubbleEnterAnimated}
         />
       );
 
@@ -2254,6 +2293,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       handleRetryDecrypt,
       handlePressMention,
       handleRetryFailedMessage,
+      reduceMotion,
+      handleBubbleEnterAnimated,
     ]
   );
 

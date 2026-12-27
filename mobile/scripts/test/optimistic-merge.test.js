@@ -40,4 +40,14 @@ out = merge({ id: 'r4', content: 'halo' }, { id: '', content: 'halo' });
 assert.equal(out.id, 'r4');
 assert.equal(out.media_url, undefined);
 console.log('4. tanpa media          : id optimistik dipakai, tidak ada media_url');
+
+// 5. client_key dipertahankan dari optimistic.client_key maupun fallback optimistic.id
+out = merge({ id: 'tmp-5', client_key: 'ck-5', content: 'a' }, { id: 'srv-5', content: 'a' });
+assert.equal(out.id, 'srv-5');
+assert.equal(out.client_key, 'ck-5');
+
+out = merge({ id: 'tmp-6', content: 'b' }, { id: 'srv-6', content: 'b' });
+assert.equal(out.id, 'srv-6');
+assert.equal(out.client_key, 'tmp-6');
+console.log('5. client_key           : dipertahankan saat id optimistik diganti server_id');
 console.log('OK');
