@@ -10,6 +10,7 @@ import { settings } from './settings';
 import { calls } from './calls';
 import { stars } from './stars';
 import { live } from './live';
+import { voice } from './voice';
 import { game } from './game';
 import { verification } from './verification';
 
@@ -25,6 +26,7 @@ export const enMessages: TranslationDict = {
   ...calls,
   ...stars,
   ...live,
+  ...voice,
   ...game,
   ...verification,
 };

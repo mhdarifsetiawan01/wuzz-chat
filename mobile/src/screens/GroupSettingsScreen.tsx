@@ -609,7 +609,7 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                     iconBg={colors.tintAccent10}
                     title={t('groups.settings.allowAdminLive')}
                     subtitle={t('groups.settings.allowAdminLiveSub')}
-                    isLast={!onOpenLiveManagement}
+                    isLast={false}
                     rightElement={
                       <Switch
                         value={adminPerms.start_live}
@@ -629,6 +629,42 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                           } catch (err: any) {
                             setAdminPerms(prev);
                             showAlert('Gagal Menyimpan Izin', err?.message || 'Tidak dapat mengubah izin Live Admin.');
+                          } finally {
+                            setSavingPerm(false);
+                          }
+                        }}
+                        trackColor={{ false: colors.borderStrong, true: colors.accentPrimary }}
+                        thumbColor={colors.textOnAccent}
+                      />
+                    }
+                  />
+                ) : null}
+                {isCreator ? (
+                  <GroupedRow
+                    icon="mic"
+                    iconColor={colors.accentPrimary}
+                    iconBg={colors.tintAccent10}
+                    title={t('voice.settings.startVoiceRoom')}
+                    isLast={!onOpenLiveManagement}
+                    rightElement={
+                      <Switch
+                        value={Boolean(adminPerms.start_voice_room)}
+                        disabled={savingPerm}
+                        onValueChange={async (nextVal) => {
+                          const prev = adminPerms;
+                          const updated: AdminPermissions = { ...prev, start_voice_room: nextVal };
+                          setSavingPerm(true);
+                          setAdminPerms(updated);
+                          try {
+                            const res = await groupsApi.updateGroupPermissions(groupId, {
+                              default_admin_permissions: updated,
+                            });
+                            if (res?.permissions?.default_admin_permissions) {
+                              setAdminPerms({ ...DEFAULT_ADMIN_PERMISSIONS, ...res.permissions.default_admin_permissions });
+                            }
+                          } catch (err: any) {
+                            setAdminPerms(prev);
+                            showAlert('Gagal Menyimpan Izin', err?.message || 'Tidak dapat mengubah izin Obrolan Suara Admin.');
                           } finally {
                             setSavingPerm(false);
                           }

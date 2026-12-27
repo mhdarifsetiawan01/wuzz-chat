@@ -13,7 +13,7 @@ import './src/services/notificationBackgroundTask';
 import { initCrashReporting, setCrashUser } from './src/services/crashReporting';
 import { AppErrorBoundary } from './src/components/AppErrorBoundary';
 import { parseDeepLink } from './src/utils/deepLink';
-import { Image, Linking, StyleSheet, View } from 'react-native';
+import { Image, Linking, Modal, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   AuthProvider,
@@ -23,11 +23,15 @@ import {
   FeedProvider,
   ConnectionProvider,
   LiveProvider,
+  VoiceRoomProvider,
   MessageProvider,
   useAuth,
   useCall,
   useConversations,
+  useVoiceRoom,
 } from './src/context';
+import { GlobalVoiceMiniBar } from './src/components/voice/GlobalVoiceMiniBar';
+import { VoiceRoomScreen } from './src/screens/VoiceRoomScreen';
 import {
   cachePeerPublicKey,
   getCachedPeerPublicKey,
@@ -91,6 +95,22 @@ type AuthRoute = 'login' | 'register' | 'google';
 
 // Pelaporan crash (Firebase Crashlytics): aktif hanya pada build rilis; no-op bila modul native tak ada.
 initCrashReporting();
+
+function VoiceRoomOverlay() {
+  const { currentRoom, isMinimized, minimizeRoom } = useVoiceRoom();
+  const visible = Boolean(currentRoom && !isMinimized);
+  if (!visible) return null;
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      statusBarTranslucent
+      onRequestClose={minimizeRoom}
+    >
+      <VoiceRoomScreen />
+    </Modal>
+  );
+}
 
 function AppContent() {
   const {
@@ -533,6 +553,7 @@ function AppContent() {
     <View style={styles.rootContainer}>
       {/* Ikon status bar: putih hanya di splash biru; gelap di UI terang (putih di atas latar terang nyaris tak terbaca). */}
       <StatusBar style={isLoading || isDark ? 'light' : 'dark'} />
+      <GlobalVoiceMiniBar />
       <GoogleLinkBannerLayout enabled={isAuthenticated}>
         <UpdateBannerLayout enabled={isAuthenticated}>
           {renderContent()}
@@ -571,9 +592,10 @@ function AppContent() {
         />
       )}
 
-      {/* Global WebRTC 1-on-1 Voice Calling Modals */}
+      {/* Global WebRTC 1-on-1 Voice Calling & Group Voice Room Modals */}
       <IncomingCallModal />
       <ActiveCallOverlay />
+      <VoiceRoomOverlay />
       <ForceUpdateModal />
     </View>
   );
@@ -591,12 +613,14 @@ export default function App() {
               <MessageProvider>
                 <CallProvider>
                   <LiveProvider>
-                    <FeedProvider>
-                      <ConnectionProvider>
-                        <AppContent />
-                        <MaintenanceModal />
-                      </ConnectionProvider>
-                    </FeedProvider>
+                    <VoiceRoomProvider>
+                      <FeedProvider>
+                        <ConnectionProvider>
+                          <AppContent />
+                          <MaintenanceModal />
+                        </ConnectionProvider>
+                      </FeedProvider>
+                    </VoiceRoomProvider>
                   </LiveProvider>
                 </CallProvider>
               </MessageProvider>

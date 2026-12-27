@@ -1054,3 +1054,17 @@ LockContactUsers yang sama dengan block P2, kemudian lock room terurut. Notifier
 sesudah commit membawa invalidasi minimum ke Hub.NotifyUsers bertenant/broker.
 Gate ConfigureDMContactPolicy(false,…) tetap tertutup hingga readiness/cutover
 P7. Detail [serah terima P3](plans/active/FOLLOW_P3_HANDOVER.md).
+
+---
+
+### Obrolan Suara di Dalam Grup (*Group Voice Room* — 27 Des 2026)
+
+- **Isolasi Domain (`backend/internal/voice/`):** dipisahkan dari `internal/live/` agar Live Video tetap nol regresi, namun berbagi `live.LiveMediaProvider` (`LiveKitProvider` dengan ekstensi `AudioPermissionProvider` + JWT `canPublishSources: ["microphone"]` & Twirp uppercase `"MICROPHONE"`), `store.StarStore`, `store.EntitlementStore` (kuota Free vs Pro via `ResolveVoiceQuota`), dan webhook `/api/webhooks/livekit` (dispatch berdasarkan prefix `voice_`).
+- **Skema Database (5 Tabel Aditif di `backend/internal/store/sql.go`, SQLite & PostgreSQL):**
+  - `voice_room_settings` (key-value fail-closed, cache TTL 15 dtk).
+  - `voice_rooms` + *partial unique index* `idx_voice_rooms_one_active_per_group` (maks 1 sesi aktif per grup, mutual exclusion 2 arah terhadap `live_sessions`, blokir `pending_deletion`, hapus grup, dan transfer kepemilikan).
+  - `voice_room_participants` (peran `host`/`co_host`/`speaker`/`listener`, `hand_raised`, `is_muted_by_host`, `is_kicked`; query `ListParticipants` memakai 1 `LEFT JOIN users` tanpa N+1).
+  - `voice_room_tickets` (`UNIQUE(room_id, user_id)` anti double-pay).
+  - `voice_room_extensions` (audit perpanjangan durasi dengan `payer_user_id` terpisah untuk kesiapan patungan Star V2).
+- **Worker & Kartu Chat:** `worker.VoiceLifecycleWorker` menutup otomatis sesi yang melewati `scheduled_end_at` atau `empty_since + grace` serta memanggil `DeleteRoom()` di LiveKit; `ws.PersistAndBroadcastVoiceCard` (`SkipPersist: true`) & `ws.ArchiveVoiceCard` (`UpdateMessageFileName`) mengelola kartu undangan di tabel `messages` tanpa `ALTER TABLE`.
+

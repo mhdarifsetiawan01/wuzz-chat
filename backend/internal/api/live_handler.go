@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -23,11 +24,18 @@ import (
 //	POST /api/lives/{liveId}/end          akhiri sesi permanen
 //	POST /api/webhooks/livekit            webhook LiveKit terverifikasi JWT SHA-256
 type LiveHandler struct {
-	svc *live.Service
+	svc            *live.Service
+	voiceVerifier  live.LiveMediaProvider
+	voiceWebhookFn func(ctx context.Context, ev *live.MediaWebhookEvent) error
 }
 
 func NewLiveHandler(svc *live.Service) *LiveHandler {
 	return &LiveHandler{svc: svc}
+}
+
+func (h *LiveHandler) SetVoiceWebhookHandler(verifier live.LiveMediaProvider, fn func(ctx context.Context, ev *live.MediaWebhookEvent) error) {
+	h.voiceVerifier = verifier
+	h.voiceWebhookFn = fn
 }
 
 func writeLiveJSON(w http.ResponseWriter, status int, payload any) {
@@ -400,6 +408,21 @@ func (h *LiveHandler) HandleLiveKitWebhook(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		writeLiveErr(w, http.StatusBadRequest, "invalid_body", "gagal membaca body webhook")
 		return
+	}
+	if h.voiceWebhookFn != nil && h.voiceVerifier != nil {
+		ev, verr := h.voiceVerifier.VerifyWebhook(r.Header.Get("Authorization"), body)
+		if verr != nil {
+			mapLiveError(w, verr)
+			return
+		}
+		if ev != nil && strings.HasPrefix(ev.RoomName, "voice_") {
+			if herr := h.voiceWebhookFn(r.Context(), ev); herr != nil {
+				mapLiveError(w, herr)
+				return
+			}
+			writeLiveJSON(w, http.StatusOK, map[string]bool{"ok": true})
+			return
+		}
 	}
 	if err := h.svc.HandleWebhook(r.Context(), r.Header.Get("Authorization"), body); err != nil {
 		mapLiveError(w, err)

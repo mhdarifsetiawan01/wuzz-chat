@@ -25,6 +25,7 @@ interface ChatListItemProps {
   onLongPress?: (conversation: Conversation) => void;
   /** Cache lokal sedang didekripsi: snippet e2ee: tampil "Memuat pesan…" (bukan gembok, yang berarti gagal). */
   decrypting?: boolean;
+  hasActiveVoice?: boolean;
 }
 
 function getConversationName(conv: Conversation, t: TranslateFn): string {
@@ -114,6 +115,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
   onPress,
   onLongPress,
   decrypting = false,
+  hasActiveVoice = false,
 }) => {
   const styles = useThemedStyles(makeStyles);
   const { language, t } = useI18n();
@@ -146,15 +148,17 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
       onLongPress={onLongPress ? () => onLongPress(conversation) : undefined}
       delayLongPress={300}
     >
-      <Avatar
-        name={displayName}
-        avatarUrl={avatarUrl}
-        size={54}
-        isGroup={isGroup}
-        isOnline={!isGroup && Boolean(conversation.peer_online)}
-        shape="circle"
-        unreadCount={unreadCount}
-      />
+      <View style={hasActiveVoice ? styles.voiceAvatarRing : undefined}>
+        <Avatar
+          name={displayName}
+          avatarUrl={avatarUrl}
+          size={54}
+          isGroup={isGroup}
+          isOnline={!isGroup && Boolean(conversation.peer_online)}
+          shape="circle"
+          unreadCount={unreadCount}
+        />
+      </View>
 
       <View style={styles.content}>
         <View style={styles.topRow}>
@@ -169,6 +173,11 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
             {isGroup && (
               <View style={styles.groupTypeTag}>
                 <Text style={styles.groupTypeTagText}>{t('chats.item.groupTag')}</Text>
+              </View>
+            )}
+            {hasActiveVoice && (
+              <View style={styles.voiceAudioTag}>
+                <Text style={styles.voiceAudioTagText}>AUDIO</Text>
               </View>
             )}
           </View>
@@ -247,6 +256,24 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     fontSize: 10,
     fontWeight: '600',
     color: colors.accentPrimary,
+  },
+  voiceAvatarRing: {
+    borderWidth: 2,
+    borderColor: '#30AFFF',
+    borderRadius: 30,
+    padding: 1,
+  },
+  voiceAudioTag: {
+    backgroundColor: '#30AFFF',
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: radius.sm,
+  },
+  voiceAudioTagText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: 0.3,
   },
   time: {
     fontSize: 13,

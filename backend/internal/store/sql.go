@@ -922,6 +922,73 @@ func (s *SQLMessageStore) autoMigrate() error {
 			created_at TIMESTAMP NOT NULL,
 			PRIMARY KEY (live_id, user_id)
 		);`,
+		`CREATE TABLE IF NOT EXISTS voice_room_settings (
+			key VARCHAR(64) PRIMARY KEY,
+			value TEXT NOT NULL,
+			updated_at TIMESTAMP NOT NULL
+		);`,
+		`CREATE TABLE IF NOT EXISTS voice_rooms (
+			id VARCHAR(64) PRIMARY KEY,
+			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
+			group_id VARCHAR(128) NOT NULL,
+			creator_id VARCHAR(64) NOT NULL,
+			host_user_id VARCHAR(64) NOT NULL,
+			title VARCHAR(160) NOT NULL,
+			mode VARCHAR(16) NOT NULL DEFAULT 'meeting',
+			status VARCHAR(16) NOT NULL DEFAULT 'active',
+			is_paid BOOLEAN NOT NULL DEFAULT FALSE,
+			ticket_price_stars INTEGER NOT NULL DEFAULT 0,
+			plan_tier VARCHAR(16) NOT NULL DEFAULT 'free',
+			base_duration_minutes INTEGER NOT NULL DEFAULT 30,
+			extended_minutes INTEGER NOT NULL DEFAULT 0,
+			max_participants INTEGER NOT NULL DEFAULT 20,
+			current_participants INTEGER NOT NULL DEFAULT 0,
+			peak_participants INTEGER NOT NULL DEFAULT 0,
+			livekit_room_name VARCHAR(128) NOT NULL,
+			card_message_id VARCHAR(64) NOT NULL DEFAULT '',
+			started_at TIMESTAMP NOT NULL,
+			scheduled_end_at TIMESTAMP NOT NULL,
+			empty_since TIMESTAMP NULL,
+			ended_at TIMESTAMP NULL,
+			end_reason VARCHAR(64) NOT NULL DEFAULT ''
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_voice_rooms_group_status ON voice_rooms(group_id, status);`,
+		`CREATE INDEX IF NOT EXISTS idx_voice_rooms_status_end ON voice_rooms(status, scheduled_end_at);`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_voice_rooms_one_active_per_group ON voice_rooms(group_id) WHERE status IN ('active', 'paused') AND ended_at IS NULL;`,
+		`CREATE TABLE IF NOT EXISTS voice_room_participants (
+			room_id VARCHAR(64) NOT NULL,
+			user_id VARCHAR(64) NOT NULL,
+			role VARCHAR(16) NOT NULL DEFAULT 'listener',
+			can_speak BOOLEAN NOT NULL DEFAULT FALSE,
+			is_muted_by_host BOOLEAN NOT NULL DEFAULT FALSE,
+			hand_raised BOOLEAN NOT NULL DEFAULT FALSE,
+			hand_raised_at TIMESTAMP NULL,
+			is_kicked BOOLEAN NOT NULL DEFAULT FALSE,
+			is_connected BOOLEAN NOT NULL DEFAULT TRUE,
+			joined_at TIMESTAMP NOT NULL,
+			left_at TIMESTAMP NULL,
+			PRIMARY KEY (room_id, user_id)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_voice_participants_room_conn ON voice_room_participants(room_id, is_connected);`,
+		`CREATE TABLE IF NOT EXISTS voice_room_tickets (
+			id VARCHAR(64) PRIMARY KEY,
+			room_id VARCHAR(64) NOT NULL,
+			user_id VARCHAR(64) NOT NULL,
+			price_stars INTEGER NOT NULL,
+			ledger_id VARCHAR(64) NOT NULL DEFAULT '',
+			created_at TIMESTAMP NOT NULL,
+			UNIQUE(room_id, user_id)
+		);`,
+		`CREATE TABLE IF NOT EXISTS voice_room_extensions (
+			id VARCHAR(64) PRIMARY KEY,
+			room_id VARCHAR(64) NOT NULL,
+			payer_user_id VARCHAR(64) NOT NULL,
+			added_minutes INTEGER NOT NULL,
+			stars_spent INTEGER NOT NULL,
+			idempotency_key VARCHAR(160) NOT NULL UNIQUE,
+			created_at TIMESTAMP NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_voice_ext_room ON voice_room_extensions(room_id, created_at);`,
 		// Label tampilan role grup yang server-driven (dapat diubah dari /admin tanpa update APK).
 		// Kolom metadata (JSON object) dicadangkan untuk perluasan masa depan (ikon, deskripsi, tema).
 		`CREATE TABLE IF NOT EXISTS group_role_labels (
@@ -1481,6 +1548,15 @@ func (s *SQLMessageStore) insertMessage(ctx context.Context, db messageExecutor,
 // UpdateMessageStatus memperbarui status tanda terima pesan (sent < delivered < read) secara monotonik.
 func (s *SQLMessageStore) UpdateMessageStatus(msgID, roomID, status string) error {
 	_, err := s.UpdateMessageStatusForUser(msgID, roomID, "", status)
+	return err
+}
+
+// UpdateMessageFileName memperbarui kolom file_name pada pesan tertentu (dipakai untuk arsip In-Chat Voice Card).
+func (s *SQLMessageStore) UpdateMessageFileName(ctx context.Context, msgID, fileName string) error {
+	if msgID == "" {
+		return nil
+	}
+	_, err := s.db.ExecContext(ctx, rebindQuery(s.driverName, `UPDATE messages SET file_name = ? WHERE id = ?`), fileName, msgID)
 	return err
 }
 

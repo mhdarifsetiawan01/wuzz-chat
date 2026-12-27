@@ -1,5 +1,12 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Obrolan Suara di Dalam Grup (*Group Voice Room* V1) — 27 Desember 2026 (tes otomatis lulus 100%, menunggu uji perangkat)
+
+- Menambah kontrak API `api/voice.ts`, util murni 0-RN `utils/voiceSession.ts` & `utils/activeMediaLock.ts` (mutual exclusion 3 arah Call ↔ Live ↔ Voice bersama `mediaSessionGuard`), guardrail izin mikrofon Android 11–16+ `services/voiceMediaPermissions.ts` (0 kamera, preflight wajib Host sebelum buat sesi, *graceful listen-only* tanpa crash `SecurityException` FGS Android 14+, dialog *Buka Pengaturan*, & `AppState` mid-session revocation), serta i18n ID/EN (`locales/{id,en}/voice.ts`).
+- Menambah `context/VoiceRoomContext.tsx` (LiveKit audio-only, countdown, perpanjangan durasi Star live, sinkronisasi WS `activeByGroup`, cleanup otomatis pada disconnect tak terduga) dan komponen modular di `components/voice/`: `GroupHeaderFanMenu.tsx` (Menu Kipas 3 ikon `Live`/`Meeting`/`Podcast` dengan `useNativeDriver: true` & `useReduceMotion`), `VoiceBanner.tsx`, `VoiceCardBubble.tsx`, flush-bottom `CreateVoiceRoomModal.tsx` (mode terkunci sesuai pintu masuk Menu Kipas — DEC-V13), `VoiceTicketSheet.tsx`, `VoiceParticipantTile.tsx`, `VoiceRaiseHandSheet.tsx`, dan `GlobalVoiceMiniBar.tsx` (Global Top Push-Down Bar lintas seluruh layar untuk Host & Peserta).
+- Menambah layar Dark Studio `screens/VoiceRoomScreen.tsx` (grid Zoom untuk Meeting, 2 zona Pembicara & Pendengar + antrean *Raise Hand* untuk Podcast, tombol *Izinkan Bicara* untuk peserta ter-mute di Meeting maupun Podcast, strip amber `+Durasi Star` saat ≤ 5 mnt) serta integrasi di `ChatScreen.tsx` (prop voice terisolasi hanya ke bubble `voice_room_card`), `MessageBubble.tsx`, `GroupSettingsScreen.tsx` (sakelar `start_voice_room`), `App.tsx`, dan `RecentChatsScreen.tsx`/`ChatListItem.tsx` (badge `AUDIO`).
+- **Status verifikasi (*tes saja*):** `npx tsc --noEmit` 0 error & **76/76** berkas unit test lulus (termasuk `voice-session.test.js` & `active-media-lock.test.js`); belum diuji pada HP fisik (menunggu deploy backend VPS + build APK QA).
+
 ## Polish UI/UX gelembung chat di Android — 27 Desember 2026 (terbukti di `RMX3506`)
 
 - Menambah `client_key?: string` non-persisten pada `Message` (`api/types.ts`) dan modul utilitas murni `utils/chatBubbleAnimation.ts` (`BUBBLE_ENTER_ANIMATION`, `STATUS_ICON_ANIMATION`, `SEND_BUTTON_ANIMATION`, `getStableMessageKey`, `resolveReconciledClientKey`, `createNewMessageAnimationTracker` berbatas FIFO 120 entri, 0 impor `react-native`).

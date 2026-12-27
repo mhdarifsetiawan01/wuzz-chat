@@ -19,12 +19,13 @@ type RoomOptions struct {
 
 // TokenRequest mendefinisikan hak akses peserta yang diterbitkan oleh backend secara fail-closed.
 type TokenRequest struct {
-	RoomName     string
-	Identity     string
-	DisplayName  string
-	CanPublish   bool
-	CanSubscribe bool
-	TTL          time.Duration
+	RoomName          string
+	Identity          string
+	DisplayName       string
+	CanPublish        bool
+	CanSubscribe      bool
+	CanPublishSources []string
+	TTL               time.Duration
 }
 
 // TokenResult adalah kredensial dinamis yang dikirim ke klien mobile (tidak ada URL/Key hardcoded di APK).
@@ -61,4 +62,9 @@ type LiveMediaProvider interface {
 	UpdateParticipantPermissions(ctx context.Context, roomName, identity string, canPublish bool) error
 	RemoveParticipant(ctx context.Context, roomName, identity string) error
 	VerifyWebhook(authHeader string, body []byte) (*MediaWebhookEvent, error)
+}
+
+// AudioPermissionProvider adalah ekstensi opsional untuk membatasi sumber publikasi media (mis. audio-only ["microphone"]).
+type AudioPermissionProvider interface {
+	UpdateParticipantPermissionsWithSources(ctx context.Context, roomName, identity string, canPublish bool, sources []string) error
 }

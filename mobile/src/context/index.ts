@@ -6,3 +6,4 @@ export * from './MessageContext';
 export * from './FeedContext';
 export * from './ConnectionContext';
 export * from './LiveContext';
+export * from './VoiceRoomContext';

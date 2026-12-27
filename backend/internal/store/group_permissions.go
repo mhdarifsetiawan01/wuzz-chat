@@ -33,6 +33,7 @@ type AdminPermissions struct {
 	DeleteMessages      bool `json:"delete_messages"`
 	SellPaidMedia       bool `json:"sell_paid_media"`
 	StartLive           bool `json:"start_live"`
+	StartVoiceRoom      bool `json:"start_voice_room"`
 }
 
 // GroupPermissions adalah kebijakan izin lengkap untuk satu grup induk (grp_).
@@ -115,6 +116,7 @@ func DefaultAdminPermissions() AdminPermissions {
 		DeleteMessages:      true,
 		SellPaidMedia:       false,
 		StartLive:           false,
+		StartVoiceRoom:      false,
 	}
 }
 
@@ -131,6 +133,7 @@ func AllAdminPermissions() AdminPermissions {
 		DeleteMessages:      true,
 		SellPaidMedia:       true,
 		StartLive:           true,
+		StartVoiceRoom:      true,
 	}
 }
 

@@ -3,11 +3,11 @@
 > Diperbarui 27 Des 2026. Serah terima 21 Nov ada di bagian 0a dan sesi 14–15 Nov di bagian 0. Sumber kebenaran sisa pekerjaan untuk sesi AI mana pun. Berkas selesai ada di `../archived/28-10-2026-backlog-selesai/`. Aturan kerja ada di `PROMPT.md`; runbook operasional di `docs/OPERATIONS.md`.
 > **Kerjakan hanya yang diminta pengguna.** Memiliki item di sini bukan izin implementasi.
 
-## Rencana berikutnya — Obrolan suara grup & polish UI gelembung chat (Desain Disepakati, Belum Dieksekusi)
+## Selesai terbaru — Obrolan suara grup, polish gelembung chat, identitas akun & foto grup
 
-### Obrolan suara di dalam grup (Audio-Only Voice Room, gaya Zoom / Podcast)
+### Obrolan suara di dalam grup (Audio-Only Voice Room — Meeting & Podcast)
 
-- [ ] **Spesifikasi awal disepakati (27 Des 2026) — menunggu perintah implementasi:** Ruang obrolan suara *audio-only* di dalam Grup Induk (`grp_`) berbasis LiveKit Cloud & FGS `microphone` yang sudah terpasang (**0 dep native baru, 0 izin Play baru**). Dual-mode **Rapat (gaya Zoom, open mic default muted)** ⇄ **Podcast (Kunci Mic + Angkat Tangan)**; minimizable ke **floating mini-bar** + audio latar; monetisasi **Gratis / Berbayar Star** (sejajar Live) + benefit durasi dasar **Paket Pro** (default Free 30 mnt / Pro 60 mnt, maks 20 peserta aktif) + **Tambah Durasi dengan Star** (default +10 mnt / 10 Star, V1 khusus Host/Owner, 100% platform, semua dinamis dari Web Admin); skema & API dirancang *scalable* untuk V2+ (Jeda/*Pause*, Gift, Sub-group/Forum, dan patungan Star oleh semua peserta). Rincian lengkap: [`GROUP_VOICE_ROOM.md`](GROUP_VOICE_ROOM.md).
+- [x] **Selesai & diaudit 2 pass di `dev` (27 Des 2026 — tes otomatis 100% PASS, menunggu deploy VPS/Vercel & uji perangkat):** Ruang obrolan suara *audio-only* di Grup Induk (`grp_`) berbasis LiveKit Cloud (`canPublishSources: ["microphone"]` JWT & `"MICROPHONE"` Twirp) & FGS `microphone` (**0 dep native baru, 0 izin Play baru**). Header grup **Menu Kipas 3 ikon (`Live`, `Meeting`, `Podcast`)**, mode **Meeting** (grid Zoom) & **Podcast** (2 zona Pembicara/Pendengar + Angkat Tangan) terkunci sejak sesi dibuat (DEC-V13), **Sticky Top Banner + In-Chat Voice Card** auto-arsip, **Global Top Push-Down Mini-Bar** lintas layar untuk Host & Peserta, badge `AUDIO` di Home, monetisasi **Gratis / Berbayar Star** + kuota **Paket Pro** + **Tambah Durasi Star** (100% platform), Web Admin **`/admin/voice`** terpisah, dan guardrail izin mikrofon Android 11–16+ anti *force close*. Verifikasi: `go vet && go test -count=1 ./...` PASS, `frontend next build` (32/32) + `admin-voice.cjs` PASS, `mobile tsc` + `76/76` unit test PASS, `security-scan.sh` `PASS=10 WARN=1 FAIL=0`. Spesifikasi: [`GROUP_VOICE_ROOM.md`](GROUP_VOICE_ROOM.md) · Arsip: [`../archived/27-12-2026-group-voice-room/HANDOVER.md`](../archived/27-12-2026-group-voice-room/HANDOVER.md).
 
 ### Polish UI/UX gelembung chat saat pesan dikirim (*Mobile Only*)
 

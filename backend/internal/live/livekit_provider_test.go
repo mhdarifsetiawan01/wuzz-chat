@@ -180,3 +180,39 @@ func TestLiveKitProvider_VerifyWebhookCamelCaseProtoJSON(t *testing.T) {
 		t.Fatalf("event webhook camelCase tidak sesuai: %+v (want NumParticipants=4)", ev)
 	}
 }
+
+func TestLiveKitProvider_UpdateParticipantPermissionsWithSourcesUppercaseTwirp(t *testing.T) {
+	var payloads []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode twirp body: %v", err)
+		}
+		payloads = append(payloads, body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+	p := live.NewLiveKitProvider(wsURL, "APIKey123", "SuperSecretKeyForLiveKitTesting123456")
+
+	if err := p.UpdateParticipantPermissionsWithSources(context.Background(), "voice_vrm_1", "u1", true, []string{"microphone"}); err != nil {
+		t.Fatalf("allow publish: %v", err)
+	}
+	if err := p.UpdateParticipantPermissionsWithSources(context.Background(), "voice_vrm_1", "u1", false, []string{"microphone"}); err != nil {
+		t.Fatalf("revoke publish: %v", err)
+	}
+	if len(payloads) != 2 {
+		t.Fatalf("expected 2 twirp payloads, got %d", len(payloads))
+	}
+	permAllow := payloads[0]["permission"].(map[string]any)
+	srcs, ok := permAllow["can_publish_sources"].([]any)
+	if !ok || len(srcs) != 1 || srcs[0] != "MICROPHONE" {
+		t.Fatalf("Twirp can_publish_sources harus UPPERCASE [MICROPHONE], got %#v", permAllow["can_publish_sources"])
+	}
+	permRevoke := payloads[1]["permission"].(map[string]any)
+	if _, exists := permRevoke["can_publish_sources"]; exists {
+		t.Fatalf("Twirp can_publish_sources tidak boleh dikirim saat can_publish=false, got %#v", permRevoke)
+	}
+}

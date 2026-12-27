@@ -43,6 +43,9 @@ import { getDeletedBubblePalette } from '../theme/deletedBubble';
 import { IconText } from './IconText';
 import { Icon } from './Icon';
 import { MessageStatusIcon } from './MessageStatusIcon';
+import type { ActiveVoiceInfo } from '../api/voice';
+import { parseVoiceCardMetadata, type VoiceCardMetadata } from '../utils/voiceSession';
+import { VoiceCardBubble } from './voice/VoiceCardBubble';
 import { BUBBLE_ENTER_ANIMATION } from '../utils/chatBubbleAnimation';
 import { spacing } from '../theme/spacing';
 import { LinkPreviewCard } from './LinkPreviewCard';
@@ -96,6 +99,9 @@ export interface MessageBubbleProps {
   reduceMotion?: boolean;
   /** Callback stabil (useCallback) untuk menandai kunci pesan telah dikonsumsi. */
   onEnterAnimated?: (key: string) => void;
+  activeVoiceInfo?: ActiveVoiceInfo | null;
+  activeVoiceRoomId?: string | null;
+  onPressVoiceCard?: (card: VoiceCardMetadata) => void;
 }
 
 const isLocalMediaUri = (uri?: string | null): boolean => Boolean(uri && /^(file|content):\/\//i.test(uri));
@@ -211,6 +217,9 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   enterAnimationKey,
   reduceMotion = false,
   onEnterAnimated,
+  activeVoiceInfo,
+  activeVoiceRoomId,
+  onPressVoiceCard,
 }) => {
   const { colors, scheme } = useTheme();
   const { language, t } = useI18n();
@@ -548,6 +557,23 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         <View style={styles.systemBubble}>
           <Text style={styles.systemText}>{message.content}</Text>
         </View>
+      </View>
+    );
+  }
+
+  const voiceCard =
+    message.media_type === 'voice_room_card'
+      ? parseVoiceCardMetadata(message.file_name, message.content)
+      : null;
+  if (voiceCard) {
+    return (
+      <View style={styles.systemContainer}>
+        <VoiceCardBubble
+          card={voiceCard}
+          activeVoiceInfo={activeVoiceInfo ?? null}
+          isJoinedToThisRoom={Boolean(activeVoiceRoomId && activeVoiceRoomId === voiceCard.rid)}
+          onPressJoin={(c) => onPressVoiceCard?.(c)}
+        />
       </View>
     );
   }

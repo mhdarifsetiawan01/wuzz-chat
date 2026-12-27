@@ -83,7 +83,13 @@ import { PinnedMessagesBanner } from '../components/PinnedMessagesBanner';
 import { LiveBanner } from '../components/live/LiveBanner';
 import { CreateLiveModal } from '../components/live/CreateLiveModal';
 import { LiveTicketSheet } from '../components/live/LiveTicketSheet';
+import { GroupHeaderFanMenu } from '../components/voice/GroupHeaderFanMenu';
+import { VoiceBanner } from '../components/voice/VoiceBanner';
+import { CreateVoiceRoomModal } from '../components/voice/CreateVoiceRoomModal';
+import { VoiceTicketSheet } from '../components/voice/VoiceTicketSheet';
 import { useLive } from '../context/LiveContext';
+import { useVoiceRoom } from '../context/VoiceRoomContext';
+import type { VoiceCardMetadata, VoiceMode } from '../utils/voiceSession';
 import { ChatMediaGalleryModal } from '../components/ChatMediaGalleryModal';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { PrivateAccountNoticeModal } from '../components/PrivateAccountNoticeModal';
@@ -376,24 +382,72 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const openCreatedLive = useRef(false);
   const [showLiveTicketSheet, setShowLiveTicketSheet] = useState(false);
 
+  const {
+    config: voiceConfig,
+    voiceEnabled,
+    activeByGroup: activeVoiceByGroup,
+    currentRoom: currentVoiceRoom,
+    refreshGroupVoice,
+    startVoiceRoom,
+    joinVoiceRoom,
+    maximizeRoom: maximizeVoiceRoom,
+    buyTicket: buyVoiceTicket,
+  } = useVoiceRoom();
+  const [showCreateVoiceModal, setShowCreateVoiceModal] = useState(false);
+  const [voiceCreateMode, setVoiceCreateMode] = useState<VoiceMode>('meeting');
+  const [showVoiceTicketSheet, setShowVoiceTicketSheet] = useState(false);
+
   // Derived: room type flags (immutable ID-based checks — DEC-008)
   const isSubGroup =
     typeof conversation.id === 'string' && conversation.id.startsWith('sub_');
   const isParentGroup =
     typeof conversation.id === 'string' && conversation.id.startsWith('grp_');
   const activeLiveInfo = isParentGroup ? activeByGroup[conversation.id] ?? null : null;
-  const canStartGroupLive =
-    isParentGroup &&
-    liveEnabled &&
-    (groupDetails?.my_role === 'creator' ||
-      groupDetails?.my_role === 'admin' ||
-      conversation.my_role === 'creator' ||
-      conversation.my_role === 'admin');
+  const activeVoiceInfo = isParentGroup ? activeVoiceByGroup[conversation.id] ?? null : null;
+  const myGroupRole = groupDetails?.my_role || conversation.my_role;
+  const isCreatorOrAdmin = myGroupRole === 'creator' || myGroupRole === 'admin';
+  const canStartGroupLive = isParentGroup && liveEnabled && isCreatorOrAdmin;
+  const canStartGroupVoice = isParentGroup && voiceEnabled && isCreatorOrAdmin;
 
   useEffect(() => {
     if (!isParentGroup || !liveEnabled || !conversation.id) return;
     void refreshGroupLive(conversation.id);
   }, [isParentGroup, liveEnabled, conversation.id, refreshGroupLive]);
+
+  useEffect(() => {
+    if (!isParentGroup || !voiceEnabled || !conversation.id) return;
+    void refreshGroupVoice(conversation.id);
+  }, [isParentGroup, voiceEnabled, conversation.id, refreshGroupVoice]);
+
+  const handleJoinOrBuyVoice = useCallback(async () => {
+    if (!activeVoiceInfo) return;
+    if (currentVoiceRoom && currentVoiceRoom.id === activeVoiceInfo.room.id) {
+      maximizeVoiceRoom();
+      return;
+    }
+    const rm = activeVoiceInfo.room;
+    if (rm.is_paid && !activeVoiceInfo.has_ticket && !activeVoiceInfo.can_manage) {
+      setShowVoiceTicketSheet(true);
+      return;
+    }
+    try {
+      await joinVoiceRoom(conversation.id, rm.id);
+    } catch (err: any) {
+      const code = err?.code || err?.data?.code;
+      if (code === 'ticket_required') {
+        setShowVoiceTicketSheet(true);
+        return;
+      }
+      showAlert('Gagal Masuk Ruang Suara', err?.message || 'Tidak dapat bergabung ke ruang suara.');
+    }
+  }, [activeVoiceInfo, currentVoiceRoom, maximizeVoiceRoom, joinVoiceRoom, conversation.id]);
+
+  const handlePressVoiceCard = useCallback(
+    (_card: VoiceCardMetadata) => {
+      void handleJoinOrBuyVoice();
+    },
+    [handleJoinOrBuyVoice]
+  );
 
   const handleJoinOrBuyLive = useCallback(async () => {
     if (!activeLiveInfo) return;
@@ -2256,6 +2310,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           onLongPress={handleBubbleLongPress}
           onPressQuote={handlePressQuote}
           onReact={handleReact}
+          activeVoiceInfo={item.media_type === 'voice_room_card' ? activeVoiceInfo : undefined}
+          activeVoiceRoomId={item.media_type === 'voice_room_card' ? (currentVoiceRoom?.id ?? null) : undefined}
+          onPressVoiceCard={item.media_type === 'voice_room_card' ? handlePressVoiceCard : undefined}
           onPressSender={isGroupChat ? handlePressSender : undefined}
           onPressPost={onOpenPost}
           onPressMention={handlePressMention}
@@ -2902,17 +2959,23 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
               </TouchableOpacity>
             )}
 
-            {canStartGroupLive && !activeLiveInfo && (
-              <TouchableOpacity
-                style={styles.headerIconButton}
-                onPress={() => setShowCreateLiveModal(true)}
-                hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }}
-                activeOpacity={0.75}
-                accessibilityRole="button"
-                accessibilityLabel={t('chat.screen.startLiveA11y')}
-              >
-                <Icon name="video" size={20} color={colors.accentPrimary} />
-              </TouchableOpacity>
+            {(canStartGroupLive || canStartGroupVoice) && !activeLiveInfo && !activeVoiceInfo && (
+              <GroupHeaderFanMenu
+                canStartLive={canStartGroupLive}
+                liveEnabled={liveEnabled}
+                canStartVoice={canStartGroupVoice}
+                voiceEnabled={voiceEnabled}
+                hasActiveSession={Boolean(activeLiveInfo || activeVoiceInfo)}
+                onSelectLive={() => setShowCreateLiveModal(true)}
+                onSelectMeeting={() => {
+                  setVoiceCreateMode('meeting');
+                  setShowCreateVoiceModal(true);
+                }}
+                onSelectPodcast={() => {
+                  setVoiceCreateMode('podcast');
+                  setShowCreateVoiceModal(true);
+                }}
+              />
             )}
 
             {isGroup && !isSubGroup && onOpenGroupInfo && (
@@ -2941,6 +3004,15 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             activeInfo={activeLiveInfo}
             onPressJoin={handleJoinOrBuyLive}
             onPressResume={handleResumeGroupLive}
+          />
+        )}
+
+        {/* Group Voice Room Sticky Banner */}
+        {isParentGroup && voiceEnabled && activeVoiceInfo && currentVoiceRoom?.id !== activeVoiceInfo.room.id && (
+          <VoiceBanner
+            activeInfo={activeVoiceInfo}
+            isJoined={currentVoiceRoom?.id === activeVoiceInfo.room.id}
+            onPressJoin={() => void handleJoinOrBuyVoice()}
           />
         )}
 
@@ -3314,6 +3386,31 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             }
           }}
           onOpenStarsWallet={onOpenStarsWallet}
+        />
+      )}
+
+      {isParentGroup && (
+        <CreateVoiceRoomModal
+          visible={showCreateVoiceModal}
+          initialMode={voiceCreateMode}
+          config={voiceConfig}
+          canSellPaidMedia={myGroupRole === 'creator' || Boolean(groupDetails?.my_role === 'creator')}
+          onClose={() => setShowCreateVoiceModal(false)}
+          onSubmit={async (input) => {
+            await startVoiceRoom(conversation.id, input);
+          }}
+        />
+      )}
+
+      {isParentGroup && (
+        <VoiceTicketSheet
+          visible={showVoiceTicketSheet}
+          room={activeVoiceInfo?.room ?? null}
+          onClose={() => setShowVoiceTicketSheet(false)}
+          onConfirmBuy={async (roomId) => {
+            await buyVoiceTicket(roomId);
+            await joinVoiceRoom(conversation.id, roomId);
+          }}
         />
       )}
     </View>

@@ -425,11 +425,11 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       peerAvatar?: string
     ): Promise<boolean> => {
       const sessionAtStart = tokenRef.current;
-      // 0. Mutual exclusion dengan Siaran Langsung Grup (LiveKit)
-      if (mediaSessionGuard.isLiveActive()) {
+      // 0. Mutual exclusion dengan Siaran Langsung Grup / Ruang Suara (LiveKit)
+      if (mediaSessionGuard.isLiveActive() || mediaSessionGuard.isVoiceActive?.()) {
         showAlert(
-          'Sedang di Ruang Live',
-          'Keluar dari Siaran Langsung terlebih dahulu sebelum memulai panggilan suara.'
+          'Sedang di Ruang Media',
+          'Keluar dari Siaran Langsung atau Obrolan Suara terlebih dahulu sebelum memulai panggilan suara.'
         );
         return false;
       }

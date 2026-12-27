@@ -38,6 +38,7 @@ import (
 	"github.com/bms-del112/wuzz-chat/internal/push"
 	"github.com/bms-del112/wuzz-chat/internal/shared/config"
 	"github.com/bms-del112/wuzz-chat/internal/shared/cors"
+	"github.com/bms-del112/wuzz-chat/internal/voice"
 	"github.com/bms-del112/wuzz-chat/internal/shared/ratelimit"
 	"github.com/bms-del112/wuzz-chat/internal/storage"
 	"github.com/bms-del112/wuzz-chat/internal/store"
@@ -121,6 +122,10 @@ type Application struct {
 	// LiveHandler & LiveWorker: Exclusive Group Live Streaming V1 (fail-closed bawaan lewat live_settings).
 	LiveHandler *api.LiveHandler
 	LiveWorker  *worker.LiveLifecycleWorker
+	// VoiceHandler, AdminVoiceHandler & VoiceWorker: Group Voice Room V1 (fail-closed bawaan lewat voice_room_settings).
+	VoiceHandler      *api.VoiceHandler
+	AdminVoiceHandler *api.AdminVoiceHandler
+	VoiceWorker       *worker.VoiceLifecycleWorker
 	// Notifier mengirim pemberitahuan laporan baru ke Telegram dll; nil bila tidak ada saluran aktif.
 	Notifier *notify.Dispatcher
 	// Suspension menolak akun yang ditangguhkan moderator; nil bila alat moderasi tidak aktif.
@@ -560,6 +565,27 @@ func New(cfg *config.Config) (*Application, error) {
 				}
 				log.Printf("⭐ Star aktif (grup berbayar: %v, kredit uji: %v, pembelian Play: %v)", cfg.PaidGroupsEnabled, cfg.StarsTestGrants, playOn)
 			}
+			// Group Voice Room V1 (fail-closed via voice_room_settings.voice_enabled=false).
+			voiceStore := store.NewVoiceStore(sqlStore.DB(), sqlStore.DriverName(), starStore)
+			voiceSvc := voice.NewService(voiceStore, groupStore, permStore, userStore, starStore, entitlementStore, liveProvider)
+			voiceSvc.SetEventHandler(func(ev voice.ServiceEvent) {
+				if app.Hub == nil || ev.Room == nil {
+					return
+				}
+				if ev.Type == voice.EventVoiceStarted {
+					if cardID := ws.PersistAndBroadcastVoiceCard(app.Hub, messageStore, ev.Room, ev.HostHandle); cardID != "" {
+						_ = voiceStore.SetCardMessageID(context.Background(), ev.Room.ID, cardID)
+						ev.Room.CardMessageID = cardID
+					}
+				} else if ev.Type == voice.EventVoiceEnded {
+					ws.ArchiveVoiceCard(messageStore, ev.Room, ev.HostHandle)
+				}
+				ws.BroadcastVoiceEvent(app.Hub, ev)
+			})
+			app.LiveHandler.SetVoiceWebhookHandler(liveProvider, voiceSvc.HandleVerifiedEvent)
+			app.VoiceHandler = api.NewVoiceHandler(voiceSvc)
+			app.AdminVoiceHandler = api.NewAdminVoiceHandler(voiceStore, voiceSvc)
+			app.VoiceWorker = worker.NewVoiceLifecycleWorker(voiceSvc, liveInterval)
 		}
 
 		app.NotificationHandler = api.NewNotificationHandler(pushService, userStore)
@@ -1022,6 +1048,7 @@ func (a *Application) Run() error {
 	a.PlayBillingWorker.Start()
 	a.EscrowExpiryWorker.Start()
 	a.LiveWorker.Start()
+	a.VoiceWorker.Start()
 	a.VerificationWorker.Start()
 
 	// 2. Banner info server
@@ -1046,6 +1073,7 @@ func (a *Application) Shutdown(ctx context.Context) error {
 	a.PlayBillingWorker.Stop()
 	a.EscrowExpiryWorker.Stop()
 	a.LiveWorker.Stop()
+	a.VoiceWorker.Stop()
 	a.VerificationWorker.Stop()
 	if a.AuthCleanupWorker != nil {
 		a.AuthCleanupWorker.Stop()

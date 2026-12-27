@@ -24,7 +24,7 @@ import { ChatListItem } from '../components/ChatListItem';
 import { NotificationSettingsModal } from '../components/NotificationSettingsModal';
 import { DeviceTransferModal } from '../components/DeviceTransferModal';
 import { BottomSheetModal, ActionMenuItem } from '../components/BottomSheetModal';
-import { useAuth, useConversations, useMessageActions } from '../context';
+import { useAuth, useConversations, useMessageActions, useVoiceRoom } from '../context';
 import { useFavoriteChats } from '../hooks/useFavoriteChats';
 import { ConnectionState, websocketClient } from '../services/websocket';
 import { radius, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
@@ -67,6 +67,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
     clearConversation,
     markConversationAsRead,
   } = useConversations();
+  const { activeByGroup: activeVoiceByGroup } = useVoiceRoom();
   const { clearRoomCache } = useMessageActions();
   const { favoriteIds, toggleFavorite, maxFavorites } = useFavoriteChats(user?.id);
   const [isNotificationModalOpen, setIsNotificationModalOpen] = useState<boolean>(false);
@@ -193,15 +194,19 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
   );
 
   const renderChatItem = useCallback(
-    ({ item }: { item: Conversation }) => (
-      <ChatListItem
-        conversation={item}
-        onPress={handleChatPress}
-        onLongPress={handleChatLongPress}
-        decrypting={isDecrypting}
-      />
-    ),
-    [handleChatPress, handleChatLongPress, isDecrypting]
+    ({ item }: { item: Conversation }) => {
+      const gid = item.id || item.room_id || '';
+      return (
+        <ChatListItem
+          conversation={item}
+          onPress={handleChatPress}
+          onLongPress={handleChatLongPress}
+          decrypting={isDecrypting}
+          hasActiveVoice={Boolean(gid && activeVoiceByGroup[gid])}
+        />
+      );
+    },
+    [handleChatPress, handleChatLongPress, isDecrypting, activeVoiceByGroup]
   );
 
   const getStatusText = () => {

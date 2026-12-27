@@ -65,7 +65,17 @@ func (s *SQLGroupStore) hasActiveLiveSessionTx(ctx context.Context, tx *sql.Tx, 
 	if err != nil {
 		return false, fmt.Errorf("gagal memeriksa sesi siaran langsung aktif: %w", err)
 	}
-	return cnt > 0, nil
+	if cnt > 0 {
+		return true, nil
+	}
+	var voiceCnt int
+	err = tx.QueryRowContext(ctx, s.rebind(
+		`SELECT COUNT(*) FROM voice_rooms WHERE group_id = ? AND status IN ('active', 'paused') AND ended_at IS NULL`,
+	), groupID).Scan(&voiceCnt)
+	if err != nil {
+		return false, fmt.Errorf("gagal memeriksa sesi obrolan suara aktif: %w", err)
+	}
+	return voiceCnt > 0, nil
 }
 
 func (s *SQLGroupStore) refundGroupHeldEscrowsTx(ctx context.Context, tx *sql.Tx, groupID, actorID, reason string, now time.Time) (int, error) {

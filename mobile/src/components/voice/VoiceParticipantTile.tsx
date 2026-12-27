@@ -1,0 +1,209 @@
+import React, { useEffect, useRef } from 'react';
+import { Animated, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { VoiceParticipant } from '../../api/voice';
+import { useReduceMotion } from '../../hooks/useReduceMotion';
+import { radius, spacing } from '../../theme';
+import { Icon } from '../Icon';
+
+export interface VoiceParticipantTileProps {
+  participant: VoiceParticipant;
+  displayName: string;
+  isSpeaking: boolean;
+  compact?: boolean;
+  canModerate: boolean;
+  onPressModerate?: (p: VoiceParticipant) => void;
+}
+
+export const VoiceParticipantTile: React.FC<VoiceParticipantTileProps> = ({
+  participant,
+  displayName,
+  isSpeaking,
+  compact = false,
+  canModerate,
+  onPressModerate,
+}) => {
+  const reduceMotion = useReduceMotion();
+  const pulse = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (!isSpeaking || reduceMotion) {
+      pulse.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1.08, duration: 450, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 450, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isSpeaking, reduceMotion, pulse]);
+
+  const isHost = participant.role === 'host' || participant.role === 'co_host';
+  const ringColor = isHost ? '#10B981' : '#30AFFF';
+  const initial = (displayName || participant.user_id || '?').trim().charAt(0).toUpperCase();
+
+  if (compact) {
+    return (
+      <TouchableOpacity
+        style={styles.compactWrap}
+        disabled={!canModerate}
+        onPress={() => onPressModerate?.(participant)}
+        activeOpacity={0.8}
+      >
+        <View
+          style={[
+            styles.compactAvatar,
+            isSpeaking && { borderColor: ringColor, borderWidth: 2 },
+          ]}
+        >
+          <Text style={styles.avatarLetter}>{initial}</Text>
+          {participant.hand_raised ? (
+            <View style={styles.handBadge}>
+              <Text style={styles.handBadgeText}>✋</Text>
+            </View>
+          ) : null}
+        </View>
+        <Text style={styles.compactName} numberOfLines={1}>
+          {displayName}
+        </Text>
+      </TouchableOpacity>
+    );
+  }
+
+  return (
+    <TouchableOpacity
+      style={[styles.card, isSpeaking && { borderColor: ringColor, borderWidth: 1.5 }]}
+      disabled={!canModerate}
+      onPress={() => onPressModerate?.(participant)}
+      activeOpacity={0.85}
+    >
+      <Animated.View
+        style={[
+          styles.avatar,
+          {
+            borderColor: isSpeaking ? ringColor : 'rgba(148, 163, 184, 0.25)',
+            transform: [{ scale: isSpeaking ? pulse : 1 }],
+          },
+        ]}
+      >
+        <Text style={styles.avatarLetterLg}>{initial}</Text>
+        {participant.hand_raised ? (
+          <View style={styles.handBadge}>
+            <Text style={styles.handBadgeText}>✋</Text>
+          </View>
+        ) : null}
+      </Animated.View>
+
+      <Text style={styles.name} numberOfLines={1}>
+        {displayName}
+      </Text>
+
+      <View style={styles.metaRow}>
+        {isHost ? (
+          <View style={styles.hostPill}>
+            <Text style={styles.hostPillText}>HOST</Text>
+          </View>
+        ) : null}
+        <Icon
+          name="mic"
+          size={13}
+          color={participant.is_muted_by_host || !participant.can_speak ? '#EF4444' : '#10B981'}
+        />
+      </View>
+    </TouchableOpacity>
+  );
+};
+
+const styles = StyleSheet.create({
+  card: {
+    flex: 1,
+    minHeight: 118,
+    backgroundColor: '#151F32',
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.14)',
+    gap: 6,
+  },
+  avatar: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: '#1E293B',
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarLetterLg: {
+    color: '#F8FAFC',
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  avatarLetter: {
+    color: '#F8FAFC',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  name: {
+    color: '#F8FAFC',
+    fontSize: 13,
+    fontWeight: '700',
+    maxWidth: '100%',
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  hostPill: {
+    backgroundColor: 'rgba(16, 185, 129, 0.2)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  hostPillText: {
+    color: '#34D399',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  handBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#F59E0B',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  handBadgeText: {
+    fontSize: 11,
+  },
+  compactWrap: {
+    width: '25%',
+    alignItems: 'center',
+    marginBottom: spacing.md,
+    paddingHorizontal: 4,
+  },
+  compactAvatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#151F32',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.2)',
+  },
+  compactName: {
+    color: '#CBD5E1',
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+});

@@ -337,6 +337,7 @@ export interface AdminPermissions {
   delete_messages: boolean;
   sell_paid_media: boolean;
   start_live: boolean;
+  start_voice_room?: boolean;
 }
 
 export interface GroupPermissions {

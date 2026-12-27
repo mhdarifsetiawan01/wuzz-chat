@@ -10,21 +10,24 @@ import (
 
 // MockMediaProvider adalah implementasi in-memory deterministik untuk unit & integration test tanpa jaringan.
 type MockMediaProvider struct {
-	mu           sync.Mutex
-	wsURL        string
-	rooms        map[string]RoomOptions
-	deletedRooms []string
-	removedUsers []string
-	permissions  map[string]bool
-	webhookToken string
+	mu             sync.Mutex
+	wsURL          string
+	rooms          map[string]RoomOptions
+	deletedRooms   []string
+	removedUsers   []string
+	permissions    map[string]bool
+	publishSources map[string][]string
+	tokenRequests  []TokenRequest
+	webhookToken   string
 }
 
 func NewMockMediaProvider() *MockMediaProvider {
 	return &MockMediaProvider{
-		wsURL:        "wss://mock.livekit.local",
-		rooms:        make(map[string]RoomOptions),
-		permissions:  make(map[string]bool),
-		webhookToken: "mock-webhook-secret",
+		wsURL:          "wss://mock.livekit.local",
+		rooms:          make(map[string]RoomOptions),
+		permissions:    make(map[string]bool),
+		publishSources: make(map[string][]string),
+		webhookToken:   "mock-webhook-secret",
 	}
 }
 
@@ -47,6 +50,9 @@ func (m *MockMediaProvider) DeleteRoom(_ context.Context, roomName string) error
 }
 
 func (m *MockMediaProvider) IssueToken(_ context.Context, req TokenRequest) (TokenResult, error) {
+	m.mu.Lock()
+	m.tokenRequests = append(m.tokenRequests, req)
+	m.mu.Unlock()
 	ttl := req.TTL
 	if ttl <= 0 {
 		ttl = 15 * time.Minute
@@ -63,6 +69,17 @@ func (m *MockMediaProvider) UpdateParticipantPermissions(_ context.Context, room
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.permissions[roomName+":"+identity] = canPublish
+	return nil
+}
+
+func (m *MockMediaProvider) UpdateParticipantPermissionsWithSources(_ context.Context, roomName, identity string, canPublish bool, sources []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := roomName + ":" + identity
+	m.permissions[key] = canPublish
+	cp := make([]string, len(sources))
+	copy(cp, sources)
+	m.publishSources[key] = cp
 	return nil
 }
 
@@ -103,4 +120,28 @@ func (m *MockMediaProvider) HasRoom(roomName string) bool {
 
 func (m *MockMediaProvider) WebhookAuthHeader() string {
 	return "Bearer " + m.webhookToken
+}
+
+func (m *MockMediaProvider) TokenRequests() []TokenRequest {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]TokenRequest, len(m.tokenRequests))
+	copy(out, m.tokenRequests)
+	return out
+}
+
+func (m *MockMediaProvider) ParticipantPermission(roomName, identity string) (canPublish bool, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	v, exists := m.permissions[roomName+":"+identity]
+	return v, exists
+}
+
+func (m *MockMediaProvider) ParticipantPublishSources(roomName, identity string) []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	src := m.publishSources[roomName+":"+identity]
+	out := make([]string, len(src))
+	copy(out, src)
+	return out
 }

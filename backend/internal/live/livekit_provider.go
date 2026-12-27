@@ -139,19 +139,23 @@ func (p *LiveKitProvider) IssueToken(_ context.Context, req TokenRequest) (Token
 	}
 	now := p.now()
 	exp := now.Add(ttl)
+	videoClaims := map[string]any{
+		"roomJoin":       true,
+		"room":           req.RoomName,
+		"canPublish":     req.CanPublish,
+		"canSubscribe":   req.CanSubscribe,
+		"canPublishData": false,
+	}
+	if len(req.CanPublishSources) > 0 {
+		videoClaims["canPublishSources"] = req.CanPublishSources
+	}
 	claims := jwt.MapClaims{
-		"iss":  p.apiKey,
-		"sub":  req.Identity,
-		"name": req.DisplayName,
-		"nbf":  now.Add(-10 * time.Second).Unix(),
-		"exp":  exp.Unix(),
-		"video": map[string]any{
-			"roomJoin":       true,
-			"room":           req.RoomName,
-			"canPublish":     req.CanPublish,
-			"canSubscribe":   req.CanSubscribe,
-			"canPublishData": false,
-		},
+		"iss":   p.apiKey,
+		"sub":   req.Identity,
+		"name":  req.DisplayName,
+		"nbf":   now.Add(-10 * time.Second).Unix(),
+		"exp":   exp.Unix(),
+		"video": videoClaims,
 	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	signed, err := tok.SignedString([]byte(p.apiSecret))
@@ -175,6 +179,33 @@ func (p *LiveKitProvider) UpdateParticipantPermissions(ctx context.Context, room
 			"can_publish":      canPublish,
 			"can_publish_data": false,
 		},
+	})
+}
+
+func (p *LiveKitProvider) UpdateParticipantPermissionsWithSources(ctx context.Context, roomName, identity string, canPublish bool, sources []string) error {
+	perm := map[string]any{
+		"can_subscribe":    true,
+		"can_publish":      canPublish,
+		"can_publish_data": false,
+	}
+	if canPublish && len(sources) > 0 {
+		// LiveKit Twirp ProtoJSON expects TrackSource enum names in UPPERCASE (e.g. "MICROPHONE"),
+		// whereas JWT VideoGrant uses lowercase ("microphone").
+		twirpSources := make([]string, 0, len(sources))
+		for _, src := range sources {
+			s := strings.ToUpper(strings.TrimSpace(src))
+			if s != "" {
+				twirpSources = append(twirpSources, s)
+			}
+		}
+		if len(twirpSources) > 0 {
+			perm["can_publish_sources"] = twirpSources
+		}
+	}
+	return p.callTwirp(ctx, "UpdateParticipant", roomName, map[string]any{
+		"room":       roomName,
+		"identity":   identity,
+		"permission": perm,
 	})
 }
 

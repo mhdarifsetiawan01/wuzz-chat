@@ -5,6 +5,7 @@
 
 let liveActive = false;
 let callActive = false;
+let voiceActive = false;
 
 export const mediaSessionGuard = {
   isLiveActive(): boolean {
@@ -18,5 +19,11 @@ export const mediaSessionGuard = {
   },
   setCallActive(active: boolean): void {
     callActive = active;
+  },
+  isVoiceActive(): boolean {
+    return voiceActive;
+  },
+  setVoiceActive(active: boolean): void {
+    voiceActive = active;
   },
 };

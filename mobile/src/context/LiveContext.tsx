@@ -194,12 +194,12 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const startGroupLive = useCallback(
     async (groupId: string, input: { title: string; is_paid?: boolean; ticket_price_stars?: number }) => {
-      if (mediaSessionGuard.isCallActive()) {
-        throw new Error('Akhiri panggilan suara aktif terlebih dahulu sebelum memulai Siaran Langsung.');
+      if (mediaSessionGuard.isCallActive() || mediaSessionGuard.isVoiceActive?.()) {
+        throw new Error('Akhiri panggilan suara atau obrolan suara aktif terlebih dahulu sebelum memulai Siaran Langsung.');
       }
       await requireLiveMediaPermissions();
-      if (mediaSessionGuard.isCallActive()) {
-        throw new Error('Akhiri panggilan suara aktif terlebih dahulu sebelum memulai Siaran Langsung.');
+      if (mediaSessionGuard.isCallActive() || mediaSessionGuard.isVoiceActive?.()) {
+        throw new Error('Akhiri panggilan suara atau obrolan suara aktif terlebih dahulu sebelum memulai Siaran Langsung.');
       }
       const res = await liveApi.startLive(groupId, input);
       await enterRoomFromResponse(res);
@@ -210,8 +210,8 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const joinLiveSession = useCallback(
     async (liveId: string) => {
-      if (mediaSessionGuard.isCallActive()) {
-        throw new Error('Akhiri panggilan suara aktif terlebih dahulu sebelum bergabung ke Siaran Langsung.');
+      if (mediaSessionGuard.isCallActive() || mediaSessionGuard.isVoiceActive?.()) {
+        throw new Error('Akhiri panggilan suara atau obrolan suara aktif terlebih dahulu sebelum bergabung ke Siaran Langsung.');
       }
       const res = await liveApi.joinLive(liveId);
       await enterRoomFromResponse(res);
@@ -222,12 +222,12 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const resumeLiveSession = useCallback(
     async (liveId: string) => {
-      if (mediaSessionGuard.isCallActive()) {
-        throw new Error('Akhiri panggilan suara aktif terlebih dahulu sebelum melanjutkan Siaran Langsung.');
+      if (mediaSessionGuard.isCallActive() || mediaSessionGuard.isVoiceActive?.()) {
+        throw new Error('Akhiri panggilan suara atau obrolan suara aktif terlebih dahulu sebelum melanjutkan Siaran Langsung.');
       }
       await requireLiveMediaPermissions();
-      if (mediaSessionGuard.isCallActive()) {
-        throw new Error('Akhiri panggilan suara aktif terlebih dahulu sebelum melanjutkan Siaran Langsung.');
+      if (mediaSessionGuard.isCallActive() || mediaSessionGuard.isVoiceActive?.()) {
+        throw new Error('Akhiri panggilan suara atau obrolan suara aktif terlebih dahulu sebelum melanjutkan Siaran Langsung.');
       }
       const res = await liveApi.resumeLive(liveId);
       await enterRoomFromResponse(res);
@@ -236,12 +236,14 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [enterRoomFromResponse]
   );
 
-  // Sinkronkan status mutual exclusion Siaran Langsung dengan panggilan suara 1-on-1
+  // Sinkronkan status mutual exclusion Siaran Langsung dengan panggilan suara 1-on-1 & Voice Room
   useEffect(() => {
     const busy = Boolean(activeRoom && !activeRoom.endedReason);
     mediaSessionGuard.setLiveActive(busy);
     return () => {
-      if (busy) mediaSessionGuard.setLiveActive(false);
+      if (busy) {
+        mediaSessionGuard.setLiveActive(false);
+      }
     };
   }, [activeRoom]);
 

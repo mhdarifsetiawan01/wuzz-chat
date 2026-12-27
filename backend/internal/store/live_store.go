@@ -588,6 +588,10 @@ func (s *LiveStore) CreateSession(ctx context.Context, sess LiveSession) (*LiveS
 		if err := s.db.QueryRowContext(ctx, s.q(`SELECT COALESCE(status, 'active') FROM conversations WHERE id = ?`), sess.GroupID).Scan(&grpStatus); err == nil && grpStatus == "pending_deletion" {
 			return nil, ErrGroupPendingDeletion
 		}
+		var voiceCnt int
+		if err := s.db.QueryRowContext(ctx, s.q(`SELECT COUNT(*) FROM voice_rooms WHERE group_id = ? AND status IN ('active', 'paused') AND ended_at IS NULL`), sess.GroupID).Scan(&voiceCnt); err == nil && voiceCnt > 0 {
+			return nil, ErrLiveGroupBusy
+		}
 	}
 	if sess.ID == "" {
 		sess.ID = "live_" + uuid.NewString()

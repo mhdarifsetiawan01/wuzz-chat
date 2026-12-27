@@ -378,6 +378,10 @@ func (a *Application) setupRouter() http.Handler {
 				auth.RequireJWT()(groupLiveLimit(http.HandlerFunc(a.LiveHandler.HandleGroupLives))).ServeHTTP(w, r)
 				return
 			}
+			if a.VoiceHandler != nil && (strings.HasSuffix(r.URL.Path, "/voice-rooms") || strings.HasSuffix(r.URL.Path, "/voice-rooms/active")) {
+				auth.RequireJWT()(groupLiveLimit(http.HandlerFunc(a.VoiceHandler.HandleGroupVoiceRooms))).ServeHTTP(w, r)
+				return
+			}
 			next := http.Handler(groupDefaultRoute)
 			if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/purchase") || strings.HasSuffix(r.URL.Path, "/join-request")) {
 				next = groupPurchaseRoute
@@ -654,6 +658,25 @@ func (a *Application) setupRouter() http.Handler {
 		// Webhook LiveKit: tanpa RequireJWT pengguna, diverifikasi kriptografi JWT SHA-256 dengan LIVEKIT_API_SECRET + IP rate limit anti-flood.
 		liveWebhookLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(180, time.Minute), "Terlalu banyak permintaan webhook, coba lagi sebentar.", 60)
 		mux.Handle("/api/webhooks/livekit", liveWebhookLimit(http.HandlerFunc(a.LiveHandler.HandleLiveKitWebhook)))
+	}
+
+	// =========================================================================
+	// 9E. GROUP VOICE ROOM V1 (fail-closed bawaan via voice_room_settings)
+	// =========================================================================
+	if a.VoiceHandler != nil {
+		voiceActionLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(60, time.Minute), "Terlalu banyak permintaan obrolan suara, coba lagi sebentar.", 60)
+		voiceAdminLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(60, time.Minute), "Terlalu banyak permintaan admin obrolan suara, coba lagi sebentar.", 60)
+		mux.HandleFunc("/api/voice/config", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(http.HandlerFunc(a.VoiceHandler.HandleConfig)).ServeHTTP(w, r)
+		}))
+		mux.HandleFunc("/api/voice-rooms/", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(voiceActionLimit(http.HandlerFunc(a.VoiceHandler.HandleVoiceRoomAction))).ServeHTTP(w, r)
+		}))
+		if a.AdminVoiceHandler != nil {
+			mux.HandleFunc("/api/admin/voice/", withCORS(func(w http.ResponseWriter, r *http.Request) {
+				auth.RequireJWT()(voiceAdminLimit(http.HandlerFunc(a.AdminVoiceHandler.HandleAdmin))).ServeHTTP(w, r)
+			}))
+		}
 	}
 
 	// =========================================================================

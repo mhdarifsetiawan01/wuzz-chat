@@ -69,6 +69,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Layanan & Monetisasi',
     items: [
       { href: '/admin/live', label: 'Live Streaming', icon: 'video', adminOnly: true },
+      { href: '/admin/voice', label: 'Obrolan Suara', icon: 'mic', adminOnly: true },
       { href: '/admin/stars', label: 'Star & Kreator', icon: 'star', adminOnly: true },
       { href: '/admin/verifications', label: 'Verifikasi Akun', icon: 'shield', verificationReview: true },
       { href: '/admin/plans', label: 'Paket Pro', icon: 'crown', adminOnly: true },
@@ -95,6 +96,7 @@ function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith('/admin/users/')) return 'Detail Pengguna'
   if (pathname.startsWith('/admin/users')) return 'Pengguna'
   if (pathname.startsWith('/admin/live')) return 'Live Streaming'
+  if (pathname.startsWith('/admin/voice')) return 'Obrolan Suara'
   if (pathname.startsWith('/admin/stars')) return 'Star & Kreator'
   if (pathname.startsWith('/admin/verifications')) return 'Verifikasi Akun'
   if (pathname.startsWith('/admin/plans')) return 'Paket Pro'

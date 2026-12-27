@@ -40,10 +40,12 @@ const (
 	CreatorStatusRevoked = "revoked"
 	CreatorStatusBlocked = "blocked"
 
-	StarItemGroupAccess    = "group_access"
-	StarItemLiveTicket     = "live_ticket"
-	StarItemLiveGift       = "live_gift"
-	StarItemLivePausedSlot = "live_paused_slot"
+	StarItemGroupAccess         = "group_access"
+	StarItemLiveTicket          = "live_ticket"
+	StarItemLiveGift            = "live_gift"
+	StarItemLivePausedSlot      = "live_paused_slot"
+	StarItemVoiceTicket         = "voice_ticket"
+	StarItemVoiceDurationExtend = "voice_duration_extend"
 
 	EscrowStatusHeld         = "held"
 	EscrowStatusCaptured     = "captured"
