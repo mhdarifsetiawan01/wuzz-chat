@@ -1,5 +1,13 @@
 # Roadmap Arsitektur Wuzz Chat — Menuju Modern Chat Platform (WhatsApp / Telegram Grade)
 
+### Obrolan suara di dalam grup (*Group Voice Room* V1) & rilis produksi `1.55.0 (90)`
+
+Obrolan suara grup audio-only (mode terkunci Meeting & Podcast, Menu Kipas 3 ikon,
+Global Mini-Bar, foto profil asli peserta, kuota Free/Pro, tiket & tambah durasi Star,
+serta `/admin/voice`), ganti/hapus foto grup + sakelar `edit_info`, dan animasi
+gelembung chat (`client_key`) sudah **LIVE di Google Play Production (`1.55.0 / 90`)**
+dan **VPS (`d1333e5`)** dengan `MIN_MOBILE_BUILD=90`. [Riwayat rilis](PLAY_STORE_MIGRATION.md#rilis-android-1550-90).
+
 ### Pemantauan penyimpanan
 
 Dashboard Admin Utama menambah rincian Docker, pengukuran harian R2, dan
@@ -9,8 +17,8 @@ admin produksi masih terbuka. [Panduan operasi](OPERATIONS.md#penyimpanan-di-das
 ### Follow dan privasi kontak
 
 Cutover P0–P7 selesai pada 25 Desember 2026 dan aturan kontak aktif di backend
-produksi. Profil ringkas, privasi DM/telepon, dan alur follow tersedia di Android
-build 88, yang aktif di Play Production dan menjadi build minimum di VPS.
+produksi. Profil ringkas, privasi DM/telepon, dan alur follow mulai rilis di Android
+build 88 (kini berlanjut ke build Production `1.55.0 / 90` dengan `MIN_MOBILE_BUILD=90` di VPS).
 Pengujian lintas versi di dua HP serta push dan recovery
 produksi masih perlu diverifikasi. [Bukti cutover dan rilis](plans/active/FOLLOW_P7_HANDOVER.md#status-produksi-dan-rilis-android).
 

@@ -1,12 +1,22 @@
 # PLAY_STORE_MIGRATION.md — Persiapan Rilis Play Store & Play In-App Updates
 
-> **Status 27 Desember 2026.** AAB **`1.54.0 (89)`** sudah dibangun dari `c66aa02` dan dikirim ke Google Play Console (menunggu persetujuan review; `1.53.1 (88)` masih aktif di Production untuk Indonesia, Malaysia, Singapura, dan Thailand). Produk one-time product **`star_verified_30d`** sudah **Active** di Play Console untuk keempat negara. VPS memakai `MIN_MOBILE_BUILD=88`, `LATEST_MOBILE_BUILD=89`, dan `LATEST_MOBILE_VERSION=1.54.0` (`GET /health` 200). [Runbook Play Console](OPERATIONS.md#4-play-console).
+> **Status 27 Desember 2026.** AAB **`1.55.0 (90)`** sudah **LIVE di Google Play Production** untuk Indonesia, Malaysia, Singapura, dan Thailand (termasuk aset poster baru `04-obrolan-suara.png` / `04-group-voice.png`). Produk one-time product **`star_verified_30d`** sudah **Active** di Play Console untuk keempat negara. VPS memakai `MIN_MOBILE_BUILD=90`, `LATEST_MOBILE_BUILD=90`, dan `LATEST_MOBILE_VERSION=1.55.0` (terverifikasi live: `GET /health` `200`, probe Android build `89` → `426 APP_UPDATE_REQUIRED`, build `90` → `200`). [Runbook Play Console](OPERATIONS.md#4-play-console).
+
+### Rilis Android 1.55.0 (90)
+
+| Item | Status |
+|---|---|
+| AAB | Paket `com.wuzzchat.mobile`, `main` di `d1333e5` + bump `1.55.0 (90)`, **LIVE di Google Play Production** (27 Desember 2026) |
+| Isi | **Obrolan Suara di Dalam Grup (*Group Voice Room* V1 — Meeting & Podcast audio-only + Menu Kipas 3 ikon + Global Mini-Bar + foto profil asli peserta)**, **Ganti/Lihat/Hapus Foto Grup + sakelar `edit_info`**, serta **Polish Animasi Gelembung Chat (`client_key` native-driver)** (juga mencakup seluruh fitur `1.54.0 (89)` termasuk Verifikasi Akun & Transfer/Hapus Grup 7 hari) |
+| Backend & Gatekeeper | Backend VPS live di `d1333e5` (`wuzz-backend` `healthy`); `MIN_MOBILE_BUILD=90`, `LATEST_MOBILE_BUILD=90`, `LATEST_MOBILE_VERSION=1.55.0` (probe build `89` → `426`, build `90` → `200`) |
+| Instalasi uji | APK QA `1.54.0 (89)` tanpa bump dari `d1333e5` teruji langsung di `RMX3506` (`User 0` & `User 10`), termasuk verifikasi Menu Kipas, anti *auto-close* webhook LiveKit, dock `Mikrofon`, `<Avatar />`, animasi gelembung chat, serta foto grup RBAC |
+| Catatan pengguna & aset | Bahasa Indonesia (`id-ID`) dan Inggris (`en-US`), plus poster Play Store baru `04-obrolan-suara.png` / `04-group-voice.png` (`1080×1920`) |
 
 ### Rilis Android 1.54.0 (89)
 
 | Item | Status |
 |---|---|
-| AAB | Paket `com.wuzzchat.mobile`, `main` di `c66aa02`, dibangun 27 Desember 2026 (menunggu persetujuan Play Console) |
+| AAB | Paket `com.wuzzchat.mobile`, `main` di `c66aa02`, dibangun 27 Desember 2026 (digantikan di Production oleh `1.55.0 (90)`) |
 | Isi | Sistem Verifikasi Akun (`is_verified` via Star Escrow + SKU `star_verified_30d` + Profile Lock Opsi A + UI Telegram Modern), serta Transfer Kepemilikan & Hapus Grup 7 hari |
 | Produk Play | `star_verified_30d` (`buy`, `Digital app sales` / `Digital content`, Age `13+`, Multi-quantity OFF) **Active** di ID (`IDR 50,000`), MY (`MYR 11.99`), SG (`SGD 3.98`), TH (`THB 99.00`) |
 | Instalasi uji | APK QA `1.53.1 (88)` tanpa bump dari `a8d46c0` teruji live di `RMX3506` + VPS (`apply`, delegasi, anti self-review `403`, approve + push FCM, renew instan `30 → 60 hari`, Profile Lock + re-review, 0 error `logcat`) |

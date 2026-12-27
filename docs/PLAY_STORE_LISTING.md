@@ -5,18 +5,14 @@ Safety awal disusun pada Oktober 2026. Cocokkan deklarasi dengan Console dan
 [kebijakan privasi](../frontend/app/privacy/page.tsx) saat ada perubahan data,
 izin, atau SDK.
 
-## Fokus catatan rilis 1.53.1 (88)
+## Fokus catatan rilis 1.55.0 (90)
 
-Catatan yang diajukan dalam bahasa Indonesia dan Inggris berfokus pada
-perubahan yang terlihat oleh pengguna. Berikut ringkasan bilingualnya.
+Catatan yang diajukan dalam bahasa Indonesia dan Inggris (selaras batas 500 karakter Play Console) disertai poster baru `04-obrolan-suara.png` / `04-group-voice.png` (`1080×1920`):
 
-- **Indonesia** — Ikuti pengguna lain dan jadi teman saat kalian saling mengikuti.
-  Akun privat dapat menyetujui permintaan pengikut. Atur siapa yang dapat
-  mengirim pesan atau menelepon Anda.
-- **English** — Follow other users and become friends when you follow each other.
-  Approve follow requests on private accounts. Choose who can message or call you.
+- **Indonesia (`id-ID`)** — Obrolan Suara di Grup (Meeting atau Podcast audio langsung dari header grup dengan Angkat Tangan dan mini-bar), Foto Profil Grup (pasang, ganti, lihat layar penuh, atau hapus dengan kontrol izin admin), serta animasi gelembung pesan dan tanda baca yang lebih mulus tanpa kedip.
+- **English (`en-US`)** — Group Voice Rooms (Meeting or Podcast audio sessions from the group header with Raise Hand controls and a mini-bar), Group Profile Photos (upload, change, fullscreen view, or remove with admin permission controls), and smoother message bubble & read receipt animations without flicker.
 
-[Status distribusi build 88](PLAY_STORE_MIGRATION.md#rilis-android-1531-88).
+[Status distribusi build 90](PLAY_STORE_MIGRATION.md#rilis-android-1550-90).
 
 ---
 

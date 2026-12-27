@@ -1,5 +1,11 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
+## Obrolan Suara di Dalam Grup (*Group Voice Room* V1) & Hotfix Webhook LiveKit — 27 Desember 2026 (terbukti live di VPS `d1333e5`)
+
+- Menambah modul `internal/voice/` (`types.go`, `service.go`, `moderation.go`), 5 tabel aditif (`voice_room_settings`, `voice_rooms` + `idx_voice_rooms_one_active_per_group`, `voice_room_participants`, `voice_room_tickets`, `voice_room_extensions`), ekstensi audio-only `LiveKitProvider` (`["microphone"]` JWT & `"MICROPHONE"` Twirp), `AdminPermissions.StartVoiceRoom`, mutual exclusion 2 arah (`live_sessions` ↔ `voice_rooms`), transaksi Star atomik tiket & tambah durasi live, `VoiceLifecycleWorker`, routing webhook `voice_`, serta *In-Chat Voice Card* (`media_type='voice_room_card'`, `SkipPersist: true`, auto-arsip saat berakhir). Mode terkunci sejak sesi dimulai (**DEC-V13**).
+- **Hotfix `d1333e5`:** menambahkan `VoiceStore.MarkParticipantConnected` dan memperbaiki `HandleVerifiedEvent` (`participant_joined` / `participant_left`) agar webhook LiveKit Cloud yang mengosongkan `room.numParticipants` (`0`) tidak memicu `empty_since` dan *auto-close* 120 detik saat Host aktif bicara (dikunci `TestVoiceService_WebhookParticipantJoinedZeroNumParticipantsDoesNotAutoClose`).
+- **Status verifikasi produksi:** **terbukti live di VPS** (`d1333e5`, `wuzz-backend` `healthy`, `GET /health 200`, auto-migrasi Supabase 0 error); `MIN_MOBILE_BUILD=90`, `LATEST_MOBILE_BUILD=90`, `LATEST_MOBILE_VERSION=1.55.0` aktif & terverifikasi probe (`89` → `426`, `90` → `200`); `go vet ./...` & `go test -count=1 ./...` lulus 100%.
+
 ## Ganti & hapus foto grup — 27 Desember 2026 (terbukti live di VPS `2994ec0`)
 
 - Menambah gerbang unggah `purpose=avatar` (gambar statis maks 5 MB, `avatarImageMIMEs`, tanpa `.gif`/`.svg`, validasi magic bytes), `UploadTicketStore.GetTicketOwner`, serta `R2GroupAvatarVerifier` termasuk penolakan query/fragment/double-slash bypass (`api/upload_security.go`, `api/media_handler.go`, `store/upload_tickets.go`, `api/group_avatar_verifier.go`).
