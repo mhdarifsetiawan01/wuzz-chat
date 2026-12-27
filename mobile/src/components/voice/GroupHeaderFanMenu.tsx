@@ -89,7 +89,7 @@ export const GroupHeaderFanMenu: React.FC<GroupHeaderFanMenuProps> = ({
     meeting: {
       key: 'meeting',
       label: t('voice.fan.meeting'),
-      icon: 'users',
+      icon: 'headphones',
       color: '#30AFFF',
       onPress: onSelectMeeting,
     },
@@ -119,16 +119,16 @@ export const GroupHeaderFanMenu: React.FC<GroupHeaderFanMenuProps> = ({
     }
   };
 
-  // Sebaran kipas kuadran kiri-bawah agar tidak keluar layar kanan atau menutupi status bar
+  // Sebaran kipas kuadran kiri-bawah rapi di bawah garis header (Live kiri-atas -> Meeting diagonal -> Podcast bawah)
   const getOffset = (idx: number, total: number) => {
-    const startDeg = 105;
-    const endDeg = 185;
-    const deg = total === 1 ? 145 : startDeg + ((endDeg - startDeg) * idx) / (total - 1);
+    const startDeg = 154;
+    const endDeg = 88;
+    const deg = total === 1 ? 120 : startDeg - ((startDeg - endDeg) * idx) / (total - 1);
     const rad = (deg * Math.PI) / 180;
-    const radiusPx = total === 3 ? 112 : 96;
+    const radiusPx = total === 3 ? 122 : 100;
     return {
-      dx: Math.cos(rad) * radiusPx, // negatif (ke kiri)
-      dy: Math.sin(rad) * radiusPx, // positif (ke bawah)
+      dx: Math.cos(rad) * radiusPx, // ke kiri / bawah tombol pemicu
+      dy: Math.sin(rad) * radiusPx, // turun bersih di bawah header
     };
   };
 
@@ -137,12 +137,12 @@ export const GroupHeaderFanMenu: React.FC<GroupHeaderFanMenuProps> = ({
       <View ref={triggerRef} collapsable={false}>
         <TouchableOpacity
           onPress={handleOpen}
-          style={[styles.triggerBtn, { backgroundColor: colors.bgElevated }]}
+          style={[styles.triggerBtn, { backgroundColor: colors.tintAccent10 }]}
           activeOpacity={0.8}
           accessibilityRole="button"
           accessibilityLabel={t('voice.fan.openA11y')}
         >
-          <Icon name="megaphone" size={18} color={colors.accentPrimary} />
+          <Icon name="broadcast" size={19} color={colors.accentPrimary} />
         </TouchableOpacity>
       </View>
 
@@ -176,7 +176,9 @@ export const GroupHeaderFanMenu: React.FC<GroupHeaderFanMenuProps> = ({
                     <Icon name={item.icon} size={20} color="#FFFFFF" />
                   </TouchableOpacity>
                   <View style={styles.fanLabelPill}>
-                    <Text style={styles.fanLabelText}>{item.label}</Text>
+                    <Text style={styles.fanLabelText} numberOfLines={1}>
+                      {item.label}
+                    </Text>
                   </View>
                 </Animated.View>
               );
@@ -227,6 +229,7 @@ const styles = StyleSheet.create({
   },
   fanItemWrap: {
     position: 'absolute',
+    width: 88,
     alignItems: 'center',
   },
   fanCircle: {
@@ -238,15 +241,16 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   fanLabelPill: {
-    marginTop: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    marginTop: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
     borderRadius: 10,
-    backgroundColor: 'rgba(15, 23, 42, 0.88)',
+    backgroundColor: 'rgba(15, 23, 42, 0.92)',
   },
   fanLabelText: {
     color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '700',
+    textAlign: 'center',
   },
 });

@@ -38,7 +38,7 @@ export const VoiceCardBubble: React.FC<VoiceCardBubbleProps> = ({
     return (
       <View style={[styles.card, styles.endedCard]}>
         <View style={styles.headerRow}>
-          <Icon name={isPodcast ? 'mic' : 'users'} size={16} color={colors.textSecondary} />
+          <Icon name={isPodcast ? 'mic' : 'headphones'} size={16} color={colors.textSecondary} />
           <Text style={[styles.endedBadge, { color: colors.textSecondary }]}>
             {t('voice.card.ended')}
           </Text>
@@ -67,7 +67,7 @@ export const VoiceCardBubble: React.FC<VoiceCardBubbleProps> = ({
     <View style={[styles.card, { borderColor: accent }]}>
       <View style={styles.headerRow}>
         <View style={[styles.livePill, { backgroundColor: accent }]}>
-          <Icon name={isPodcast ? 'mic' : 'users'} size={12} color="#FFFFFF" />
+          <Icon name={isPodcast ? 'mic' : 'headphones'} size={12} color="#FFFFFF" />
           <Text style={styles.livePillText}>
             {isPodcast ? t('voice.card.activePodcast') : t('voice.card.activeMeeting')}
           </Text>

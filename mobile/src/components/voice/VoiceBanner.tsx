@@ -34,7 +34,7 @@ export const VoiceBanner: React.FC<VoiceBannerProps> = ({ activeInfo, isJoined, 
     <View style={styles.container}>
       <View style={styles.leftRow}>
         <View style={[styles.badge, { backgroundColor: badgeColor }]}>
-          <Icon name={isPodcast ? 'mic' : 'users'} size={12} color="#FFFFFF" />
+          <Icon name={isPodcast ? 'mic' : 'headphones'} size={12} color="#FFFFFF" />
           <Text style={styles.badgeText}>{badgeLabel}</Text>
         </View>
         <View style={styles.textWrap}>
