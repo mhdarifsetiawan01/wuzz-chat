@@ -3,6 +3,7 @@ import { Animated, StyleSheet, Text, TouchableOpacity, View } from 'react-native
 import { VoiceParticipant } from '../../api/voice';
 import { useReduceMotion } from '../../hooks/useReduceMotion';
 import { radius, spacing } from '../../theme';
+import { Avatar } from '../Avatar';
 import { Icon } from '../Icon';
 
 export interface VoiceParticipantTileProps {
@@ -42,7 +43,6 @@ export const VoiceParticipantTile: React.FC<VoiceParticipantTileProps> = ({
 
   const isHost = participant.role === 'host' || participant.role === 'co_host';
   const ringColor = isHost ? '#10B981' : '#30AFFF';
-  const initial = (displayName || participant.user_id || '?').trim().charAt(0).toUpperCase();
 
   if (compact) {
     return (
@@ -58,7 +58,12 @@ export const VoiceParticipantTile: React.FC<VoiceParticipantTileProps> = ({
             isSpeaking && { borderColor: ringColor, borderWidth: 2 },
           ]}
         >
-          <Text style={styles.avatarLetter}>{initial}</Text>
+          <Avatar
+            name={displayName || participant.user_id || '?'}
+            avatarUrl={participant.avatar_url}
+            size={40}
+            shape="circle"
+          />
           {participant.hand_raised ? (
             <View style={styles.handBadge}>
               <Text style={styles.handBadgeText}>✋</Text>
@@ -88,7 +93,12 @@ export const VoiceParticipantTile: React.FC<VoiceParticipantTileProps> = ({
           },
         ]}
       >
-        <Text style={styles.avatarLetterLg}>{initial}</Text>
+        <Avatar
+          name={displayName || participant.user_id || '?'}
+          avatarUrl={participant.avatar_url}
+          size={50}
+          shape="circle"
+        />
         {participant.hand_raised ? (
           <View style={styles.handBadge}>
             <Text style={styles.handBadgeText}>✋</Text>
@@ -107,7 +117,7 @@ export const VoiceParticipantTile: React.FC<VoiceParticipantTileProps> = ({
           </View>
         ) : null}
         <Icon
-          name="mic"
+          name={participant.is_muted_by_host || !participant.can_speak ? 'mute' : 'mic'}
           size={13}
           color={participant.is_muted_by_host || !participant.can_speak ? '#EF4444' : '#10B981'}
         />
@@ -130,23 +140,13 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   avatar: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: '#1E293B',
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  avatarLetterLg: {
-    color: '#F8FAFC',
-    fontSize: 20,
-    fontWeight: '800',
-  },
-  avatarLetter: {
-    color: '#F8FAFC',
-    fontSize: 16,
-    fontWeight: '800',
   },
   name: {
     color: '#F8FAFC',

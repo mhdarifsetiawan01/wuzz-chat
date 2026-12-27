@@ -303,3 +303,51 @@ func TestVoiceService_AuditRegressions(t *testing.T) {
 		t.Fatalf("kicked user BuyTicket harus ErrVoiceKicked, got %v", err)
 	}
 }
+
+func TestVoiceService_WebhookParticipantJoinedZeroNumParticipantsDoesNotAutoClose(t *testing.T) {
+	ctx := context.Background()
+	env := newVoiceTestEnv(t)
+
+	res, err := env.svc.StartRoom(ctx, voice.StartVoiceInput{
+		GroupID: env.groupID, ActorID: env.creatorID, Title: "Tes Meeting LiveKit", Mode: store.VoiceModeMeeting,
+	})
+	if err != nil {
+		t.Fatalf("StartRoom: %v", err)
+	}
+
+	// Simulasi webhook participant_joined dari LiveKit Cloud di mana room.numParticipants kosong/0 di ProtoJSON
+	if err := env.svc.HandleVerifiedEvent(ctx, &live.MediaWebhookEvent{
+		EventID:             "ev_lk_join_0",
+		Event:               "participant_joined",
+		RoomName:            res.Room.LiveKitRoomName,
+		ParticipantIdentity: env.creatorID,
+		NumParticipants:     0,
+	}); err != nil {
+		t.Fatalf("HandleVerifiedEvent: %v", err)
+	}
+
+	afterJoin, err := env.vs.GetRoom(ctx, res.Room.ID)
+	if err != nil {
+		t.Fatalf("GetRoom: %v", err)
+	}
+	if afterJoin.CurrentParticipants < 1 || afterJoin.EmptySince != nil {
+		t.Fatalf("participant_joined dengan NumParticipants=0 tidak boleh menandai empty_since! got count=%d empty_since=%v",
+			afterJoin.CurrentParticipants, afterJoin.EmptySince)
+	}
+
+	// Majukan waktu melewati grace period ruang kosong (120 dtk -> +5 mnt) -> ruangan HARUS tetap aktif!
+	env.now = env.now.Add(5 * time.Minute)
+	env.svc.TickLifecycle(ctx)
+
+	stillActive, err := env.vs.GetRoom(ctx, res.Room.ID)
+	if err != nil {
+		t.Fatalf("GetRoom after tick: %v", err)
+	}
+	if stillActive.Status != store.VoiceStatusActive || stillActive.EndedAt != nil {
+		t.Fatalf("ruang suara tidak boleh ditutup otomatis oleh empty_room saat host aktif! got status=%s reason=%s",
+			stillActive.Status, stillActive.EndReason)
+	}
+	if !env.provider.HasRoom(res.Room.LiveKitRoomName) {
+		t.Fatalf("room LiveKit tidak boleh dihapus saat host masih aktif")
+	}
+}

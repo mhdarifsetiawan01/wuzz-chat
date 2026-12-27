@@ -606,6 +606,27 @@ func (s *VoiceStore) MarkParticipantLeft(ctx context.Context, roomID, userID str
 	return s.recomputeConnectedCount(ctx, roomID)
 }
 
+// MarkParticipantConnected menandai peserta tersambung di LiveKit dan memastikan empty_since dibersihkan.
+func (s *VoiceStore) MarkParticipantConnected(ctx context.Context, roomID, userID string) error {
+	if userID != "" {
+		_, _ = s.db.ExecContext(ctx, s.q(`
+			UPDATE voice_room_participants
+			SET is_connected = TRUE, left_at = NULL
+			WHERE room_id = ? AND user_id = ? AND is_kicked = FALSE`),
+			roomID, userID)
+	}
+	var cnt int
+	if err := s.db.QueryRowContext(ctx, s.q(`
+		SELECT COUNT(*) FROM voice_room_participants WHERE room_id = ? AND is_connected = TRUE AND is_kicked = FALSE`),
+		roomID).Scan(&cnt); err != nil {
+		return err
+	}
+	if cnt < 1 {
+		cnt = 1
+	}
+	return s.SyncParticipantCount(ctx, roomID, cnt)
+}
+
 func (s *VoiceStore) recomputeConnectedCount(ctx context.Context, roomID string) error {
 	var cnt int
 	if err := s.db.QueryRowContext(ctx, s.q(`

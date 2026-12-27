@@ -74,7 +74,7 @@ export const GlobalVoiceMiniBar: React.FC = () => {
             style={[styles.iconBtn, { backgroundColor: isMuted ? '#334155' : '#10B981' }]}
             onPress={() => void toggleMute()}
           >
-            <Icon name="mic" size={16} color="#FFFFFF" />
+            <Icon name={isMuted ? 'mute' : 'mic'} size={16} color="#FFFFFF" />
           </TouchableOpacity>
         )}
 

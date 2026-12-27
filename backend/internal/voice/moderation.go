@@ -254,15 +254,24 @@ func (s *Service) HandleVerifiedEvent(ctx context.Context, ev *live.MediaWebhook
 
 	switch ev.Event {
 	case "participant_joined":
-		_ = s.voiceStore.SyncParticipantCount(ctx, roomID, ev.NumParticipants)
+		// LiveKit Cloud sering tidak menyertakan room.numParticipants pada webhook participant_joined (terbaca 0).
+		// Jangan pernah menandai empty_since saat peserta baru bergabung; minimal selalu 1 peserta aktif.
+		if ev.NumParticipants > 0 {
+			_ = s.voiceStore.MarkParticipantConnected(ctx, roomID, ev.ParticipantIdentity)
+			_ = s.voiceStore.SyncParticipantCount(ctx, roomID, ev.NumParticipants)
+		} else {
+			_ = s.voiceStore.MarkParticipantConnected(ctx, roomID, ev.ParticipantIdentity)
+		}
 	case "participant_left":
 		if ev.ParticipantIdentity != "" {
 			_ = s.voiceStore.MarkParticipantLeft(ctx, roomID, ev.ParticipantIdentity)
 		}
-		if ev.NumParticipants <= 0 {
-			_ = s.voiceStore.SyncParticipantCount(ctx, roomID, 0)
-		} else {
+		// Hanya pakai ev.NumParticipants jika eksplisit > 0; jika 0/hilang dari payload ProtoJSON,
+		// serahkan hitungan ke MarkParticipantLeft -> recomputeConnectedCount agar tidak salah menandai ruang kosong.
+		if ev.NumParticipants > 0 {
 			_ = s.voiceStore.SyncParticipantCount(ctx, roomID, ev.NumParticipants)
+		} else if ev.ParticipantIdentity == "" {
+			_ = s.voiceStore.SyncParticipantCount(ctx, roomID, 0)
 		}
 	case "room_finished":
 		ended, err := s.voiceStore.EndRoom(ctx, roomID, store.VoiceEndEmptyRoom)

@@ -235,15 +235,17 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
           onPress={toggleSpeaker}
         >
           <Icon name={isSpeaker ? 'volume' : 'volumeLow'} size={20} color="#F8FAFC" />
-          <Text style={styles.dockLabel}>{t('voice.room.speaker')}</Text>
+          <Text style={styles.dockLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+            {t('voice.room.speaker')}
+          </Text>
         </TouchableOpacity>
 
         {dockMode === 'listener' ? (
           <TouchableOpacity
-            style={[styles.dockBtnMain, me?.hand_raised ? styles.dockBtnWarn : styles.dockBtnPrimary]}
+            style={[styles.dockBtnMain, styles.dockBtnListener, me?.hand_raised ? styles.dockBtnWarn : styles.dockBtnPrimary]}
             onPress={() => void toggleRaiseHand(!me?.hand_raised)}
           >
-            <Text style={styles.dockMainLabel}>
+            <Text style={styles.dockMainLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
               {me?.hand_raised ? t('voice.room.lowerHand') : t('voice.room.raiseHand')}
             </Text>
           </TouchableOpacity>
@@ -252,37 +254,49 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
             style={[styles.dockBtnMain, isMuted ? styles.dockBtnMuted : styles.dockBtnLiveMic]}
             onPress={() => void toggleMute()}
           >
-            <Icon name="mic" size={22} color="#FFFFFF" />
-            <Text style={styles.dockMainLabel}>{t('voice.room.mic')}</Text>
+            <Icon name={isMuted ? 'mute' : 'mic'} size={20} color="#FFFFFF" />
+            <Text style={styles.dockMainLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+              {t('voice.room.mic')}
+            </Text>
           </TouchableOpacity>
         )}
 
         {isHost ? (
           <>
             <TouchableOpacity style={styles.dockBtn} onPress={() => void muteAll()}>
-              <Icon name="lock" size={18} color="#F8FAFC" />
-              <Text style={styles.dockLabel}>{t('voice.room.muteAll')}</Text>
+              <Icon name="mute" size={19} color="#F8FAFC" />
+              <Text style={styles.dockLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                {t('voice.room.muteAll')}
+              </Text>
             </TouchableOpacity>
             {isPodcast ? (
               <TouchableOpacity style={styles.dockBtn} onPress={() => setShowQueue(true)}>
                 <Text style={styles.dockQueueNum}>{raisedCount}</Text>
-                <Text style={styles.dockLabel}>{t('voice.room.queue')}</Text>
+                <Text style={styles.dockLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                  {t('voice.room.queue')}
+                </Text>
               </TouchableOpacity>
             ) : null}
             <TouchableOpacity style={[styles.dockBtn, styles.dockBtnDanger]} onPress={handleConfirmEnd}>
-              <Icon name="phoneOff" size={18} color="#FFFFFF" />
-              <Text style={styles.dockLabel}>{t('voice.room.end')}</Text>
+              <Icon name="phoneOff" size={19} color="#FFFFFF" />
+              <Text style={styles.dockLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                {t('voice.room.end')}
+              </Text>
             </TouchableOpacity>
           </>
         ) : (
           <>
             <TouchableOpacity style={styles.dockBtn} onPress={minimizeRoom}>
-              <Icon name="chat" size={18} color="#F8FAFC" />
-              <Text style={styles.dockLabel}>{t('voice.room.chat')}</Text>
+              <Icon name="chat" size={19} color="#F8FAFC" />
+              <Text style={styles.dockLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                {t('voice.room.chat')}
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity style={[styles.dockBtn, styles.dockBtnDanger]} onPress={() => void leaveVoiceRoom()}>
-              <Icon name="phoneOff" size={18} color="#FFFFFF" />
-              <Text style={styles.dockLabel}>{t('voice.room.leave')}</Text>
+              <Icon name="phoneOff" size={19} color="#FFFFFF" />
+              <Text style={styles.dockLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                {t('voice.room.leave')}
+              </Text>
             </TouchableOpacity>
           </>
         )}
@@ -438,13 +452,14 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   dockBtn: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 10,
+    paddingHorizontal: 4,
     paddingVertical: 8,
+    minHeight: 56,
     borderRadius: radius.md,
     backgroundColor: '#1E293B',
-    minWidth: 58,
   },
   dockBtnActive: {
     backgroundColor: '#30AFFF',
@@ -453,15 +468,16 @@ const styles = StyleSheet.create({
     backgroundColor: '#EF4444',
   },
   dockBtnMain: {
-    flex: 1,
-    maxWidth: 150,
-    flexDirection: 'row',
+    flex: 1.15,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: radius.lg,
+    paddingHorizontal: 6,
+    paddingVertical: 8,
+    minHeight: 56,
+    borderRadius: radius.md,
+  },
+  dockBtnListener: {
+    flex: 1.45,
   },
   dockBtnLiveMic: {
     backgroundColor: '#10B981',
@@ -479,12 +495,15 @@ const styles = StyleSheet.create({
     color: '#F8FAFC',
     fontSize: 10,
     fontWeight: '700',
-    marginTop: 2,
+    marginTop: 3,
+    textAlign: 'center',
   },
   dockMainLabel: {
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 10.5,
     fontWeight: '800',
+    marginTop: 3,
+    textAlign: 'center',
   },
   dockQueueNum: {
     color: '#FCD34D',
