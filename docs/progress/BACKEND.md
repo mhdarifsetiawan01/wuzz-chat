@@ -1,11 +1,11 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
-## Ganti & hapus foto grup — 27 Desember 2026 (tes saja)
+## Ganti & hapus foto grup — 27 Desember 2026 (terbukti live di VPS `2994ec0`)
 
-- Menambah gerbang unggah `purpose=avatar` (gambar statis maks 5 MB, tanpa `.gif`/`.svg`, validasi magic bytes), `UploadTicketStore.GetTicketOwner`, serta `R2GroupAvatarVerifier` (`api/upload_security.go`, `api/media_handler.go`, `store/upload_tickets.go`, `api/group_avatar_verifier.go`).
-- Menambah `SQLGroupStore.UpdateGroupInfoEx` (mendukung `remove_avatar` & mode avatar-only tanpa merusak `UpdateGroupInfo` lama), penegakan `edit_info` RBAC, isolasi `sub_`, pelepasan `MediaReleaser`, pesan sistem khusus, dan event WS `ws.TypeGroupInfoUpdated` (`ws/message.go`, `store/sql_group_store.go`, `group/entity.go`, `group/infra/sql_repository.go`, `group/service.go`).
+- Menambah gerbang unggah `purpose=avatar` (gambar statis maks 5 MB, `avatarImageMIMEs`, tanpa `.gif`/`.svg`, validasi magic bytes), `UploadTicketStore.GetTicketOwner`, serta `R2GroupAvatarVerifier` termasuk penolakan query/fragment/double-slash bypass (`api/upload_security.go`, `api/media_handler.go`, `store/upload_tickets.go`, `api/group_avatar_verifier.go`).
+- Menambah `SQLGroupStore.UpdateGroupInfoEx` (mendukung `remove_avatar` & mode avatar-only tanpa merusak `UpdateGroupInfo` lama), penegakan `edit_info` RBAC, fail-closed `GetGroupSummary`, isolasi `sub_`, pelepasan `MediaReleaser`, pesan sistem khusus, dan event WS `ws.TypeGroupInfoUpdated` (`ws/message.go`, `store/sql_group_store.go`, `group/entity.go`, `group/infra/sql_repository.go`, `group/service.go`).
 - Menambah `http.MaxBytesReader` (256 KB) dan rate limit `POST /api/groups` (15/10m) & `PATCH /api/groups/{id}` (30/10m) di `api/group_handler.go`, `app/router.go`, dan `app/wire.go`.
-- **Status verifikasi:** *tes saja* (`go vet ./...`, `go test ./...`, dan `TestOpenAPISpecCopiesInSync` lulus di lokal; belum dideploy ke VPS).
+- **Status verifikasi:** **terbukti live di VPS** (`2994ec0`, diuji dari perangkat `RMX3506` pada `Tes PP Grup` untuk ganti/hapus foto & RBAC; `go vet ./...`, `go test ./...`, `TestOpenAPISpecCopiesInSync`, dan `security-scan.sh` lulus 100%).
 
 ## Pemantauan penyimpanan
 

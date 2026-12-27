@@ -61,6 +61,8 @@ export const groups = {
   'groups.settings.allowAdminMuteSub': 'Admin dapat membisukan atau melepas bisukan anggota biasa',
   'groups.settings.allowAdminDelete': 'Izinkan Admin Hapus Pesan Member',
   'groups.settings.allowAdminDeleteSub': 'Admin dapat menghapus pesan anggota biasa di grup dan forum',
+  'groups.settings.allowAdminEditInfo': 'Izinkan Admin Ubah Info & Foto Grup',
+  'groups.settings.allowAdminEditInfoSub': 'Admin dapat mengubah nama, deskripsi, dan foto grup',
   'groups.settings.sectionLive': 'LIVE STREAMING GRUP',
   'groups.settings.footerLive': 'Seluruh pendapatan Star tiket & Gift dari Live grup masuk ke akun Creator pemilik grup.',
   'groups.settings.allowAdminLive': 'Izinkan Admin Mulai Live',

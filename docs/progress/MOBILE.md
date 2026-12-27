@@ -1,11 +1,12 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
-## Ganti & hapus foto grup di Android — 27 Desember 2026 (tes saja)
+## Ganti & hapus foto grup di Android — 27 Desember 2026 (terbukti di `RMX3506`)
 
 - Menambah `purpose?: 'feed' | 'avatar'` pada `mediaApi.uploadMedia`, `remove_avatar` & helper avatar di `api/types.ts` / `api/groups.ts`, pure helpers `utils/groupAvatar.ts`, layanan kompresi/upload + cleanup temp `services/groupAvatarUpload.ts`, serta dukungan URI lokal `file://` / `content://` di `Avatar.tsx`.
 - Menambah kunci i18n ID/EN (`locales/{id,en}/{chat,groups}.ts`) dan template pesan sistem `avatarUpdated` / `avatarRemoved` di `i18n/serverMessages.ts`.
-- Menambah komponen flush-bottom `GroupAvatarPickerSheet.tsx`, integrasi *deferred upload* di `NewGroupScreen.tsx` dan `EditGroupInfoModal.tsx`, edit/lihat/hapus foto langsung di Hero Avatar `GroupInfoScreen.tsx` (patuh `edit_info` RBAC & `pending_deletion`), perbaikan bug *ghost avatar* di `ChatScreen.tsx`, serta patch in-memory WS `group_info_updated` di `ChatScreen.tsx` dan `ConversationContext.tsx`.
-- **Status verifikasi:** *tes saja* (`npx tsc --noEmit` & `npm run test:unit` lulus; belum diuji di APK/perangkat fisik).
+- Menambah komponen flush-bottom `GroupAvatarPickerSheet.tsx` (`inlineOverlay` anti nested-Modal), integrasi *deferred upload* di `NewGroupScreen.tsx` dan `EditGroupInfoModal.tsx`, edit/lihat/hapus foto langsung di Hero Avatar `GroupInfoScreen.tsx` (patuh `edit_info` RBAC & `pending_deletion`), perbaikan bug *ghost avatar* di `ChatScreen.tsx`, serta patch in-memory WS `group_info_updated` di `ChatScreen.tsx` dan `ConversationContext.tsx`.
+- Menambah sakelar UI **Izinkan Admin Ubah Info & Foto Grup (`edit_info`)** di `GroupSettingsScreen.tsx` + kunci i18n ID/EN.
+- **Status verifikasi:** **terbukti penuh di perangkat fisik `RMX3506`** (APK QA `1.54.0 (89)`: buat grup berfoto, ganti/lihat/hapus foto, anti *ghost-avatar*, Member Biasa hanya bisa lihat foto fullscreen, Admin `edit_info=true` dapat ubah/hapus foto & pesan sistem ID/EN sinkron, serta mematikan sakelar `edit_info` di `GroupSettingsScreen` langsung menyembunyikan tombol Edit & badge kamera bagi Admin `@mastwofficial`, 0 error `logcat`; `npx tsc --noEmit` 0 error & `73/73` unit test lulus).
 
 ## Android build 88 — 26 Desember 2026
 

@@ -63,6 +63,8 @@ export const groups: Record<keyof typeof idGroups, string> = {
   'groups.settings.allowAdminMuteSub': 'Admins can mute or unmute regular members',
   'groups.settings.allowAdminDelete': 'Allow Admins to Delete Member Messages',
   'groups.settings.allowAdminDeleteSub': 'Admins can delete regular members’ messages in group and forum',
+  'groups.settings.allowAdminEditInfo': 'Allow Admins to Edit Group Info & Photo',
+  'groups.settings.allowAdminEditInfoSub': 'Admins can change group name, description, and photo',
   'groups.settings.sectionLive': 'GROUP LIVE STREAMING',
   'groups.settings.footerLive': 'All Star ticket & Gift revenue from group Live Streams goes to the group Creator.',
   'groups.settings.allowAdminLive': 'Allow Admins to Start Live',

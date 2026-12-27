@@ -529,7 +529,6 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                   iconBg={colors.tintError10}
                   title={t('groups.settings.allowAdminDelete')}
                   subtitle={t('groups.settings.allowAdminDeleteSub')}
-                  isLast
                   rightElement={
                     <Switch
                       value={adminPerms.delete_messages}
@@ -548,7 +547,43 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                           }
                         } catch (err: any) {
                           setAdminPerms(prev);
-                          showAlert('Gagal Menyimpan Izin', err?.message || 'Tidak dapat mengubah izin hapus pesan Admin.');
+                          showAlert(t('groups.settings.permErrorTitle'), err?.message || t('groups.settings.permErrorGeneric'));
+                        } finally {
+                          setSavingPerm(false);
+                        }
+                      }}
+                      trackColor={{ false: colors.borderStrong, true: colors.accentPrimary }}
+                      thumbColor={colors.textOnAccent}
+                    />
+                  }
+                />
+
+                <GroupedRow
+                  icon="edit"
+                  iconColor={colors.accentPrimary}
+                  iconBg={colors.tintAccent10}
+                  title={t('groups.settings.allowAdminEditInfo')}
+                  subtitle={t('groups.settings.allowAdminEditInfoSub')}
+                  isLast
+                  rightElement={
+                    <Switch
+                      value={adminPerms.edit_info}
+                      disabled={savingPerm}
+                      onValueChange={async (nextVal) => {
+                        const prev = adminPerms;
+                        const updated: AdminPermissions = { ...prev, edit_info: nextVal };
+                        setSavingPerm(true);
+                        setAdminPerms(updated);
+                        try {
+                          const res = await groupsApi.updateGroupPermissions(groupId, {
+                            default_admin_permissions: updated,
+                          });
+                          if (res?.permissions?.default_admin_permissions) {
+                            setAdminPerms({ ...DEFAULT_ADMIN_PERMISSIONS, ...res.permissions.default_admin_permissions });
+                          }
+                        } catch (err: any) {
+                          setAdminPerms(prev);
+                          showAlert(t('groups.settings.permErrorTitle'), err?.message || t('groups.settings.permErrorGeneric'));
                         } finally {
                           setSavingPerm(false);
                         }

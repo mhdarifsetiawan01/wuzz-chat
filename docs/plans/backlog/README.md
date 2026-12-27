@@ -11,8 +11,8 @@
 
 ### Ganti foto grup
 
-- [x] Implementasi unggah, ganti, lihat, dan hapus foto grup di backend (`dev`) dan Android (**27 Des 2026, tes saja** — menunggu deploy VPS & uji perangkat fisik).
-- **Yang sudah dikerjakan:** backend `purpose=avatar` (maks 5 MB, magic bytes, `R2GroupAvatarVerifier`, `GetTicketOwner`), `PATCH /api/groups/{id}` (`remove_avatar: true`, avatar-only, `edit_info` RBAC, `MediaReleaser`, WS `group_info_updated`), serta UI Android (`GroupAvatarPickerSheet`, *deferred upload* di `NewGroupScreen` & `EditGroupInfoModal`, Hero Avatar di `GroupInfoScreen`, anti *ghost-avatar* & real-time sync di `ChatScreen` & `ConversationContext`). Arsip: [`../archived/27-12-2026-group-avatar-android/HANDOVER.md`](../archived/27-12-2026-group-avatar-android/HANDOVER.md).
+- [x] Implementasi unggah, ganti, lihat, dan hapus foto grup di backend (`2994ec0`) dan Android (**27 Des 2026, terbukti live di VPS & perangkat fisik `RMX3506`**).
+- **Yang sudah dikerjakan:** backend `purpose=avatar` (maks 5 MB, `avatarImageMIMEs`, magic bytes, `R2GroupAvatarVerifier`, `GetTicketOwner`), `PATCH /api/groups/{id}` (`remove_avatar: true`, avatar-only, `edit_info` RBAC, `MediaReleaser`, WS `group_info_updated`), serta UI Android (`GroupAvatarPickerSheet`, *deferred upload* di `NewGroupScreen` & `EditGroupInfoModal`, Hero Avatar di `GroupInfoScreen`, sakelar UI `edit_info` di `GroupSettingsScreen`, anti *ghost-avatar* & real-time sync di `ChatScreen` & `ConversationContext`). Arsip: [`../archived/27-12-2026-group-avatar-android/HANDOVER.md`](../archived/27-12-2026-group-avatar-android/HANDOVER.md).
 
 ### Hapus grup, transfer kepemilikan, dan keluar dari grup
 
