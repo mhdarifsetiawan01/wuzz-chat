@@ -36,6 +36,8 @@ const groupSystemTemplates: ReadonlyArray<readonly [RegExp, TranslationKey]> = [
   [/^(?<actor>.+?) mengeluarkan (?<target>.+) dari grup\.$/, 'chat.system.memberRemoved'],
   [/^(?<actor>.+?) mengubah role (?<target>.+) menjadi (?<role>admin|member|creator)\.$/, 'chat.system.roleUpdated'],
   [/^(?<actor>.+) memperbarui info grup\.$/, 'chat.system.infoUpdated'],
+  [/^(?<actor>.+) mengubah foto grup\.$/, 'chat.system.avatarUpdated'],
+  [/^(?<actor>.+) menghapus foto grup\.$/, 'chat.system.avatarRemoved'],
   [/^(?<actor>.+?) membuat topik baru: (?<title>.+)$/, 'chat.system.forumCreated'],
   [/^(?<actor>.+?) memperpanjang topik (?<title>.+) selama 1 hari\.$/, 'chat.system.forumExtendedOneDay'],
   [/^(?<actor>.+?) memperpanjang topik (?<title>.+) selama (?<count>[23]) hari\.$/, 'chat.system.forumExtended'],

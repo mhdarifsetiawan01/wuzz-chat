@@ -145,6 +145,24 @@ async function run() {
     'Custom fallback'
   );
 
+  // 3. Group Avatar System Messages (ID & EN)
+  assert.strictEqual(
+    localizeGroupSystemMessage('Budi mengubah foto grup.', 'id'),
+    'Budi mengubah foto grup.'
+  );
+  assert.strictEqual(
+    localizeGroupSystemMessage('Budi mengubah foto grup.', 'en'),
+    'Budi changed the group photo.'
+  );
+  assert.strictEqual(
+    localizeGroupSystemMessage('Budi menghapus foto grup.', 'id'),
+    'Budi menghapus foto grup.'
+  );
+  assert.strictEqual(
+    localizeGroupSystemMessage('Budi menghapus foto grup.', 'en'),
+    'Budi removed the group photo.'
+  );
+
   console.log('PASS server-messages.test.js');
 }
 

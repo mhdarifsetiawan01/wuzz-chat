@@ -216,6 +216,7 @@ type mockBroadcaster struct {
 	eventsBroadcasted    []string
 	cacheInvalidated     []string
 	notifiedUsers        []string
+	notifiedMsgs         []ws.Message
 }
 
 func (b *mockBroadcaster) BroadcastRoomUsers(roomID string) {
@@ -232,6 +233,7 @@ func (b *mockBroadcaster) InvalidateRoomMembersCache(roomID string) {
 
 func (b *mockBroadcaster) NotifyUsers(userIDs []string, msg ws.Message) {
 	b.notifiedUsers = append(b.notifiedUsers, userIDs...)
+	b.notifiedMsgs = append(b.notifiedMsgs, msg)
 }
 
 type mockNotifier struct {
@@ -692,5 +694,221 @@ func TestGroupService_UpdateGroupInfo_ReleasesReplacedAvatar(t *testing.T) {
 	}
 	if len(rel.urls) != 2 || rel.urls[1] != "emoji:🔥" {
 		t.Fatalf("want emoji diteruskan ke releaser, got %v", rel.urls)
+	}
+}
+
+type fakeEditInfoPermChecker struct {
+	role  string
+	perms store.AdminPermissions
+	err   error
+}
+
+func (f *fakeEditInfoPermChecker) EffectiveAdminPermissions(_ context.Context, _, _ string) (string, store.AdminPermissions, error) {
+	return f.role, f.perms, f.err
+}
+
+type fakeAvatarVerifier struct {
+	calls int
+	err   error
+}
+
+func (f *fakeAvatarVerifier) VerifyGroupAvatar(_ context.Context, _, _, _ string) error {
+	f.calls++
+	return f.err
+}
+
+func TestGroupService_UpdateAvatar_ReleasesOldMediaOnReplaceAndRemove(t *testing.T) {
+	current := "https://m.id/old.jpg"
+	repo := &mockGroupRepo{
+		getGroupDetailsFunc: func(id, _ string) (*GroupDetails, error) {
+			return &GroupDetails{ID: id, Title: "Grup", AvatarURL: current}, nil
+		},
+		updateGroupInfoFunc: func(_, _, _, _, avatar string, _ *bool, _ *string) error {
+			if avatar != "" {
+				current = avatar
+			}
+			return nil
+		},
+	}
+	svc := NewGroupService(repo, &mockUserRepo{users: make(map[string]*User)}, &mockBroadcaster{}, nil)
+	rel := &recordingReleaser{}
+	svc.SetMediaReleaser(rel)
+	ctx := context.Background()
+
+	// Tidak berubah -> tidak release
+	if err := svc.UpdateGroupInfo(ctx, UpdateGroupInput{ConversationID: "grp_1", ActorUserID: "usr_1", AvatarURL: current}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rel.urls) != 0 {
+		t.Fatalf("expected 0 releases when unchanged, got %v", rel.urls)
+	}
+	// Ganti -> release old
+	if err := svc.UpdateGroupInfo(ctx, UpdateGroupInput{ConversationID: "grp_1", ActorUserID: "usr_1", AvatarURL: "https://m.id/new.jpg"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rel.urls) != 1 || rel.urls[0] != "https://m.id/old.jpg" {
+		t.Fatalf("expected old.jpg released, got %v", rel.urls)
+	}
+	// Hapus -> release new
+	if err := svc.UpdateGroupInfo(ctx, UpdateGroupInput{ConversationID: "grp_1", ActorUserID: "usr_1", RemoveAvatar: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rel.urls) != 2 || rel.urls[1] != "https://m.id/new.jpg" {
+		t.Fatalf("expected new.jpg released on remove, got %v", rel.urls)
+	}
+}
+
+func TestGroupService_UpdateAvatar_ConflictAndSubGroupRejected(t *testing.T) {
+	svc := NewGroupService(&mockGroupRepo{}, &mockUserRepo{users: make(map[string]*User)}, &mockBroadcaster{}, nil)
+	ctx := context.Background()
+
+	if err := svc.UpdateGroupInfo(ctx, UpdateGroupInput{
+		ConversationID: "grp_1", ActorUserID: "usr_1",
+		AvatarURL: "https://m.id/a.jpg", RemoveAvatar: true,
+	}); !errors.Is(err, ErrAvatarConflict) {
+		t.Fatalf("expected ErrAvatarConflict, got %v", err)
+	}
+	if err := svc.UpdateGroupInfo(ctx, UpdateGroupInput{
+		ConversationID: "sub_1", ActorUserID: "usr_1",
+		AvatarURL: "https://m.id/a.jpg",
+	}); !errors.Is(err, ErrAvatarMainGroupOnly) {
+		t.Fatalf("expected ErrAvatarMainGroupOnly for set, got %v", err)
+	}
+	if err := svc.UpdateGroupInfo(ctx, UpdateGroupInput{
+		ConversationID: "sub_1", ActorUserID: "usr_1",
+		RemoveAvatar: true,
+	}); !errors.Is(err, ErrAvatarMainGroupOnly) {
+		t.Fatalf("expected ErrAvatarMainGroupOnly for remove, got %v", err)
+	}
+}
+
+func TestGroupService_UpdateAvatar_EnforcesEditInfoPermission(t *testing.T) {
+	repo := &mockGroupRepo{}
+	svc := NewGroupService(repo, &mockUserRepo{users: make(map[string]*User)}, &mockBroadcaster{}, nil)
+	ctx := context.Background()
+
+	svc.SetPermissionChecker(&fakeEditInfoPermChecker{role: RoleCreator})
+	if err := svc.UpdateGroupInfo(ctx, UpdateGroupInput{ConversationID: "grp_1", ActorUserID: "u1", RemoveAvatar: true}); err != nil {
+		t.Fatalf("creator should be allowed, got %v", err)
+	}
+
+	svc.SetPermissionChecker(&fakeEditInfoPermChecker{role: RoleAdmin, perms: store.AdminPermissions{EditInfo: true}})
+	if err := svc.UpdateGroupInfo(ctx, UpdateGroupInput{ConversationID: "grp_1", ActorUserID: "u2", RemoveAvatar: true}); err != nil {
+		t.Fatalf("admin with edit_info should be allowed, got %v", err)
+	}
+
+	svc.SetPermissionChecker(&fakeEditInfoPermChecker{role: RoleAdmin, perms: store.AdminPermissions{EditInfo: false}})
+	if err := svc.UpdateGroupInfo(ctx, UpdateGroupInput{ConversationID: "grp_1", ActorUserID: "u3", RemoveAvatar: true}); !errors.Is(err, store.ErrUnauthorizedGroup) {
+		t.Fatalf("admin without edit_info should get ErrUnauthorizedGroup, got %v", err)
+	}
+}
+
+func TestGroupService_UpdateAvatar_VerifierCalledOnlyOnNewAvatar(t *testing.T) {
+	repo := &mockGroupRepo{
+		getGroupDetailsFunc: func(id, _ string) (*GroupDetails, error) {
+			return &GroupDetails{ID: id, Title: "Grup", AvatarURL: "https://m.id/old.jpg"}, nil
+		},
+	}
+	svc := NewGroupService(repo, &mockUserRepo{users: make(map[string]*User)}, &mockBroadcaster{}, nil)
+	ver := &fakeAvatarVerifier{}
+	svc.SetAvatarVerifier(ver)
+	ctx := context.Background()
+
+	if _, err := svc.CreateGroup(ctx, CreateGroupInput{Title: "G", CreatorID: "u1", AvatarURL: "https://m.id/create.jpg"}); err != nil {
+		t.Fatal(err)
+	}
+	if ver.calls != 1 {
+		t.Fatalf("expected verifier called once on CreateGroup, got %d", ver.calls)
+	}
+
+	// Same avatar -> skipped
+	if err := svc.UpdateGroupInfo(ctx, UpdateGroupInput{ConversationID: "grp_1", ActorUserID: "u1", AvatarURL: "https://m.id/old.jpg"}); err != nil {
+		t.Fatal(err)
+	}
+	if ver.calls != 1 {
+		t.Fatalf("expected verifier skipped for same avatar, got %d", ver.calls)
+	}
+
+	// Remove -> skipped
+	if err := svc.UpdateGroupInfo(ctx, UpdateGroupInput{ConversationID: "grp_1", ActorUserID: "u1", RemoveAvatar: true}); err != nil {
+		t.Fatal(err)
+	}
+	if ver.calls != 1 {
+		t.Fatalf("expected verifier skipped for remove_avatar, got %d", ver.calls)
+	}
+
+	// New avatar -> called
+	if err := svc.UpdateGroupInfo(ctx, UpdateGroupInput{ConversationID: "grp_1", ActorUserID: "u1", AvatarURL: "https://m.id/new.jpg"}); err != nil {
+		t.Fatal(err)
+	}
+	if ver.calls != 2 {
+		t.Fatalf("expected verifier called for new avatar, got %d", ver.calls)
+	}
+}
+
+func TestGroupService_UpdateAvatar_SystemMessageAndWSEvent(t *testing.T) {
+	repo := &mockGroupRepo{
+		getGroupDetailsFunc: func(id, _ string) (*GroupDetails, error) {
+			return &GroupDetails{ID: id, Title: "Tim Inti", AvatarURL: "https://m.id/old.jpg"}, nil
+		},
+		getGroupMembersFunc: func(id string) ([]GroupMemberItem, error) {
+			return []GroupMemberItem{{UserID: "u1"}, {UserID: "u2"}}, nil
+		},
+	}
+	bc := &mockBroadcaster{}
+	users := &mockUserRepo{users: map[string]*User{"u1": {ID: "u1", DisplayName: "Budi"}}}
+	svc := NewGroupService(repo, users, bc, nil)
+	ctx := context.Background()
+
+	if err := svc.UpdateGroupInfo(ctx, UpdateGroupInput{ConversationID: "grp_1", ActorUserID: "u1", AvatarURL: "https://m.id/new.jpg"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(bc.eventsBroadcasted) != 1 || bc.eventsBroadcasted[0] != "group_info_updated:Budi mengubah foto grup." {
+		t.Fatalf("unexpected system event on update: %v", bc.eventsBroadcasted)
+	}
+	if len(bc.notifiedMsgs) != 1 || bc.notifiedMsgs[0].Type != ws.TypeGroupInfoUpdated {
+		t.Fatalf("unexpected WS event on update: %+v", bc.notifiedMsgs)
+	}
+	if meta, ok := bc.notifiedMsgs[0].Metadata.(map[string]any); !ok || meta["avatar_url"] != "https://m.id/new.jpg" {
+		t.Fatalf("unexpected WS metadata on update: %+v", bc.notifiedMsgs[0].Metadata)
+	}
+
+	if err := svc.UpdateGroupInfo(ctx, UpdateGroupInput{ConversationID: "grp_1", ActorUserID: "u1", RemoveAvatar: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(bc.eventsBroadcasted) != 2 || bc.eventsBroadcasted[1] != "group_info_updated:Budi menghapus foto grup." {
+		t.Fatalf("unexpected system event on remove: %v", bc.eventsBroadcasted)
+	}
+	if len(bc.notifiedMsgs) != 2 || bc.notifiedMsgs[1].Type != ws.TypeGroupInfoUpdated {
+		t.Fatalf("unexpected WS event on remove: %+v", bc.notifiedMsgs)
+	}
+	if meta, ok := bc.notifiedMsgs[1].Metadata.(map[string]any); !ok || meta["avatar_url"] != "" {
+		t.Fatalf("unexpected WS metadata on remove: %+v", bc.notifiedMsgs[1].Metadata)
+	}
+}
+
+func TestGroupService_UpdateGroupInfo_FailClosedOnSummaryError(t *testing.T) {
+	updateCalled := false
+	summaryErr := errors.New("db timeout")
+	repo := &mockGroupRepo{
+		getGroupDetailsFunc: func(_, _ string) (*GroupDetails, error) {
+			return nil, summaryErr
+		},
+		updateGroupInfoFunc: func(_, _, _, _, _ string, _ *bool, _ *string) error {
+			updateCalled = true
+			return nil
+		},
+	}
+	svc := NewGroupService(repo, nil, nil, nil)
+	err := svc.UpdateGroupInfo(context.Background(), UpdateGroupInput{
+		ConversationID: "grp_1",
+		ActorUserID:    "u1",
+		Title:          "Judul Baru",
+	})
+	if !errors.Is(err, summaryErr) {
+		t.Fatalf("expected summary error fail-closed, got %v", err)
+	}
+	if updateCalled {
+		t.Fatal("UpdateGroupInfo repo must not be called when GetGroupSummary fails")
 	}
 }

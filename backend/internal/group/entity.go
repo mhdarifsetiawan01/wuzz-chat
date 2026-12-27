@@ -78,6 +78,9 @@ var (
 	ErrCannotChangeOwnRole      = errors.New("tidak dapat mengubah role diri sendiri")
 	ErrTargetUserNotFound       = errors.New("user target tidak ditemukan dalam grup")
 	ErrRequestNotFound          = errors.New("permohonan bergabung tidak ditemukan atau sudah diproses")
+	ErrAvatarConflict           = errors.New("avatar_url dan remove_avatar tidak boleh dikirim bersamaan")
+	ErrInvalidGroupAvatar       = errors.New("URL avatar grup tidak valid")
+	ErrAvatarMainGroupOnly      = errors.New("foto hanya dapat diubah pada grup induk")
 )
 
 // ─── Use Case Input DTOs ─────────────────────────────────────────────────────
@@ -99,7 +102,9 @@ type UpdateGroupInput struct {
 	ActorUserID    string
 	Title          string
 	Description    string
+	DescriptionSet bool
 	AvatarURL      string
+	RemoveAvatar   bool
 	IsPublic       *bool
 	GroupUsername  *string
 }

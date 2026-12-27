@@ -1,6 +1,8 @@
 package store
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 )
@@ -203,5 +205,79 @@ func TestUpdateGroupInfoKeepsAvatarWhenOmitted(t *testing.T) {
 	}
 	if avatar != "emoji:🚀" {
 		t.Fatalf("avatar terhapus, got %q", avatar)
+	}
+}
+
+func TestUpdateGroupInfoEx_RemoveAvatar(t *testing.T) {
+	gs, us, cleanup := setupTestGroupStore(t)
+	defer cleanup()
+
+	u, _ := us.Register("alice_rm", "Alice", "password123")
+	g, err := gs.CreateGroup("Grup Hapus Foto", "desc", "https://media.wuzzhub.id/old.jpg", u.ID, "", false, nil)
+	if err != nil {
+		t.Fatalf("CreateGroup gagal: %v", err)
+	}
+	if err := gs.UpdateGroupInfoEx(context.Background(), UpdateGroupInfoOptions{
+		ConversationID: g.ID,
+		ActorUserID:    u.ID,
+		RemoveAvatar:   true,
+	}); err != nil {
+		t.Fatalf("UpdateGroupInfoEx remove_avatar gagal: %v", err)
+	}
+	var avatar string
+	if err := gs.db.QueryRow(`SELECT avatar_url FROM conversations WHERE id = ?`, g.ID).Scan(&avatar); err != nil {
+		t.Fatal(err)
+	}
+	if avatar != "" {
+		t.Fatalf("expected empty avatar after remove_avatar, got %q", avatar)
+	}
+}
+
+func TestUpdateGroupInfoEx_AvatarOnlyPreservesTitleAndDescription(t *testing.T) {
+	gs, us, cleanup := setupTestGroupStore(t)
+	defer cleanup()
+
+	u, _ := us.Register("alice_avonly", "Alice", "password123")
+	g, err := gs.CreateGroup("Judul Asli", "Deskripsi Asli", "https://media.wuzzhub.id/old.jpg", u.ID, "grupasli", true, nil)
+	if err != nil {
+		t.Fatalf("CreateGroup gagal: %v", err)
+	}
+	if err := gs.UpdateGroupInfoEx(context.Background(), UpdateGroupInfoOptions{
+		ConversationID: g.ID,
+		ActorUserID:    u.ID,
+		AvatarURL:      "https://media.wuzzhub.id/new.jpg",
+	}); err != nil {
+		t.Fatalf("UpdateGroupInfoEx avatar-only gagal: %v", err)
+	}
+	var title, desc, avatar, uname string
+	var isPub bool
+	if err := gs.db.QueryRow(`SELECT title, description, avatar_url, is_public, group_username FROM conversations WHERE id = ?`, g.ID).
+		Scan(&title, &desc, &avatar, &isPub, &uname); err != nil {
+		t.Fatal(err)
+	}
+	if title != "Judul Asli" || desc != "Deskripsi Asli" || !isPub || uname != "grupasli" || avatar != "https://media.wuzzhub.id/new.jpg" {
+		t.Fatalf("unexpected row after avatar-only update: title=%q desc=%q isPub=%v uname=%q avatar=%q", title, desc, isPub, uname, avatar)
+	}
+}
+
+func TestUpdateGroupInfoEx_RejectsPendingDeletion(t *testing.T) {
+	gs, us, cleanup := setupTestGroupStore(t)
+	defer cleanup()
+
+	u, _ := us.Register("alice_del", "Alice", "password123")
+	g, err := gs.CreateGroup("Grup Hapus", "", "", u.ID, "", false, nil)
+	if err != nil {
+		t.Fatalf("CreateGroup gagal: %v", err)
+	}
+	if _, err := gs.db.Exec(`UPDATE conversations SET status = 'pending_deletion' WHERE id = ?`, g.ID); err != nil {
+		t.Fatal(err)
+	}
+	err = gs.UpdateGroupInfoEx(context.Background(), UpdateGroupInfoOptions{
+		ConversationID: g.ID,
+		ActorUserID:    u.ID,
+		RemoveAvatar:   true,
+	})
+	if !errors.Is(err, ErrGroupPendingDeletion) {
+		t.Fatalf("expected ErrGroupPendingDeletion, got %v", err)
 	}
 }

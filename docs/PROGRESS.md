@@ -1,5 +1,12 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Ganti & Hapus Foto Grup di Android — Backend & Mobile (27 Des 2026 — tes saja)
+
+Implementasi fitur ganti, lihat, dan hapus foto grup pada branch `dev` (**tes saja**, belum dideploy ke VPS maupun diuji di HP fisik):
+- **Backend (`backend/`):** gerbang `purpose=avatar` (gambar statis maks 5 MB + magic bytes), `GetTicketOwner` + `R2GroupAvatarVerifier` (tolak URL non-R2, cross-user/tenant, dan payload samaran), `UpdateGroupInfoEx` (`remove_avatar: true` + mode avatar-only tanpa memutus kompatibilitas APK lama `avatar_url: ""`), penegakan `edit_info` RBAC & `grp_`-only, pelepasan `MediaReleaser`, `MaxBytesReader` 256 KB + rate limit `PATCH /api/groups/{id}`, serta event WS `group_info_updated`.
+- **Mobile (`mobile/`):** `uploadGroupAvatarImage` (`profile: 'avatar'` 640×640 + cleanup temp), `GroupAvatarPickerSheet` flush-bottom, *deferred upload* di `NewGroupScreen` & `EditGroupInfoModal`, Hero Avatar interaktif + `MediaViewerModal` di `GroupInfoScreen`, perbaikan *ghost avatar* di `ChatScreen`, serta patch real-time in-memory `group_info_updated` di `ChatScreen` & `ConversationContext` + i18n ID/EN.
+- **Dokumentasi:** sinkronisasi `docs/openapi.yaml` & `backend/internal/api/openapi.yaml` (identik), `docs/domains/GROUP_FORUM.md`, `docs/domains/MEDIA_LIFECYCLE.md`, `docs/BACKEND_API.md`, `docs/progress/{BACKEND,MOBILE}.md`, dan `docs/plans/backlog/README.md`.
+
 ## Sistem Verifikasi Akun (`is_verified`) — Backend, Web Admin & Mobile (26–27 Des 2026)
 
 Implementasi penuh fitur Verifikasi Akun (`is_verified`) pada rilis `a8d46c0` + perbaikan performa Web Admin `6c60453` (**terbukti live di VPS, Vercel, Play Console, dan HP fisik `RMX3506`**; menunggu build & publish AAB rilis baru `1.54.0 (89)` oleh pengguna). Arsip rencana: [`docs/plans/archived/26-12-2026-account-verification/HANDOVER.md`](plans/archived/26-12-2026-account-verification/HANDOVER.md).

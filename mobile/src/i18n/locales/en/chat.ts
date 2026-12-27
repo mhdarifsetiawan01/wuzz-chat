@@ -25,6 +25,8 @@ export const chat: Record<keyof typeof idChat, string> = {
   'chat.system.memberRemoved': '{{actor}} removed {{target}} from the group.',
   'chat.system.roleUpdated': '{{actor}} changed {{target}}’s role to {{role}}.',
   'chat.system.infoUpdated': '{{actor}} updated the group info.',
+  'chat.system.avatarUpdated': '{{actor}} changed the group photo.',
+  'chat.system.avatarRemoved': '{{actor}} removed the group photo.',
   'chat.system.forumCreated': '{{actor}} created a new forum topic: {{title}}',
   'chat.system.forumExtended': '{{actor}} extended the topic {{title}} by {{count}} days.',
   'chat.system.forumExtendedOneDay': '{{actor}} extended the topic {{title}} by 1 day.',

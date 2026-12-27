@@ -1,5 +1,12 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Ganti & hapus foto grup di Android — 27 Desember 2026 (tes saja)
+
+- Menambah `purpose?: 'feed' | 'avatar'` pada `mediaApi.uploadMedia`, `remove_avatar` & helper avatar di `api/types.ts` / `api/groups.ts`, pure helpers `utils/groupAvatar.ts`, layanan kompresi/upload + cleanup temp `services/groupAvatarUpload.ts`, serta dukungan URI lokal `file://` / `content://` di `Avatar.tsx`.
+- Menambah kunci i18n ID/EN (`locales/{id,en}/{chat,groups}.ts`) dan template pesan sistem `avatarUpdated` / `avatarRemoved` di `i18n/serverMessages.ts`.
+- Menambah komponen flush-bottom `GroupAvatarPickerSheet.tsx`, integrasi *deferred upload* di `NewGroupScreen.tsx` dan `EditGroupInfoModal.tsx`, edit/lihat/hapus foto langsung di Hero Avatar `GroupInfoScreen.tsx` (patuh `edit_info` RBAC & `pending_deletion`), perbaikan bug *ghost avatar* di `ChatScreen.tsx`, serta patch in-memory WS `group_info_updated` di `ChatScreen.tsx` dan `ConversationContext.tsx`.
+- **Status verifikasi:** *tes saja* (`npx tsc --noEmit` & `npm run test:unit` lulus; belum diuji di APK/perangkat fisik).
+
 ## Android build 88 — 26 Desember 2026
 
 - Profil mengambil data identitas dan status Follow secara paralel ketika ID

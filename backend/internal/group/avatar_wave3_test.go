@@ -24,6 +24,10 @@ func TestWave3_IsSafeGroupAvatarURL(t *testing.T) {
 		"file:///etc/passwd",
 		"/uploads/../secret",
 		"https://example.com/" + strings.Repeat("a", 2100),
+		"emoji:   ",
+		"https://user:pass@media.wuzzhub.id/a.jpg",
+		"https://media.wuzzhub.id/a.jpg\r\nX-Inject: 1",
+		"https://media.wuzzhub.id/a b.jpg",
 	} {
 		if isSafeGroupAvatarURL(bad) {
 			t.Fatalf("avatar berbahaya %q wajib ditolak", bad)

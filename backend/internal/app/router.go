@@ -347,9 +347,11 @@ func (a *Application) setupRouter() http.Handler {
 	// 7. GROUP CHAT & FORUM ENGINE
 	// =========================================================================
 	if a.GroupHandler != nil {
+		groupCreateLimiter := ratelimit.NewIPRateLimiter(15, 10*time.Minute)
+		groupCreateRoute := api.UserRateLimitMsg(groupCreateLimiter, "Terlalu banyak pembuatan grup, coba lagi sebentar.", 120)(http.HandlerFunc(a.GroupHandler.CreateGroup))
 		mux.HandleFunc("/api/groups", withCORS(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodPost {
-				auth.RequireJWT()(http.HandlerFunc(a.GroupHandler.CreateGroup)).ServeHTTP(w, r)
+				auth.RequireJWT()(groupCreateRoute).ServeHTTP(w, r)
 			} else {
 				http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 			}
@@ -363,10 +365,12 @@ func (a *Application) setupRouter() http.Handler {
 		groupPurchaseLimiter := ratelimit.NewIPRateLimiter(10, time.Hour)
 		groupPaidEditLimiter := ratelimit.NewIPRateLimiter(20, time.Hour)
 		groupOwnershipLimiter := ratelimit.NewIPRateLimiter(15, time.Hour)
+		groupEditLimiter := ratelimit.NewIPRateLimiter(30, 10*time.Minute)
 		groupLiveLimiter := ratelimit.NewIPRateLimiter(60, time.Minute)
 		groupPurchaseRoute := api.UserRateLimitMsg(groupPurchaseLimiter, "Terlalu banyak permohonan atau pembayaran, coba lagi nanti.", 600)(http.HandlerFunc(a.GroupHandler.RouteGroupRequest))
 		groupPaidEditRoute := api.UserRateLimitMsg(groupPaidEditLimiter, "Terlalu banyak perubahan pengaturan grup berbayar, coba lagi nanti.", 300)(http.HandlerFunc(a.GroupHandler.RouteGroupRequest))
 		groupOwnershipRoute := api.UserRateLimitMsg(groupOwnershipLimiter, "Terlalu banyak permintaan pengelolaan kepemilikan/penghapusan grup, coba lagi nanti.", 300)(http.HandlerFunc(a.GroupHandler.RouteGroupRequest))
+		groupEditRoute := api.UserRateLimitMsg(groupEditLimiter, "Terlalu banyak perubahan info grup, coba lagi sebentar.", 60)(http.HandlerFunc(a.GroupHandler.RouteGroupRequest))
 		groupDefaultRoute := http.HandlerFunc(a.GroupHandler.RouteGroupRequest)
 		groupLiveLimit := api.UserRateLimitMsg(groupLiveLimiter, "Terlalu banyak permintaan live streaming, coba lagi sebentar.", 60)
 		mux.HandleFunc("/api/groups/", withCORS(func(w http.ResponseWriter, r *http.Request) {
@@ -382,6 +386,8 @@ func (a *Application) setupRouter() http.Handler {
 			} else if (r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/transfer-ownership") || strings.HasSuffix(r.URL.Path, "/restore"))) ||
 				(r.Method == http.MethodDelete && !strings.Contains(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/groups/"), "/"), "/")) {
 				next = groupOwnershipRoute
+			} else if r.Method == http.MethodPatch && !strings.Contains(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/groups/"), "/"), "/") {
+				next = groupEditRoute
 			}
 			auth.RequireJWT()(next).ServeHTTP(w, r)
 		}))

@@ -86,6 +86,32 @@ func (s *UploadTicketStore) RecordSized(ctx context.Context, publicURL, tenantID
 	}
 }
 
+// UploadTicketOwner memuat metadata pemilik satu tiket unggah R2.
+type UploadTicketOwner struct {
+	UserID   string
+	TenantID string
+	Purpose  string
+}
+
+// GetTicketOwner membaca pemilik tiket unggah berdasarkan public_url (indeks PK).
+// Mengembalikan (nil, nil) bila tiket tidak ditemukan.
+func (s *UploadTicketStore) GetTicketOwner(ctx context.Context, publicURL string) (*UploadTicketOwner, error) {
+	if s == nil || s.db == nil || strings.TrimSpace(publicURL) == "" {
+		return nil, nil
+	}
+	var out UploadTicketOwner
+	err := s.db.QueryRowContext(ctx, s.rebind(
+		`SELECT COALESCE(user_id, ''), COALESCE(tenant_id, 'default'), COALESCE(purpose, '') FROM upload_tickets WHERE public_url = ?`,
+	), publicURL).Scan(&out.UserID, &out.TenantID, &out.Purpose)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("gagal membaca pemilik tiket unggah: %w", err)
+	}
+	return &out, nil
+}
+
 // GetUserUsageSince mengembalikan jumlah file dan total byte yang diunggah satu user sejak waktu tertentu.
 func (s *UploadTicketStore) GetUserUsageSince(ctx context.Context, userID string, since time.Time) (int, int64, error) {
 	if s == nil || s.db == nil || strings.TrimSpace(userID) == "" {

@@ -23,6 +23,8 @@ export const chat = {
   'chat.system.memberRemoved': '{{actor}} mengeluarkan {{target}} dari grup.',
   'chat.system.roleUpdated': '{{actor}} mengubah role {{target}} menjadi {{role}}.',
   'chat.system.infoUpdated': '{{actor}} memperbarui info grup.',
+  'chat.system.avatarUpdated': '{{actor}} mengubah foto grup.',
+  'chat.system.avatarRemoved': '{{actor}} menghapus foto grup.',
   'chat.system.forumCreated': '{{actor}} membuat topik baru: {{title}}',
   'chat.system.forumExtended': '{{actor}} memperpanjang topik {{title}} selama {{count}} hari.',
   'chat.system.forumExtendedOneDay': '{{actor}} memperpanjang topik {{title}} selama 1 hari.',

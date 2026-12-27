@@ -51,11 +51,15 @@ import { SubGroupListModal } from '../components/SubGroupListModal';
 import { GroupedRow, GroupedSection, QuickActionBar, QuickActionTile } from '../components/ui/GroupedList';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { useAuth } from '../context/AuthContext';
+import { useConversations } from '../context/ConversationContext';
 import { showAlert } from '../services/dialog';
+import { uploadGroupAvatarImage } from '../services/groupAvatarUpload';
 import { useGroupRoleLabels } from '../services/appConfigStore';
+import { hasGroupAvatar, isRemoteGroupPhotoUrl } from '../utils/groupAvatar';
 import { getGroupRoleDisplayName } from '../utils/groupBubble';
 import { formatOwnershipDate, isGroupPendingDeletion } from '../utils/groupOwnership';
-import { DeleteGroupModal, TransferOwnershipModal } from '../components/group';
+import { DeleteGroupModal, GroupAvatarPickerSheet, TransferOwnershipModal } from '../components/group';
+import { MediaViewerModal } from '../components/MediaViewerModal';
 import { ColorTokens, makeTypography, radius, spacing, useTheme, useThemedStyles } from '../theme';
 
 export interface GroupInfoScreenProps {
@@ -100,6 +104,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { user: currentUser } = useAuth();
+  const { refreshConversations } = useConversations();
 
   const [group, setGroup] = useState<GroupDetails | null>(null);
   const [members, setMembers] = useState<GroupMember[]>([]);
@@ -108,6 +113,10 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
   const [pendingCount, setPendingCount] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [myAdminEditInfo, setMyAdminEditInfo] = useState<boolean>(false);
+  const [showAvatarSheet, setShowAvatarSheet] = useState<boolean>(false);
+  const [showAvatarPreview, setShowAvatarPreview] = useState<boolean>(false);
+  const [isUpdatingAvatar, setIsUpdatingAvatar] = useState<boolean>(false);
 
   const [activeTab, setActiveTab] = useState<InfoTab>('members');
   const [memberFilter, setMemberFilter] = useState<string>('');
@@ -188,12 +197,13 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
         const resolvedAdmin = resolvedRole === 'admin' || resolvedCreator;
 
         if (isMainGroup && resolvedAdmin) {
-          const [paidRes, invRes, reqRes] = await Promise.allSettled([
+          const [paidRes, invRes, reqRes, permRes] = await Promise.allSettled([
             resolvedCreator ? starsApi.getGroupPaid(groupId, controller.signal) : Promise.resolve(null),
             !details.is_public ? invitesApi.getLink(groupId, controller.signal) : Promise.resolve(null),
             !details.is_public || details.require_approval
               ? subgroupsApi.listJoinRequests(groupId, controller.signal)
               : Promise.resolve([]),
+            groupsApi.getGroupPermissions(groupId, controller.signal),
           ]);
           if (controller.signal.aborted) return;
           if (paidRes.status === 'fulfilled') setPaidInfo(paidRes.value);
@@ -201,6 +211,19 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
           if (reqRes.status === 'fulfilled' && Array.isArray(reqRes.value)) {
             setPendingCount(reqRes.value.filter((r) => r.status === 'pending').length);
           }
+          if (resolvedCreator) {
+            setMyAdminEditInfo(true);
+          } else if (permRes.status === 'fulfilled' && permRes.value) {
+            if (permRes.value.my_effective_admin_permissions) {
+              setMyAdminEditInfo(Boolean(permRes.value.my_effective_admin_permissions.edit_info));
+            } else {
+              setMyAdminEditInfo(Boolean(permRes.value.permissions?.default_admin_permissions?.edit_info ?? false));
+            }
+          } else {
+            setMyAdminEditInfo(false);
+          }
+        } else {
+          setMyAdminEditInfo(resolvedCreator);
         }
       } catch (err: any) {
         if (controller.signal.aborted) return;
@@ -245,6 +268,14 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
 
   useEffect(() => {
     const backAction = () => {
+      if (showAvatarPreview) {
+        setShowAvatarPreview(false);
+        return true;
+      }
+      if (showAvatarSheet) {
+        if (!isUpdatingAvatar) setShowAvatarSheet(false);
+        return true;
+      }
       if (isAddModalOpen) {
         setIsAddModalOpen(false);
         return true;
@@ -266,7 +297,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
     };
     const subscription = BackHandler.addEventListener('hardwareBackPress', backAction);
     return () => subscription.remove();
-  }, [isAddModalOpen, selectedMember, showPaidSheet, showInviteSheet, onBack]);
+  }, [showAvatarPreview, showAvatarSheet, isUpdatingAvatar, isAddModalOpen, selectedMember, showPaidSheet, showInviteSheet, onBack]);
 
   useEffect(() => {
     if (!openMemoryDraftId || !group || group.id !== groupId) return;
@@ -284,7 +315,63 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
   const myRole = group?.my_role || members.find((m) => m.user_id === currentUser?.id)?.role;
   const isCreator = myRole === 'creator';
   const isAdmin = myRole === 'admin' || isCreator;
+  const groupPendingDel = isGroupPendingDeletion(group?.status);
+  const canEditInfo = Boolean(
+    isMainGroup && group && !groupPendingDel && (isCreator || (myRole === 'admin' && myAdminEditInfo))
+  );
   const canShareGroup = Boolean(group && myRole && (group.is_public || isAdmin));
+
+  const handleHeroAvatarPress = useCallback(() => {
+    if (isUpdatingAvatar) return;
+    if (canEditInfo) {
+      setShowAvatarSheet(true);
+    } else if (isRemoteGroupPhotoUrl(group?.avatar_url)) {
+      setShowAvatarPreview(true);
+    }
+  }, [isUpdatingAvatar, canEditInfo, group?.avatar_url]);
+
+  const handleDirectAvatarPicked = useCallback(
+    async (uri: string) => {
+      if (isUpdatingAvatar) return;
+      setIsUpdatingAvatar(true);
+      try {
+        const uploadedUrl = await uploadGroupAvatarImage(uri);
+        await groupsApi.updateGroupAvatar(groupId, uploadedUrl);
+        await loadGroupData(false);
+        void refreshConversations(true);
+      } catch (err: any) {
+        showAlert(t('groups.avatar.sheetTitle'), err?.detail || err?.message || t('groups.avatar.uploadFailed'));
+      } finally {
+        setIsUpdatingAvatar(false);
+      }
+    },
+    [isUpdatingAvatar, groupId, loadGroupData, refreshConversations, t]
+  );
+
+  const handleDirectAvatarRemove = useCallback(() => {
+    if (isUpdatingAvatar) return;
+    showAlert(t('groups.avatar.removeConfirmTitle'), t('groups.avatar.removeConfirmBody'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('groups.avatar.removeConfirmAction'),
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            setIsUpdatingAvatar(true);
+            try {
+              await groupsApi.removeGroupAvatar(groupId);
+              await loadGroupData(false);
+              void refreshConversations(true);
+            } catch (err: any) {
+              showAlert(t('groups.avatar.sheetTitle'), err?.detail || err?.message || t('groups.avatar.removeFailed'));
+            } finally {
+              setIsUpdatingAvatar(false);
+            }
+          })();
+        },
+      },
+    ]);
+  }, [isUpdatingAvatar, groupId, loadGroupData, refreshConversations, t]);
 
   const isPaidActive = Boolean(paidInfo?.paid?.enabled || group?.is_paid);
   const activePrice = paidInfo?.paid?.enabled
@@ -624,7 +711,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
           <Icon name="back" size={24} color={colors.textPrimary} />
         </TouchableOpacity>
         <View style={styles.topBarSpacer} />
-        {isAdmin && group ? (
+        {canEditInfo ? (
           <TouchableOpacity
             style={styles.iconBtn}
             onPress={() => setShowEditModal(true)}
@@ -650,14 +737,33 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
       >
         {/* Hero Header */}
         <View style={styles.heroSection}>
-          <View style={styles.avatarHalo}>
-            <Avatar
-              name={group?.title || 'Grup'}
-              avatarUrl={group?.avatar_url}
-              size={88}
-              isGroup={true}
-            />
-          </View>
+          <TouchableOpacity
+            style={styles.avatarHalo}
+            activeOpacity={0.8}
+            disabled={isUpdatingAvatar || (!canEditInfo && !isRemoteGroupPhotoUrl(group?.avatar_url))}
+            onPress={handleHeroAvatarPress}
+            accessibilityRole="button"
+            accessibilityLabel={t('groups.avatar.sheetTitle')}
+          >
+            <View style={styles.heroAvatarBtn}>
+              <Avatar
+                name={group?.title || 'Grup'}
+                avatarUrl={group?.avatar_url}
+                size={88}
+                isGroup={true}
+              />
+              {isUpdatingAvatar ? (
+                <View style={styles.heroAvatarLoadingOverlay}>
+                  <ActivityIndicator size="small" color={colors.textOnAccent} />
+                </View>
+              ) : null}
+              {canEditInfo ? (
+                <View style={styles.heroAvatarCameraBadge}>
+                  <Icon name="camera" size={14} color={colors.textOnAccent} />
+                </View>
+              ) : null}
+            </View>
+          </TouchableOpacity>
 
           <Text style={styles.heroTitle} numberOfLines={2}>
             {group?.title || 'Grup'}
@@ -1477,9 +1583,37 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
           visible={showEditModal}
           group={group}
           onClose={() => setShowEditModal(false)}
-          onSaved={() => loadGroupData(false)}
+          onSaved={() => {
+            void loadGroupData(false);
+            void refreshConversations(true);
+          }}
         />
       ) : null}
+
+      <GroupAvatarPickerSheet
+        visible={showAvatarSheet}
+        hasPhoto={isRemoteGroupPhotoUrl(group?.avatar_url)}
+        hasAnyAvatar={hasGroupAvatar(group?.avatar_url)}
+        canEdit={canEditInfo}
+        busy={isUpdatingAvatar}
+        onClose={() => setShowAvatarSheet(false)}
+        onViewPhoto={() => {
+          setShowAvatarSheet(false);
+          setShowAvatarPreview(true);
+        }}
+        onPickedUri={(uri) => {
+          void handleDirectAvatarPicked(uri);
+        }}
+        onRemovePhoto={handleDirectAvatarRemove}
+      />
+
+      <MediaViewerModal
+        visible={showAvatarPreview && isRemoteGroupPhotoUrl(group?.avatar_url)}
+        mediaUrl={isRemoteGroupPhotoUrl(group?.avatar_url) ? (group?.avatar_url || null) : null}
+        mediaType="image"
+        senderName={group?.title || 'Grup'}
+        onClose={() => setShowAvatarPreview(false)}
+      />
 
       {/* Permohonan Bergabung (Publik & Privat) */}
       {group ? (
@@ -1561,6 +1695,33 @@ const makeStyles = (colors: ColorTokens) => {
       borderRadius: 56,
       backgroundColor: colors.tintAccent10,
       marginBottom: 14,
+    },
+    heroAvatarBtn: {
+      position: 'relative',
+    },
+    heroAvatarLoadingOverlay: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      borderRadius: 44,
+      backgroundColor: colors.bgOverlay,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    heroAvatarCameraBadge: {
+      position: 'absolute',
+      right: 0,
+      bottom: 0,
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      backgroundColor: colors.accentPrimary,
+      borderWidth: 2,
+      borderColor: colors.bgBase,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     heroTitle: {
       fontSize: 22,

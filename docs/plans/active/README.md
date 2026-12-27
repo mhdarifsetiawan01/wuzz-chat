@@ -1,6 +1,9 @@
 # Rencana aktif
 
-- Rencana terakhir **Pengajuan Akun Terverifikasi (`is_verified`)** telah diarsipkan ke [26-12-2026-account-verification](../archived/26-12-2026-account-verification/HANDOVER.md) (*tes otomatis lulus di `dev`; menunggu deploy VPS/Vercel, SKU Play `star_verified_30d`, & rilis AAB baru*).
+> **Standby:** Tidak ada rencana fitur baru yang sedang dikerjakan.
+
+- Rencana terakhir **Ganti & Hapus Foto Grup di Android** telah diarsipkan ke [27-12-2026-group-avatar-android](../archived/27-12-2026-group-avatar-android/HANDOVER.md) (*tes otomatis lulus di `dev`; menunggu deploy VPS & uji perangkat*).
+- Rencana sebelumnya **Pengajuan Akun Terverifikasi (`is_verified`)** diarsipkan ke [26-12-2026-account-verification](../archived/26-12-2026-account-verification/HANDOVER.md).
 
 ## Follow & Privasi Kontak (P0–P7 aktif di produksi)
 

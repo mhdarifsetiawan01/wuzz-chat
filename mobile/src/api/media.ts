@@ -46,13 +46,15 @@ export const mediaApi = {
     fileName?: string,
     mimeType?: string,
     base64?: string,
-    purpose?: 'feed'
+    purpose?: 'feed' | 'avatar'
   ): Promise<MediaUploadResponse> {
     const purposeQuery = purpose ? `?purpose=${purpose}` : '';
-    const cleanMimeType = mimeType || (purpose === 'feed' ? 'image/jpeg' : 'application/octet-stream');
+    const fallbackPrefix = purpose === 'feed' ? 'feed' : purpose === 'avatar' ? 'avatar' : 'media';
+    const cleanMimeType =
+      mimeType || (purpose === 'feed' || purpose === 'avatar' ? 'image/jpeg' : 'application/octet-stream');
     const cleanFileName =
-      purpose === 'feed' || cleanMimeType.toLowerCase().startsWith('image/')
-        ? normalizeImageFileName(fileName, cleanMimeType, purpose === 'feed' ? 'feed' : 'media')
+      purpose === 'feed' || purpose === 'avatar' || cleanMimeType.toLowerCase().startsWith('image/')
+        ? normalizeImageFileName(fileName, cleanMimeType, fallbackPrefix)
         : fileName || `media_${Date.now()}`;
 
     // Streaming upload langsung dari disk untuk berkas lokal (hindari OOM pada RAM JS)

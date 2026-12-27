@@ -92,7 +92,10 @@ export const Avatar: React.FC<AvatarProps> = ({
     !hasImageError &&
     !!avatarUrl &&
     avatarUrl.trim().length > 0 &&
-    (avatarUrl.startsWith('http://') || avatarUrl.startsWith('https://'));
+    (avatarUrl.startsWith('http://') ||
+      avatarUrl.startsWith('https://') ||
+      avatarUrl.startsWith('file://') ||
+      avatarUrl.startsWith('content://'));
 
   return (
     <View style={[styles.container, { width: size, height: size, borderRadius }]}>
@@ -100,6 +103,7 @@ export const Avatar: React.FC<AvatarProps> = ({
         <Image
           source={{ uri: avatarUrl }}
           contentFit="cover"
+          cachePolicy="memory-disk"
           onError={() => setHasImageError(true)}
           style={[styles.image, { width: size, height: size, borderRadius }]}
         />

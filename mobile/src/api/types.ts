@@ -418,10 +418,12 @@ export interface CreateGroupRequest {
 }
 
 export interface UpdateGroupInfoRequest {
-  title: string;
-  description: string;
-  is_public: boolean;
-  group_username: string;
+  title?: string;
+  description?: string;
+  avatar_url?: string;
+  remove_avatar?: boolean;
+  is_public?: boolean;
+  group_username?: string;
   require_approval?: boolean;
 }
 

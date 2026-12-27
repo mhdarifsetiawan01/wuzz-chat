@@ -100,6 +100,24 @@ func (r *SQLGroupRepository) UpdateGroupInfo(conversationID, actorUserID, title,
 	return r.groupStore.UpdateGroupInfo(conversationID, actorUserID, title, description, avatarURL, isPublic, groupUsername)
 }
 
+type groupInfoExStore interface {
+	UpdateGroupInfoEx(ctx context.Context, opts store.UpdateGroupInfoOptions) error
+}
+
+func (r *SQLGroupRepository) UpdateGroupInfoEx(ctx context.Context, opts store.UpdateGroupInfoOptions) error {
+	if r.groupStore == nil {
+		return errors.New("group store belum diinisialisasi")
+	}
+	if ex, ok := r.groupStore.(groupInfoExStore); ok {
+		return ex.UpdateGroupInfoEx(ctx, opts)
+	}
+	return r.groupStore.UpdateGroupInfo(
+		opts.ConversationID, opts.ActorUserID,
+		opts.Title, opts.Description, opts.AvatarURL,
+		opts.IsPublic, opts.GroupUsername,
+	)
+}
+
 func (r *SQLGroupRepository) SearchPublicGroups(query string, limit int) ([]group.GroupDetails, error) {
 	if r.groupStore == nil {
 		return nil, errors.New("group store belum diinisialisasi")

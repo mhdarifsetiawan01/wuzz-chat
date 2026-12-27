@@ -126,6 +126,8 @@ func (h *GroupHandler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
+
 	var req struct {
 		Title         string   `json:"title"`
 		Description   string   `json:"description"`
@@ -136,6 +138,11 @@ func (h *GroupHandler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeGroupJSONError(w, http.StatusRequestEntityTooLarge, "Ukuran permintaan terlalu besar")
+			return
+		}
 		http.Error(w, `{"error":"Payload tidak valid"}`, http.StatusBadRequest)
 		return
 	}
@@ -163,6 +170,10 @@ func (h *GroupHandler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, group.ErrInvalidGroupUsername) {
+			writeGroupJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if errors.Is(err, group.ErrInvalidGroupAvatar) {
 			writeGroupJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -680,31 +691,51 @@ func (h *GroupHandler) handleUpdateRole(w http.ResponseWriter, r *http.Request, 
 }
 
 func (h *GroupHandler) handleUpdateGroup(w http.ResponseWriter, r *http.Request, currentUserID, groupID string) {
+	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
+
 	var req struct {
 		Title           string  `json:"title"`
-		Description     string  `json:"description"`
+		Description     *string `json:"description"`
 		AvatarURL       string  `json:"avatar_url"`
+		RemoveAvatar    bool    `json:"remove_avatar"`
 		IsPublic        *bool   `json:"is_public"`
 		GroupUsername   *string `json:"group_username"`
 		RequireApproval *bool   `json:"require_approval"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeGroupJSONError(w, http.StatusRequestEntityTooLarge, "Ukuran permintaan terlalu besar")
+			return
+		}
 		http.Error(w, `{"error":"Payload tidak valid"}`, http.StatusBadRequest)
 		return
+	}
+
+	descVal := ""
+	descSet := req.Description != nil
+	if req.Description != nil {
+		descVal = *req.Description
 	}
 
 	err := h.groupSvc.UpdateGroupInfo(r.Context(), group.UpdateGroupInput{
 		ConversationID: groupID,
 		ActorUserID:    currentUserID,
 		Title:          req.Title,
-		Description:    req.Description,
+		Description:    descVal,
+		DescriptionSet: descSet,
 		AvatarURL:      req.AvatarURL,
+		RemoveAvatar:   req.RemoveAvatar,
 		IsPublic:       req.IsPublic,
 		GroupUsername:  req.GroupUsername,
 	})
 	if err != nil {
 		if errors.Is(err, store.ErrUnauthorizedGroup) {
-			writeGroupJSONError(w, http.StatusForbidden, "Hanya Admin atau Creator yang dapat memperbarui info grup")
+			writeGroupJSONError(w, http.StatusForbidden, "Hanya Pembuat atau Admin dengan izin edit info yang dapat memperbarui grup")
+			return
+		}
+		if errors.Is(err, store.ErrGroupPendingDeletion) {
+			writeInviteJSON(w, http.StatusConflict, map[string]string{"error": store.ErrGroupPendingDeletion.Error(), "code": "group_pending_deletion"})
 			return
 		}
 		if errors.Is(err, store.ErrPaidGroupPublic) {
@@ -713,6 +744,18 @@ func (h *GroupHandler) handleUpdateGroup(w http.ResponseWriter, r *http.Request,
 		}
 		if errors.Is(err, store.ErrGroupUsernameTaken) {
 			writeGroupJSONError(w, http.StatusConflict, "Username grup sudah digunakan oleh grup lain")
+			return
+		}
+		if errors.Is(err, group.ErrAvatarConflict) {
+			writeInviteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "avatar_conflict"})
+			return
+		}
+		if errors.Is(err, group.ErrAvatarMainGroupOnly) {
+			writeInviteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "avatar_main_group_only"})
+			return
+		}
+		if errors.Is(err, group.ErrInvalidGroupAvatar) {
+			writeInviteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "invalid_group_avatar"})
 			return
 		}
 		writeGroupJSONError(w, http.StatusBadRequest, err.Error())

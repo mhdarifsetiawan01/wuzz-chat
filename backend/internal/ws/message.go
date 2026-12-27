@@ -28,6 +28,7 @@ const (
 	TypeGroupOwnershipTransferred MessageType = "group_ownership_transferred" // kepemilikan grup induk dialihkan ke anggota lain
 	TypeGroupPendingDeletion      MessageType = "group_pending_deletion"      // grup induk dijadwalkan untuk dihapus (masa pemulihan 7 hari)
 	TypeGroupRestored             MessageType = "group_restored"              // jadwal penghapusan grup induk dibatalkan (dipulihkan)
+	TypeGroupInfoUpdated          MessageType = "group_info_updated"          // metadata grup (nama/deskripsi/avatar) diperbarui oleh creator/admin
 
 	// WebRTC Signaling Event Types (P2P Calling)
 	TypeCallOffer    MessageType = "call_offer"    // SDP offer dari pemanggil

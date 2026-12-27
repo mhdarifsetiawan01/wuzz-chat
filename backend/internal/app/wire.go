@@ -432,6 +432,9 @@ func New(cfg *config.Config) (*Application, error) {
 		if mediaReleaser != nil {
 			groupSvc.SetMediaReleaser(mediaReleaser)
 		}
+		if r2Storage, ok := mediaStorage.(*storage.R2Storage); ok {
+			groupSvc.SetAvatarVerifier(api.NewR2GroupAvatarVerifier(r2Storage, uploadTickets))
+		}
 		forumSvc := group.NewForumService(groupRepo, groupRepo, jobStore, nil, nil)
 		app.GroupHandler = api.NewGroupHandlerWithServices(groupSvc, forumSvc, groupStore, userStore)
 		if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
@@ -441,6 +444,7 @@ func New(cfg *config.Config) (*Application, error) {
 			}
 			permStore := store.NewGroupPermissionStore(sqlStore.DB(), sqlStore.DriverName())
 			app.GroupHandler.SetPermissionStore(permStore)
+			groupSvc.SetPermissionChecker(permStore)
 			groupModChecker = ws.NewStoreGroupModerationChecker(permStore)
 			messagingSvc.SetGroupModerationChecker(groupModChecker)
 			messagingSvc.SetGroupDeleteAuthorizer(permStore)

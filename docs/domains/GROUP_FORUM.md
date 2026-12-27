@@ -204,3 +204,13 @@ Rencana lengkap, keputusan, dan hasil uji: [`docs/plans/backlog/FORUM_MONETIZATI
 - **Downgrade:** tidak menghapus apa pun. Forum aktif berjalan sampai selesai; hanya pembuatan baru dan ringkasan AI berikutnya yang mengikuti paket Gratis.
 - **Admin (khusus `wuzz_admin`):** `GET/POST /api/admin/entitlements` (cari akun, beri Pro N hari, cabut) dan `POST /api/admin/entitlements/grandfather` (pratinjau lalu terapkan Pro sementara untuk admin/pembuat grup yang sudah ada; terapkan wajib `confirm` + `expected_eligible`). UI: `/admin/plans`.
 
+---
+
+## 🖼️ 7. Ganti & Hapus Foto Grup (`PATCH /api/groups/{id}`)
+
+- **Kompatibilitas APK Lama:** Mengirim `avatar_url: ""` tanpa `remove_avatar: true` **wajib mempertahankan avatar lama** (`TestUpdateGroupInfoKeepsAvatarWhenOmitted`). Penghapusan foto hanya terjadi bila `remove_avatar: true` (ditolak `400 avatar_conflict` jika dikirim bersama `avatar_url` non-kosong).
+- **Mode Avatar-Only:** `PATCH /api/groups/{id}` dengan `title` kosong, `description` tidak dikirim, `is_public == nil`, `group_username == nil`, dan (`avatar_url != ""` atau `remove_avatar: true`) hanya memperbarui `avatar_url` & `updated_at` tanpa menyentuh `title`/`description`.
+- **RBAC & Ruang Lingkup:** Khusus grup induk (`grp_`); mutasi avatar pada forum `sub_` ditolak `400 avatar_main_group_only`. Creator selalu boleh; Admin wajib memiliki izin efektif `edit_info == true` (`403` jika dicabut). Grup `pending_deletion` ditolak `409`.
+- **Keamanan & Pembersihan R2:** Saat R2 aktif, `R2GroupAvatarVerifier` memvalidasi origin R2 (`OwnsURL`), kepemilikan tiket `upload_tickets` (actor + tenant sama, `purpose` `"avatar"` atau `""`), dan 512 byte pertama magic bytes gambar statis. `MediaReleaser` melepas `oldAvatar` saat diganti maupun saat `remove_avatar: true`.
+- **Real-Time Sync:** Avatar-only update mengirim pesan sistem `"<Actor> mengubah foto grup."` / `"<Actor> menghapus foto grup."` serta event WS terstruktur `group_info_updated` (`{ group_id, title, avatar_url }`) untuk patch in-memory klien tanpa HTTP storm.
+

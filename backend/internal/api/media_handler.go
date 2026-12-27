@@ -382,14 +382,19 @@ func (h *MediaHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. Batasi ukuran maksimal request body
-	maxBytes := h.maxFileSizeMB * 1024 * 1024
+	isAvatar := r.URL.Query().Get("purpose") == uploadPurposeAvatar
+	limitMB := h.maxFileSizeMB
+	if isAvatar && limitMB > maxAvatarUploadMB {
+		limitMB = maxAvatarUploadMB
+	}
+	maxBytes := limitMB * 1024 * 1024
 	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 
 	if err := r.ParseMultipartForm(maxBytes); err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{
-			"error": fmt.Sprintf("Ukuran file melebihi batas maksimal (%d MB) atau format form tidak valid", h.maxFileSizeMB),
+			"error": fmt.Sprintf("Ukuran file melebihi batas maksimal (%d MB) atau format form tidak valid", limitMB),
 		})
 		return
 	}
@@ -472,6 +477,22 @@ func (h *MediaHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if isAvatar && header.Size > maxAvatarUploadMB*1024*1024 {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error": fmt.Sprintf("Ukuran foto avatar melebihi batas maksimal (%d MB).", maxAvatarUploadMB),
+		})
+		return
+	}
+	if isAvatar && !ValidateAvatarImageMagicBytes(ext, buffer[:n]) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error": "Foto avatar hanya boleh berupa gambar statis valid (JPG, PNG, WebP, HEIC).",
+		})
+		return
+	}
 
 	// 5. Klasifikasi MediaType
 	mediaType := classifyMediaType(finalMIME, ext)
@@ -549,11 +570,15 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// 3. Validasi batas ukuran file (MAX_UPLOAD_SIZE_MB; video: MAX_VIDEO_UPLOAD_MB)
-	isVideo := r.URL.Query().Get("purpose") == uploadPurposeVideo
+	// 3. Validasi batas ukuran file (MAX_UPLOAD_SIZE_MB; video: MAX_VIDEO_UPLOAD_MB; avatar: maks 5 MB)
+	purpose := r.URL.Query().Get("purpose")
+	isVideo := purpose == uploadPurposeVideo
+	isAvatar := purpose == uploadPurposeAvatar
 	limitMB := h.maxFileSizeMB
 	if isVideo {
 		limitMB = h.maxVideoSizeMB
+	} else if isAvatar && limitMB > maxAvatarUploadMB {
+		limitMB = maxAvatarUploadMB
 	}
 	maxBytes := limitMB * 1024 * 1024
 	if req.FileSize <= 0 {
@@ -627,6 +652,15 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{
 			"error": "Lampiran postingan hanya boleh berupa gambar (JPG, PNG, WebP, GIF, HEIC).",
+		})
+		return
+	}
+
+	if isAvatar && (!avatarImageExts[ext] || !isAllowedAvatarMIME(req.MIMEType)) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error": "Foto avatar hanya boleh berupa gambar statis (JPG, PNG, WebP, HEIC).",
 		})
 		return
 	}

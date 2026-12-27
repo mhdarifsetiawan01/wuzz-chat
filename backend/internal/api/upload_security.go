@@ -109,6 +109,58 @@ const uploadPurposeFeed = "feed"
 // uploadPurposeVideo menandai unggahan video pesan: ekstensi/MIME video + batas ukuran khusus (MAX_VIDEO_UPLOAD_MB).
 const uploadPurposeVideo = "video"
 
+const uploadPurposeAvatar = "avatar"
+
+// maxAvatarUploadMB membatasi ukuran unggahan foto avatar (profil/grup) maksimal 5 MB.
+const maxAvatarUploadMB int64 = 5
+
+// avatarImageExts: ekstensi gambar statis yang diizinkan untuk purpose=avatar (tanpa .gif/.svg).
+var avatarImageExts = map[string]bool{
+	".jpg": true, ".jpeg": true, ".png": true, ".webp": true, ".heic": true, ".heif": true,
+}
+
+// avatarImageMIMEs: daftar putih ketat tipe MIME gambar statis untuk purpose=avatar (menolak image/gif, image/svg+xml, image/bmp, dll.).
+var avatarImageMIMEs = map[string]bool{
+	"image/jpeg": true, "image/jpg": true, "image/png": true, "image/webp": true,
+	"image/heic": true, "image/heif": true,
+}
+
+func isAllowedAvatarMIME(rawMIME string) bool {
+	if strings.ContainsAny(rawMIME, "\r\n") {
+		return false
+	}
+	mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(rawMIME))
+	if err != nil {
+		return false
+	}
+	return avatarImageMIMEs[strings.ToLower(strings.TrimSpace(mediaType))]
+}
+
+// ValidateAvatarImageMagicBytes memastikan file avatar adalah gambar statis valid (ekstensi allowlist + magic bytes).
+// GIF dan SVG ditolak; MIME header dari klien tidak dipercaya.
+func ValidateAvatarImageMagicBytes(ext string, head []byte) bool {
+	ext = strings.ToLower(ext)
+	if !avatarImageExts[ext] {
+		return false
+	}
+	if ext == ".heic" || ext == ".heif" {
+		if len(head) < 12 || string(head[4:8]) != "ftyp" {
+			return false
+		}
+		switch string(head[8:12]) {
+		case "heic", "heix", "hevc", "hevx", "mif1", "msf1", "heim", "heis", "avif", "avis":
+			return true
+		default:
+			return false
+		}
+	}
+	switch http.DetectContentType(head) {
+	case "image/jpeg", "image/png", "image/webp":
+		return true
+	}
+	return false
+}
+
 // videoUploadExts: ekstensi video yang boleh dikirim lewat chat.
 var videoUploadExts = map[string]bool{".mp4": true, ".mov": true, ".m4v": true, ".webm": true}
 

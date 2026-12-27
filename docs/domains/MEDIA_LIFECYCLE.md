@@ -102,3 +102,10 @@ Dokumen ini adalah spesifikasi definitif untuk domain **Pengelolaan Berkas, Foto
   - `daily_quota_enabled` (default `true`), `daily_max_files` (default `100`, `0` = tanpa batas), `daily_max_mb` (default `250`, `0` = tanpa batas), `exempt_admin` (default `true` — `wuzz_admin` bebas batas), `block_apk_uploads` (default `true` — menutup celah `application/octet-stream` juga).
 - **Kolom aditif `upload_tickets.file_size` + indeks `(user_id, created_at)`:** digunakan untuk agregasi cepat pemakaian 24 jam terakhir per user (`GetUserUsageSince`) & statistik global (`/admin/uploads`). Saat kuota tercapai, `POST /api/media/signed-upload-url` maupun `POST /api/media/upload` mengembalikan `429 Too Many Requests` (`daily_upload_files_exceeded` / `daily_upload_bytes_exceeded`, `Retry-After: 3600`).
 - **Admin API:** `GET` & `PUT /api/admin/upload-settings` khusus `wuzz_admin` (rate-limit 60/mnt, `MaxBytesReader` 4 KB).
+
+---
+
+## 🖼️ 7. Gerbang Unggah Foto Avatar (`purpose=avatar`)
+
+- **Allowlist & Batas Ukuran Ketat:** `POST /api/media/signed-upload-url?purpose=avatar` dan `POST /api/media/upload?purpose=avatar` hanya menerima gambar statis (`.jpg`, `.jpeg`, `.png`, `.webp`, `.heic`, `.heif` — menolak `.gif`, `.svg`, `.apk`, `.pdf`), MIME statis allowlist (`avatarImageMIMEs`), ukuran maksimal **5 MB** (`min(5 MB, maxFileSizeMB)`), dan memvalidasi magic bytes via `ValidateAvatarImageMagicBytes` saat multipart upload maupun pasca-upload R2. Kuota upload harian tetap dikunci atomik (`lockUserQuota`).
+- **Verifikasi Kepemilikan Tiket (`GetTicketOwner`):** `UploadTicketStore.GetTicketOwner(ctx, publicURL)` memeriksa `upload_tickets` berdasarkan PK `public_url` agar URL media DM/feed privat milik pengguna atau tenant lain tidak dapat dipasang sebagai foto grup (`R2GroupAvatarVerifier`). URL yang mengandung query string (`?`), fragment (`#`), double-slash (`//`), atau trailing slash (`/`) ditolak sebelum lookup tiket agar tidak dapat mem-bypass exact-match `public_url`.

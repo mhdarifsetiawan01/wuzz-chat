@@ -41,6 +41,7 @@ import {
   isMemberCurrentlyMuted,
 } from '../utils/groupModeration';
 import { formatOwnershipDate, isGroupPendingDeletion } from '../utils/groupOwnership';
+import { parseGroupInfoUpdatedEvent, resolveDisplayedGroupAvatarUrl } from '../utils/groupAvatar';
 import { getUserPublicKey } from '../api/users';
 import { groupsApi } from '../api/groups';
 import { mediaApi } from '../api/media';
@@ -183,7 +184,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const insets = useSafeAreaInsets();
   const { user, token, e2eeKeyPair } = useAuth();
   const { startCall } = useCall();
-  const { markConversationAsRead, setActiveRoomId, clearConversation } = useConversations();
+  const { conversations, markConversationAsRead, setActiveRoomId, clearConversation } = useConversations();
   const [showContactActions, setShowContactActions] = useState(false);
   const { checkConnectionStatus, sendFriendRequest } = useConnection();
 
@@ -670,6 +671,47 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   }, [effectiveParentGroupId, currentUserId, refreshGroupModerationState]);
 
   useEffect(() => {
+    if (!isGroup || !roomId) return;
+    const unsubInfo = websocketClient.on('group_info_updated', (raw: any) => {
+      const ev = parseGroupInfoUpdatedEvent(raw);
+      if (!ev || ev.groupId !== roomId) return;
+      setGroupDetails((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          title: ev.title ?? prev.title,
+          avatar_url: ev.avatarUrl !== undefined ? ev.avatarUrl : prev.avatar_url,
+        };
+      });
+    });
+    return () => {
+      unsubInfo();
+    };
+  }, [isGroup, roomId]);
+
+  // Fallback sinkronisasi metadata grup dari ConversationContext saat WS sempat putus (mis. kembali dari GroupInfoScreen)
+  const syncedGroupConv = useMemo(
+    () => (isGroup && roomId ? conversations.find((c) => c.id === roomId) : undefined),
+    [isGroup, roomId, conversations]
+  );
+  const prevSyncedGroupRef = useRef<{ roomId: string; title?: string; avatarUrl?: string } | null>(null);
+  useEffect(() => {
+    if (!syncedGroupConv || !roomId) return;
+    const prevSeen = prevSyncedGroupRef.current;
+    const nextTitle = syncedGroupConv.title;
+    const nextAvatar = syncedGroupConv.avatar_url ?? '';
+    prevSyncedGroupRef.current = { roomId, title: nextTitle, avatarUrl: nextAvatar };
+    if (!prevSeen || prevSeen.roomId !== roomId) return;
+    if (prevSeen.title === nextTitle && prevSeen.avatarUrl === nextAvatar) return;
+    setGroupDetails((prev) => {
+      if (!prev) return prev;
+      const mergedTitle = nextTitle || prev.title;
+      if (prev.title === mergedTitle && (prev.avatar_url ?? '') === nextAvatar) return prev;
+      return { ...prev, title: mergedTitle, avatar_url: nextAvatar };
+    });
+  }, [roomId, syncedGroupConv?.title, syncedGroupConv?.avatar_url]);
+
+  useEffect(() => {
     if (slowModeRemainingSec <= 0) return;
     const t = setInterval(() => {
       setSlowModeRemainingSec((s) => (s > 1 ? s - 1 : 0));
@@ -743,8 +785,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
 
   const title =
     groupDetails?.title || conversation.title || conversation.peer_nickname || t('chats.item.defaultName');
-  const avatarUrl =
-    groupDetails?.avatar_url || conversation.avatar_url || conversation.peer_avatar_url;
+  const avatarUrl = isGroup
+    ? resolveDisplayedGroupAvatarUrl(groupDetails, conversation.avatar_url || conversation.peer_avatar_url)
+    : (conversation.avatar_url || conversation.peer_avatar_url || '');
 
   // Milestone M-Mobile-8.5: Deterministic peer resolution for 1-on-1 direct chat
   const resolvedPeerId = useMemo(() => {

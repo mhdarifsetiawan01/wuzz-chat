@@ -25,6 +25,8 @@ import { groupsApi } from '../api/groups';
 import { searchUsers } from '../api/users';
 import { Conversation, User } from '../api/types';
 import { Avatar } from '../components/Avatar';
+import { GroupAvatarPickerSheet } from '../components/group';
+import { uploadGroupAvatarImage } from '../services/groupAvatarUpload';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../i18n';
 import { radius, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
@@ -54,18 +56,27 @@ export const NewGroupScreen: React.FC<NewGroupScreenProps> = ({ onBack, onSelect
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [pendingAvatarUri, setPendingAvatarUri] = useState<string | null>(null);
+  const [showAvatarSheet, setShowAvatarSheet] = useState<boolean>(false);
 
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Android hardware back button handler
   useEffect(() => {
     const backAction = () => {
+      if (showAvatarSheet) {
+        if (!isSubmitting) setShowAvatarSheet(false);
+        return true;
+      }
+      if (isSubmitting) {
+        return true;
+      }
       onBack();
       return true;
     };
     const subscription = BackHandler.addEventListener('hardwareBackPress', backAction);
     return () => subscription.remove();
-  }, [onBack]);
+  }, [showAvatarSheet, isSubmitting, onBack]);
 
   // Initial contacts search (or load when screen opens)
   useEffect(() => {
@@ -158,10 +169,22 @@ export const NewGroupScreen: React.FC<NewGroupScreenProps> = ({ onBack, onSelect
     Keyboard.dismiss();
 
     try {
+      let uploadedAvatarUrl: string | undefined;
+      if (pendingAvatarUri) {
+        try {
+          uploadedAvatarUrl = await uploadGroupAvatarImage(pendingAvatarUri);
+        } catch (uploadErr: any) {
+          setErrorMessage(uploadErr?.message || t('groups.avatar.uploadFailed'));
+          setIsSubmitting(false);
+          return;
+        }
+      }
+
       const memberIds = selectedUsers.map((u) => u.id);
       const res = await groupsApi.createGroup({
         title: trimmedTitle,
         description: description.trim() || undefined,
+        avatar_url: uploadedAvatarUrl,
         is_public: isPublic,
         group_username: cleanUsername || undefined,
         member_ids: memberIds,
@@ -278,9 +301,23 @@ export const NewGroupScreen: React.FC<NewGroupScreenProps> = ({ onBack, onSelect
 
         {/* Group Profile Form */}
         <View style={styles.formContainer}>
-          <View style={styles.groupAvatarPlaceholder}>
-            <Avatar name={title.trim() || t('chat.screen.groupDefault')} size={56} isGroup={true} />
-          </View>
+          <TouchableOpacity
+            style={styles.groupAvatarPlaceholder}
+            activeOpacity={0.8}
+            disabled={isSubmitting}
+            onPress={() => setShowAvatarSheet(true)}
+            accessibilityLabel={t('groups.avatar.sheetTitle')}
+          >
+            <Avatar
+              name={title.trim() || t('chat.screen.groupDefault')}
+              avatarUrl={pendingAvatarUri || undefined}
+              size={64}
+              isGroup={true}
+            />
+            <View style={styles.avatarCameraBadge}>
+              <Icon name="camera" size={12} color={colors.textOnAccent} />
+            </View>
+          </TouchableOpacity>
           <View style={styles.formInputs}>
             <View style={styles.inputRow}>
               <TextInput
@@ -417,6 +454,17 @@ export const NewGroupScreen: React.FC<NewGroupScreenProps> = ({ onBack, onSelect
           }
         />
       </KeyboardAvoidingView>
+
+      <GroupAvatarPickerSheet
+        visible={showAvatarSheet}
+        hasPhoto={!!pendingAvatarUri}
+        hasAnyAvatar={!!pendingAvatarUri}
+        canEdit={true}
+        busy={isSubmitting}
+        onClose={() => setShowAvatarSheet(false)}
+        onPickedUri={(uri) => setPendingAvatarUri(uri)}
+        onRemovePhoto={() => setPendingAvatarUri(null)}
+      />
     </SafeAreaView>
   );
 };
@@ -496,6 +544,20 @@ const makeStyles = (colors: ColorTokens) => {
   groupAvatarPlaceholder: {
     marginRight: spacing.md,
     marginTop: spacing.xs,
+    position: 'relative',
+  },
+  avatarCameraBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: colors.accentPrimary,
+    borderWidth: 2,
+    borderColor: colors.bgBase,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   formInputs: {
     flex: 1,

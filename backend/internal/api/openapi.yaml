@@ -3058,10 +3058,10 @@ paths:
         - name: purpose
           in: query
           required: false
-          description: 'feed = image only (JPG, PNG, WebP, GIF, HEIC; magic bytes checked); video = MP4/MOV/M4V/WebM, uses the video size limit and returns a thumbnail ticket. Recorded on the upload ticket.'
+          description: 'feed = image only (JPG, PNG, WebP, GIF, HEIC; magic bytes checked); video = MP4/MOV/M4V/WebM, uses the video size limit and returns a thumbnail ticket; avatar = static image only (JPG, PNG, WebP, HEIC; max 5 MB; no GIF/SVG). Recorded on the upload ticket.'
           schema:
             type: string
-            enum: [feed, video]
+            enum: [feed, video, avatar]
       requestBody:
         required: true
         content:
@@ -3123,10 +3123,10 @@ paths:
         - name: purpose
           in: query
           required: false
-          description: 'feed = image only (JPG, PNG, WebP, GIF, HEIC; magic bytes checked); video = MP4/MOV/M4V/WebM, uses the video size limit and returns a thumbnail ticket. Recorded on the upload ticket.'
+          description: 'feed = image only (JPG, PNG, WebP, GIF, HEIC; magic bytes checked); video = MP4/MOV/M4V/WebM, uses the video size limit and returns a thumbnail ticket; avatar = static image only (JPG, PNG, WebP, HEIC; max 5 MB; no GIF/SVG). Recorded on the upload ticket.'
           schema:
             type: string
-            enum: [feed, video]
+            enum: [feed, video, avatar]
       requestBody:
         required: true
         content:
@@ -3670,7 +3670,7 @@ paths:
       tags:
         - Groups & Communities
       summary: Update Group Metadata
-      description: Update name, description, avatar, or settings (Admin only).
+      description: "Update name, description, avatar, or visibility settings (Creator or Admin with edit_info permission; grp_ only for avatar mutations)."
       security:
         - BearerAuth: []
       parameters:
@@ -3686,12 +3686,22 @@ paths:
             schema:
               type: object
               properties:
-                name:
+                title:
                   type: string
                 description:
                   type: string
                 avatar_url:
                   type: string
+                  description: "R2 media URL (purpose=avatar) or emoji: prefix. Empty string keeps existing avatar."
+                remove_avatar:
+                  type: boolean
+                  description: "Set true to explicitly clear group avatar_url (cannot be combined with avatar_url)."
+                is_public:
+                  type: boolean
+                group_username:
+                  type: string
+                require_approval:
+                  type: boolean
       responses:
         '200':
           description: Group updated
@@ -3699,6 +3709,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Group'
+        '400':
+          description: "Invalid payload, avatar_conflict, avatar_main_group_only, or invalid_group_avatar"
+        '403':
+          description: "Forbidden (requires Creator or Admin with edit_info permission)"
+        '409':
+          description: "Conflict (group_pending_deletion, paid_group_public, or username taken)"
+        '413':
+          description: "Request body exceeds 256 KB limit"
     delete:
       tags:
         - Groups & Communities

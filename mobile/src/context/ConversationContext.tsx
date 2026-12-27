@@ -20,6 +20,7 @@ import { getUserPublicKey } from '../api/users';
 import { Conversation } from '../api/types';
 import { useAuth } from './AuthContext';
 import { websocketClient } from '../services/websocket';
+import { applyGroupInfoUpdatedToConversations, parseGroupInfoUpdatedEvent } from '../utils/groupAvatar';
 import {
   cachePeerPublicKey,
   decryptSnippet,
@@ -575,10 +576,17 @@ export const ConversationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       refreshConversations(true);
     });
 
+    const unsubscribeGroupInfo = websocketClient.on('group_info_updated', (raw: any) => {
+      const ev = parseGroupInfoUpdatedEvent(raw);
+      if (!ev) return;
+      setConversations((previous) => applyGroupInfoUpdatedToConversations(previous, ev));
+    });
+
     return () => {
       unsubscribeMsg();
       unsubscribeClear();
       unsubscribeReceipt();
+      unsubscribeGroupInfo();
     };
   }, [isAuthenticated, user?.id, refreshConversations, markConversationAsRead]);
 

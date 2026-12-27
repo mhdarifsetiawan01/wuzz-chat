@@ -184,6 +184,21 @@ type ExpiredSubGroupItem struct {
 	ParentID string `json:"parent_id"`
 }
 
+// UpdateGroupInfoOptions memuat parameter fleksibel untuk memperbarui info grup induk/subgrup.
+// RemoveAvatar=true menghapus avatar_url secara eksplisit (tidak bergantung pada avatar_url kosong).
+// Avatar-only mode aktif saat Title kosong, DescriptionSet=false, dan (AvatarURL != "" || RemoveAvatar).
+type UpdateGroupInfoOptions struct {
+	ConversationID string
+	ActorUserID    string
+	Title          string
+	Description    string
+	DescriptionSet bool
+	AvatarURL      string
+	RemoveAvatar   bool
+	IsPublic       *bool
+	GroupUsername  *string
+}
+
 // ─── GroupStore Interface ──────────────────────────────────────────────────────
 
 // GroupStore mendefinisikan operasi pengelolaan grup dan subgrup.

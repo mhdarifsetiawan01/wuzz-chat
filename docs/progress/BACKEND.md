@@ -1,5 +1,12 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
+## Ganti & hapus foto grup — 27 Desember 2026 (tes saja)
+
+- Menambah gerbang unggah `purpose=avatar` (gambar statis maks 5 MB, tanpa `.gif`/`.svg`, validasi magic bytes), `UploadTicketStore.GetTicketOwner`, serta `R2GroupAvatarVerifier` (`api/upload_security.go`, `api/media_handler.go`, `store/upload_tickets.go`, `api/group_avatar_verifier.go`).
+- Menambah `SQLGroupStore.UpdateGroupInfoEx` (mendukung `remove_avatar` & mode avatar-only tanpa merusak `UpdateGroupInfo` lama), penegakan `edit_info` RBAC, isolasi `sub_`, pelepasan `MediaReleaser`, pesan sistem khusus, dan event WS `ws.TypeGroupInfoUpdated` (`ws/message.go`, `store/sql_group_store.go`, `group/entity.go`, `group/infra/sql_repository.go`, `group/service.go`).
+- Menambah `http.MaxBytesReader` (256 KB) dan rate limit `POST /api/groups` (15/10m) & `PATCH /api/groups/{id}` (30/10m) di `api/group_handler.go`, `app/router.go`, dan `app/wire.go`.
+- **Status verifikasi:** *tes saja* (`go vet ./...`, `go test ./...`, dan `TestOpenAPISpecCopiesInSync` lulus di lokal; belum dideploy ke VPS).
+
 ## Pemantauan penyimpanan
 
 Rilis `724c27d` menambah `GET /api/admin/storage-status`, riwayat agregat

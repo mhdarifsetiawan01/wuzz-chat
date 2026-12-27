@@ -6,9 +6,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/bms-del112/wuzz-chat/internal/auth"
+	"github.com/bms-del112/wuzz-chat/internal/group"
+	groupinfra "github.com/bms-del112/wuzz-chat/internal/group/infra"
 	"github.com/bms-del112/wuzz-chat/internal/store"
 	"github.com/bms-del112/wuzz-chat/internal/ws"
 )
@@ -537,6 +540,82 @@ func TestGroupHandler_SubGroups(t *testing.T) {
 		handler.RouteGroupRequest(charlieDetRR, charlieDetReq)
 		if charlieDetRR.Code != http.StatusOK {
 			t.Fatalf("Charlie gagal melihat detail subgrup setelah diapprove: %d - %s", charlieDetRR.Code, charlieDetRR.Body.String())
+		}
+	})
+}
+
+func TestGroupHandler_UpdateAvatar_SecurityAndRemoveFlow(t *testing.T) {
+	tempDir := t.TempDir()
+	sqlStore, err := store.NewSQLMessageStore("sqlite", filepath.Join(tempDir, "test_avatar_api.db"))
+	if err != nil {
+		t.Fatalf("Gagal init SQLMessageStore: %v", err)
+	}
+	userStore := store.NewSQLUserStore(sqlStore.DB(), sqlStore.DriverName())
+	groupStore := store.NewSQLGroupStore(sqlStore.DB(), sqlStore.DriverName())
+	permStore := store.NewGroupPermissionStore(sqlStore.DB(), sqlStore.DriverName())
+
+	alice, _ := userStore.Register("alice_avh", "Alice", "pass12345")
+	bob, _ := userStore.Register("bob_avh", "Bob", "pass12345")
+
+	repo := groupinfra.NewSQLGroupRepository(groupStore, userStore)
+	svc := group.NewGroupService(repo, repo, nil, nil)
+	svc.SetPermissionChecker(permStore)
+	forumSvc := group.NewForumService(repo, repo, nil, nil, nil)
+	handler := NewGroupHandlerWithServices(svc, forumSvc, groupStore, userStore)
+	handler.SetPermissionStore(permStore)
+
+	grp, err := groupStore.CreateGroup("Grup Uji", "", "https://media.wuzzhub.id/old.jpg", alice.ID, "", false, []string{bob.ID})
+	if err != nil {
+		t.Fatalf("CreateGroup gagal: %v", err)
+	}
+	if err := groupStore.UpdateMemberRole(grp.ID, alice.ID, bob.ID, "admin"); err != nil {
+		t.Fatalf("UpdateMemberRole gagal: %v", err)
+	}
+	// Cabut izin edit_info dari Bob (admin).
+	if err := permStore.SetAdminOverride(t.Context(), grp.ID, alice.ID, bob.ID, &store.AdminPermissions{
+		EditInfo: false,
+	}); err != nil {
+		t.Fatalf("SetAdminOverride gagal: %v", err)
+	}
+
+	patch := func(actor *store.User, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPatch, "/api/groups/"+grp.ID, strings.NewReader(body))
+		req = req.WithContext(auth.SetUserContext(req.Context(), &auth.UserClaims{UserID: actor.ID, Username: actor.Username}))
+		rr := httptest.NewRecorder()
+		handler.RouteGroupRequest(rr, req)
+		return rr
+	}
+
+	t.Run("rejects admin without edit_info (403)", func(t *testing.T) {
+		rr := patch(bob, `{"remove_avatar":true}`)
+		if rr.Code != http.StatusForbidden {
+			t.Fatalf("expected 403, got %d: %s", rr.Code, rr.Body.String())
+		}
+	})
+
+	t.Run("rejects avatar_url + remove_avatar conflict (400)", func(t *testing.T) {
+		rr := patch(alice, `{"avatar_url":"https://media.wuzzhub.id/a.jpg","remove_avatar":true}`)
+		if rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), "avatar_conflict") {
+			t.Fatalf("expected 400 avatar_conflict, got %d: %s", rr.Code, rr.Body.String())
+		}
+	})
+
+	t.Run("rejects oversized body >256KB (413)", func(t *testing.T) {
+		oversized := `{"title":"` + strings.Repeat("a", 270*1024) + `"}`
+		rr := patch(alice, oversized)
+		if rr.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("expected 413, got %d: %s", rr.Code, rr.Body.String())
+		}
+	})
+
+	t.Run("creator remove_avatar succeeds (200)", func(t *testing.T) {
+		rr := patch(alice, `{"remove_avatar":true}`)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+		}
+		det, err := groupStore.GetGroupDetails(grp.ID, alice.ID)
+		if err != nil || det.AvatarURL != "" {
+			t.Fatalf("expected empty avatar_url after remove, got %q (err=%v)", det.AvatarURL, err)
 		}
 	})
 }

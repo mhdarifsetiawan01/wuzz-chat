@@ -21,10 +21,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { groupsApi } from '../api/groups';
-import { GroupDetails } from '../api/types';
+import { GroupDetails, UpdateGroupInfoRequest } from '../api/types';
 import { useTheme, useThemedStyles, ColorTokens } from '../theme';
 import { useI18n } from '../i18n';
 import { radius, shadows, spacing } from '../theme/spacing';
+import { uploadGroupAvatarImage } from '../services/groupAvatarUpload';
+import { hasGroupAvatar } from '../utils/groupAvatar';
+import { Avatar } from './Avatar';
+import { GroupAvatarPickerSheet } from './group';
 import { Icon } from './Icon';
 
 const GROUP_USERNAME_REGEX = /^[a-zA-Z0-9_]{3,32}$/;
@@ -43,6 +47,8 @@ interface EditGroupInfoSheetProps {
   onSaved: () => void;
   /** Diisi true selama menyimpan agar tombol back perangkat tidak menutup modal. */
   savingRef: React.MutableRefObject<boolean>;
+  /** Menutup inline avatar sheet terlebih dahulu saat tombol back perangkat ditekan. */
+  closeOverlayRef: React.MutableRefObject<(() => boolean) | null>;
 }
 
 // Formulir dipasang segar setiap modal dibuka (lihat `key` di EditGroupInfoModal) dan state
@@ -53,6 +59,7 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
   onClose,
   onSaved,
   savingRef,
+  closeOverlayRef,
 }) => {
   const { colors } = useTheme();
   const { t } = useI18n();
@@ -65,7 +72,18 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
     group.require_approval !== undefined ? Boolean(group.require_approval) : !group.is_public
   );
   const [username, setUsername] = useState(group.group_username || '');
+  const [avatarMode, setAvatarMode] = useState<'keep' | 'replace' | 'remove'>('keep');
+  const [pendingAvatarUri, setPendingAvatarUri] = useState<string | null>(null);
+  const [showAvatarSheet, setShowAvatarSheet] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  closeOverlayRef.current = () => {
+    if (showAvatarSheet) {
+      if (!isSaving) setShowAvatarSheet(false);
+      return true;
+    }
+    return false;
+  };
   // Kursor awal di posisi 0; dilepas saat kotak difokuskan supaya kursor bebas dipindah.
   const [descSelection, setDescSelection] = useState<{ start: number; end: number } | undefined>({
     start: 0,
@@ -94,13 +112,25 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
     savingRef.current = true;
     setErrorMessage(null);
     try {
-      await groupsApi.updateGroupInfo(group.id, {
+      let uploadedAvatarUrl: string | undefined;
+      if (avatarMode === 'replace' && pendingAvatarUri) {
+        uploadedAvatarUrl = await uploadGroupAvatarImage(pendingAvatarUri);
+      }
+
+      const payload: UpdateGroupInfoRequest = {
         title: trimmedTitle,
         description: description.trim(),
         is_public: isPublic,
         group_username: cleanUsername,
         require_approval: requireApproval,
-      });
+      };
+      if (avatarMode === 'replace' && uploadedAvatarUrl) {
+        payload.avatar_url = uploadedAvatarUrl;
+      } else if (avatarMode === 'remove') {
+        payload.remove_avatar = true;
+      }
+
+      await groupsApi.updateGroupInfo(group.id, payload);
       onSaved();
       onClose();
     } catch (err: any) {
@@ -110,7 +140,15 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
       savingRef.current = false;
       setIsSaving(false);
     }
-  }, [isSaving, title, description, isPublic, requireApproval, username, group.id, onSaved, onClose, savingRef]);
+  }, [isSaving, title, description, isPublic, requireApproval, username, avatarMode, pendingAvatarUri, group.id, onSaved, onClose, savingRef, t]);
+
+  const previewAvatarUrl =
+    avatarMode === 'replace'
+      ? pendingAvatarUri || undefined
+      : avatarMode === 'remove'
+        ? undefined
+        : group.avatar_url || undefined;
+  const previewHasAvatar = hasGroupAvatar(previewAvatarUrl);
 
   const canSave = !!title.trim() && !isSaving;
 
@@ -143,6 +181,50 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
                 <Text style={styles.errorText}>{errorMessage}</Text>
               </View>
             ) : null}
+
+            <View style={styles.avatarSection}>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                disabled={isSaving}
+                onPress={() => setShowAvatarSheet(true)}
+                style={styles.avatarWrapper}
+              >
+                <Avatar
+                  name={title.trim() || group.title || 'Grup'}
+                  avatarUrl={previewAvatarUrl}
+                  size={76}
+                  isGroup={true}
+                />
+                <View style={styles.avatarCameraBadge}>
+                  <Icon name="camera" size={14} color={colors.textOnAccent} />
+                </View>
+              </TouchableOpacity>
+              <View style={styles.avatarActions}>
+                <TouchableOpacity
+                  style={styles.avatarActionBtn}
+                  activeOpacity={0.8}
+                  disabled={isSaving}
+                  onPress={() => setShowAvatarSheet(true)}
+                >
+                  <Text style={styles.avatarActionText}>
+                    {previewHasAvatar ? t('groups.avatar.changePhoto') : t('groups.avatar.addPhoto')}
+                  </Text>
+                </TouchableOpacity>
+                {previewHasAvatar ? (
+                  <TouchableOpacity
+                    style={styles.avatarRemoveBtn}
+                    activeOpacity={0.8}
+                    disabled={isSaving}
+                    onPress={() => {
+                      setPendingAvatarUri(null);
+                      setAvatarMode('remove');
+                    }}
+                  >
+                    <Text style={styles.avatarRemoveText}>{t('groups.avatar.removeConfirmAction')}</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            </View>
 
             <View style={styles.labelRow}>
               <Text style={styles.fieldLabelInline}>{t('groups.edit.nameLabel')}</Text>
@@ -240,6 +322,24 @@ const EditGroupInfoSheet: React.FC<EditGroupInfoSheetProps> = ({
           </ScrollView>
         </View>
       </View>
+
+      <GroupAvatarPickerSheet
+        visible={showAvatarSheet}
+        inlineOverlay={true}
+        hasPhoto={!!previewAvatarUrl && !previewAvatarUrl.startsWith('emoji:')}
+        hasAnyAvatar={previewHasAvatar}
+        canEdit={true}
+        busy={isSaving}
+        onClose={() => setShowAvatarSheet(false)}
+        onPickedUri={(uri) => {
+          setPendingAvatarUri(uri);
+          setAvatarMode('replace');
+        }}
+        onRemovePhoto={() => {
+          setPendingAvatarUri(null);
+          setAvatarMode('remove');
+        }}
+      />
     </KeyboardAvoidingView>
   );
 };
@@ -251,6 +351,7 @@ export const EditGroupInfoModal: React.FC<EditGroupInfoModalProps> = ({
   onSaved,
 }) => {
   const savingRef = useRef(false);
+  const closeOverlayRef = useRef<(() => boolean) | null>(null);
   // Naik setiap kali modal dibuka, sehingga formulir dipasang ulang dengan data terbaru.
   const openCount = useRef(0);
   const wasVisible = useRef(false);
@@ -258,6 +359,7 @@ export const EditGroupInfoModal: React.FC<EditGroupInfoModalProps> = ({
   wasVisible.current = visible;
 
   const handleRequestClose = useCallback(() => {
+    if (closeOverlayRef.current?.()) return;
     if (!savingRef.current) onClose();
   }, [onClose]);
 
@@ -275,6 +377,7 @@ export const EditGroupInfoModal: React.FC<EditGroupInfoModalProps> = ({
         onClose={onClose}
         onSaved={onSaved}
         savingRef={savingRef}
+        closeOverlayRef={closeOverlayRef}
       />
     </Modal>
   );
@@ -309,6 +412,56 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     fontWeight: '700',
     color: colors.textPrimary,
     letterSpacing: 0.2,
+  },
+  avatarSection: {
+    alignItems: 'center',
+    marginBottom: spacing.md,
+  },
+  avatarWrapper: {
+    position: 'relative',
+    marginBottom: spacing.sm,
+  },
+  avatarCameraBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: colors.accentPrimary,
+    borderWidth: 2,
+    borderColor: colors.bgCardSolid,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  avatarActionBtn: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    backgroundColor: colors.bgSurface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderSubtle,
+  },
+  avatarActionText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  avatarRemoveBtn: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    backgroundColor: colors.tintError10,
+  },
+  avatarRemoveText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.colorDanger,
   },
   closeBtn: {
     width: 32,

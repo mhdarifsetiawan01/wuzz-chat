@@ -11,18 +11,8 @@
 
 ### Ganti foto grup
 
-- [ ] Rancang unggah, ganti, dan hapus foto dari pengaturan grup Android.
-- **Kondisi saat ini.** Android memakai avatar bawaan untuk grup yang dibuat
-  tanpa avatar dan dapat menampilkan avatar yang sudah tersimpan. Layar buat
-  dan pengaturan grup belum memiliki pemilih foto. Backend sudah mendukung
-  `avatar_url` dan memeriksa peran Pembuat atau Admin saat pembaruan. Web
-  menyediakan pilihan emoji saat membuat grup.
-- **Cakupan usulan.** Tentukan apakah pemilihan foto juga tersedia saat membuat
-  grup. Gunakan alur unggah media yang sudah ada, sediakan penghapusan foto
-  untuk kembali ke avatar bawaan, dan perbarui tampilan di daftar chat, header
-  dan Info Grup. Pertahankan kompatibilitas avatar emoji dan penanganan foto
-  lama yang masih dirujuk. Kontrak saat ini memperlakukan `avatar_url` kosong
-  sebagai permintaan mempertahankan avatar, jadi penghapusan perlu aksi eksplisit.
+- [x] Implementasi unggah, ganti, lihat, dan hapus foto grup di backend (`dev`) dan Android (**27 Des 2026, tes saja** — menunggu deploy VPS & uji perangkat fisik).
+- **Yang sudah dikerjakan:** backend `purpose=avatar` (maks 5 MB, magic bytes, `R2GroupAvatarVerifier`, `GetTicketOwner`), `PATCH /api/groups/{id}` (`remove_avatar: true`, avatar-only, `edit_info` RBAC, `MediaReleaser`, WS `group_info_updated`), serta UI Android (`GroupAvatarPickerSheet`, *deferred upload* di `NewGroupScreen` & `EditGroupInfoModal`, Hero Avatar di `GroupInfoScreen`, anti *ghost-avatar* & real-time sync di `ChatScreen` & `ConversationContext`). Arsip: [`../archived/27-12-2026-group-avatar-android/HANDOVER.md`](../archived/27-12-2026-group-avatar-android/HANDOVER.md).
 
 ### Hapus grup, transfer kepemilikan, dan keluar dari grup
 

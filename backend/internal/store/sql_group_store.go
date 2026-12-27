@@ -791,26 +791,66 @@ func (s *SQLGroupStore) UpdateMemberRole(conversationID, actorUserID, targetUser
 
 // UpdateGroupInfo memperbarui informasi profil grup (nama, deskripsi, avatar, visibilitas).
 func (s *SQLGroupStore) UpdateGroupInfo(conversationID, actorUserID, title, description, avatarURL string, isPublic *bool, groupUsername *string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	return s.UpdateGroupInfoEx(context.Background(), UpdateGroupInfoOptions{
+		ConversationID: conversationID,
+		ActorUserID:    actorUserID,
+		Title:          title,
+		Description:    description,
+		DescriptionSet: true,
+		AvatarURL:      avatarURL,
+		IsPublic:       isPublic,
+		GroupUsername:  groupUsername,
+	})
+}
+
+// UpdateGroupInfoEx memperbarui info grup secara fleksibel: mendukung mode avatar-only dan remove_avatar eksplisit.
+func (s *SQLGroupStore) UpdateGroupInfoEx(ctx context.Context, opts UpdateGroupInfoOptions) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	if status, serr := s.conversationStatus(ctx, conversationID); serr == nil && status == "pending_deletion" {
+	if status, serr := s.conversationStatus(ctx, opts.ConversationID); serr == nil && status == "pending_deletion" {
 		return ErrGroupPendingDeletion
 	}
 
-	actorRole, err := s.GetUserRoleInGroup(conversationID, actorUserID)
+	actorRole, err := s.GetUserRoleInGroup(opts.ConversationID, opts.ActorUserID)
 	if err != nil || (actorRole != "creator" && actorRole != "admin") {
 		return ErrUnauthorizedGroup
 	}
 
-	title = strings.TrimSpace(title)
-	if title == "" {
+	trimmedTitle := strings.TrimSpace(opts.Title)
+	avatarOnly := trimmedTitle == "" && !opts.DescriptionSet && opts.IsPublic == nil && opts.GroupUsername == nil && (opts.AvatarURL != "" || opts.RemoveAvatar)
+	if !avatarOnly && trimmedTitle == "" {
 		return errors.New("nama grup tidak boleh kosong")
 	}
 
+	now := time.Now().UTC()
+	if avatarOnly {
+		if opts.RemoveAvatar {
+			var q string
+			if s.driverName == "postgres" {
+				q = `UPDATE conversations SET avatar_url = '', updated_at = $1 WHERE id = $2 AND type = 'group'`
+			} else {
+				q = `UPDATE conversations SET avatar_url = '', updated_at = ? WHERE id = ? AND type = 'group'`
+			}
+			_, err = s.db.ExecContext(ctx, q, now, opts.ConversationID)
+			return err
+		}
+		var q string
+		if s.driverName == "postgres" {
+			q = `UPDATE conversations SET avatar_url = $1, updated_at = $2 WHERE id = $3 AND type = 'group'`
+		} else {
+			q = `UPDATE conversations SET avatar_url = ?, updated_at = ? WHERE id = ? AND type = 'group'`
+		}
+		_, err = s.db.ExecContext(ctx, q, opts.AvatarURL, now, opts.ConversationID)
+		return err
+	}
+
 	var cleanUsername string
-	if groupUsername != nil {
-		cleanUsername = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(*groupUsername, "@")))
+	if opts.GroupUsername != nil {
+		cleanUsername = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(*opts.GroupUsername, "@")))
 		if cleanUsername != "" {
 			var checkQuery string
 			if s.driverName == "postgres" {
@@ -819,44 +859,81 @@ func (s *SQLGroupStore) UpdateGroupInfo(conversationID, actorUserID, title, desc
 				checkQuery = `SELECT COUNT(*) FROM conversations WHERE LOWER(group_username) = ? AND id != ?`
 			}
 			var exists int
-			if err := s.db.QueryRowContext(ctx, checkQuery, cleanUsername, conversationID).Scan(&exists); err == nil && exists > 0 {
+			if err := s.db.QueryRowContext(ctx, checkQuery, cleanUsername, opts.ConversationID).Scan(&exists); err == nil && exists > 0 {
 				return ErrGroupUsernameTaken
 			}
 		}
 	}
 
-	now := time.Now().UTC()
+	var pubVal interface{}
+	if opts.IsPublic != nil {
+		pubVal = *opts.IsPublic
+	}
+	var uVal interface{}
+	if opts.GroupUsername != nil {
+		uVal = cleanUsername
+	}
+
 	var updateQuery string
+	var args []interface{}
 	if s.driverName == "postgres" {
-		updateQuery = `
+		avatarExpr := "COALESCE(NULLIF($%d, ''), avatar_url)"
+		descClause := ""
+		idx := 2
+		args = append(args, trimmedTitle)
+		if opts.DescriptionSet {
+			descClause = fmt.Sprintf(", description = $%d", idx)
+			args = append(args, opts.Description)
+			idx++
+		}
+		if opts.RemoveAvatar {
+			avatarExpr = "''"
+		} else {
+			avatarExpr = fmt.Sprintf(avatarExpr, idx)
+			args = append(args, opts.AvatarURL)
+			idx++
+		}
+		pubIdx := idx
+		idx++
+		userIdx := idx
+		idx++
+		nowIdx := idx
+		idx++
+		idIdx := idx
+		args = append(args, pubVal, uVal, now, opts.ConversationID)
+		updateQuery = fmt.Sprintf(`
 			UPDATE conversations
-			SET title = $1, description = $2, avatar_url = COALESCE(NULLIF($3, ''), avatar_url),
-			    is_public = COALESCE($4::boolean, is_public),
-			    group_username = COALESCE($5::text, group_username),
-			    updated_at = $6
-			WHERE id = $7 AND type = 'group'
-		`
+			SET title = $1%s, avatar_url = %s,
+			    is_public = COALESCE($%d::boolean, is_public),
+			    group_username = COALESCE($%d::text, group_username),
+			    updated_at = $%d
+			WHERE id = $%d AND type = 'group'
+		`, descClause, avatarExpr, pubIdx, userIdx, nowIdx, idIdx)
 	} else {
-		updateQuery = `
+		avatarExpr := "COALESCE(NULLIF(?, ''), avatar_url)"
+		descClause := ""
+		args = append(args, trimmedTitle)
+		if opts.DescriptionSet {
+			descClause = ", description = ?"
+			args = append(args, opts.Description)
+		}
+		if opts.RemoveAvatar {
+			avatarExpr = "''"
+		} else {
+			args = append(args, opts.AvatarURL)
+		}
+		args = append(args, pubVal, uVal, now, opts.ConversationID)
+		updateQuery = fmt.Sprintf(`
 			UPDATE conversations
-			SET title = ?, description = ?, avatar_url = COALESCE(NULLIF(?, ''), avatar_url),
+			SET title = ?%s, avatar_url = %s,
 			    is_public = COALESCE(?, is_public),
 			    group_username = COALESCE(?, group_username),
 			    updated_at = ?
 			WHERE id = ? AND type = 'group'
-		`
+		`, descClause, avatarExpr)
 	}
 
-	var pubVal interface{}
-	if isPublic != nil {
-		pubVal = *isPublic
-	}
-	var uVal interface{}
-	if groupUsername != nil {
-		uVal = cleanUsername
-	}
-
-	_, err = s.db.ExecContext(ctx, updateQuery, title, description, avatarURL, pubVal, uVal, now, conversationID)
+	_, err = s.db.ExecContext(ctx, updateQuery, args...)
 	if isUniqueViolation(err) {
 		return ErrGroupUsernameTaken
 	}

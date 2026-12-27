@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	tenantshared "github.com/bms-del112/wuzz-chat/internal/shared/tenant"
 	"github.com/bms-del112/wuzz-chat/internal/store"
 	"github.com/bms-del112/wuzz-chat/internal/ws"
 )
@@ -53,7 +55,31 @@ type GroupService struct {
 	inviteRevoker InviteRevoker
 	// paidChecker (opsional): menolak grup berbayar dijadikan publik.
 	paidChecker PaidGroupChecker
+	// avatarVerifier (opsional): memverifikasi keamanan avatar R2 pasca-upload.
+	avatarVerifier GroupAvatarVerifier
+	// permChecker (opsional): memeriksa hak efektif edit_info admin pada grup induk.
+	permChecker EditInfoPermissionChecker
 }
+
+// GroupAvatarVerifier memverifikasi keamanan avatar grup pasca-upload R2.
+type GroupAvatarVerifier interface {
+	VerifyGroupAvatar(ctx context.Context, actorUserID, actorTenantID, avatarURL string) error
+}
+
+// EditInfoPermissionChecker memeriksa hak efektif edit_info admin pada grup induk.
+type EditInfoPermissionChecker interface {
+	EffectiveAdminPermissions(ctx context.Context, groupID, userID string) (role string, perms store.AdminPermissions, err error)
+}
+
+type groupInfoExRepo interface {
+	UpdateGroupInfoEx(ctx context.Context, opts store.UpdateGroupInfoOptions) error
+}
+
+// SetAvatarVerifier memasang verifier keamanan avatar R2.
+func (s *GroupService) SetAvatarVerifier(v GroupAvatarVerifier) { s.avatarVerifier = v }
+
+// SetPermissionChecker memasang pemeriksa izin efektif admin (edit_info).
+func (s *GroupService) SetPermissionChecker(p EditInfoPermissionChecker) { s.permChecker = p }
 
 // InviteRevoker mencabut tautan undangan grup (best-effort). *InviteService memenuhinya.
 type InviteRevoker interface {
@@ -155,8 +181,20 @@ func (s *GroupService) CreateGroup(ctx context.Context, input CreateGroupInput) 
 		return nil, ErrInvalidGroupUsername
 	}
 
-	if input.AvatarURL != "" && !isSafeGroupAvatarURL(input.AvatarURL) {
-		return nil, fmt.Errorf("URL avatar grup tidak valid")
+	input.AvatarURL = strings.TrimSpace(input.AvatarURL)
+	if input.AvatarURL != "" {
+		if !isSafeGroupAvatarURL(input.AvatarURL) {
+			return nil, ErrInvalidGroupAvatar
+		}
+		if s.avatarVerifier != nil {
+			callerTenant := ""
+			if t, ok := tenantshared.FromContext(ctx); ok {
+				callerTenant = t.TenantID()
+			}
+			if verr := s.avatarVerifier.VerifyGroupAvatar(ctx, input.CreatorID, callerTenant, input.AvatarURL); verr != nil {
+				return nil, fmt.Errorf("%w: %v", ErrInvalidGroupAvatar, verr)
+			}
+		}
 	}
 
 	group, err := s.repo.CreateGroupWithContext(
@@ -177,15 +215,19 @@ func (s *GroupService) CreateGroup(ctx context.Context, input CreateGroupInput) 
 }
 
 func isSafeGroupAvatarURL(raw string) bool {
+	if strings.ContainsAny(raw, "\r\n\x00\t") {
+		return false
+	}
 	u := strings.TrimSpace(raw)
 	if u == "" {
 		return true
 	}
 	if strings.HasPrefix(u, "emoji:") {
-		return len(u) <= 64
+		suffix := strings.TrimSpace(strings.TrimPrefix(u, "emoji:"))
+		return suffix != "" && len(u) <= 64
 	}
 	if strings.HasPrefix(u, "/uploads/") {
-		return len(u) <= 512 && !strings.Contains(u, "..")
+		return len(u) <= 512 && !strings.Contains(u, "..") && !strings.ContainsAny(u, " ")
 	}
 	lower := strings.ToLower(u)
 	if strings.HasPrefix(lower, "data:image/webp;base64,") ||
@@ -194,7 +236,14 @@ func isSafeGroupAvatarURL(raw string) bool {
 		return len(u) <= 200*1024
 	}
 	if strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://") {
-		return len(u) <= 2048
+		if len(u) > 2048 || strings.ContainsAny(u, " ") {
+			return false
+		}
+		parsed, err := url.Parse(u)
+		if err != nil || parsed.Host == "" || parsed.User != nil {
+			return false
+		}
+		return true
 	}
 	return false
 }
@@ -339,11 +388,25 @@ func (s *GroupService) UpdateMemberRole(ctx context.Context, input UpdateMemberR
 
 // UpdateGroupInfo memperbarui metadata informasi grup (nama, deskripsi, avatar, visibilitas).
 func (s *GroupService) UpdateGroupInfo(ctx context.Context, input UpdateGroupInput) error {
+	input.AvatarURL = strings.TrimSpace(input.AvatarURL)
+	if input.AvatarURL != "" && input.RemoveAvatar {
+		return ErrAvatarConflict
+	}
+	if strings.HasPrefix(input.ConversationID, "sub_") && (input.AvatarURL != "" || input.RemoveAvatar) {
+		return ErrAvatarMainGroupOnly
+	}
 	if input.Title != "" && len(strings.TrimSpace(input.Title)) > 128 {
 		return ErrTitleTooLong
 	}
 	if utf8.RuneCountInString(input.Description) > maxGroupDescriptionRunes {
 		return ErrDescriptionTooLong
+	}
+
+	if s.permChecker != nil && strings.HasPrefix(input.ConversationID, "grp_") {
+		role, perms, perr := s.permChecker.EffectiveAdminPermissions(ctx, input.ConversationID, input.ActorUserID)
+		if perr != nil || (role != RoleCreator && !(role == RoleAdmin && perms.EditInfo)) {
+			return store.ErrUnauthorizedGroup
+		}
 	}
 
 	// Username kosong berarti menghapus username; selain itu wajib valid.
@@ -378,26 +441,64 @@ func (s *GroupService) UpdateGroupInfo(ctx context.Context, input UpdateGroupInp
 		}
 	}
 
-	// Avatar lama dicatat sebelum diganti supaya bisa dilepas sesudahnya. Avatar kosong berarti "tidak diubah".
 	if input.AvatarURL != "" && !isSafeGroupAvatarURL(input.AvatarURL) {
-		return fmt.Errorf("URL avatar grup tidak valid")
+		return ErrInvalidGroupAvatar
 	}
 
-	oldAvatar := ""
-	if s.releaser != nil && input.AvatarURL != "" {
-		if prev, perr := s.repo.GetGroupSummary(input.ConversationID); perr == nil && prev != nil {
-			oldAvatar = prev.AvatarURL
+	callerTenant := ""
+	if t, ok := tenantshared.FromContext(ctx); ok {
+		callerTenant = t.TenantID()
+	}
+
+	var prev *GroupDetails
+	p, perr := s.repo.GetGroupSummary(input.ConversationID)
+	if perr != nil {
+		return perr
+	}
+	if p != nil {
+		prev = p
+		if prev.TenantID != "" && callerTenant != "" && prev.TenantID != callerTenant {
+			return store.ErrUnauthorizedGroup
 		}
 	}
 
-	if err := s.repo.UpdateGroupInfo(
-		input.ConversationID, input.ActorUserID,
-		input.Title, input.Description, input.AvatarURL,
-		input.IsPublic, input.GroupUsername,
-	); err != nil {
-		return err
+	oldAvatar := ""
+	if prev != nil {
+		oldAvatar = prev.AvatarURL
 	}
-	if oldAvatar != "" && oldAvatar != input.AvatarURL {
+
+	if s.avatarVerifier != nil && input.AvatarURL != "" && input.AvatarURL != oldAvatar {
+		if verr := s.avatarVerifier.VerifyGroupAvatar(ctx, input.ActorUserID, callerTenant, input.AvatarURL); verr != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidGroupAvatar, verr)
+		}
+	}
+
+	descSet := input.DescriptionSet || input.Description != ""
+	if exRepo, ok := s.repo.(groupInfoExRepo); ok {
+		if err := exRepo.UpdateGroupInfoEx(ctx, store.UpdateGroupInfoOptions{
+			ConversationID: input.ConversationID,
+			ActorUserID:    input.ActorUserID,
+			Title:          input.Title,
+			Description:    input.Description,
+			DescriptionSet: descSet,
+			AvatarURL:      input.AvatarURL,
+			RemoveAvatar:   input.RemoveAvatar,
+			IsPublic:       input.IsPublic,
+			GroupUsername:  input.GroupUsername,
+		}); err != nil {
+			return err
+		}
+	} else {
+		if err := s.repo.UpdateGroupInfo(
+			input.ConversationID, input.ActorUserID,
+			input.Title, input.Description, input.AvatarURL,
+			input.IsPublic, input.GroupUsername,
+		); err != nil {
+			return err
+		}
+	}
+
+	if s.releaser != nil && oldAvatar != "" && (input.RemoveAvatar || (input.AvatarURL != "" && oldAvatar != input.AvatarURL)) {
 		s.releaser.Release(ctx, oldAvatar)
 	}
 	if s.inviteRevoker != nil && input.IsPublic != nil && *input.IsPublic {
@@ -406,8 +507,38 @@ func (s *GroupService) UpdateGroupInfo(ctx context.Context, input UpdateGroupInp
 
 	if s.broadcaster != nil {
 		actorName := s.resolveDisplayName(input.ActorUserID)
+		avatarOnlyChange := strings.TrimSpace(input.Title) == "" && !input.DescriptionSet && input.IsPublic == nil && input.GroupUsername == nil
+		if !avatarOnlyChange && prev != nil && (input.AvatarURL != "" || input.RemoveAvatar) {
+			titleSame := strings.TrimSpace(input.Title) == strings.TrimSpace(prev.Title)
+			descSame := !input.DescriptionSet || input.Description == prev.Description
+			pubSame := input.IsPublic == nil || *input.IsPublic == prev.IsPublic
+			userSame := input.GroupUsername == nil || strings.EqualFold(*input.GroupUsername, prev.GroupUsername)
+			avatarOnlyChange = titleSame && descSame && pubSame && userSame
+		}
+
 		eventText := fmt.Sprintf("%s memperbarui info grup.", actorName)
+		if avatarOnlyChange && input.RemoveAvatar {
+			eventText = fmt.Sprintf("%s menghapus foto grup.", actorName)
+		} else if avatarOnlyChange && input.AvatarURL != "" {
+			eventText = fmt.Sprintf("%s mengubah foto grup.", actorName)
+		}
 		s.broadcaster.BroadcastGroupSystemEvent(input.ConversationID, "group_info_updated", eventText)
+
+		effectiveTitle := strings.TrimSpace(input.Title)
+		if effectiveTitle == "" && prev != nil {
+			effectiveTitle = prev.Title
+		}
+		effectiveAvatar := oldAvatar
+		if input.RemoveAvatar {
+			effectiveAvatar = ""
+		} else if input.AvatarURL != "" {
+			effectiveAvatar = input.AvatarURL
+		}
+		s.notifyGroupOwnershipEvent(input.ConversationID, ws.TypeGroupInfoUpdated, map[string]any{
+			"group_id":   input.ConversationID,
+			"title":      effectiveTitle,
+			"avatar_url": effectiveAvatar,
+		})
 	}
 
 	return nil

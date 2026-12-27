@@ -1081,6 +1081,7 @@ Mengunggah berkas gambar, audio, dokumen, atau video.
 #### 24. `POST /api/media/signed-upload-url`
 Menerbitkan tiket URL upload bertanda tangan (*pre-signed upload URL*) berbatas waktu untuk unggah berkas langsung ke Supabase Storage (0 MB Egress VPS).
 - **Autentikasi**: `Bearer <token>`
+- **Query Optional**: `?purpose=feed` (gambar lampiran feed), `?purpose=video` (video pesan + tiket thumbnail), atau `?purpose=avatar` (gambar statis JPG/PNG/WebP/HEIC maks 5 MB, tanpa GIF/SVG).
 - **Content-Type**: `application/json`
 - **Request Body**:
   ```json
@@ -1538,24 +1539,27 @@ Mengubah peran anggota (promosi ke `admin` atau demosi ke `member`).
 ---
 
 #### 40. `PATCH /api/groups/{id}`
-Memperbarui metadata grup (judul, deskripsi, avatar, atau visibilitas publik/privat).
-- **Autentikasi**: `Bearer <token>` (hanya `creator` atau `admin`)
-- **Request Body**:
+Memperbarui metadata grup (judul, deskripsi, avatar, atau visibilitas publik/privat) dan memancarkan event WS `group_info_updated` (`{ group_id, title, avatar_url }`).
+- **Autentikasi**: `Bearer <token>` (`creator` atau `admin` dengan izin efektif `edit_info`; body dibatasi `256 KB`, rate limit `30/10m`)
+- **Request Body** (field opsional; mendukung mode *avatar-only* jika `title` kosong dan `description` dihilangkan):
   ```json
   {
     "title": "Tim Engineering Wuzz (Official)",
     "description": "Deskripsi grup yang diperbarui",
-    "avatar_url": "🚀",
+    "avatar_url": "https://media.wuzzhub.id/avatar.jpg",
+    "remove_avatar": false,
     "is_public": true
   }
   ```
+- **Aturan Avatar**: `avatar_url: ""` mempertahankan avatar lama; `remove_avatar: true` menghapus avatar (ditolak `400 avatar_conflict` jika dikirim bersama `avatar_url`). Mutasi avatar pada forum `sub_` ditolak `400 avatar_main_group_only`.
 - **Success Response (200 OK)**:
   ```json
   {
-    "status": "success",
-    "message": "Informasi grup berhasil diperbarui"
+    "success": true,
+    "message": "Info grup berhasil diperbarui"
   }
   ```
+- **Error Codes**: `400` (`avatar_conflict`, `avatar_main_group_only`, `invalid_group_avatar`), `403` (bukan creator/admin berizin `edit_info`), `409` (`group_pending_deletion`, `paid_group_public`, username dipakai), `413` (body > 256 KB).
 
 ---
 

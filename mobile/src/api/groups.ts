@@ -106,6 +106,19 @@ export const groupsApi = {
     );
   },
 
+  async updateGroupAvatar(
+    groupId: string,
+    avatarUrl: string
+  ): Promise<{ success: boolean; message: string }> {
+    return this.updateGroupInfo(groupId, { avatar_url: avatarUrl });
+  },
+
+  async removeGroupAvatar(
+    groupId: string
+  ): Promise<{ success: boolean; message: string }> {
+    return this.updateGroupInfo(groupId, { remove_avatar: true });
+  },
+
   /**
    * PATCH /api/groups/{id}/members/{userId}/role
    * Updates a member's role (admin / member) (Creator / Admin only).
