@@ -455,11 +455,13 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const endVoiceRoom = useCallback(async () => {
     const rm = currentRoomRef.current;
+    if (rm) {
+      setActiveByGroup((prev) => ({ ...prev, [rm.group_id]: null }));
+    }
     await disconnectMedia();
     if (rm) {
       try {
         await voiceApi.endRoom(rm.id);
-        setActiveByGroup((prev) => ({ ...prev, [rm.group_id]: null }));
       } catch {
         // ignore
       }

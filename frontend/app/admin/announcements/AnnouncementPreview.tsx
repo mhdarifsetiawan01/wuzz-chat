@@ -19,24 +19,24 @@ interface Props {
 }
 
 const CATEGORY_BADGE: Record<OfficialCategory, { label: string; cls: string }> = {
-  release: { label: 'Release', cls: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
-  event: { label: 'Event', cls: 'bg-violet-500/20 text-violet-300 border-violet-500/40' },
-  maintenance: { label: 'Maintenance', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
-  info: { label: 'Info', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
+  release: { label: 'Release', cls: 'ann-badge ann-badge-release' },
+  event: { label: 'Event', cls: 'ann-badge ann-badge-event' },
+  maintenance: { label: 'Maintenance', cls: 'ann-badge ann-badge-maintenance' },
+  info: { label: 'Info', cls: 'ann-badge ann-badge-info' },
 }
 
 function renderSpans(spans: OfficialInlineSpan[]) {
   return spans.map((s, idx) => {
     if (s.type === 'bold') {
       return (
-        <strong key={idx} className="font-semibold text-white">
+        <strong key={idx} style={{ color: '#ffffff', fontWeight: 700 }}>
           {s.text}
         </strong>
       )
     }
     if (s.type === 'italic') {
       return (
-        <em key={idx} className="italic text-slate-200">
+        <em key={idx} style={{ fontStyle: 'italic', color: '#e2e8f0' }}>
           {s.text}
         </em>
       )
@@ -63,77 +63,63 @@ export default function AnnouncementPreview({
   const badge = CATEGORY_BADGE[category] || CATEGORY_BADGE.info
 
   return (
-    <div className="rounded-2xl border border-slate-700/70 bg-slate-900/80 p-4 shadow-lg">
-      <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-slate-100">Live Preview (Tampilan User Mobile)</h3>
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-          <span className="h-2 w-2 rounded-full bg-emerald-400" />
+    <div className="ann-card">
+      <div className="ann-card-head" style={{ marginBottom: 12 }}>
+        <h3 className="ann-card-title">Live Preview (Tampilan User Mobile)</h3>
+        <span className="ann-live-badge">
+          <span className="ann-live-dot" />
           Sinkron Real-Time
         </span>
       </div>
 
-      <div className="rounded-2xl border border-slate-700/80 bg-[#0b1526] p-4 text-slate-100">
-        {/* Header Persona WuzzChat Official */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-500 text-xs font-bold text-white">
-              WC
-            </div>
+      <div className="ann-preview-card">
+        <div className="ann-pv-head">
+          <div className="ann-pv-author">
+            <div className="ann-pv-avatar">WC</div>
             <div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm font-bold text-white">WuzzChat Official</span>
-                <span
-                  title="Akun Resmi Terverifikasi"
-                  className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-sky-500 text-[10px] font-bold text-white"
-                >
+              <div className="ann-pv-name-row">
+                <span>WuzzChat Official</span>
+                <span title="Akun Resmi Terverifikasi" className="ann-pv-verified">
                   ✓
                 </span>
               </div>
-              <p className="text-xs text-slate-400">@wuzzchat • Baru saja</p>
+              <p className="ann-pv-sub">@wuzzchat • Baru saja</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            {isPinned && (
-              <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
-                📌 Pin
-              </span>
-            )}
-            <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badge.cls}`}>
-              {badge.label}
-            </span>
+          <div className="ann-pv-badges">
+            {isPinned && <span className="ann-badge ann-badge-pin">📌 Pin</span>}
+            <span className={badge.cls}>{badge.label}</span>
           </div>
         </div>
 
-        {/* Judul Opsional */}
-        {title.trim() && <h4 className="mt-3 text-base font-bold text-white">{title.trim()}</h4>}
+        {title.trim() ? <h4 className="ann-pv-title">{title.trim()}</h4> : null}
 
-        {/* Isi Markdown Ringan (AST React Nodes Murni) */}
-        <div className="mt-2 space-y-1.5 text-sm leading-relaxed text-slate-300">
+        <div className="ann-pv-body">
           {blocks.length === 0 ? (
-            <p className="italic text-slate-500">Isi pengumuman akan muncul di sini...</p>
+            <p style={{ fontStyle: 'italic', color: '#64748b' }}>Isi pengumuman akan muncul di sini...</p>
           ) : (
             blocks.map((b, idx) => {
               if (b.type === 'heading') {
                 return (
-                  <p key={idx} className="pt-1 text-sm font-bold text-white">
+                  <p key={idx} style={{ fontWeight: 700, color: '#ffffff', paddingTop: 4 }}>
                     {renderSpans(b.spans)}
                   </p>
                 )
               }
               if (b.type === 'bullet') {
                 return (
-                  <div key={idx} className="flex items-start gap-2 pl-1">
-                    <span className="mt-0.5 text-sky-400">•</span>
-                    <span className="flex-1">{renderSpans(b.spans)}</span>
+                  <div key={idx} className="ann-pv-list-row">
+                    <span className="ann-pv-mark">•</span>
+                    <span>{renderSpans(b.spans)}</span>
                   </div>
                 )
               }
               if (b.type === 'numbered') {
                 return (
-                  <div key={idx} className="flex items-start gap-2 pl-1">
-                    <span className="min-w-[1.1rem] font-semibold text-sky-400">{b.index}.</span>
-                    <span className="flex-1">{renderSpans(b.spans)}</span>
+                  <div key={idx} className="ann-pv-list-row">
+                    <span className="ann-pv-mark">{b.index}.</span>
+                    <span>{renderSpans(b.spans)}</span>
                   </div>
                 )
               }
@@ -142,32 +128,26 @@ export default function AnnouncementPreview({
           )}
         </div>
 
-        {/* Media Preview */}
         {mediaKind === 'images' && mediaUrls.length > 0 && (
-          <div className={`mt-3 grid gap-2 ${mediaUrls.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+          <div className={`ann-pv-media-grid ${mediaUrls.length === 1 ? 'is-single' : ''}`}>
             {mediaUrls.map((url, idx) => (
-              <img
-                key={idx}
-                src={url}
-                alt={`Lampiran ${idx + 1}`}
-                className="max-h-48 w-full rounded-xl border border-slate-700/70 object-cover"
-              />
+              <img key={idx} src={url} alt={`Lampiran ${idx + 1}`} />
             ))}
           </div>
         )}
 
         {mediaKind === 'video' && videoUrl.trim() && (
-          <div className="mt-3 overflow-hidden rounded-xl border border-slate-700/70 bg-black">
-            <video src={videoUrl} controls playsInline className="max-h-56 w-full" />
+          <div className="ann-pv-video-wrap">
+            <video src={videoUrl} controls playsInline />
           </div>
         )}
 
         {mediaKind === 'youtube' && ytId && (
-          <div className="mt-3 overflow-hidden rounded-xl border border-slate-700/70 bg-black">
+          <div className="ann-pv-video-wrap">
             <iframe
               src={`https://www.youtube-nocookie.com/embed/${ytId}?rel=0&modestbranding=1`}
               title="Pratinjau YouTube WuzzChat"
-              className="aspect-video w-full"
+              className="ann-pv-yt-iframe"
               sandbox="allow-scripts allow-same-origin allow-presentation"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               allowFullScreen
@@ -175,23 +155,15 @@ export default function AnnouncementPreview({
           </div>
         )}
 
-        {/* CTA Button */}
-        {ctaLabel.trim() && ctaUrl.trim() && (
-          <div className="mt-3">
-            <div className="w-full rounded-xl bg-sky-500 px-4 py-2.5 text-center text-sm font-semibold text-white">
-              {ctaLabel.trim()} ↗
-            </div>
-          </div>
-        )}
+        {ctaLabel.trim() && ctaUrl.trim() ? <div className="ann-pv-cta">{ctaLabel.trim()} ↗</div> : null}
 
-        {/* Footer */}
-        <div className="mt-3 flex items-center justify-between border-t border-slate-800 pt-2.5 text-xs text-slate-400">
-          <div className="flex items-center gap-3">
+        <div className="ann-pv-footer">
+          <div className="ann-pv-foot-left">
             <span>♥ 0</span>
             {commentsEnabled ? (
               <span>💬 Komentar Aktif</span>
             ) : (
-              <span className="rounded-md bg-slate-800 px-2 py-0.5 text-amber-300">🔒 Komentar dinonaktifkan</span>
+              <span className="ann-pv-locked">🔒 Komentar dinonaktifkan</span>
             )}
           </div>
           <span>↗ Bagikan</span>

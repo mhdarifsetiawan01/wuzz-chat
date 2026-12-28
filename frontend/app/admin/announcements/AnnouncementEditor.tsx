@@ -87,7 +87,8 @@ export default function AnnouncementEditor({ form, onChange, onSubmit, onReset, 
     const start = el.selectionStart ?? form.content.length
     const end = el.selectionEnd ?? form.content.length
     const selected = form.content.slice(start, end)
-    const nextText = form.content.slice(0, start) + prefix + (selected || (suffix ? 'teks' : '')) + suffix + form.content.slice(end)
+    const nextText =
+      form.content.slice(0, start) + prefix + (selected || (suffix ? 'teks' : '')) + suffix + form.content.slice(end)
     setField('content', nextText)
   }
 
@@ -166,53 +167,40 @@ export default function AnnouncementEditor({ form, onChange, onSubmit, onReset, 
   const contentLen = form.content.length
 
   return (
-    <form onSubmit={handleFormSubmit} className="rounded-2xl border border-slate-700/70 bg-slate-900/80 p-5 shadow-lg">
-      <div className="mb-4 flex items-start justify-between gap-2">
+    <form onSubmit={handleFormSubmit} className="ann-card">
+      <div className="ann-card-head">
         <div>
-          <h2 className="text-base font-bold text-white">
-            {form.editingId ? 'Edit Pengumuman Resmi' : 'Buat Pengumuman Resmi'}
-          </h2>
-          <p className="text-xs text-slate-400">
+          <h2 className="ann-card-title">{form.editingId ? 'Edit Pengumuman Resmi' : 'Buat Pengumuman Resmi'}</h2>
+          <p className="ann-card-sub">
             Tampil ke user sebagai &ldquo;WuzzChat Official&rdquo; • audit internal mencatat admin pembuat &amp; pengedit.
           </p>
         </div>
-        <span className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-semibold text-sky-300">
-          {form.editingId ? 'Mode: Edit' : 'Mode: Buat Baru'}
-        </span>
+        <span className="ann-mode-pill">{form.editingId ? 'Mode: Edit' : 'Mode: Buat Baru'}</span>
       </div>
 
-      {/* Template Cepat */}
-      <div className="mb-4">
-        <label className="mb-1.5 block text-xs font-medium text-slate-300">Template Cepat</label>
-        <div className="flex flex-wrap gap-2">
-          {ANNOUNCEMENT_TEMPLATES.map((tpl) => {
-            const active = form.category === tpl.key
-            return (
-              <button
-                key={tpl.key}
-                type="button"
-                onClick={() => applyTemplate(tpl.key)}
-                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                  active
-                    ? 'border-sky-500 bg-sky-500/20 text-sky-200'
-                    : 'border-slate-700 bg-slate-800/80 text-slate-300 hover:border-slate-500'
-                }`}
-              >
-                {tpl.badge}
-              </button>
-            )
-          })}
+      <div className="ann-field">
+        <label className="ann-label">Template Cepat</label>
+        <div className="ann-tpl-row">
+          {ANNOUNCEMENT_TEMPLATES.map((tpl) => (
+            <button
+              key={tpl.key}
+              type="button"
+              onClick={() => applyTemplate(tpl.key)}
+              className={`ann-tpl-btn ${form.category === tpl.key ? 'is-active' : ''}`}
+            >
+              {tpl.badge}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Kategori & Judul */}
-      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="ann-row-cat-title">
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-300">Kategori</label>
+          <label className="ann-label">Kategori</label>
           <select
             value={form.category}
             onChange={(e) => setField('category', e.target.value as OfficialCategory)}
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-sky-500"
+            className="adm-select"
           >
             <option value="release">Release</option>
             <option value="event">Event</option>
@@ -220,65 +208,40 @@ export default function AnnouncementEditor({ form, onChange, onSubmit, onReset, 
             <option value="info">Info / Bebas</option>
           </select>
         </div>
-        <div className="sm:col-span-2">
-          <label className="mb-1 block text-xs font-medium text-slate-300">Judul Pengumuman (Opsional, maks 140)</label>
+        <div>
+          <label className="ann-label">Judul Pengumuman (Opsional, maks 140)</label>
           <input
             type="text"
             maxLength={140}
             value={form.title}
             onChange={(e) => setField('title', e.target.value)}
             placeholder="Contoh: WuzzChat v1.56 — Tab Resmi & Obrolan Suara"
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-sky-500"
+            className="adm-input"
           />
         </div>
       </div>
 
-      {/* Isi Pengumuman + Toolbar Markdown */}
-      <div className="mb-4">
-        <label className="mb-1.5 block text-xs font-medium text-slate-300">
-          Isi Pengumuman (Markdown Ringan — Tanpa HTML)
-        </label>
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-t-xl border border-b-0 border-slate-700 bg-slate-800/80 px-3 py-1.5">
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => insertFormatting('**', '**')}
-              className="rounded border border-slate-600 bg-slate-700/70 px-2 py-0.5 text-xs font-bold text-white hover:bg-slate-600"
-            >
-              B
+      <div className="ann-field">
+        <label className="ann-label">Isi Pengumuman (Markdown Ringan — Tanpa HTML)</label>
+        <div className="ann-toolbar">
+          <div className="ann-tb-group">
+            <button type="button" onClick={() => insertFormatting('**', '**')} className="ann-tb-btn">
+              <strong>B</strong>
             </button>
-            <button
-              type="button"
-              onClick={() => insertFormatting('*', '*')}
-              className="rounded border border-slate-600 bg-slate-700/70 px-2 py-0.5 text-xs italic text-white hover:bg-slate-600"
-            >
-              I
+            <button type="button" onClick={() => insertFormatting('*', '*')} className="ann-tb-btn">
+              <em>I</em>
             </button>
-            <button
-              type="button"
-              onClick={() => insertFormatting('\n- ')}
-              className="rounded border border-slate-600 bg-slate-700/70 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-600"
-            >
+            <button type="button" onClick={() => insertFormatting('\n- ')} className="ann-tb-btn">
               • Daftar
             </button>
-            <button
-              type="button"
-              onClick={() => insertFormatting('\n1. ')}
-              className="rounded border border-slate-600 bg-slate-700/70 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-600"
-            >
+            <button type="button" onClick={() => insertFormatting('\n1. ')} className="ann-tb-btn">
               1. Nomor
             </button>
-            <button
-              type="button"
-              onClick={() => insertFormatting('\n## ')}
-              className="rounded border border-slate-600 bg-slate-700/70 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-600"
-            >
+            <button type="button" onClick={() => insertFormatting('\n## ')} className="ann-tb-btn">
               ## Subjudul
             </button>
           </div>
-          <span className={`text-xs ${contentLen > 4000 ? 'text-rose-400' : 'text-slate-400'}`}>
-            {contentLen} / 4000 karakter
-          </span>
+          <span className={`ann-counter ${contentLen > 4000 ? 'is-over' : ''}`}>{contentLen} / 4000 karakter</span>
         </div>
         <textarea
           ref={textareaRef}
@@ -288,14 +251,13 @@ export default function AnnouncementEditor({ form, onChange, onSubmit, onReset, 
           value={form.content}
           onChange={(e) => setField('content', e.target.value)}
           placeholder="Tulis isi pengumuman resmi di sini..."
-          className="w-full rounded-b-xl border border-slate-700 bg-slate-950 p-3 text-sm text-white outline-none focus:border-sky-500"
+          className="ann-textarea"
         />
       </div>
 
-      {/* Lampiran Media Dinamis */}
-      <div className="mb-4">
-        <label className="mb-1.5 block text-xs font-medium text-slate-300">Lampiran Media (Dinamis — Hemat Storage R2)</label>
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-700 bg-slate-950 p-1 sm:grid-cols-4">
+      <div className="ann-field">
+        <label className="ann-label">Lampiran Media (Dinamis — Hemat Storage R2)</label>
+        <div className="ann-seg">
           {(
             [
               ['none', 'Tanpa Media'],
@@ -308,9 +270,7 @@ export default function AnnouncementEditor({ form, onChange, onSubmit, onReset, 
               key={kind}
               type="button"
               onClick={() => setField('mediaKind', kind)}
-              className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition ${
-                form.mediaKind === kind ? 'bg-sky-500 text-white' : 'text-slate-300 hover:bg-slate-800'
-              }`}
+              className={`ann-seg-btn ${form.mediaKind === kind ? 'is-active' : ''}`}
             >
               {label}
             </button>
@@ -318,19 +278,26 @@ export default function AnnouncementEditor({ form, onChange, onSubmit, onReset, 
         </div>
 
         {form.mediaKind === 'images' && (
-          <div className="mt-2.5 rounded-xl border border-slate-700/80 bg-slate-950/60 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <label className="cursor-pointer rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-300 hover:bg-sky-500/25">
+          <div className="ann-media-box">
+            <div className="ann-media-bar">
+              <label className="ann-upload-label">
                 {uploading ? 'Mengunggah...' : '+ Pilih Gambar (maks 4)'}
-                <input type="file" accept="image/*" multiple disabled={uploading} onChange={handleImageUpload} className="hidden" />
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={uploading}
+                  onChange={handleImageUpload}
+                  className="ann-hidden-input"
+                />
               </label>
-              <span className="text-xs text-slate-400">{form.mediaUrls.length} / 4 gambar</span>
+              <span className="ann-counter">{form.mediaUrls.length} / 4 gambar</span>
             </div>
             {form.mediaUrls.length > 0 && (
-              <div className="mt-2.5 grid grid-cols-4 gap-2">
+              <div className="ann-img-grid">
                 {form.mediaUrls.map((u, idx) => (
-                  <div key={idx} className="relative overflow-hidden rounded-lg border border-slate-700">
-                    <img src={u} alt={`Media ${idx + 1}`} className="h-16 w-full object-cover" />
+                  <div key={idx} className="ann-img-thumb">
+                    <img src={u} alt={`Media ${idx + 1}`} />
                     <button
                       type="button"
                       onClick={() =>
@@ -339,7 +306,7 @@ export default function AnnouncementEditor({ form, onChange, onSubmit, onReset, 
                           form.mediaUrls.filter((_, i) => i !== idx),
                         )
                       }
-                      className="absolute right-1 top-1 rounded bg-black/70 px-1.5 text-[10px] text-white"
+                      className="ann-img-remove"
                     >
                       ✕
                     </button>
@@ -351,37 +318,43 @@ export default function AnnouncementEditor({ form, onChange, onSubmit, onReset, 
         )}
 
         {form.mediaKind === 'video' && (
-          <div className="mt-2.5 space-y-2 rounded-xl border border-slate-700/80 bg-slate-950/60 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <label className="cursor-pointer rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-300 hover:bg-sky-500/25">
+          <div className="ann-media-box">
+            <div className="ann-media-bar">
+              <label className="ann-upload-label">
                 {uploading ? 'Mengunggah Video...' : 'Unggah MP4 / WebM (maks 50 MB)'}
-                <input type="file" accept="video/mp4,video/webm,video/quicktime" disabled={uploading} onChange={handleVideoUpload} className="hidden" />
+                <input
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime"
+                  disabled={uploading}
+                  onChange={handleVideoUpload}
+                  className="ann-hidden-input"
+                />
               </label>
               {form.videoUrl && (
                 <button
                   type="button"
                   onClick={() => onChange({ ...form, videoUrl: '', videoThumbUrl: '' })}
-                  className="text-xs font-medium text-rose-400 hover:underline"
+                  className="adm-btn adm-btn-sm adm-btn-danger"
                 >
                   Hapus Video
                 </button>
               )}
             </div>
-            {form.videoUrl && <p className="truncate text-xs text-emerald-400">✓ Video terunggah: {form.videoUrl}</p>}
+            {form.videoUrl && <p className="ann-hint-ok">✓ Video terunggah: {form.videoUrl}</p>}
           </div>
         )}
 
         {form.mediaKind === 'youtube' && (
-          <div className="mt-2.5 space-y-1.5">
+          <div style={{ marginTop: 10 }}>
             <input
               type="text"
               value={form.youtubeUrl}
               onChange={(e) => setField('youtubeUrl', e.target.value)}
               placeholder="https://youtu.be/dQw4w9WgXcQ atau ID video YouTube"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-sky-500"
+              className="adm-input"
             />
             {form.youtubeUrl.trim() && (
-              <p className={`text-xs ${ytId ? 'text-emerald-400' : 'text-rose-400'}`}>
+              <p className={ytId ? 'ann-hint-ok' : 'ann-hint-err'}>
                 {ytId
                   ? `✓ ID YouTube valid (${ytId}) • 0 MB storage R2 • Diputar inline di Android`
                   : '✕ Tautan atau ID YouTube tidak valid (hanya domain resmi YouTube)'}
@@ -390,96 +363,83 @@ export default function AnnouncementEditor({ form, onChange, onSubmit, onReset, 
           </div>
         )}
 
-        {uploadErr && <p className="mt-1.5 text-xs text-rose-400">{uploadErr}</p>}
+        {uploadErr && <p className="ann-hint-err">{uploadErr}</p>}
       </div>
 
-      {/* CTA Opsional */}
-      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="ann-row-cta">
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-300">Label Tombol CTA (Opsional)</label>
+          <label className="ann-label">Label Tombol CTA (Opsional)</label>
           <input
             type="text"
             maxLength={40}
             value={form.ctaLabel}
             onChange={(e) => setField('ctaLabel', e.target.value)}
             placeholder="Update Aplikasi di Play Store"
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-sky-500"
+            className="adm-input"
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-300">URL Tujuan (Wajib HTTPS)</label>
+          <label className="ann-label">URL Tujuan (Wajib HTTPS)</label>
           <input
             type="url"
             value={form.ctaUrl}
             onChange={(e) => setField('ctaUrl', e.target.value)}
             placeholder="https://play.google.com/store/apps/details?id=com.wuzzchat.mobile"
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-sky-500"
+            className="adm-input"
           />
         </div>
       </div>
 
-      {/* Sakelar Pin, Komentar, Push FCM */}
-      <div className="mb-5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-        <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2.5">
+      <div className="ann-toggles">
+        <label className="ann-toggle-card">
           <div>
-            <p className="text-xs font-semibold text-white">Sematkan (Pin)</p>
-            <p className="text-[11px] text-slate-400">Tampil paling atas</p>
+            <p className="ann-toggle-title">Sematkan (Pin)</p>
+            <p className="ann-toggle-sub">Tampil paling atas</p>
           </div>
           <input
             type="checkbox"
             checked={form.isPinned}
             onChange={(e) => setField('isPinned', e.target.checked)}
-            className="h-4 w-4 accent-sky-500"
           />
         </label>
 
-        <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2.5">
+        <label className="ann-toggle-card">
           <div>
-            <p className="text-xs font-semibold text-white">Izinkan Komentar</p>
-            <p className="text-[11px] text-slate-400">Ditegakkan server</p>
+            <p className="ann-toggle-title">Izinkan Komentar</p>
+            <p className="ann-toggle-sub">Ditegakkan server</p>
           </div>
           <input
             type="checkbox"
             checked={form.commentsEnabled}
             onChange={(e) => setField('commentsEnabled', e.target.checked)}
-            className="h-4 w-4 accent-sky-500"
           />
         </label>
 
-        <label
-          className={`flex items-center justify-between rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2.5 ${
-            form.pushSentAt ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
-          }`}
-        >
+        <label className={`ann-toggle-card ${form.pushSentAt ? 'is-disabled' : ''}`}>
           <div>
-            <p className="text-xs font-semibold text-white">Kirim Push FCM</p>
-            <p className="text-[11px] text-slate-400">{form.pushSentAt ? 'Sudah terkirim' : 'Maks 1x / post'}</p>
+            <p className="ann-toggle-title">Kirim Push FCM</p>
+            <p className="ann-toggle-sub">{form.pushSentAt ? 'Sudah terkirim' : 'Maks 1x / post'}</p>
           </div>
           <input
             type="checkbox"
             disabled={Boolean(form.pushSentAt)}
             checked={Boolean(form.pushSentAt) || form.sendPush}
             onChange={(e) => setField('sendPush', e.target.checked)}
-            className="h-4 w-4 accent-sky-500"
           />
         </label>
       </div>
 
-      {error && <p className="mb-3 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-300">{error}</p>}
+      {error ? (
+        <div className="adm-alert adm-alert-error" style={{ marginBottom: 14 }}>
+          {error}
+        </div>
+      ) : null}
 
-      <div className="flex flex-wrap items-center gap-2.5">
-        <button
-          type="submit"
-          disabled={submitting || uploading}
-          className="rounded-xl bg-sky-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-400 disabled:opacity-50"
-        >
+      <div className="ann-actions">
+        <button type="submit" disabled={submitting || uploading} className="adm-btn adm-btn-primary">
           {submitting ? 'Menyimpan...' : form.editingId ? '💾 Simpan Perubahan' : '📢 Terbitkan Pengumuman'}
         </button>
-        <button
-          type="button"
-          onClick={onReset}
-          className="rounded-xl border border-slate-600 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-700"
-        >
+        <button type="button" onClick={onReset} className="adm-btn adm-btn-secondary">
           {form.editingId ? 'Batal Edit' : 'Reset Form'}
         </button>
       </div>

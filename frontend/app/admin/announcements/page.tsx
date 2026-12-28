@@ -1,5 +1,6 @@
 'use client'
 
+import './announcements.css'
 import { useCallback, useEffect, useState } from 'react'
 import { useAdminSession } from '../AdminShell'
 import {
@@ -71,8 +72,10 @@ export default function AdminAnnouncementsPage() {
 
   if (role !== 'wuzz_admin') {
     return (
-      <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-6 text-sm text-amber-200">
-        Halaman Pengumuman Resmi WuzzChat hanya dapat diakses oleh administrator utama (<code>wuzz_admin</code>).
+      <div className="adm-page">
+        <div className="adm-alert adm-alert-error">
+          Halaman Pengumuman Resmi WuzzChat hanya dapat diakses oleh administrator utama (<code>wuzz_admin</code>).
+        </div>
       </div>
     )
   }
@@ -151,24 +154,20 @@ export default function AdminAnnouncementsPage() {
   }
 
   return (
-    <div className="space-y-4">
-      {notice && (
-        <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2.5 text-sm text-emerald-200">
-          {notice}
-        </div>
-      )}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        <div className="xl:col-span-7">
-          <AnnouncementEditor
-            form={form}
-            onChange={setForm}
-            onSubmit={handleSubmit}
-            onReset={() => setForm(INITIAL_FORM_STATE)}
-            submitting={submitting}
-            error={error}
-          />
-        </div>
-        <div className="space-y-5 xl:col-span-5">
+    <div className="adm-page">
+      {notice ? <div className="adm-alert adm-alert-success">{notice}</div> : null}
+
+      <div className="ann-layout">
+        <AnnouncementEditor
+          form={form}
+          onChange={setForm}
+          onSubmit={handleSubmit}
+          onReset={() => setForm(INITIAL_FORM_STATE)}
+          submitting={submitting}
+          error={error}
+        />
+
+        <div className="ann-right-col">
           <AnnouncementPreview
             title={form.title}
             category={form.category}
