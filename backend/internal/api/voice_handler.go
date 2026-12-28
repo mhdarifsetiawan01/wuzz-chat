@@ -77,6 +77,10 @@ func mapVoiceError(w http.ResponseWriter, err error) {
 		writeVoiceErr(w, http.StatusForbidden, "creator_not_eligible", err.Error())
 	case errors.Is(err, store.ErrVoiceRateLimited):
 		writeVoiceErr(w, http.StatusTooManyRequests, "voice_rate_limited", err.Error())
+	case errors.Is(err, store.ErrVoiceDailyQuotaExceeded):
+		writeVoiceErr(w, http.StatusForbidden, "voice_daily_quota_exceeded", err.Error())
+	case errors.Is(err, store.ErrVoiceSpeakerCapReached):
+		writeVoiceErr(w, http.StatusConflict, "voice_speaker_cap_reached", err.Error())
 	case errors.Is(err, store.ErrPaidPriceOutOfRange), errors.Is(err, store.ErrVoiceSettingsInvalid):
 		writeVoiceErr(w, http.StatusBadRequest, "voice_invalid_request", err.Error())
 	default:
@@ -105,7 +109,7 @@ func (h *VoiceHandler) HandleConfig(w http.ResponseWriter, r *http.Request) {
 		writeVoiceErr(w, http.StatusUnauthorized, "unauthorized", "autentikasi diperlukan")
 		return
 	}
-	cfg, err := h.svc.GetPublicConfig(r.Context(), claims.TenantID)
+	cfg, err := h.svc.GetPublicConfig(r.Context(), claims.TenantID, claims.UserID, strings.TrimSpace(r.URL.Query().Get("group_id")))
 	if err != nil {
 		mapVoiceError(w, err)
 		return
@@ -158,6 +162,7 @@ func (h *VoiceHandler) HandleGroupVoiceRooms(w http.ResponseWriter, r *http.Requ
 			Mode             string `json:"mode"`
 			IsPaid           bool   `json:"is_paid"`
 			TicketPriceStars int    `json:"ticket_price_stars"`
+			SupportsStandby  bool   `json:"supports_standby"`
 		}
 		if !decodeVoiceJSON(w, r, &req) {
 			return
@@ -170,6 +175,7 @@ func (h *VoiceHandler) HandleGroupVoiceRooms(w http.ResponseWriter, r *http.Requ
 			Mode:             req.Mode,
 			IsPaid:           req.IsPaid,
 			TicketPriceStars: req.TicketPriceStars,
+			SupportsStandby:  req.SupportsStandby,
 		})
 		if err != nil {
 			mapVoiceError(w, err)
@@ -258,7 +264,13 @@ func (h *VoiceHandler) HandleVoiceRoomAction(w http.ResponseWriter, r *http.Requ
 			writeVoiceErr(w, http.StatusMethodNotAllowed, "method_not_allowed", "metode tidak diizinkan")
 			return
 		}
-		res, err := h.svc.JoinRoom(r.Context(), claims.TenantID, roomID, claims.UserID)
+		var req struct {
+			SupportsStandby bool `json:"supports_standby"`
+		}
+		if !decodeVoiceJSON(w, r, &req) {
+			return
+		}
+		res, err := h.svc.JoinRoom(r.Context(), claims.TenantID, roomID, claims.UserID, req.SupportsStandby)
 		if err != nil {
 			mapVoiceError(w, err)
 			return
@@ -270,6 +282,16 @@ func (h *VoiceHandler) HandleVoiceRoomAction(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		if err := h.svc.LeaveRoom(r.Context(), claims.TenantID, roomID, claims.UserID); err != nil {
+			mapVoiceError(w, err)
+			return
+		}
+		writeVoiceJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	case "activity":
+		if r.Method != http.MethodPost {
+			writeVoiceErr(w, http.StatusMethodNotAllowed, "method_not_allowed", "metode tidak diizinkan")
+			return
+		}
+		if err := h.svc.ReportActivity(r.Context(), claims.TenantID, roomID, claims.UserID); err != nil {
 			mapVoiceError(w, err)
 			return
 		}

@@ -1,21 +1,28 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
+  AdminProPurchase,
   EntitlementLookup,
   applyGrandfather,
+  fetchAdminProPurchases,
+  fetchAdminProSettings,
   formatDate,
   lookupEntitlement,
   previewGrandfather,
   revokePlan,
   setProPlan,
+  updateAdminProSettings,
 } from '@/lib/admin-api'
 import {
   GrandfatherPreview,
+  ProSettingsForm,
   enforcementNote,
   grandfatherPreviewText,
   parseDaysInput,
+  parseProSettingsForm,
   planSummary,
+  proSettingsToForm,
 } from '@/lib/adminPlans'
 import { useAdminSession } from '../AdminShell'
 import { AdminConfirmDialog } from '../components/AdminConfirmDialog'
@@ -54,6 +61,57 @@ export default function PlansPage() {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
+
+  // Paket PRO Self-Service Commerce
+  const [proForm, setProForm] = useState<ProSettingsForm | null>(null)
+  const [proPurchases, setProPurchases] = useState<AdminProPurchase[]>([])
+  const [proSaving, setProSaving] = useState(false)
+  const [proError, setProError] = useState('')
+  const [proNotice, setProNotice] = useState('')
+
+  const loadProCommerce = useCallback(async () => {
+    const [cfgRes, purRes] = await Promise.all([fetchAdminProSettings(), fetchAdminProPurchases(50)])
+    if (cfgRes.status === 401 || purRes.status === 401) {
+      expire()
+      return
+    }
+    if (cfgRes.data) {
+      setProForm(proSettingsToForm(cfgRes.data))
+    }
+    if (purRes.data) {
+      setProPurchases(purRes.data.purchases || [])
+    }
+  }, [expire])
+
+  useEffect(() => {
+    if (isAdmin) {
+      void loadProCommerce()
+    }
+  }, [isAdmin, loadProCommerce])
+
+  const handleSaveProSettings = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!proForm || proSaving) return
+    setProError('')
+    setProNotice('')
+    let parsed
+    try {
+      parsed = parseProSettingsForm(proForm)
+    } catch (err) {
+      setProError(err instanceof Error ? err.message : 'Input pengaturan Paket PRO tidak valid')
+      return
+    }
+    setProSaving(true)
+    const res = await updateAdminProSettings(parsed)
+    setProSaving(false)
+    if (res.status === 401) return expire()
+    if (!res.data || res.error) {
+      setProError(res.error || 'Gagal menyimpan pengaturan Paket PRO.')
+      return
+    }
+    setProForm(proSettingsToForm(res.data))
+    setProNotice('Pengaturan pembelian Paket PRO berhasil disimpan.')
+  }
 
   const search = async (e?: React.FormEvent, name = username) => {
     e?.preventDefault()
@@ -308,6 +366,116 @@ export default function PlansPage() {
           </div>
         ) : null}
       </div>
+
+      {isAdmin ? (
+        <>
+          <div className="adm-card" style={{ marginTop: 20 }}>
+            <h2 className="adm-section-title">Pengaturan Pembelian Paket PRO (Self-Service)</h2>
+            {proError ? <div className="adm-alert adm-alert-error">{proError}</div> : null}
+            {proNotice ? <div className="adm-alert adm-alert-success">{proNotice}</div> : null}
+            {!proForm ? (
+              <p className="adm-muted">Memuat pengaturan pembelian Paket PRO...</p>
+            ) : (
+              <form onSubmit={handleSaveProSettings} className="adm-stack">
+                <label className="adm-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={proForm.pro_purchase_enabled}
+                    onChange={(e) => setProForm({ ...proForm, pro_purchase_enabled: e.target.checked })}
+                  />
+                  <span>Aktifkan Pembelian Paket PRO Self-Service (pro_purchase_enabled)</span>
+                </label>
+                <div className="adm-grid-2">
+                  <div className="adm-field">
+                    <label className="adm-label">Harga Paket PRO (Star)</label>
+                    <input
+                      type="number"
+                      className="adm-input"
+                      value={proForm.pro_price_stars}
+                      onChange={(e) => setProForm({ ...proForm, pro_price_stars: e.target.value })}
+                    />
+                  </div>
+                  <div className="adm-field">
+                    <label className="adm-label">Durasi Aktif (hari)</label>
+                    <input
+                      type="number"
+                      className="adm-input"
+                      value={proForm.pro_duration_days}
+                      onChange={(e) => setProForm({ ...proForm, pro_duration_days: e.target.value })}
+                    />
+                  </div>
+                  <div className="adm-field">
+                    <label className="adm-label">SKU Google Play (wajib awalan star_)</label>
+                    <input
+                      type="text"
+                      className="adm-input"
+                      value={proForm.pro_play_product_id}
+                      onChange={(e) => setProForm({ ...proForm, pro_play_product_id: e.target.value })}
+                    />
+                  </div>
+                  <div className="adm-field">
+                    <label className="adm-label">Nilai Star SKU Google Play</label>
+                    <input
+                      type="number"
+                      className="adm-input"
+                      value={proForm.pro_play_product_stars}
+                      onChange={(e) => setProForm({ ...proForm, pro_play_product_stars: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <button type="submit" className="adm-btn adm-btn-primary" disabled={proSaving}>
+                    {proSaving ? 'Menyimpan...' : 'Simpan Pengaturan Paket PRO'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+
+          <div className="adm-card" style={{ marginTop: 20 }}>
+            <div className="adm-header-row" style={{ marginBottom: 12 }}>
+              <h2 className="adm-section-title" style={{ margin: 0 }}>
+                Riwayat Pembelian PRO Terbaru ({proPurchases.length})
+              </h2>
+              <button type="button" className="adm-btn" onClick={() => void loadProCommerce()}>
+                Muat Ulang
+              </button>
+            </div>
+            {proPurchases.length === 0 ? (
+              <p className="adm-muted">Belum ada transaksi pembelian Paket PRO.</p>
+            ) : (
+              <div className="adm-table-wrap">
+                <table className="adm-table">
+                  <thead>
+                    <tr>
+                      <th>Pengguna</th>
+                      <th>Metode</th>
+                      <th>Star</th>
+                      <th>Durasi</th>
+                      <th>Status</th>
+                      <th>Berlaku Sampai</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {proPurchases.map((p) => (
+                      <tr key={p.id}>
+                        <td>{p.username ? `@${p.username}` : p.user_id}</td>
+                        <td>{p.payment_method === 'play_purchase' ? 'Google Play' : 'Saldo Star'}</td>
+                        <td>{p.stars_spent} ★</td>
+                        <td>{p.duration_days} hari</td>
+                        <td>
+                          <span className="adm-badge">{p.status}</span>
+                        </td>
+                        <td>{formatDate(p.valid_until)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      ) : null}
 
       <AdminConfirmDialog
         open={Boolean(pending)}

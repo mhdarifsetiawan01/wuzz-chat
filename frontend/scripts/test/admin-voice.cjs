@@ -33,19 +33,37 @@ const {
   formatVoiceRemaining,
 } = load('adminVoice.ts')
 
+const {
+  proSettingsToForm,
+  parseProSettingsForm,
+} = load('adminPlans.ts')
+
 const defaults = {
   voice_enabled: false,
   paid_voice_enabled: false,
   voice_extend_enabled: false,
   voice_extend_allow_participants: false,
-  voice_free_base_duration_minutes: 30,
-  voice_pro_base_duration_minutes: 60,
-  voice_free_max_participants: 20,
-  voice_pro_max_participants: 20,
+  voice_free_base_duration_minutes: 60,
+  voice_pro_base_duration_minutes: 1440,
+  voice_free_daily_quota_minutes: 60,
+  voice_free_group_daily_limit_enabled: false,
+  voice_free_max_participants: 15,
+  voice_pro_max_participants: 50,
+  voice_free_meeting_max_participants: 8,
+  voice_pro_meeting_max_participants: 25,
+  voice_free_podcast_max_participants: 15,
+  voice_pro_podcast_max_participants: 50,
+  voice_free_podcast_max_speakers: 3,
+  voice_pro_podcast_max_speakers: 8,
+  voice_pro_empty_persistent: true,
   voice_extend_step_minutes: 10,
   voice_extend_price_stars: 10,
-  voice_max_total_duration_minutes: 180,
-  voice_empty_room_grace_seconds: 120,
+  voice_max_total_duration_minutes: 1440,
+  voice_empty_room_grace_seconds: 180,
+  voice_paid_empty_grace_seconds: 1200,
+  voice_standby_sleep_grace_seconds: 45,
+  voice_anti_zombie_silence_minutes: 25,
+  voice_member_start_cooldown_seconds: 60,
   ticket_price_min: 5,
   ticket_price_max: 5000,
   non_kyc_ticket_price_max: 100,
@@ -53,17 +71,33 @@ const defaults = {
 }
 
 const form = voiceSettingsToForm(defaults)
-assert.equal(form.voice_free_base_duration_minutes, '30')
-assert.equal(form.voice_pro_base_duration_minutes, '60')
+assert.equal(form.voice_free_base_duration_minutes, '60')
+assert.equal(form.voice_pro_base_duration_minutes, '1440')
+assert.equal(form.voice_free_meeting_max_participants, '8')
+assert.equal(form.voice_pro_podcast_max_speakers, '8')
 
-const parsed = parseVoiceSettingsForm({ ...form, voice_enabled: true, voice_pro_base_duration_minutes: '90' })
+const parsed = parseVoiceSettingsForm({
+  ...form,
+  voice_enabled: true,
+  voice_pro_base_duration_minutes: '1440',
+  voice_free_group_daily_limit_enabled: true,
+})
 assert.equal(parsed.voice_enabled, true)
-assert.equal(parsed.voice_pro_base_duration_minutes, 90)
+assert.equal(parsed.voice_pro_base_duration_minutes, 1440)
+assert.equal(parsed.voice_free_group_daily_limit_enabled, true)
 
 assert.throws(() => parseVoiceSettingsForm({ ...form, voice_free_base_duration_minutes: '2' }), /Durasi dasar Free/)
 assert.throws(() => parseVoiceSettingsForm({ ...form, voice_max_total_duration_minutes: '20' }), /Batas total durasi/)
 
 const rem = formatVoiceRemaining('2026-12-27T12:05:30.000Z', new Date('2026-12-27T12:00:00.000Z').getTime())
 assert.equal(rem, '05:30')
+
+const proForm = proSettingsToForm({})
+assert.equal(proForm.pro_price_stars, '300')
+assert.equal(proForm.pro_play_product_id, 'star_pro_30d')
+const proParsed = parseProSettingsForm({ ...proForm, pro_purchase_enabled: true })
+assert.equal(proParsed.pro_purchase_enabled, true)
+assert.equal(proParsed.pro_duration_days, 30)
+assert.throws(() => parseProSettingsForm({ ...proForm, pro_play_product_id: 'pro_30d' }), /star_/)
 
 console.log('admin-voice.cjs PASS')

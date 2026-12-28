@@ -23,6 +23,8 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { useAuth } from '../context/AuthContext';
 import { useConnection } from '../context/ConnectionContext';
+import { proApi, ProOffer } from '../api/pro';
+import { ProPlanModal } from '../components/pro/ProPlanModal';
 import { APP_LINK_CONFIG, getLegalUrls } from '../api/config';
 import {
   LanguageMode,
@@ -106,6 +108,8 @@ export const SettingsScreen: React.FC = () => {
   // Saldo Star (V2 Tahap 2a): baris hanya tampil bila server menjawab (sakelar STARS_ENABLED menyala).
   // 404 = sakelar mati, baris disembunyikan; galat jaringan tidak mengubah keadaan terakhir.
   const [starBalance, setStarBalance] = useState<number | null>(null);
+  const [proOffer, setProOffer] = useState<ProOffer | null>(null);
+  const [showProModal, setShowProModal] = useState(false);
   const [verifStatus, setVerifStatus] = useState<VerificationMeResponse | null>(null);
   const verifCheckedOnceRef = useRef(false);
   const verifHasActiveRef = useRef(false);
@@ -120,6 +124,12 @@ export const SettingsScreen: React.FC = () => {
         .catch((err: any) => {
           if (!controller.signal.aborted && err?.status === 404) setStarBalance(null);
         });
+      proApi
+        .getOffer(controller.signal)
+        .then((off) => {
+          if (!controller.signal.aborted) setProOffer(off);
+        })
+        .catch(() => {});
       const shouldFetchVerif = shouldPrefetchVerificationOnSettings(
         appConfigStore.getSnapshot().raw,
         Boolean(user?.is_verified),
@@ -425,6 +435,22 @@ export const SettingsScreen: React.FC = () => {
               onPress={() => navigation.navigate('Stars')}
             />
           ) : null}
+          {proOffer && (proOffer.enabled || proOffer.current_plan === 'pro') ? (
+            <GroupedRow
+              icon="star"
+              iconColor="#F59E0B"
+              iconBg={colors.tintWarning10}
+              title="Paket PRO"
+              subtitle={
+                proOffer.current_plan === 'pro' && proOffer.valid_until
+                  ? `Aktif s/d ${new Date(proOffer.valid_until).toLocaleDateString('id-ID')}`
+                  : 'Voice 24 Jam, 5 Forum & 20 AI Memory'
+              }
+              value={proOffer.current_plan === 'pro' ? 'PRO' : `${proOffer.price_stars} ★`}
+              valueColor={colors.accentPrimary}
+              onPress={() => setShowProModal(true)}
+            />
+          ) : null}
           {(() => {
             if (!shouldShowSettingsVerificationRow(verifStatus) || !verifStatus) return null;
             const display = getSettingsVerificationDisplay(verifStatus, t);
@@ -618,6 +644,14 @@ export const SettingsScreen: React.FC = () => {
       </ScrollView>
 
       {/* ── Modals ──────────────────────────────────────────────────────── */}
+      <ProPlanModal
+        visible={showProModal}
+        onClose={() => setShowProModal(false)}
+        onUpgraded={() => {
+          void proApi.getOffer().then(setProOffer).catch(() => {});
+        }}
+      />
+
       <DeleteAccountModal
         visible={isDeleteAccountVisible}
         onClose={() => setIsDeleteAccountVisible(false)}

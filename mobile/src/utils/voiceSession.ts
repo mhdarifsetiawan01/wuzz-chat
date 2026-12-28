@@ -77,7 +77,9 @@ export function shouldStartVoiceMicrophoneFgs(opts: {
   isConnected: boolean;
   micPermissionGranted: boolean;
   wantsMicOrCanSpeak: boolean;
+  mediaState?: 'standby' | 'live';
 }): boolean {
+  if (opts.mediaState && opts.mediaState !== 'live') return false;
   if (!opts.micPermissionGranted) return false;
   if (!opts.isConnected) return false;
   return Boolean(opts.wantsMicOrCanSpeak);

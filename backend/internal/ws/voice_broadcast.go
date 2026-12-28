@@ -125,6 +125,26 @@ func BroadcastVoiceEvent(hub *Hub, ev voice.ServiceEvent) {
 		Content:   string(payload),
 		Timestamp: time.Now().UTC(),
 	}
+	if ev.Type == voice.EventVoiceMediaWake {
+		// Token LiveKit personal WAJIB dikirim unicast dan tidak boleh pernah jatuh ke BroadcastRoom.
+		if ev.TargetUserID != "" {
+			hub.NotifyUser(ev.TargetUserID, msg)
+		}
+		return
+	}
+	if ev.Type == voice.EventVoiceIdleWarning {
+		if len(ev.TargetUserIDs) > 0 {
+			hub.NotifyUsers(ev.TargetUserIDs, msg)
+		}
+		return
+	}
+	if ev.Type == voice.EventVoiceMediaSleep {
+		if len(ev.TargetUserIDs) > 0 {
+			hub.NotifyUsers(ev.TargetUserIDs, msg)
+		}
+		hub.BroadcastRoom(ev.GroupID, msg, "")
+		return
+	}
 	if ev.Type == voice.EventVoiceKicked && ev.TargetUserID != "" {
 		hub.BroadcastRoomFiltered(ev.GroupID, msg, "", func(userID string) bool {
 			return userID == ev.TargetUserID

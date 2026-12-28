@@ -324,6 +324,7 @@ export interface MemberPermissions {
   slow_mode_seconds: number;
   invite_members: boolean;
   pin_messages: boolean;
+  start_voice_room?: boolean;
 }
 
 export interface AdminPermissions {

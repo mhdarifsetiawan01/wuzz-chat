@@ -3191,8 +3191,27 @@ Ruang obrolan audio (*audio-only*) di grup induk (`grp_*`) berbasis LiveKit Clou
 - `GET /api/admin/voice/rooms` & `POST /api/admin/voice/rooms/{id}/end`: pantau & hentikan paksa sesi ruang suara aktif.
 
 ### Webhook & Event WebSocket
-- `POST /api/webhooks/livekit`: rute tunggal terverifikasi JWT SHA-256 — room berprefix `voice_` didelegasikan ke `voice.Service.HandleVerifiedEvent` (anti-replay terikat 2048 entri).
-- Event WS: `voice_room_started`, `voice_room_ended`, `voice_room_extended`, `voice_room_participants_updated`, `voice_room_hand_updated`, `voice_room_kicked` (unicast ke target + broadcast peserta terbaru).
+- `POST /api/webhooks/livekit`: rute terverifikasi JWT SHA-256 untuk LiveKit Cloud (dan fallback `voice_` saat `VOICE_LIVEKIT_URL` kosong).
+- `POST /api/webhooks/livekit-voice`: rute terpisah khusus server Self-Host LiveKit Voice (`VOICE_LIVEKIT_API_SECRET`), menolak room selain prefix `voice_`. Event `room_finished` menurunkan `media_state` ke `'standby'` tanpa membunuh sesi persistent PRO/Standby secara prematur.
+- Event WS: `voice_room_started`, `voice_room_ended`, `voice_room_extended`, `voice_room_participants_updated`, `voice_room_hand_updated`, `voice_room_kicked` (unicast), `voice_media_wake` (**wajib unicast via `hub.NotifyUser`**, berisi token LiveKit personal saat transisi `standby → live`), `voice_media_sleep` (dikirim sebelum `DeleteRoom`), `voice_idle_warning` (`countdown_seconds: 60`), dan `voice_room_upgraded_pro` (upgrade sesi Free aktif ke 24 jam tanpa putus).
+- **Voice V2 & Kompatibilitas APK Lama (29 Des 2026):**
+  - `POST /api/groups/{groupId}/voice-rooms` & `POST /api/voice-rooms/{id}/join` menerima `supports_standby: boolean` (default `false` untuk APK lama `<= 1.55.0` agar tetap menerima token LiveKit langsung tanpa error; APK V2 mengirim `true` untuk Standby Mode 0 koneksi LiveKit saat `<= 1` peserta).
+  - `MemberPermissions.start_voice_room` (default `true` untuk Meeting & Podcast gratis; `is_paid: true` dan `StartLive` tetap khusus Owner/Admin). Kuota Free `60m/hari` (WIB) & PRO `24 jam` terikat pada akun pembuat (`host_user_id`), dengan sakelar admin `voice_free_group_daily_limit_enabled` (default `false`).
+  - `POST /api/voice-rooms/{id}/activity` (rate limit 1 hit/25 dtk/user): heartbeat aktivitas audio untuk Anti-Zombie Guard.
 - **In-Chat Voice Card & FCM Push:** disimpan pada tabel `messages` tanpa `ALTER TABLE` (`media_type = 'voice_room_card'`, `content = "Podcast/Meeting: <judul>"`, `file_name` JSON ringkas `<= 220` byte; diperbarui otomatis ke `st:"ended"` saat sesi berakhir). Notifikasi FCM/Web Push offline menyelesaikan judul grup via `groupTitleResolver` (bukan `"Sistem"`), memformat body menjadi `"🎙️ Meeting dimulai: <judul>"` / `"🎧 Podcast dimulai: <judul>"`, dan menyertakan `event_type: "voice_room_started"` + `voice_mode` dengan `media_type: ""` agar kompatibel untuk APK baru maupun APK lama.
+
+---
+
+## Paket PRO Self-Service Dual-Payment (29 Des 2026)
+
+Aktivasi & perpanjangan mandiri Paket PRO (`300 Star / Rp 30.000 / 30 hari` default, dinamis via `/admin/plans`) memakai saldo Star atau Google Play One-Time Product (`star_pro_30d`, prefix `star_`), seluruh sakelar *fail-closed* bawaan (`pro_purchase_enabled = false`).
+
+### Endpoint Pengguna (`RequireJWT` + tenant `'default'`)
+- `GET /api/me/pro/offer`: mengembalikan penawaran dinamis (`enabled`, `price_stars`, `duration_days`, `play_product_id`, `play_product_stars`, `play_billing_enabled`, `current_plan`, `valid_until`, `star_balance`).
+- `POST /api/me/pro/purchase`: aktivasi/perpanjangan PRO atomik (`{ idempotency_key, payment_method: "star_purchase"|"play_purchase" }`). Memeriksa `star_debts == 0` (`402 stars_debt`), `balance >= price_stars` (`402 insufficient_stars`), idempoten per `(user_id, idempotency_key)`, stacking `+duration_days` bila PRO masih aktif, serta otomatis meng-upgrade sesi Voice Free aktif milik pembeli ke 24 jam (`upgraded_voice_rooms` + WS `voice_room_upgraded_pro`).
+
+### Endpoint Admin (`/api/admin/pro/*`, `wuzz_admin` + tenant `'default'`)
+- `GET` / `PUT` / `PATCH /api/admin/pro/settings`: baca & ubah konfigurasi `pro_plan_settings` (validasi `pro_play_product_id` wajib berawalan `star_`).
+- `GET /api/admin/pro/purchases?limit=50`: audit riwayat pembelian & pencabutan PRO.
 
 

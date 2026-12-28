@@ -23,6 +23,12 @@ import {
 import { websocketClient } from '../services/websocket';
 import { mediaSessionGuard } from '../services/mediaSessionGuard';
 import { acquireMediaLock, releaseMediaLock } from '../utils/activeMediaLock';
+import {
+  createVoiceActivityThrottle,
+  nextIdleCountdownSecond,
+  VOICE_AUDIO_PUBLISH_OPTIONS,
+  VOICE_IDLE_WARNING_DEFAULT_SECONDS,
+} from '../utils/voiceIdleGuard';
 import { shouldStartVoiceMicrophoneFgs } from '../utils/voiceSession';
 import { useAuth } from './AuthContext';
 
@@ -42,7 +48,9 @@ interface VoiceRoomContextValue {
   remainingSeconds: number;
   isExtending: boolean;
   connectionState: VoiceConnectionState;
-  refreshConfig: () => Promise<VoicePublicConfig | null>;
+  mediaState: 'standby' | 'live';
+  idleWarningSecondsLeft: number | null;
+  refreshConfig: (groupId?: string) => Promise<VoicePublicConfig | null>;
   refreshGroupVoice: (groupId: string) => Promise<ActiveVoiceInfo | null>;
   startVoiceRoom: (
     groupId: string,
@@ -51,6 +59,8 @@ interface VoiceRoomContextValue {
   joinVoiceRoom: (groupId: string, roomId: string) => Promise<void>;
   leaveVoiceRoom: () => Promise<void>;
   endVoiceRoom: () => Promise<void>;
+  confirmStillHere: () => Promise<void>;
+  refreshVoiceAfterProUpgrade: () => Promise<void>;
   minimizeRoom: () => void;
   maximizeRoom: () => void;
   toggleMute: () => Promise<void>;
@@ -96,13 +106,19 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [isExtending, setIsExtending] = useState(false);
   const [connectionState, setConnectionState] = useState<VoiceConnectionState>('disconnected');
+  const [mediaState, setMediaState] = useState<'standby' | 'live'>('standby');
+  const [idleWarningSecondsLeft, setIdleWarningSecondsLeft] = useState<number | null>(null);
 
   const lkRoomRef = useRef<Room | null>(null);
   const currentRoomRef = useRef<VoiceRoom | null>(null);
   currentRoomRef.current = currentRoom;
+  const mediaStateRef = useRef<'standby' | 'live'>('standby');
+  mediaStateRef.current = mediaState;
   const isMutedRef = useRef(true);
   isMutedRef.current = isMuted;
   const intentionalDisconnectRef = useRef(false);
+  const recoveringWakeRef = useRef(false);
+  const activityThrottleRef = useRef(createVoiceActivityThrottle());
 
   const stopVoiceFgsSafely = useCallback(() => {
     try {
@@ -125,7 +141,7 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, []);
 
-  const disconnectMedia = useCallback(async () => {
+  const disconnectLiveKitOnly = useCallback(async () => {
     intentionalDisconnectRef.current = true;
     const rm = lkRoomRef.current;
     lkRoomRef.current = null;
@@ -147,20 +163,31 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // ignore
     }
     stopVoiceFgsSafely();
-    mediaSessionGuard.setVoiceActive(false);
-    releaseMediaLock('voice');
     setActiveSpeakerIds([]);
     setConnectionState('disconnected');
     setIsMuted(true);
+  }, [stopVoiceFgsSafely]);
+
+  const disconnectMedia = useCallback(async () => {
+    await disconnectLiveKitOnly();
+    activityThrottleRef.current.reset();
+    mediaSessionGuard.setVoiceActive(false);
+    releaseMediaLock('voice');
+    setMediaState('standby');
+    setIdleWarningSecondsLeft(null);
     setIsMinimized(false);
     setCurrentRoom(null);
     setParticipants([]);
-  }, [stopVoiceFgsSafely]);
+  }, [disconnectLiveKitOnly]);
 
   const connectLiveKitAudio = useCallback(
     async (room: VoiceRoom, wsUrl: string, token: string, enableMicNow: boolean, micGranted: boolean) => {
+      if (lkRoomRef.current) {
+        await disconnectLiveKitOnly();
+      }
       intentionalDisconnectRef.current = false;
       setConnectionState('connecting');
+      setMediaState('live');
       try {
         await AudioSession.startAudioSession();
       } catch {
@@ -169,17 +196,46 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const lkRoom = new Room({
         adaptiveStream: false,
         dynacast: false,
+        publishDefaults: {
+          audioPreset: { maxBitrate: VOICE_AUDIO_PUBLISH_OPTIONS.audioBitrate },
+          dtx: VOICE_AUDIO_PUBLISH_OPTIONS.dtx,
+          red: VOICE_AUDIO_PUBLISH_OPTIONS.red,
+        },
       });
       lkRoomRef.current = lkRoom;
 
       lkRoom.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
-        setActiveSpeakerIds(speakers.map((s) => s.identity).filter(Boolean));
+        const ids = speakers.map((s) => s.identity).filter(Boolean);
+        setActiveSpeakerIds(ids);
+        if (user?.id && ids.includes(user.id) && activityThrottleRef.current.canReport()) {
+          activityThrottleRef.current.markReported();
+          void voiceApi.reportActivity(room.id).catch(() => {});
+        }
       });
       lkRoom.on(RoomEvent.Reconnecting, () => setConnectionState('reconnecting'));
       lkRoom.on(RoomEvent.Reconnected, () => setConnectionState('connected'));
       lkRoom.on(RoomEvent.Disconnected, () => {
         if (!intentionalDisconnectRef.current && lkRoomRef.current === lkRoom) {
-          void disconnectMedia();
+          // Jangan langsung mengeluarkan user dari room: LiveKit DeleteRoom bisa tiba lebih dulu
+          // sebelum WS voice_media_sleep di jaringan lambat. Putus LiveKit dulu lalu cek status server.
+          void disconnectLiveKitOnly().then(async () => {
+            const active = currentRoomRef.current;
+            if (!active || active.id !== room.id) return;
+            try {
+              const info = await voiceApi.getActiveRoom(active.group_id);
+              if (info?.active && info.room && info.room.id === active.id && info.room.status !== 'ended') {
+                setCurrentRoom(info.room);
+                setParticipants(info.participants || []);
+                if (info.room.media_state === 'standby') {
+                  setMediaState('standby');
+                  return;
+                }
+              }
+            } catch {
+              // fallback di bawah jika server tak terjangkau
+            }
+            await disconnectMedia();
+          });
         } else {
           setConnectionState('disconnected');
         }
@@ -192,6 +248,7 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         isConnected: true,
         micPermissionGranted: micGranted,
         wantsMicOrCanSpeak: enableMicNow,
+        mediaState: 'live',
       });
 
       if (allowFgs) {
@@ -206,13 +263,13 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setIsMuted(true);
       }
     },
-    [isSpeaker, startVoiceFgsSafely, disconnectMedia]
+    [isSpeaker, startVoiceFgsSafely, disconnectMedia, disconnectLiveKitOnly, user?.id]
   );
 
-  const refreshConfig = useCallback(async (): Promise<VoicePublicConfig | null> => {
+  const refreshConfig = useCallback(async (groupId?: string): Promise<VoicePublicConfig | null> => {
     if (!isAuthenticated) return null;
     try {
-      const cfg = await voiceApi.getConfig();
+      const cfg = await voiceApi.getConfig(groupId);
       setConfig(cfg);
       return cfg;
     } catch {
@@ -335,8 +392,75 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         });
       }
 
+      if (type === 'voice_media_wake' && room && payload.token) {
+        if (currentRoomRef.current && currentRoomRef.current.id === room.id) {
+          setCurrentRoom(room);
+          void verifyVoiceMicPermission().then((granted) => {
+            setMicPermissionGranted(granted);
+            void connectLiveKitAudio(
+              room,
+              payload.token.ws_url,
+              payload.token.access_token,
+              Boolean(payload.can_publish),
+              granted
+            );
+          });
+        }
+        return;
+      }
+
+      if (type === 'voice_media_sleep' && room) {
+        if (currentRoomRef.current && currentRoomRef.current.id === room.id) {
+          setCurrentRoom(room);
+          setMediaState('standby');
+          void disconnectLiveKitOnly();
+        }
+        return;
+      }
+
+      if (type === 'voice_idle_warning' && room) {
+        if (currentRoomRef.current && currentRoomRef.current.id === room.id) {
+          const sec = typeof payload.countdown_seconds === 'number'
+            ? payload.countdown_seconds
+            : VOICE_IDLE_WARNING_DEFAULT_SECONDS;
+          setIdleWarningSecondsLeft(sec);
+        }
+        return;
+      }
+
+      if (type === 'voice_room_upgraded_pro' && room) {
+        if (currentRoomRef.current && currentRoomRef.current.id === room.id) {
+          setCurrentRoom(room);
+        }
+        if (groupId) {
+          setActiveByGroup((prev) => {
+            const existing = prev[groupId];
+            return existing ? { ...prev, [groupId]: { ...existing, room } } : prev;
+          });
+        }
+        return;
+      }
+
       if (room && currentRoomRef.current && currentRoomRef.current.id === room.id) {
         setCurrentRoom(room);
+        // Auto-recovery bila WS voice_media_wake sempat terlewat di jaringan tidak stabil:
+        // room sudah 'live' di server namun LiveKit lokal belum tersambung.
+        if (room.media_state === 'live' && !lkRoomRef.current && !recoveringWakeRef.current) {
+          recoveringWakeRef.current = true;
+          void voiceApi
+            .joinRoom(room.id)
+            .then(async (res) => {
+              if (res.media_state === 'live' && res.token && currentRoomRef.current?.id === room.id && !lkRoomRef.current) {
+                const granted = await verifyVoiceMicPermission();
+                setMicPermissionGranted(granted);
+                await connectLiveKitAudio(res.room, res.token.ws_url, res.token.access_token, Boolean(res.can_publish), granted);
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              recoveringWakeRef.current = false;
+            });
+        }
       }
       if (Array.isArray(payload.participants)) {
         const list = payload.participants as VoiceParticipant[];
@@ -359,12 +483,45 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       'voice_room_participants_updated',
       'voice_room_hand_updated',
       'voice_room_kicked',
+      'voice_media_wake',
+      'voice_media_sleep',
+      'voice_idle_warning',
+      'voice_room_upgraded_pro',
     ] as const;
     const unsubs = eventTypes.map((et) => websocketClient.on(et, handleEvent(et)));
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') return;
+      const active = currentRoomRef.current;
+      if (!active || lkRoomRef.current || recoveringWakeRef.current) return;
+      recoveringWakeRef.current = true;
+      void voiceApi
+        .getActiveRoom(active.group_id)
+        .then(async (info) => {
+          if (!info?.active || !info.room || info.room.id !== active.id || info.room.status === 'ended') {
+            await disconnectMedia();
+            return;
+          }
+          setCurrentRoom(info.room);
+          setParticipants(info.participants || []);
+          if (info.room.media_state === 'live' && !lkRoomRef.current) {
+            const res = await voiceApi.joinRoom(info.room.id);
+            if (res.media_state === 'live' && res.token && currentRoomRef.current?.id === info.room.id && !lkRoomRef.current) {
+              const granted = await verifyVoiceMicPermission();
+              setMicPermissionGranted(granted);
+              await connectLiveKitAudio(res.room, res.token.ws_url, res.token.access_token, Boolean(res.can_publish), granted);
+            }
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          recoveringWakeRef.current = false;
+        });
+    });
     return () => {
       unsubs.forEach((u) => u());
+      appStateSub.remove();
     };
-  }, [isAuthenticated, user?.id, disconnectMedia, stopVoiceFgsSafely]);
+  }, [isAuthenticated, user?.id, disconnectMedia, disconnectLiveKitOnly, connectLiveKitAudio, stopVoiceFgsSafely]);
 
   const startVoiceRoom = useCallback(
     async (groupId: string, input: { title: string; mode: VoiceMode; is_paid?: boolean; ticket_price_stars?: number }) => {
@@ -399,7 +556,12 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           ...prev,
           [groupId]: { active: true, room: res.room, has_ticket: true, can_manage: true },
         }));
-        await connectLiveKitAudio(res.room, res.token.ws_url, res.token.access_token, true, true);
+        if (res.media_state === 'standby' || !res.token) {
+          setMediaState('standby');
+          setConnectionState('disconnected');
+        } else {
+          await connectLiveKitAudio(res.room, res.token.ws_url, res.token.access_token, true, true);
+        }
       } catch (err) {
         showVoicePermissionFailure(err);
         await disconnectMedia();
@@ -432,7 +594,12 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             can_manage: res.room.host_user_id === user?.id || res.room.creator_id === user?.id,
           },
         }));
-        await connectLiveKitAudio(res.room, res.token.ws_url, res.token.access_token, false, micGranted);
+        if (res.media_state === 'standby' || !res.token) {
+          setMediaState('standby');
+          setConnectionState('disconnected');
+        } else {
+          await connectLiveKitAudio(res.room, res.token.ws_url, res.token.access_token, false, micGranted);
+        }
       } catch (err) {
         await disconnectMedia();
         throw err;
@@ -492,7 +659,12 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return;
     }
 
-    if (shouldStartVoiceMicrophoneFgs({ isConnected: true, micPermissionGranted: true, wantsMicOrCanSpeak: true })) {
+    if (shouldStartVoiceMicrophoneFgs({
+      isConnected: true,
+      micPermissionGranted: true,
+      wantsMicOrCanSpeak: true,
+      mediaState: mediaStateRef.current,
+    })) {
       startVoiceFgsSafely(rm.title, isSpeaker);
     }
     try {
@@ -593,6 +765,45 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     await voiceApi.kickParticipant(rm.id, userId);
   }, []);
 
+  const confirmStillHere = useCallback(async () => {
+    const rm = currentRoomRef.current;
+    setIdleWarningSecondsLeft(null);
+    if (!rm) return;
+    activityThrottleRef.current.markReported();
+    try {
+      await voiceApi.reportActivity(rm.id);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const refreshVoiceAfterProUpgrade = useCallback(async () => {
+    const rm = currentRoomRef.current;
+    await refreshConfig(rm?.group_id);
+    if (rm) {
+      const info = await refreshGroupVoice(rm.group_id);
+      if (info?.room) {
+        setCurrentRoom(info.room);
+      }
+    }
+  }, [refreshConfig, refreshGroupVoice]);
+
+  // Anti-Zombie 60s countdown timer
+  useEffect(() => {
+    if (idleWarningSecondsLeft === null) return;
+    const id = setInterval(() => {
+      setIdleWarningSecondsLeft((prev) => {
+        const res = nextIdleCountdownSecond(prev);
+        if (res.shouldAutoLeave) {
+          void leaveVoiceRoom();
+          return null;
+        }
+        return res.nextSeconds;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [idleWarningSecondsLeft !== null, leaveVoiceRoom]);
+
   const value = useMemo<VoiceRoomContextValue>(
     () => ({
       config,
@@ -608,12 +819,16 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       remainingSeconds,
       isExtending,
       connectionState,
+      mediaState,
+      idleWarningSecondsLeft,
       refreshConfig,
       refreshGroupVoice,
       startVoiceRoom,
       joinVoiceRoom,
       leaveVoiceRoom,
       endVoiceRoom,
+      confirmStillHere,
+      refreshVoiceAfterProUpgrade,
       minimizeRoom: () => setIsMinimized(true),
       maximizeRoom: () => setIsMinimized(false),
       toggleMute,
@@ -641,12 +856,16 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       remainingSeconds,
       isExtending,
       connectionState,
+      mediaState,
+      idleWarningSecondsLeft,
       refreshConfig,
       refreshGroupVoice,
       startVoiceRoom,
       joinVoiceRoom,
       leaveVoiceRoom,
       endVoiceRoom,
+      confirmStillHere,
+      refreshVoiceAfterProUpgrade,
       toggleMute,
       toggleSpeaker,
       buyTicket,

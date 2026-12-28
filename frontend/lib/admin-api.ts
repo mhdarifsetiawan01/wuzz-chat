@@ -708,3 +708,40 @@ export function updateAdminUploadSettings(
     body: JSON.stringify(payload),
   })
 }
+
+export interface AdminProSettings {
+  pro_purchase_enabled: boolean
+  pro_price_stars: number
+  pro_duration_days: number
+  pro_play_product_id: string
+  pro_play_product_stars: number
+}
+
+export interface AdminProPurchase {
+  id: string
+  user_id: string
+  username?: string
+  payment_method: string
+  stars_spent: number
+  duration_days: number
+  status: string
+  valid_from: string
+  valid_until: string
+  revoke_reason?: string
+  created_at: string
+}
+
+export function fetchAdminProSettings() {
+  return adminFetch<AdminProSettings>('/api/admin/pro/settings')
+}
+
+export function updateAdminProSettings(payload: AdminProSettings) {
+  return adminFetch<AdminProSettings>('/api/admin/pro/settings', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function fetchAdminProPurchases(limit = 50) {
+  return adminFetch<{ purchases: AdminProPurchase[] }>(`/api/admin/pro/purchases?limit=${limit}`)
+}

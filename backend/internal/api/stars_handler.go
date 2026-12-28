@@ -49,6 +49,9 @@ func (h *StarsHandler) SetNotifier(n ReportNotifier) { h.notifier = n }
 // SetPlayBilling memasang layanan pembelian Play (STARS_PLAY_BILLING).
 func (h *StarsHandler) SetPlayBilling(svc *playbilling.Service) { h.play = svc }
 
+// PlayBilling mengembalikan layanan pembelian Play yang terpasang (atau nil).
+func (h *StarsHandler) PlayBilling() *playbilling.Service { return h.play }
+
 func NewStarsHandler(s *store.StarStore, starsEnabled, paidEnabled, testGrants bool) *StarsHandler {
 	return &StarsHandler{store: s, stars: starsEnabled, paid: starsEnabled && paidEnabled, testGrants: starsEnabled && testGrants}
 }

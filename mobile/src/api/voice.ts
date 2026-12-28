@@ -11,13 +11,30 @@ export interface VoicePublicConfig {
   voice_extend_allow_participants: boolean;
   voice_free_base_duration_minutes: number;
   voice_pro_base_duration_minutes: number;
+  voice_free_daily_quota_minutes?: number;
+  voice_free_group_daily_limit_enabled?: boolean;
   voice_free_max_participants: number;
   voice_pro_max_participants: number;
+  voice_free_meeting_max_participants?: number;
+  voice_pro_meeting_max_participants?: number;
+  voice_free_podcast_max_participants?: number;
+  voice_pro_podcast_max_participants?: number;
+  voice_free_podcast_max_speakers?: number;
+  voice_pro_podcast_max_speakers?: number;
+  voice_pro_empty_persistent?: boolean;
+  voice_empty_room_grace_seconds?: number;
+  voice_paid_empty_grace_seconds?: number;
+  voice_standby_sleep_grace_seconds?: number;
+  voice_anti_zombie_silence_minutes?: number;
+  voice_member_start_cooldown_seconds?: number;
   voice_extend_step_minutes: number;
   voice_extend_price_stars: number;
   voice_max_total_duration_minutes: number;
   ticket_price_min: number;
   ticket_price_max: number;
+  free_daily_remaining_seconds?: number;
+  user_plan?: 'free' | 'pro';
+  voice_provider_mode?: string;
 }
 
 export interface VoiceRoom {
@@ -43,6 +60,9 @@ export interface VoiceRoom {
   scheduled_end_at: string;
   ended_at?: string;
   end_reason?: string;
+  media_state?: 'standby' | 'live';
+  media_sleep_at?: string;
+  last_audio_activity_at?: string;
 }
 
 export interface VoiceParticipant {
@@ -70,13 +90,15 @@ export interface VoiceTokenResult {
 
 export interface StartVoiceResponse {
   room: VoiceRoom;
-  token: VoiceTokenResult;
+  media_state?: 'standby' | 'live';
+  token: VoiceTokenResult | null;
   can_publish: boolean;
 }
 
 export interface JoinVoiceResponse {
   room: VoiceRoom;
-  token: VoiceTokenResult;
+  media_state?: 'standby' | 'live';
+  token: VoiceTokenResult | null;
   can_publish: boolean;
   participants: VoiceParticipant[];
 }
@@ -120,8 +142,11 @@ export function generateVoiceIdempotencyKey(): string {
 }
 
 export const voiceApi = {
-  async getConfig(signal?: AbortSignal): Promise<VoicePublicConfig> {
-    return apiClient<VoicePublicConfig>('/api/voice/config', { method: 'GET', signal });
+  async getConfig(groupIdOrSignal?: string | AbortSignal, signalArg?: AbortSignal): Promise<VoicePublicConfig> {
+    const groupId = typeof groupIdOrSignal === 'string' ? groupIdOrSignal : undefined;
+    const signal = typeof groupIdOrSignal === 'string' ? signalArg : groupIdOrSignal;
+    const qs = groupId ? `?group_id=${encodeURIComponent(groupId)}` : '';
+    return apiClient<VoicePublicConfig>(`/api/voice/config${qs}`, { method: 'GET', signal });
   },
 
   async startRoom(
@@ -131,7 +156,7 @@ export const voiceApi = {
   ): Promise<StartVoiceResponse> {
     return apiClient<StartVoiceResponse>(`/api/groups/${encodeURIComponent(groupId)}/voice-rooms`, {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: JSON.stringify({ ...input, supports_standby: true }),
       signal,
     });
   },
@@ -154,13 +179,21 @@ export const voiceApi = {
   async joinRoom(roomId: string, signal?: AbortSignal): Promise<JoinVoiceResponse> {
     return apiClient<JoinVoiceResponse>(`/api/voice-rooms/${encodeURIComponent(roomId)}/join`, {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify({ supports_standby: true }),
       signal,
     });
   },
 
   async leaveRoom(roomId: string, signal?: AbortSignal): Promise<void> {
     await apiClient(`/api/voice-rooms/${encodeURIComponent(roomId)}/leave`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+      signal,
+    });
+  },
+
+  async reportActivity(roomId: string, signal?: AbortSignal): Promise<void> {
+    await apiClient(`/api/voice-rooms/${encodeURIComponent(roomId)}/activity`, {
       method: 'POST',
       body: JSON.stringify({}),
       signal,

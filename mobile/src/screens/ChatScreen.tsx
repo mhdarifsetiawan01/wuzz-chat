@@ -87,6 +87,7 @@ import { GroupHeaderFanMenu } from '../components/voice/GroupHeaderFanMenu';
 import { VoiceBanner } from '../components/voice/VoiceBanner';
 import { CreateVoiceRoomModal } from '../components/voice/CreateVoiceRoomModal';
 import { VoiceTicketSheet } from '../components/voice/VoiceTicketSheet';
+import { ProPlanModal } from '../components/pro/ProPlanModal';
 import { useLive } from '../context/LiveContext';
 import { useVoiceRoom } from '../context/VoiceRoomContext';
 import type { VoiceCardMetadata, VoiceMode } from '../utils/voiceSession';
@@ -387,6 +388,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     voiceEnabled,
     activeByGroup: activeVoiceByGroup,
     currentRoom: currentVoiceRoom,
+    refreshConfig: refreshVoiceConfig,
     refreshGroupVoice,
     startVoiceRoom,
     joinVoiceRoom,
@@ -396,6 +398,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const [showCreateVoiceModal, setShowCreateVoiceModal] = useState(false);
   const [voiceCreateMode, setVoiceCreateMode] = useState<VoiceMode>('meeting');
   const [showVoiceTicketSheet, setShowVoiceTicketSheet] = useState(false);
+  const [showProPlanModal, setShowProPlanModal] = useState(false);
+  const [canAdminStartVoice, setCanAdminStartVoice] = useState(false);
+  const [groupMemberPerms, setGroupMemberPerms] = useState<MemberPermissions>(DEFAULT_MEMBER_PERMISSIONS);
 
   // Derived: room type flags (immutable ID-based checks — DEC-008)
   const isSubGroup =
@@ -406,8 +411,11 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const activeVoiceInfo = isParentGroup ? activeVoiceByGroup[conversation.id] ?? null : null;
   const myGroupRole = groupDetails?.my_role || conversation.my_role;
   const isCreatorOrAdmin = myGroupRole === 'creator' || myGroupRole === 'admin';
+  const canCreatePaidVoice = myGroupRole === 'creator' || (myGroupRole === 'admin' && canAdminStartVoice);
+  const canMemberStartVoice =
+    myGroupRole === 'member' && (groupMemberPerms.start_voice_room ?? groupDetails?.member_permissions?.start_voice_room ?? true);
   const canStartGroupLive = isParentGroup && liveEnabled && isCreatorOrAdmin;
-  const canStartGroupVoice = isParentGroup && voiceEnabled && isCreatorOrAdmin;
+  const canStartGroupVoice = isParentGroup && voiceEnabled && (canCreatePaidVoice || canMemberStartVoice);
 
   useEffect(() => {
     if (!isParentGroup || !liveEnabled || !conversation.id) return;
@@ -607,7 +615,6 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   );
 
   // Fail-Closed: a forum topic is locked if expired
-  const [groupMemberPerms, setGroupMemberPerms] = useState<MemberPermissions>(DEFAULT_MEMBER_PERMISSIONS);
   const [myMuteStatus, setMyMuteStatus] = useState<MemberMuteStatus | null>(null);
   const [canAdminDeleteMessages, setCanAdminDeleteMessages] = useState(false);
   const [slowModeRemainingSec, setSlowModeRemainingSec] = useState(0);
@@ -640,10 +647,13 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       }
       if (res?.my_role === 'creator') {
         setCanAdminDeleteMessages(true);
+        setCanAdminStartVoice(true);
       } else if (res?.my_role === 'admin' && res?.my_effective_admin_permissions) {
         setCanAdminDeleteMessages(Boolean(res.my_effective_admin_permissions.delete_messages));
+        setCanAdminStartVoice(Boolean(res.my_effective_admin_permissions.start_voice_room));
       } else {
         setCanAdminDeleteMessages(false);
+        setCanAdminStartVoice(false);
       }
     } catch {
       // Abaikan error jaringan sementara; server tetap menegakkan fail-closed
@@ -3394,10 +3404,25 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           visible={showCreateVoiceModal}
           initialMode={voiceCreateMode}
           config={voiceConfig}
+          canCreatePaidVoice={canCreatePaidVoice}
           canSellPaidMedia={myGroupRole === 'creator' || Boolean(groupDetails?.my_role === 'creator')}
           onClose={() => setShowCreateVoiceModal(false)}
+          onRequestUpgradePro={() => {
+            setShowCreateVoiceModal(false);
+            setShowProPlanModal(true);
+          }}
           onSubmit={async (input) => {
             await startVoiceRoom(conversation.id, input);
+          }}
+        />
+      )}
+
+      {isParentGroup && (
+        <ProPlanModal
+          visible={showProPlanModal}
+          onClose={() => setShowProPlanModal(false)}
+          onUpgraded={() => {
+            void refreshVoiceConfig(conversation.id);
           }}
         />
       )}

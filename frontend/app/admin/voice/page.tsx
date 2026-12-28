@@ -161,24 +161,24 @@ export default function AdminVoicePage() {
             <label className="adm-toggle-row">
               <input
                 type="checkbox"
-                checked={form.voice_extend_enabled}
-                onChange={(e) => setForm({ ...form, voice_extend_enabled: e.target.checked })}
+                checked={form.voice_free_group_daily_limit_enabled}
+                onChange={(e) => setForm({ ...form, voice_free_group_daily_limit_enabled: e.target.checked })}
               />
-              <span>Aktifkan Tambah Durasi Star (voice_extend_enabled)</span>
+              <span>Batas Kuota Harian Grup Free (voice_free_group_daily_limit_enabled)</span>
             </label>
             <label className="adm-toggle-row">
               <input
                 type="checkbox"
-                checked={form.voice_extend_allow_participants}
-                onChange={(e) => setForm({ ...form, voice_extend_allow_participants: e.target.checked })}
+                checked={form.voice_pro_empty_persistent}
+                onChange={(e) => setForm({ ...form, voice_pro_empty_persistent: e.target.checked })}
               />
-              <span>V2: Izinkan peserta patungan Star (voice_extend_allow_participants)</span>
+              <span>PRO 0 Peserta Tetap Terbuka s/d 24 Jam (voice_pro_empty_persistent)</span>
             </label>
           </div>
         </section>
 
         <section className="adm-card">
-          <h2 className="adm-section-title">2. Kuota Durasi & Kapasitas (Free vs Pro)</h2>
+          <h2 className="adm-section-title">2. Durasi, Kuota Harian & Kapasitas Meeting vs Podcast</h2>
           <div className="adm-grid-2">
             <div className="adm-field">
               <label>Durasi Dasar Paket Free (menit)</label>
@@ -190,7 +190,7 @@ export default function AdminVoicePage() {
               />
             </div>
             <div className="adm-field">
-              <label>Durasi Dasar Paket Pro (menit)</label>
+              <label>Durasi Dasar Paket PRO (menit, maks 1440 = 24 jam)</label>
               <input
                 type="number"
                 className="adm-input"
@@ -199,63 +199,117 @@ export default function AdminVoicePage() {
               />
             </div>
             <div className="adm-field">
-              <label>Maks Peserta Paket Free</label>
+              <label>Kuota Harian Free per User / WIB (menit)</label>
               <input
                 type="number"
                 className="adm-input"
-                value={form.voice_free_max_participants}
-                onChange={(e) => setForm({ ...form, voice_free_max_participants: e.target.value })}
+                value={form.voice_free_daily_quota_minutes}
+                onChange={(e) => setForm({ ...form, voice_free_daily_quota_minutes: e.target.value })}
               />
             </div>
             <div className="adm-field">
-              <label>Maks Peserta Paket Pro</label>
+              <label>Cooldown Mulai Sesi Anggota Biasa (detik)</label>
               <input
                 type="number"
                 className="adm-input"
-                value={form.voice_pro_max_participants}
-                onChange={(e) => setForm({ ...form, voice_pro_max_participants: e.target.value })}
+                value={form.voice_member_start_cooldown_seconds}
+                onChange={(e) => setForm({ ...form, voice_member_start_cooldown_seconds: e.target.value })}
+              />
+            </div>
+            <div className="adm-field">
+              <label>Maks Peserta Meeting Free</label>
+              <input
+                type="number"
+                className="adm-input"
+                value={form.voice_free_meeting_max_participants}
+                onChange={(e) => setForm({ ...form, voice_free_meeting_max_participants: e.target.value })}
+              />
+            </div>
+            <div className="adm-field">
+              <label>Maks Peserta Meeting PRO</label>
+              <input
+                type="number"
+                className="adm-input"
+                value={form.voice_pro_meeting_max_participants}
+                onChange={(e) => setForm({ ...form, voice_pro_meeting_max_participants: e.target.value })}
+              />
+            </div>
+            <div className="adm-field">
+              <label>Maks Peserta Podcast Free</label>
+              <input
+                type="number"
+                className="adm-input"
+                value={form.voice_free_podcast_max_participants}
+                onChange={(e) => setForm({ ...form, voice_free_podcast_max_participants: e.target.value })}
+              />
+            </div>
+            <div className="adm-field">
+              <label>Maks Peserta Podcast PRO</label>
+              <input
+                type="number"
+                className="adm-input"
+                value={form.voice_pro_podcast_max_participants}
+                onChange={(e) => setForm({ ...form, voice_pro_podcast_max_participants: e.target.value })}
+              />
+            </div>
+            <div className="adm-field">
+              <label>Maks Pembicara Podcast Free</label>
+              <input
+                type="number"
+                className="adm-input"
+                value={form.voice_free_podcast_max_speakers}
+                onChange={(e) => setForm({ ...form, voice_free_podcast_max_speakers: e.target.value })}
+              />
+            </div>
+            <div className="adm-field">
+              <label>Maks Pembicara Podcast PRO</label>
+              <input
+                type="number"
+                className="adm-input"
+                value={form.voice_pro_podcast_max_speakers}
+                onChange={(e) => setForm({ ...form, voice_pro_podcast_max_speakers: e.target.value })}
               />
             </div>
           </div>
         </section>
 
         <section className="adm-card">
-          <h2 className="adm-section-title">3. Tarif Perpanjangan & Batas Keamanan</h2>
+          <h2 className="adm-section-title">3. Standby Mode, Anti-Zombie & Batas Keamanan</h2>
           <div className="adm-grid-2">
             <div className="adm-field">
-              <label>Tambah Durasi per Transaksi (menit)</label>
-              <input
-                type="number"
-                className="adm-input"
-                value={form.voice_extend_step_minutes}
-                onChange={(e) => setForm({ ...form, voice_extend_step_minutes: e.target.value })}
-              />
-            </div>
-            <div className="adm-field">
-              <label>Tarif Tambah Durasi (Star — 100% Platform)</label>
-              <input
-                type="number"
-                className="adm-input"
-                value={form.voice_extend_price_stars}
-                onChange={(e) => setForm({ ...form, voice_extend_price_stars: e.target.value })}
-              />
-            </div>
-            <div className="adm-field">
-              <label>Batas Maksimal Total Durasi per Sesi (menit)</label>
-              <input
-                type="number"
-                className="adm-input"
-                value={form.voice_max_total_duration_minutes}
-                onChange={(e) => setForm({ ...form, voice_max_total_duration_minutes: e.target.value })}
-              />
-            </div>
-            <div className="adm-field">
-              <label>Grace Period Ruang Kosong (detik)</label>
+              <label>Grace Period Ruang Free Kosong (detik)</label>
               <input
                 type="number"
                 className="adm-input"
                 value={form.voice_empty_room_grace_seconds}
                 onChange={(e) => setForm({ ...form, voice_empty_room_grace_seconds: e.target.value })}
+              />
+            </div>
+            <div className="adm-field">
+              <label>Grace Period Ruang Berbayar Kosong (detik)</label>
+              <input
+                type="number"
+                className="adm-input"
+                value={form.voice_paid_empty_grace_seconds}
+                onChange={(e) => setForm({ ...form, voice_paid_empty_grace_seconds: e.target.value })}
+              />
+            </div>
+            <div className="adm-field">
+              <label>Standby Sleep Grace &le;1 Peserta (detik)</label>
+              <input
+                type="number"
+                className="adm-input"
+                value={form.voice_standby_sleep_grace_seconds}
+                onChange={(e) => setForm({ ...form, voice_standby_sleep_grace_seconds: e.target.value })}
+              />
+            </div>
+            <div className="adm-field">
+              <label>Anti-Zombie Batas Hening (menit, 0 = mati)</label>
+              <input
+                type="number"
+                className="adm-input"
+                value={form.voice_anti_zombie_silence_minutes}
+                onChange={(e) => setForm({ ...form, voice_anti_zombie_silence_minutes: e.target.value })}
               />
             </div>
             <div className="adm-field">
@@ -337,7 +391,10 @@ export default function AdminVoicePage() {
                       {rm.is_paid ? <span className="adm-badge"> {rm.ticket_price_stars} ★</span> : null}
                     </td>
                     <td>{rm.group_id}</td>
-                    <td>{rm.mode === 'podcast' ? 'Podcast' : 'Meeting'}</td>
+                    <td>
+                      {rm.mode === 'podcast' ? 'Podcast' : 'Meeting'}{' '}
+                      <span className="adm-badge">{rm.media_state === 'live' ? 'LIVE' : 'STANDBY'}</span>
+                    </td>
                     <td>{rm.host_user_id}</td>
                     <td>
                       {rm.current_participants}/{rm.max_participants}

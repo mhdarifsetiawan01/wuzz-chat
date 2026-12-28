@@ -1,0 +1,22 @@
+services:
+  livekit-voice:
+    # Pin versi minor stabil (hindari :latest di produksi agar tidak ada breaking change mendadak)
+    image: livekit/livekit-server:v1.8.4
+    container_name: wuzz-livekit-voice
+    restart: unless-stopped
+    network_mode: host
+    cpus: "1.0"
+    mem_limit: 512m
+    pids_limit: 256
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: --config /etc/livekit.yaml
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

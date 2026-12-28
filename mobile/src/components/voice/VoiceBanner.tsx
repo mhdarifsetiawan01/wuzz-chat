@@ -42,10 +42,12 @@ export const VoiceBanner: React.FC<VoiceBannerProps> = ({ activeInfo, isJoined, 
             {room.title}
           </Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]} numberOfLines={1}>
-            {t('voice.banner.participants', {
-              count: String(room.current_participants),
-              max: String(room.max_participants),
-            })}
+            {room.current_participants === 0 && room.plan_tier === 'pro' && !room.is_paid
+              ? t('voice.banner.proOpen')
+              : t('voice.banner.participants', {
+                  count: String(room.current_participants),
+                  max: String(room.max_participants),
+                })}
           </Text>
         </View>
       </View>

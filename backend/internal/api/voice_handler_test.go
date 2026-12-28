@@ -40,7 +40,7 @@ func setupVoiceAPITest(t *testing.T) (*VoiceHandler, *AdminVoiceHandler, *LiveHa
 	vh := NewVoiceHandler(voiceSvc)
 	ah := NewAdminVoiceHandler(vs, voiceSvc)
 	lh := NewLiveHandler(liveSvc)
-	lh.SetVoiceWebhookHandler(prov, voiceSvc.HandleVerifiedEvent)
+	lh.SetVoiceWebhookHandler(prov, true, voiceSvc.HandleVerifiedEvent)
 
 	creator, _ := us.Register("va_creator", "Creator", "password123")
 	member, _ := us.Register("va_member", "Member", "password123")
@@ -107,16 +107,16 @@ func TestVoiceAPI_AuthAdminSettingsAndWebhookDispatch(t *testing.T) {
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &startResp)
 
-	// 5. Webhook voice_ dirutekan ke voice.Service
+	// 5. Webhook voice_ dirutekan ke HandleVoiceWebhook (/api/webhooks/livekit-voice)
 	whBody, _ := json.Marshal(live.MediaWebhookEvent{
 		EventID:  "ev_voice_1",
 		Event:    "room_finished",
 		RoomName: startResp.Room.LiveKitRoomName,
 	})
-	whReq := httptest.NewRequest(http.MethodPost, "/api/webhooks/livekit", bytes.NewReader(whBody))
+	whReq := httptest.NewRequest(http.MethodPost, "/api/webhooks/livekit-voice", bytes.NewReader(whBody))
 	whReq.Header.Set("Authorization", prov.WebhookAuthHeader())
 	rec = httptest.NewRecorder()
-	lh.HandleLiveKitWebhook(rec, whReq)
+	lh.HandleVoiceWebhook(rec, whReq)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("webhook voice_ harus 200, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -142,7 +142,49 @@ func TestVoiceAPI_AuthAdminSettingsAndWebhookDispatch(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &updatedCfg); err != nil {
 		t.Fatalf("decode partial PATCH response: %v", err)
 	}
-	if !updatedCfg.VoiceEnabled || !updatedCfg.PaidVoiceEnabled || updatedCfg.FreeBaseDurationMinutes != 30 {
+	if !updatedCfg.VoiceEnabled || !updatedCfg.PaidVoiceEnabled || updatedCfg.FreeBaseDurationMinutes != 60 {
 		t.Fatalf("partial PATCH merusak field eksisting: %+v", updatedCfg)
+	}
+}
+
+func TestVoiceWebhookDedicatedIsolation(t *testing.T) {
+	_, _, lh, voiceProv, _, _, _ := setupVoiceAPITest(t)
+
+	// Cloud provider dengan secret berbeda
+	cloudProv := live.NewLiveKitProvider("wss://cloud.example.com", "cloud_key", "cloud_secret_1234567890")
+	// Ganti voiceVerifier dengan LiveKitProvider yang memakai secret voice khusus
+	voiceLK := live.NewLiveKitProvider("wss://rtc.wuzzhub.id", "voice_key", "voice_secret_1234567890")
+	lh.SetVoiceWebhookHandler(voiceLK, true, func(ctx context.Context, ev *live.MediaWebhookEvent) error {
+		return nil
+	})
+	_ = voiceProv
+	_ = cloudProv
+
+	body := []byte(`{"event":"room_finished","id":"ev_iso_1","room":{"name":"voice_vrm_123"}}`)
+
+	// Request tanpa/salah signature ke /api/webhooks/livekit-voice harus ditolak (401/403/400)
+	badReq := httptest.NewRequest(http.MethodPost, "/api/webhooks/livekit-voice", bytes.NewReader(body))
+	badReq.Header.Set("Authorization", "Bearer invalid.jwt.token")
+	badRec := httptest.NewRecorder()
+	lh.HandleVoiceWebhook(badRec, badReq)
+	if badRec.Code == http.StatusOK {
+		t.Fatalf("signature salah pada /api/webhooks/livekit-voice tidak boleh 200")
+	}
+
+	// Event non-voice_ pada /api/webhooks/livekit-voice harus ditolak 400
+	lh.SetVoiceWebhookHandler(voiceProv, true, func(ctx context.Context, ev *live.MediaWebhookEvent) error {
+		return nil
+	})
+	nonVoiceBody, _ := json.Marshal(live.MediaWebhookEvent{
+		EventID:  "ev_live_1",
+		Event:    "room_finished",
+		RoomName: "live_abc",
+	})
+	nvReq := httptest.NewRequest(http.MethodPost, "/api/webhooks/livekit-voice", bytes.NewReader(nonVoiceBody))
+	nvReq.Header.Set("Authorization", voiceProv.WebhookAuthHeader())
+	nvRec := httptest.NewRecorder()
+	lh.HandleVoiceWebhook(nvRec, nvReq)
+	if nvRec.Code != http.StatusBadRequest {
+		t.Fatalf("room non-voice_ harus 400, got %d: %s", nvRec.Code, nvRec.Body.String())
 	}
 }

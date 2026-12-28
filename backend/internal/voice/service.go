@@ -24,14 +24,17 @@ type Service struct {
 	starStore        *store.StarStore
 	entitlementStore store.EntitlementStore
 	provider         live.LiveMediaProvider
+	providerMode     string
 
 	now     func() time.Time
 	onEvent func(ev ServiceEvent)
 
-	mu            sync.Mutex
-	seenWebhooks  map[string]time.Time
-	webhookOrder  []string
-	rateLimitHits map[string][]time.Time
+	mu             sync.Mutex
+	seenWebhooks   map[string]time.Time
+	webhookOrder   []string
+	rateLimitHits  map[string][]time.Time
+	zombieWarned   map[string]time.Time
+	standbyCapable map[string]bool
 }
 
 func NewService(
@@ -54,7 +57,25 @@ func NewService(
 		now:              func() time.Time { return time.Now().UTC() },
 		seenWebhooks:     make(map[string]time.Time),
 		rateLimitHits:    make(map[string][]time.Time),
+		zombieWarned:     make(map[string]time.Time),
+		standbyCapable:   make(map[string]bool),
 	}
+}
+
+func (s *Service) setStandbyCapable(roomID, userID string, capable bool) {
+	s.mu.Lock()
+	if s.standbyCapable == nil {
+		s.standbyCapable = make(map[string]bool)
+	}
+	s.standbyCapable[roomID+":"+userID] = capable
+	s.mu.Unlock()
+}
+
+func (s *Service) isStandbyCapable(roomID, userID string) bool {
+	s.mu.Lock()
+	v := s.standbyCapable[roomID+":"+userID]
+	s.mu.Unlock()
+	return v
 }
 
 func (s *Service) SetClock(fn func() time.Time) {
@@ -65,6 +86,10 @@ func (s *Service) SetClock(fn func() time.Time) {
 
 func (s *Service) SetEventHandler(fn func(ev ServiceEvent)) {
 	s.onEvent = fn
+}
+
+func (s *Service) SetProviderMode(mode string) {
+	s.providerMode = strings.TrimSpace(mode)
 }
 
 func (s *Service) emit(ev ServiceEvent) {
@@ -129,7 +154,14 @@ func (s *Service) checkRateLimit(actorID, action string, maxHits int, window tim
 	return nil
 }
 
-func (s *Service) GetPublicConfig(ctx context.Context, tenantID string) (*PublicConfig, error) {
+func startOfWIBDayUTC(now time.Time) time.Time {
+	wib := time.FixedZone("WIB", 7*3600)
+	local := now.In(wib)
+	startLocal := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, wib)
+	return startLocal.UTC()
+}
+
+func (s *Service) GetPublicConfig(ctx context.Context, tenantID, userID, groupID string) (*PublicConfig, error) {
 	if tenantID != "" && tenantID != store.VoiceTenantDefault {
 		return nil, store.ErrVoiceTenant
 	}
@@ -137,50 +169,108 @@ func (s *Service) GetPublicConfig(ctx context.Context, tenantID string) (*Public
 	if err != nil {
 		return nil, err
 	}
-	return &PublicConfig{
+	providerMode := s.providerMode
+	if providerMode == "" {
+		providerMode = "shared_cloud"
+	}
+	out := &PublicConfig{
 		VoiceEnabled:                 cfg.VoiceEnabled,
 		PaidVoiceEnabled:             cfg.VoiceEnabled && cfg.PaidVoiceEnabled,
 		VoiceExtendEnabled:           cfg.VoiceEnabled && cfg.VoiceExtendEnabled,
 		VoiceExtendAllowParticipants: cfg.VoiceEnabled && cfg.VoiceExtendAllowParticipants,
 		FreeBaseDurationMinutes:      cfg.FreeBaseDurationMinutes,
 		ProBaseDurationMinutes:       cfg.ProBaseDurationMinutes,
+		FreeDailyQuotaMinutes:        cfg.FreeDailyQuotaMinutes,
+		FreeGroupDailyLimitEnabled:   cfg.FreeGroupDailyLimitEnabled,
 		FreeMaxParticipants:          cfg.FreeMaxParticipants,
 		ProMaxParticipants:           cfg.ProMaxParticipants,
+		FreeMeetingMaxParticipants:   cfg.FreeMeetingMaxParticipants,
+		ProMeetingMaxParticipants:    cfg.ProMeetingMaxParticipants,
+		FreePodcastMaxParticipants:   cfg.FreePodcastMaxParticipants,
+		ProPodcastMaxParticipants:    cfg.ProPodcastMaxParticipants,
+		FreePodcastMaxSpeakers:       cfg.FreePodcastMaxSpeakers,
+		ProPodcastMaxSpeakers:        cfg.ProPodcastMaxSpeakers,
+		ProEmptyPersistent:           cfg.ProEmptyPersistent,
+		EmptyRoomGraceSeconds:        cfg.EmptyRoomGraceSeconds,
+		PaidEmptyGraceSeconds:        cfg.PaidEmptyGraceSeconds,
+		StandbySleepGraceSeconds:     cfg.StandbySleepGraceSeconds,
+		AntiZombieSilenceMinutes:     cfg.AntiZombieSilenceMinutes,
+		MemberStartCooldownSeconds:   cfg.MemberStartCooldownSeconds,
 		ExtendStepMinutes:            cfg.ExtendStepMinutes,
 		ExtendPriceStars:             cfg.ExtendPriceStars,
 		MaxTotalDurationMinutes:      cfg.MaxTotalDurationMinutes,
 		TicketPriceMin:               cfg.TicketPriceMin,
 		TicketPriceMax:               cfg.TicketPriceMax,
-	}, nil
-}
-
-// ResolveVoiceQuota mengambil paket efektif tertinggi antara pemilik grup (creatorID) dan Host.
-func (s *Service) ResolveVoiceQuota(ctx context.Context, creatorID, hostID string, cfg store.VoiceSettings) VoiceQuota {
-	now := s.now()
-	isPro := false
-	if s.entitlementStore != nil {
-		for _, uid := range []string{creatorID, hostID} {
-			if uid == "" {
-				continue
+		VoiceProviderMode:            providerMode,
+	}
+	if userID != "" {
+		now := s.now()
+		userPlan := store.VoicePlanFree
+		if s.entitlementStore != nil {
+			if ent, eErr := s.entitlementStore.GetEntitlement(ctx, store.VoiceTenantDefault, userID); eErr == nil && ent != nil && ent.EffectivePlan(now) == entitlement.PlanPro {
+				userPlan = store.VoicePlanPro
 			}
-			ent, err := s.entitlementStore.GetEntitlement(ctx, store.VoiceTenantDefault, uid)
-			if err == nil && ent != nil && ent.EffectivePlan(now) == entitlement.PlanPro {
-				isPro = true
-				break
+		}
+		out.UserPlan = userPlan
+		if userPlan == store.VoicePlanFree {
+			userUsed, groupUsed, uErr := s.voiceStore.SumFreeUsedSecondsToday(ctx, userID, groupID, startOfWIBDayUTC(now), cfg.FreeGroupDailyLimitEnabled)
+			if uErr == nil {
+				dailyCap := cfg.FreeDailyQuotaMinutes * 60
+				rem := dailyCap - userUsed
+				if cfg.FreeGroupDailyLimitEnabled && dailyCap-groupUsed < rem {
+					rem = dailyCap - groupUsed
+				}
+				if rem < 0 {
+					rem = 0
+				}
+				out.FreeDailyRemainingSeconds = &rem
 			}
 		}
 	}
+	return out, nil
+}
+
+// ResolveVoiceQuota menghitung kuota Voice V2 murni berdasarkan entitlement hostID (user-bound) & mode.
+func (s *Service) ResolveVoiceQuota(ctx context.Context, hostID, mode string, cfg store.VoiceSettings) VoiceQuota {
+	now := s.now()
+	isPro := false
+	if s.entitlementStore != nil && hostID != "" {
+		ent, err := s.entitlementStore.GetEntitlement(ctx, store.VoiceTenantDefault, hostID)
+		if err == nil && ent != nil && ent.EffectivePlan(now) == entitlement.PlanPro {
+			isPro = true
+		}
+	}
 	if isPro {
+		maxPart := cfg.ProMeetingMaxParticipants
+		maxSpk := cfg.ProMeetingMaxParticipants
+		if mode == store.VoiceModePodcast {
+			maxPart = cfg.ProPodcastMaxParticipants
+			maxSpk = cfg.ProPodcastMaxSpeakers
+		}
+		if maxPart < 2 {
+			maxPart = cfg.ProMaxParticipants
+		}
 		return VoiceQuota{
 			PlanTier:            store.VoicePlanPro,
 			BaseDurationMinutes: cfg.ProBaseDurationMinutes,
-			MaxParticipants:     cfg.ProMaxParticipants,
+			MaxParticipants:     maxPart,
+			MaxSpeakers:         maxSpk,
 		}
+	}
+	maxPart := cfg.FreeMeetingMaxParticipants
+	maxSpk := cfg.FreeMeetingMaxParticipants
+	if mode == store.VoiceModePodcast {
+		maxPart = cfg.FreePodcastMaxParticipants
+		maxSpk = cfg.FreePodcastMaxSpeakers
+	}
+	if maxPart < 2 {
+		maxPart = cfg.FreeMaxParticipants
 	}
 	return VoiceQuota{
 		PlanTier:            store.VoicePlanFree,
 		BaseDurationMinutes: cfg.FreeBaseDurationMinutes,
-		MaxParticipants:     cfg.FreeMaxParticipants,
+		MaxParticipants:     maxPart,
+		MaxSpeakers:         maxSpk,
 	}
 }
 
@@ -237,7 +327,21 @@ func (s *Service) StartRoom(ctx context.Context, in StartVoiceInput) (*StartVoic
 		return nil, store.ErrVoiceForbidden
 	}
 	if role != "creator" && !(role == "admin" && perms.StartVoiceRoom) {
-		return nil, store.ErrVoiceForbidden
+		if role != "member" {
+			return nil, store.ErrVoiceForbidden
+		}
+		gp, gerr := s.permStore.Get(ctx, in.GroupID)
+		if gerr != nil || gp == nil || !gp.Member.StartVoiceRoom {
+			return nil, store.ErrVoiceForbidden
+		}
+		if in.IsPaid {
+			return nil, store.ErrVoiceForbidden
+		}
+		if cfg.MemberStartCooldownSeconds > 0 {
+			if cerr := s.checkRateLimit(in.ActorID, "member_start:"+in.GroupID, 1, time.Duration(cfg.MemberStartCooldownSeconds)*time.Second); cerr != nil {
+				return nil, cerr
+			}
+		}
 	}
 
 	creatorID := grp.CreatedBy
@@ -270,11 +374,35 @@ func (s *Service) StartRoom(ctx context.Context, in StartVoiceInput) (*StartVoic
 		in.TicketPriceStars = 0
 	}
 
-	quota := s.ResolveVoiceQuota(ctx, creatorID, in.ActorID, cfg)
+	quota := s.ResolveVoiceQuota(ctx, in.ActorID, mode, cfg)
 	roomID := "vrm_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
 	lkRoomName := "voice_" + roomID
 	now := s.now()
 	scheduledEnd := now.Add(time.Duration(quota.BaseDurationMinutes) * time.Minute)
+	if quota.PlanTier == store.VoicePlanFree {
+		userUsed, groupUsed, uErr := s.voiceStore.SumFreeUsedSecondsToday(ctx, in.ActorID, in.GroupID, startOfWIBDayUTC(now), cfg.FreeGroupDailyLimitEnabled)
+		if uErr != nil {
+			return nil, uErr
+		}
+		dailyCap := cfg.FreeDailyQuotaMinutes * 60
+		rem := dailyCap - userUsed
+		if cfg.FreeGroupDailyLimitEnabled && dailyCap-groupUsed < rem {
+			rem = dailyCap - groupUsed
+		}
+		baseSec := quota.BaseDurationMinutes * 60
+		if baseSec < rem {
+			rem = baseSec
+		}
+		if rem <= 0 {
+			return nil, store.ErrVoiceDailyQuotaExceeded
+		}
+		scheduledEnd = now.Add(time.Duration(rem) * time.Second)
+	}
+
+	initialMediaState := store.VoiceMediaLive
+	if in.SupportsStandby {
+		initialMediaState = store.VoiceMediaStandby
+	}
 
 	room, err := s.voiceStore.CreateRoom(ctx, store.VoiceRoom{
 		ID:                  roomID,
@@ -296,36 +424,44 @@ func (s *Service) StartRoom(ctx context.Context, in StartVoiceInput) (*StartVoic
 		LiveKitRoomName:     lkRoomName,
 		StartedAt:           now,
 		ScheduledEndAt:      scheduledEnd,
+		MediaState:          initialMediaState,
+		LastAudioActivityAt: &now,
 	}, cfg.MaxConcurrentRoomsGlobal)
 	if err != nil {
 		return nil, err
 	}
+	s.setStandbyCapable(room.ID, in.ActorID, in.SupportsStandby)
 
-	if err := s.provider.EnsureRoom(ctx, lkRoomName, live.RoomOptions{
-		MaxParticipants:     quota.MaxParticipants,
-		EmptyTimeoutSeconds: cfg.EmptyRoomGraceSeconds + 60,
-	}); err != nil {
-		_, _ = s.voiceStore.EndRoom(ctx, roomID, "provider_init_failed")
-		return nil, err
-	}
-
-	ttl := scheduledEnd.Sub(now) + 5*time.Minute
-	if ttl < 15*time.Minute {
-		ttl = 15 * time.Minute
-	}
-	tok, err := s.provider.IssueToken(ctx, live.TokenRequest{
-		RoomName:          lkRoomName,
-		Identity:          in.ActorID,
-		DisplayName:       s.displayName(in.ActorID),
-		CanPublish:        true,
-		CanSubscribe:      true,
-		CanPublishSources: audioOnlySources,
-		TTL:               ttl,
-	})
-	if err != nil {
-		_ = s.provider.DeleteRoom(ctx, lkRoomName)
-		_, _ = s.voiceStore.EndRoom(ctx, roomID, "token_init_failed")
-		return nil, err
+	var tokPtr *live.TokenResult
+	if !in.SupportsStandby {
+		// Backward-compatibility untuk APK existing (<= 1.55.0) yang belum mengenal Standby Mode:
+		// langsung buat room LiveKit & kembalikan token valid agar klien lama 100% aman tanpa crash.
+		if err := s.provider.EnsureRoom(ctx, lkRoomName, live.RoomOptions{
+			MaxParticipants:     quota.MaxParticipants,
+			EmptyTimeoutSeconds: cfg.EmptyRoomGraceSeconds + 60,
+		}); err != nil {
+			_, _ = s.voiceStore.EndRoom(ctx, roomID, "provider_init_failed")
+			return nil, err
+		}
+		ttl := scheduledEnd.Sub(now) + 5*time.Minute
+		if ttl < 15*time.Minute {
+			ttl = 15 * time.Minute
+		}
+		tok, err := s.provider.IssueToken(ctx, live.TokenRequest{
+			RoomName:          lkRoomName,
+			Identity:          in.ActorID,
+			DisplayName:       s.displayName(in.ActorID),
+			CanPublish:        true,
+			CanSubscribe:      true,
+			CanPublishSources: audioOnlySources,
+			TTL:               ttl,
+		})
+		if err != nil {
+			_ = s.provider.DeleteRoom(ctx, lkRoomName)
+			_, _ = s.voiceStore.EndRoom(ctx, roomID, "token_init_failed")
+			return nil, err
+		}
+		tokPtr = &tok
 	}
 
 	s.emit(ServiceEvent{
@@ -337,7 +473,8 @@ func (s *Service) StartRoom(ctx context.Context, in StartVoiceInput) (*StartVoic
 
 	return &StartVoiceResult{
 		Room:       room,
-		Token:      tok,
+		MediaState: initialMediaState,
+		Token:      tokPtr,
 		CanPublish: true,
 	}, nil
 }
@@ -365,7 +502,7 @@ func (s *Service) GetActiveByGroup(ctx context.Context, tenantID, groupID, actor
 	if !hasTicket {
 		hasTicket, _ = s.voiceStore.HasVoiceTicket(ctx, room.ID, actorID)
 	}
-	canManage := actorID == room.HostUserID || actorID == room.CreatorID
+	canManage := s.canModerateRoom(ctx, room, actorID)
 	parts, _ := s.voiceStore.ListParticipants(ctx, room.ID)
 	return &ActiveVoiceInfo{
 		Room:         room,
@@ -375,7 +512,8 @@ func (s *Service) GetActiveByGroup(ctx context.Context, tenantID, groupID, actor
 	}, nil
 }
 
-func (s *Service) JoinRoom(ctx context.Context, tenantID, roomID, userID string) (*JoinVoiceResult, error) {
+func (s *Service) JoinRoom(ctx context.Context, tenantID, roomID, userID string, supportsStandby ...bool) (*JoinVoiceResult, error) {
+	canStandby := len(supportsStandby) > 0 && supportsStandby[0]
 	if tenantID != "" && tenantID != store.VoiceTenantDefault {
 		return nil, store.ErrVoiceTenant
 	}
@@ -446,13 +584,69 @@ func (s *Service) JoinRoom(ctx context.Context, tenantID, roomID, userID string)
 		return nil, err
 	}
 
+	s.setStandbyCapable(roomID, userID, canStandby)
+
 	canPublish := computeCanPublish(room.Mode, role, canSpeak, isMutedByHost)
-	ttl := room.ScheduledEndAt.Sub(s.now()) + 5*time.Minute
+	updatedRoom, _ := s.voiceStore.GetRoom(ctx, roomID)
+	if updatedRoom == nil {
+		updatedRoom = room
+	}
+	updatedParts, _ := s.voiceStore.ListParticipants(ctx, roomID)
+
+	if len(updatedParts) <= 1 && updatedRoom.MediaState == store.VoiceMediaStandby && canStandby {
+		s.emit(ServiceEvent{
+			Type:    EventVoiceParticipantsUpdated,
+			Room:    updatedRoom,
+			GroupID: updatedRoom.GroupID,
+			Payload: map[string]any{"participants": updatedParts},
+		})
+		return &JoinVoiceResult{
+			Room:         updatedRoom,
+			MediaState:   store.VoiceMediaStandby,
+			Token:        nil,
+			CanPublish:   canPublish,
+			Participants: updatedParts,
+		}, nil
+	}
+
+	wokeUp := false
+	if updatedRoom.MediaState == store.VoiceMediaStandby && (len(updatedParts) >= 2 || !canStandby) {
+		claimed, serr := s.voiceStore.SetMediaLive(ctx, roomID)
+		if serr != nil {
+			if !alreadyConnected {
+				_ = s.voiceStore.MarkParticipantLeft(ctx, roomID, userID)
+			}
+			return nil, serr
+		}
+		if claimed {
+			if err := s.provider.EnsureRoom(ctx, updatedRoom.LiveKitRoomName, live.RoomOptions{
+				MaxParticipants:     updatedRoom.MaxParticipants,
+				EmptyTimeoutSeconds: 120,
+			}); err != nil {
+				_ = s.voiceStore.SetMediaStandby(ctx, roomID)
+				if !alreadyConnected {
+					_ = s.voiceStore.MarkParticipantLeft(ctx, roomID, userID)
+				}
+				return nil, err
+			}
+			wokeUp = true
+		}
+		if refreshed, gerr := s.voiceStore.GetRoom(ctx, roomID); gerr == nil && refreshed != nil {
+			updatedRoom = refreshed
+		} else {
+			updatedRoom.MediaState = store.VoiceMediaLive
+		}
+	} else if updatedRoom.MediaSleepAt != nil {
+		_ = s.voiceStore.SetMediaSleepAt(ctx, roomID, nil)
+		updatedRoom.MediaSleepAt = nil
+	}
+
+	ttl := updatedRoom.ScheduledEndAt.Sub(s.now()) + 5*time.Minute
 	if ttl < 15*time.Minute {
 		ttl = 15 * time.Minute
 	}
 	tok, err := s.provider.IssueToken(ctx, live.TokenRequest{
-		RoomName:          room.LiveKitRoomName,
+		RoomName:          updatedRoom.LiveKitRoomName,
 		Identity:          userID,
 		DisplayName:       s.displayName(userID),
 		CanPublish:        canPublish,
@@ -467,11 +661,36 @@ func (s *Service) JoinRoom(ctx context.Context, tenantID, roomID, userID string)
 		return nil, err
 	}
 
-	updatedRoom, _ := s.voiceStore.GetRoom(ctx, roomID)
-	if updatedRoom == nil {
-		updatedRoom = room
+	if wokeUp {
+		for _, p := range updatedParts {
+			if p.UserID == userID {
+				continue
+			}
+			pCanPub := computeCanPublish(updatedRoom.Mode, p.Role, p.CanSpeak, p.IsMutedByHost)
+			pTok, pErr := s.provider.IssueToken(ctx, live.TokenRequest{
+				RoomName:          updatedRoom.LiveKitRoomName,
+				Identity:          p.UserID,
+				DisplayName:       s.displayName(p.UserID),
+				CanPublish:        pCanPub,
+				CanSubscribe:      true,
+				CanPublishSources: audioOnlySources,
+				TTL:               ttl,
+			})
+			if pErr == nil {
+				s.emit(ServiceEvent{
+					Type:         EventVoiceMediaWake,
+					Room:         updatedRoom,
+					GroupID:      updatedRoom.GroupID,
+					TargetUserID: p.UserID,
+					Payload: map[string]any{
+						"token":       pTok,
+						"can_publish": pCanPub,
+					},
+				})
+			}
+		}
 	}
-	updatedParts, _ := s.voiceStore.ListParticipants(ctx, roomID)
+
 	s.emit(ServiceEvent{
 		Type:    EventVoiceParticipantsUpdated,
 		Room:    updatedRoom,
@@ -481,7 +700,8 @@ func (s *Service) JoinRoom(ctx context.Context, tenantID, roomID, userID string)
 
 	return &JoinVoiceResult{
 		Room:         updatedRoom,
-		Token:        tok,
+		MediaState:   store.VoiceMediaLive,
+		Token:        &tok,
 		CanPublish:   canPublish,
 		Participants: updatedParts,
 	}, nil
@@ -513,6 +733,10 @@ func (s *Service) LeaveRoom(ctx context.Context, tenantID, roomID, userID string
 	updatedRoom, _ := s.voiceStore.GetRoom(ctx, roomID)
 	parts, _ := s.voiceStore.ListParticipants(ctx, roomID)
 	if updatedRoom != nil {
+		if updatedRoom.MediaState == store.VoiceMediaLive && len(parts) <= 1 && updatedRoom.MediaSleepAt == nil {
+			t := s.now()
+			_ = s.voiceStore.SetMediaSleepAt(ctx, roomID, &t)
+		}
 		s.emit(ServiceEvent{
 			Type:    EventVoiceParticipantsUpdated,
 			Room:    updatedRoom,
@@ -523,6 +747,88 @@ func (s *Service) LeaveRoom(ctx context.Context, tenantID, roomID, userID string
 	return nil
 }
 
+// ReportActivity memperbarui last_audio_activity_at untuk Anti-Zombie Guard (rate limit 1 hit / 25 detik per user).
+func (s *Service) ReportActivity(ctx context.Context, tenantID, roomID, userID string) error {
+	if tenantID != "" && tenantID != store.VoiceTenantDefault {
+		return store.ErrVoiceTenant
+	}
+	if err := s.checkRateLimit(userID, "activity:"+roomID, 1, 25*time.Second); err != nil {
+		return err
+	}
+	room, err := s.voiceStore.GetRoom(ctx, roomID)
+	if err != nil {
+		return err
+	}
+	if room.Status != store.VoiceStatusActive || room.EndedAt != nil {
+		return store.ErrVoiceAlreadyEnded
+	}
+	existing, err := s.voiceStore.GetParticipant(ctx, roomID, userID)
+	if err != nil {
+		return err
+	}
+	if existing == nil || !existing.IsConnected || existing.IsKicked {
+		return store.ErrVoiceForbidden
+	}
+	if err := s.voiceStore.TouchAudioActivity(ctx, roomID); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	delete(s.zombieWarned, roomID)
+	s.mu.Unlock()
+	return nil
+}
+
+// EndActiveProRoomsForHost mengakhiri seluruh ruang suara PRO aktif milik host (mis. saat pembelian Play di-void).
+func (s *Service) EndActiveProRoomsForHost(ctx context.Context, hostUserID, reason string) {
+	if hostUserID == "" {
+		return
+	}
+	rooms, err := s.voiceStore.ListActiveProRoomsByHost(ctx, hostUserID)
+	if err != nil {
+		return
+	}
+	for _, r := range rooms {
+		_, _ = s.EndRoom(ctx, store.VoiceTenantDefault, r.ID, hostUserID, reason, true)
+	}
+}
+
+// UpgradeActiveRoomsForHost meningkatkan seluruh ruang obrolan suara Free aktif milik host menjadi PRO (mid-session upgrade).
+func (s *Service) UpgradeActiveRoomsForHost(ctx context.Context, hostUserID string) ([]*store.VoiceRoom, error) {
+	if hostUserID == "" {
+		return nil, nil
+	}
+	cfg, err := s.voiceStore.GetSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rooms, err := s.voiceStore.ListActiveRoomsByHost(ctx, hostUserID)
+	if err != nil {
+		return nil, err
+	}
+	var upgraded []*store.VoiceRoom
+	for _, r := range rooms {
+		maxPart := cfg.ProMeetingMaxParticipants
+		if r.Mode == store.VoiceModePodcast {
+			maxPart = cfg.ProPodcastMaxParticipants
+		}
+		if maxPart < 2 {
+			maxPart = cfg.ProMaxParticipants
+		}
+		newEnd := r.StartedAt.Add(time.Duration(cfg.ProBaseDurationMinutes)*time.Minute + time.Duration(r.ExtendedMinutes)*time.Minute)
+		updated, uerr := s.voiceStore.UpgradeRoomToPro(ctx, r.ID, cfg.ProBaseDurationMinutes, maxPart, newEnd)
+		if uerr != nil || updated == nil {
+			continue
+		}
+		upgraded = append(upgraded, updated)
+		s.emit(ServiceEvent{
+			Type:    EventVoiceUpgradedPro,
+			Room:    updated,
+			GroupID: updated.GroupID,
+		})
+	}
+	return upgraded, nil
+}
+
 func (s *Service) EndRoom(ctx context.Context, tenantID, roomID, actorID, reason string, isAdminForce bool) (*store.VoiceRoom, error) {
 	if tenantID != "" && tenantID != store.VoiceTenantDefault {
 		return nil, store.ErrVoiceTenant
@@ -531,7 +837,7 @@ func (s *Service) EndRoom(ctx context.Context, tenantID, roomID, actorID, reason
 	if err != nil {
 		return nil, err
 	}
-	if !isAdminForce && actorID != room.HostUserID && actorID != room.CreatorID {
+	if !isAdminForce && !s.canModerateRoom(ctx, room, actorID) {
 		return nil, store.ErrVoiceForbidden
 	}
 	if reason == "" {

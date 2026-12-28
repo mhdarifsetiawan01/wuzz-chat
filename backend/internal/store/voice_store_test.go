@@ -21,8 +21,8 @@ func TestVoiceStore_SettingsValidationAndPersistence(t *testing.T) {
 	if cfg.VoiceEnabled || cfg.PaidVoiceEnabled || cfg.VoiceExtendEnabled || cfg.VoiceExtendAllowParticipants {
 		t.Fatalf("sakelar Voice harus fail-closed (false) secara bawaan: %+v", cfg)
 	}
-	if cfg.FreeBaseDurationMinutes != 30 || cfg.ProBaseDurationMinutes != 60 || cfg.FreeMaxParticipants != 20 || cfg.MaxTotalDurationMinutes != 180 {
-		t.Fatalf("nilai bawaan V1 tidak sesuai: %+v", cfg)
+	if cfg.FreeBaseDurationMinutes != 60 || cfg.ProBaseDurationMinutes != 1440 || cfg.FreeMeetingMaxParticipants != 8 || cfg.ProPodcastMaxParticipants != 50 || cfg.MaxTotalDurationMinutes != 1440 {
+		t.Fatalf("nilai bawaan V2 tidak sesuai: %+v", cfg)
 	}
 
 	next := cfg

@@ -259,3 +259,29 @@ func TestGroupPermissions_SlowModeValidationAndMuteRBAC(t *testing.T) {
 		t.Fatalf("setelah unmute harus tidak muted, got=%+v err=%v", gotUnmuted, err)
 	}
 }
+
+func TestGroupPermissions_StartVoiceRoomDefaultOnAndToggle(t *testing.T) {
+	ctx := context.Background()
+	ms := openMessageStore(t, "gperm_voice")
+	us := store.NewSQLUserStore(ms.DB(), ms.DriverName())
+	gs := store.NewSQLGroupStore(ms.DB(), ms.DriverName())
+	ps := store.NewGroupPermissionStore(ms.DB(), ms.DriverName())
+
+	creator, _ := us.Register("gv_creator", "Creator", "password123")
+	grp, err := gs.CreateGroup("Grup Voice Perm", "", "", creator.ID, "gv1", true, nil)
+	if err != nil {
+		t.Fatalf("create group: %v", err)
+	}
+
+	p0, err := ps.Get(ctx, grp.ID)
+	if err != nil || !p0.Member.StartVoiceRoom {
+		t.Fatalf("member_permissions.start_voice_room harus default true, got=%+v err=%v", p0, err)
+	}
+
+	memPatch := p0.Member
+	memPatch.StartVoiceRoom = false
+	p1, err := ps.Update(ctx, grp.ID, creator.ID, store.GroupPermissionsPatch{Member: &memPatch})
+	if err != nil || p1.Member.StartVoiceRoom {
+		t.Fatalf("gagal menonaktifkan member_permissions.start_voice_room: %+v err=%v", p1, err)
+	}
+}

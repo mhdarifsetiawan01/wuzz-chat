@@ -18,6 +18,7 @@ type MemberPermissions struct {
 	SlowModeSeconds int  `json:"slow_mode_seconds"`
 	InviteMembers   bool `json:"invite_members"`
 	PinMessages     bool `json:"pin_messages"`
+	StartVoiceRoom  bool `json:"start_voice_room"`
 }
 
 // AdminPermissions mendefinisikan izin untuk peran admin (default grup maupun override per-admin).
@@ -100,6 +101,7 @@ func DefaultMemberPermissions() MemberPermissions {
 		SlowModeSeconds: 0,
 		InviteMembers:   false,
 		PinMessages:     false,
+		StartVoiceRoom:  true,
 	}
 }
 

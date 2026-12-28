@@ -28,6 +28,11 @@ type Config struct {
 	LiveKitAPISecret   string
 	LiveWorkerInterval time.Duration
 
+	// Hybrid Voice Room LiveKit (opsional; fallback ke LiveKitURL/APIKey/APISecret jika kosong)
+	VoiceLiveKitURL       string
+	VoiceLiveKitAPIKey    string
+	VoiceLiveKitAPISecret string
+
 	// Server & Network
 	Port               string
 	CORSAllowedOrigins string
@@ -175,6 +180,9 @@ func Load() (*Config, error) {
 		LiveKitURL:              strings.TrimSpace(os.Getenv("LIVEKIT_URL")),
 		LiveKitAPIKey:           strings.TrimSpace(os.Getenv("LIVEKIT_API_KEY")),
 		LiveKitAPISecret:        strings.TrimSpace(os.Getenv("LIVEKIT_API_SECRET")),
+		VoiceLiveKitURL:         strings.TrimSpace(os.Getenv("VOICE_LIVEKIT_URL")),
+		VoiceLiveKitAPIKey:      strings.TrimSpace(os.Getenv("VOICE_LIVEKIT_API_KEY")),
+		VoiceLiveKitAPISecret:   strings.TrimSpace(os.Getenv("VOICE_LIVEKIT_API_SECRET")),
 		LiveWorkerInterval:      getEnvDurationSeconds("LIVE_WORKER_INTERVAL_SECONDS", 15*time.Second),
 		MemoryJobBatchSize:      getEnvInt("MEMORY_JOB_BATCH_SIZE", 5),
 		MemoryWorkerDisabled:    isFalseEnv(os.Getenv("MEMORY_WORKER_ENABLED")),

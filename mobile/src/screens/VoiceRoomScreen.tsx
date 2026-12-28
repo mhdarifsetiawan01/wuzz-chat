@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VoiceParticipant } from '../api/voice';
 import { Icon } from '../components/Icon';
+import { ProPlanModal } from '../components/pro/ProPlanModal';
 import { VoiceParticipantTile } from '../components/voice/VoiceParticipantTile';
 import { VoiceRaiseHandSheet } from '../components/voice/VoiceRaiseHandSheet';
 import { useAuth } from '../context/AuthContext';
@@ -42,9 +44,12 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
     isSpeaker,
     remainingSeconds,
     isExtending,
+    mediaState,
+    idleWarningSecondsLeft,
     minimizeRoom,
     leaveVoiceRoom,
     endVoiceRoom,
+    confirmStillHere,
     toggleMute,
     toggleSpeaker,
     extendDuration,
@@ -58,6 +63,7 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
   } = useVoiceRoom();
 
   const [showQueue, setShowQueue] = useState(false);
+  const [showProModal, setShowProModal] = useState(false);
 
   if (!currentRoom) return null;
 
@@ -84,7 +90,13 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
     return resolveUserName ? resolveUserName(uid) : uid.slice(0, 10);
   };
 
+  const showFreeUpgradeStrip =
+    isHost &&
+    currentRoom.plan_tier === 'free' &&
+    isVoiceExtendWarning(remainingSeconds);
+
   const showExtendStrip =
+    !showFreeUpgradeStrip &&
     isHost &&
     Boolean(config?.voice_extend_enabled) &&
     isVoiceExtendWarning(remainingSeconds);
@@ -147,6 +159,27 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
           </View>
         </View>
       </View>
+
+      {/* Standby Eco Mode Banner */}
+      {mediaState === 'standby' ? (
+        <View style={[styles.extendStrip, { backgroundColor: '#1E293B' }]}>
+          <Text style={[styles.extendText, { color: '#94A3B8' }]}>
+            {t('voice.standby.waiting')}
+          </Text>
+        </View>
+      ) : null}
+
+      {/* Free 5-Minute Warning -> Upgrade PRO (24 Jam) */}
+      {showFreeUpgradeStrip ? (
+        <View style={styles.extendStrip}>
+          <Text style={styles.extendText}>
+            {t('voice.room.freeEndingSoon', { time: formatVoiceCountdown(remainingSeconds) })}
+          </Text>
+          <TouchableOpacity style={styles.extendBtn} onPress={() => setShowProModal(true)}>
+            <Text style={styles.extendBtnText}>{t('voice.create.upgradePro')}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {/* Host Extend Duration Amber Strip */}
       {showExtendStrip && config ? (
@@ -331,6 +364,42 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
         onGrantSpeak={grantSpeak}
         onRevokeSpeak={revokeSpeak}
       />
+
+      <ProPlanModal
+        visible={showProModal}
+        onClose={() => setShowProModal(false)}
+      />
+
+      <Modal
+        visible={idleWarningSecondsLeft !== null}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => void confirmStillHere()}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(2,6,23,0.65)', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+          <View style={{ width: '100%', maxWidth: 360, backgroundColor: '#151F32', borderRadius: radius.lg, padding: spacing.lg, gap: 12 }}>
+            <Text style={{ color: '#F8FAFC', fontSize: 17, fontWeight: '800' }}>{t('voice.idle.title')}</Text>
+            <Text style={{ color: '#CBD5E1', fontSize: 13, lineHeight: 19 }}>
+              {t('voice.idle.subtitle', { seconds: String(idleWarningSecondsLeft ?? 60) })}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+              <TouchableOpacity
+                style={{ flex: 1, paddingVertical: 11, borderRadius: radius.md, backgroundColor: '#1E293B', alignItems: 'center' }}
+                onPress={() => void leaveVoiceRoom()}
+              >
+                <Text style={{ color: '#F8FAFC', fontWeight: '700', fontSize: 13 }}>{t('voice.room.leave')}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{ flex: 1, paddingVertical: 11, borderRadius: radius.md, backgroundColor: '#10B981', alignItems: 'center' }}
+                onPress={() => void confirmStillHere()}
+              >
+                <Text style={{ color: '#0F172A', fontWeight: '800', fontSize: 13 }}>{t('voice.idle.confirm')}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };

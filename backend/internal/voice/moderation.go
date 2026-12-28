@@ -19,6 +19,22 @@ func (s *Service) updateMediaPermission(ctx context.Context, roomName, identity 
 	return s.provider.UpdateParticipantPermissions(ctx, roomName, identity, canPublish)
 }
 
+func (s *Service) canModerateRoom(ctx context.Context, room *store.VoiceRoom, actorID string) bool {
+	if room == nil || actorID == "" {
+		return false
+	}
+	if actorID == room.HostUserID || actorID == room.CreatorID {
+		return true
+	}
+	if s.permStore != nil {
+		role, perms, err := s.permStore.EffectiveAdminPermissions(ctx, room.GroupID, actorID)
+		if err == nil && (role == "creator" || (role == "admin" && perms.StartVoiceRoom)) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) requireHostOrCreator(ctx context.Context, roomID, actorID string) (*store.VoiceRoom, error) {
 	room, err := s.voiceStore.GetRoom(ctx, roomID)
 	if err != nil {
@@ -27,7 +43,7 @@ func (s *Service) requireHostOrCreator(ctx context.Context, roomID, actorID stri
 	if room.Status != store.VoiceStatusActive || room.EndedAt != nil {
 		return nil, store.ErrVoiceAlreadyEnded
 	}
-	if actorID != room.HostUserID && actorID != room.CreatorID {
+	if !s.canModerateRoom(ctx, room, actorID) {
 		return nil, store.ErrVoiceForbidden
 	}
 	return room, nil
@@ -83,6 +99,21 @@ func (s *Service) SetParticipantSpeak(ctx context.Context, tenantID, roomID, act
 	}
 	role := store.VoiceRoleListener
 	if allow {
+		if room.Mode == store.VoiceModePodcast {
+			cfg, cfgErr := s.voiceStore.GetSettings(ctx)
+			if cfgErr == nil {
+				maxSpk := cfg.FreePodcastMaxSpeakers
+				if room.PlanTier == store.VoicePlanPro {
+					maxSpk = cfg.ProPodcastMaxSpeakers
+				}
+				if maxSpk > 0 {
+					cnt, cerr := s.voiceStore.CountConnectedSpeakers(ctx, roomID, targetUserID)
+					if cerr == nil && cnt >= maxSpk {
+						return store.ErrVoiceSpeakerCapReached
+					}
+				}
+			}
+		}
 		role = store.VoiceRoleSpeaker
 	}
 	if err := s.voiceStore.SetParticipantSpeak(ctx, roomID, targetUserID, role, allow, false); err != nil {
@@ -302,50 +333,207 @@ func (s *Service) HandleVerifiedEvent(ctx context.Context, ev *live.MediaWebhook
 		} else if ev.ParticipantIdentity == "" {
 			_ = s.voiceStore.SyncParticipantCount(ctx, roomID, 0)
 		}
+		if updatedRoom, gerr := s.voiceStore.GetRoom(ctx, roomID); gerr == nil && updatedRoom != nil {
+			if updatedRoom.MediaState == store.VoiceMediaLive && updatedRoom.CurrentParticipants <= 1 && updatedRoom.MediaSleepAt == nil {
+				t := s.now()
+				_ = s.voiceStore.SetMediaSleepAt(ctx, roomID, &t)
+			}
+		}
 	case "room_finished":
-		ended, err := s.voiceStore.EndRoom(ctx, roomID, store.VoiceEndEmptyRoom)
-		if err == nil && ended != nil {
-			s.emit(ServiceEvent{
-				Type:       EventVoiceEnded,
-				Room:       ended,
-				GroupID:    ended.GroupID,
-				HostHandle: s.hostHandle(ended.HostUserID),
-				Reason:     store.VoiceEndEmptyRoom,
-			})
+		// LiveKit room bisa selesai akibat Standby Sleep (DeleteRoom) atau EmptyTimeout sementara room logis
+		// (mis. Host di Standby atau PRO 24 jam persistent) masih aktif. Turunkan media_state ke 'standby'
+		// dan serahkan penutupan permanen sepenuhnya kepada TickLifecycle.
+		if cur, gerr := s.voiceStore.GetRoom(ctx, roomID); gerr == nil && cur != nil && cur.Status == store.VoiceStatusActive && cur.EndedAt == nil {
+			if cur.MediaState == store.VoiceMediaLive {
+				_ = s.voiceStore.SetMediaStandby(ctx, roomID)
+			}
 		}
 	}
 	return nil
 }
 
-// TickLifecycle menutup otomatis sesi yang melewati scheduled_end_at atau empty_since + grace.
+// TickLifecycle mengevaluasi batas durasi, auto-tutup ruang kosong (Free/Paid vs PRO persistent),
+// transisi Standby Sleep (<=1 peserta), dan Anti-Zombie Idle Warning + Server-Side Force Sleep.
 func (s *Service) TickLifecycle(ctx context.Context) {
 	cfg, err := s.voiceStore.GetSettings(ctx)
 	if err != nil {
 		return
 	}
 	now := s.now()
-	expired, err := s.voiceStore.ListExpiredOrEmptyRooms(ctx, now, cfg.EmptyRoomGraceSeconds)
+	rooms, err := s.voiceStore.ListRoomsForLifecycleTick(ctx)
 	if err != nil {
 		return
 	}
-	for _, r := range expired {
-		reason := store.VoiceEndEmptyRoom
-		if !now.Before(r.ScheduledEndAt) {
-			reason = store.VoiceEndDurationLimit
+
+	activeIDs := make(map[string]struct{}, len(rooms))
+	for _, r := range rooms {
+		activeIDs[r.ID] = struct{}{}
+	}
+	s.mu.Lock()
+	for id := range s.zombieWarned {
+		if _, ok := activeIDs[id]; !ok {
+			delete(s.zombieWarned, id)
 		}
-		ended, err := s.voiceStore.EndRoom(ctx, r.ID, reason)
-		if err != nil {
+	}
+	for k := range s.standbyCapable {
+		rid, _, _ := strings.Cut(k, ":")
+		if _, ok := activeIDs[rid]; !ok {
+			delete(s.standbyCapable, k)
+		}
+	}
+	s.mu.Unlock()
+
+	for _, r := range rooms {
+		endReason := ""
+		if !now.Before(r.ScheduledEndAt) {
+			endReason = store.VoiceEndDurationLimit
+		} else if r.EmptySince != nil {
+			if r.IsPaid {
+				if !now.Before(r.EmptySince.Add(time.Duration(cfg.PaidEmptyGraceSeconds) * time.Second)) {
+					endReason = store.VoiceEndEmptyRoom
+				}
+			} else if r.PlanTier == store.VoicePlanPro {
+				if !cfg.ProEmptyPersistent && !now.Before(r.EmptySince.Add(time.Duration(cfg.EmptyRoomGraceSeconds)*time.Second)) {
+					endReason = store.VoiceEndEmptyRoom
+				}
+			} else {
+				if !now.Before(r.EmptySince.Add(time.Duration(cfg.EmptyRoomGraceSeconds) * time.Second)) {
+					endReason = store.VoiceEndEmptyRoom
+				}
+			}
+		}
+
+		if endReason != "" {
+			ended, err := s.voiceStore.EndRoom(ctx, r.ID, endReason)
+			if err != nil {
+				continue
+			}
+			s.mu.Lock()
+			delete(s.zombieWarned, r.ID)
+			s.mu.Unlock()
+			if s.provider != nil && s.provider.Configured() {
+				_ = s.provider.DeleteRoom(ctx, ended.LiveKitRoomName)
+			}
+			s.emit(ServiceEvent{
+				Type:       EventVoiceEnded,
+				Room:       ended,
+				GroupID:    ended.GroupID,
+				HostHandle: s.hostHandle(ended.HostUserID),
+				Reason:     endReason,
+			})
 			continue
 		}
-		if s.provider != nil && s.provider.Configured() {
-			_ = s.provider.DeleteRoom(ctx, ended.LiveKitRoomName)
+
+		if r.MediaState == store.VoiceMediaLive && r.CurrentParticipants <= 1 && r.MediaSleepAt != nil {
+			if !now.Before(r.MediaSleepAt.Add(time.Duration(cfg.StandbySleepGraceSeconds) * time.Second)) {
+				parts, _ := s.voiceStore.ListParticipants(ctx, r.ID)
+				// Jangan tidurkan room bila peserta terakhir yang tersisa adalah APK lama tanpa dukungan Standby.
+				allStandby := true
+				for _, p := range parts {
+					if !s.isStandbyCapable(r.ID, p.UserID) {
+						allStandby = false
+						break
+					}
+				}
+				if !allStandby {
+					continue
+				}
+				if err := s.voiceStore.SetMediaStandby(ctx, r.ID); err == nil {
+					s.mu.Lock()
+					delete(s.zombieWarned, r.ID)
+					s.mu.Unlock()
+					targets := make([]string, 0, len(parts))
+					for _, p := range parts {
+						targets = append(targets, p.UserID)
+					}
+					rCopy := r
+					rCopy.MediaState = store.VoiceMediaStandby
+					rCopy.MediaSleepAt = nil
+					// Emit WS voice_media_sleep SEBELUM DeleteRoom agar klien tidak salah mengira putus paksa.
+					s.emit(ServiceEvent{
+						Type:          EventVoiceMediaSleep,
+						Room:          &rCopy,
+						GroupID:       rCopy.GroupID,
+						TargetUserIDs: targets,
+						Reason:        "standby_sleep",
+					})
+					if s.provider != nil && s.provider.Configured() {
+						_ = s.provider.DeleteRoom(ctx, r.LiveKitRoomName)
+					}
+				}
+				continue
+			}
 		}
-		s.emit(ServiceEvent{
-			Type:       EventVoiceEnded,
-			Room:       ended,
-			GroupID:    ended.GroupID,
-			HostHandle: s.hostHandle(ended.HostUserID),
-			Reason:     reason,
-		})
+
+		if cfg.AntiZombieSilenceMinutes > 0 && r.MediaState == store.VoiceMediaLive && r.LastAudioActivityAt != nil {
+			if !now.Before(r.LastAudioActivityAt.Add(time.Duration(cfg.AntiZombieSilenceMinutes) * time.Minute)) {
+				s.mu.Lock()
+				firstWarned, seen := s.zombieWarned[r.ID]
+				if seen && r.LastAudioActivityAt.After(firstWarned) {
+					delete(s.zombieWarned, r.ID)
+					seen = false
+				}
+				shouldWarn := !seen
+				shouldForceSleep := seen && !now.Before(firstWarned.Add(75*time.Second))
+				if shouldWarn {
+					s.zombieWarned[r.ID] = now
+				} else if shouldForceSleep {
+					delete(s.zombieWarned, r.ID)
+				}
+				s.mu.Unlock()
+
+				if shouldForceSleep {
+					parts, _ := s.voiceStore.ListParticipants(ctx, r.ID)
+					targets := make([]string, 0, len(parts))
+					for _, p := range parts {
+						targets = append(targets, p.UserID)
+						_ = s.voiceStore.MarkParticipantLeft(ctx, r.ID, p.UserID)
+					}
+					_ = s.voiceStore.SetMediaStandby(ctx, r.ID)
+					refreshed, _ := s.voiceStore.GetRoom(ctx, r.ID)
+					if refreshed == nil {
+						rCopy := r
+						rCopy.MediaState = store.VoiceMediaStandby
+						rCopy.CurrentParticipants = 0
+						refreshed = &rCopy
+					}
+					s.emit(ServiceEvent{
+						Type:          EventVoiceMediaSleep,
+						Room:          refreshed,
+						GroupID:       refreshed.GroupID,
+						TargetUserIDs: targets,
+						Reason:        "anti_zombie_sleep",
+					})
+					s.emit(ServiceEvent{
+						Type:    EventVoiceParticipantsUpdated,
+						Room:    refreshed,
+						GroupID: refreshed.GroupID,
+						Payload: map[string]any{"participants": []store.VoiceParticipant{}},
+					})
+					if s.provider != nil && s.provider.Configured() {
+						_ = s.provider.DeleteRoom(ctx, r.LiveKitRoomName)
+					}
+					continue
+				}
+
+				if shouldWarn {
+					parts, _ := s.voiceStore.ListParticipants(ctx, r.ID)
+					targets := make([]string, 0, len(parts))
+					for _, p := range parts {
+						targets = append(targets, p.UserID)
+					}
+					if len(targets) > 0 {
+						rCopy := r
+						s.emit(ServiceEvent{
+							Type:          EventVoiceIdleWarning,
+							Room:          &rCopy,
+							GroupID:       rCopy.GroupID,
+							TargetUserIDs: targets,
+							Payload:       map[string]any{"countdown_seconds": 60},
+						})
+					}
+				}
+			}
+		}
 	}
 }

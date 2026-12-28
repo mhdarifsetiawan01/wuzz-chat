@@ -56,10 +56,11 @@ assert.deepEqual(
   []
 );
 
-// 4. shouldStartVoiceMicrophoneFgs (WAJIB false jika micPermissionGranted=false untuk cegah crash Android 14+)
-assert.equal(shouldStartVoiceMicrophoneFgs({ isConnected: true, micPermissionGranted: false, wantsMicOrCanSpeak: true }), false);
-assert.equal(shouldStartVoiceMicrophoneFgs({ isConnected: false, micPermissionGranted: true, wantsMicOrCanSpeak: true }), false);
-assert.equal(shouldStartVoiceMicrophoneFgs({ isConnected: true, micPermissionGranted: true, wantsMicOrCanSpeak: true }), true);
+// 4. shouldStartVoiceMicrophoneFgs (WAJIB false jika micPermissionGranted=false atau mediaState='standby')
+assert.equal(shouldStartVoiceMicrophoneFgs({ isConnected: true, micPermissionGranted: false, wantsMicOrCanSpeak: true, mediaState: 'live' }), false);
+assert.equal(shouldStartVoiceMicrophoneFgs({ isConnected: false, micPermissionGranted: true, wantsMicOrCanSpeak: true, mediaState: 'live' }), false);
+assert.equal(shouldStartVoiceMicrophoneFgs({ isConnected: true, micPermissionGranted: true, wantsMicOrCanSpeak: true, mediaState: 'standby' }), false);
+assert.equal(shouldStartVoiceMicrophoneFgs({ isConnected: true, micPermissionGranted: true, wantsMicOrCanSpeak: true, mediaState: 'live' }), true);
 
 // 5. resolveVoiceRoomDockMode
 assert.equal(resolveVoiceRoomDockMode({ isHost: true, mode: 'podcast', canSpeak: false, isMutedByHost: true }), 'host');

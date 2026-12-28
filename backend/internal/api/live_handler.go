@@ -26,6 +26,7 @@ import (
 type LiveHandler struct {
 	svc            *live.Service
 	voiceVerifier  live.LiveMediaProvider
+	voiceDedicated bool
 	voiceWebhookFn func(ctx context.Context, ev *live.MediaWebhookEvent) error
 }
 
@@ -33,8 +34,9 @@ func NewLiveHandler(svc *live.Service) *LiveHandler {
 	return &LiveHandler{svc: svc}
 }
 
-func (h *LiveHandler) SetVoiceWebhookHandler(verifier live.LiveMediaProvider, fn func(ctx context.Context, ev *live.MediaWebhookEvent) error) {
+func (h *LiveHandler) SetVoiceWebhookHandler(verifier live.LiveMediaProvider, dedicated bool, fn func(ctx context.Context, ev *live.MediaWebhookEvent) error) {
 	h.voiceVerifier = verifier
+	h.voiceDedicated = dedicated
 	h.voiceWebhookFn = fn
 }
 
@@ -409,7 +411,7 @@ func (h *LiveHandler) HandleLiveKitWebhook(w http.ResponseWriter, r *http.Reques
 		writeLiveErr(w, http.StatusBadRequest, "invalid_body", "gagal membaca body webhook")
 		return
 	}
-	if h.voiceWebhookFn != nil && h.voiceVerifier != nil {
+	if !h.voiceDedicated && h.voiceWebhookFn != nil && h.voiceVerifier != nil {
 		ev, verr := h.voiceVerifier.VerifyWebhook(r.Header.Get("Authorization"), body)
 		if verr != nil {
 			mapLiveError(w, verr)
@@ -426,6 +428,38 @@ func (h *LiveHandler) HandleLiveKitWebhook(w http.ResponseWriter, r *http.Reques
 	}
 	if err := h.svc.HandleWebhook(r.Context(), r.Header.Get("Authorization"), body); err != nil {
 		mapLiveError(w, err)
+		return
+	}
+	writeLiveJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// HandleVoiceWebhook melayani POST /api/webhooks/livekit-voice khusus untuk server LiveKit Voice self-hosted.
+func (h *LiveHandler) HandleVoiceWebhook(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeLiveErr(w, http.StatusMethodNotAllowed, "method_not_allowed", "metode tidak diizinkan")
+		return
+	}
+	if h.voiceWebhookFn == nil || h.voiceVerifier == nil {
+		writeLiveErr(w, http.StatusServiceUnavailable, "voice_webhook_unavailable", "handler webhook voice belum terpasang")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 256*1024)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeLiveErr(w, http.StatusBadRequest, "invalid_body", "gagal membaca body webhook")
+		return
+	}
+	ev, verr := h.voiceVerifier.VerifyWebhook(r.Header.Get("Authorization"), body)
+	if verr != nil {
+		mapLiveError(w, verr)
+		return
+	}
+	if ev == nil || !strings.HasPrefix(ev.RoomName, "voice_") {
+		writeLiveErr(w, http.StatusBadRequest, "invalid_voice_room", "event webhook bukan untuk room voice")
+		return
+	}
+	if herr := h.voiceWebhookFn(r.Context(), ev); herr != nil {
+		mapLiveError(w, herr)
 		return
 	}
 	writeLiveJSON(w, http.StatusOK, map[string]bool{"ok": true})

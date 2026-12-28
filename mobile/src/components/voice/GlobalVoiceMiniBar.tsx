@@ -18,6 +18,7 @@ export const GlobalVoiceMiniBar: React.FC = () => {
     isMinimized,
     isMuted,
     remainingSeconds,
+    mediaState,
     maximizeRoom,
     toggleMute,
     toggleRaiseHand,
@@ -67,8 +68,9 @@ export const GlobalVoiceMiniBar: React.FC = () => {
             {currentRoom.title}
           </Text>
           <Text style={styles.meta} numberOfLines={1}>
-            {t('voice.mini.participants', { count: String(Math.max(1, participants.length)) })} ·{' '}
-            {t('voice.mini.timeLeft', { time: formatVoiceCountdown(remainingSeconds) })}
+            {mediaState === 'standby'
+              ? `${t('voice.standby.mini')} · ${t('voice.mini.timeLeft', { time: formatVoiceCountdown(remainingSeconds) })}`
+              : `${t('voice.mini.participants', { count: String(Math.max(1, participants.length)) })} · ${t('voice.mini.timeLeft', { time: formatVoiceCountdown(remainingSeconds) })}`}
           </Text>
         </View>
         <Icon name="chevronUp" size={16} color="#94A3B8" />

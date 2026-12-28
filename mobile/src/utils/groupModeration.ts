@@ -7,6 +7,7 @@ export const DEFAULT_MEMBER_PERMISSIONS: MemberPermissions = {
   slow_mode_seconds: 0,
   invite_members: false,
   pin_messages: false,
+  start_voice_room: true,
 };
 
 export const DEFAULT_ADMIN_PERMISSIONS: AdminPermissions = {

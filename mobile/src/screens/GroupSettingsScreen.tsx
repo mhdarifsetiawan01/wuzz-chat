@@ -468,6 +468,41 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
                 />
 
                 <GroupedRow
+                  icon="mic"
+                  iconColor={colors.accentPrimary}
+                  iconBg={colors.tintAccent10}
+                  title="Mulai Obrolan Suara"
+                  subtitle="Anggota boleh memulai Meeting & Podcast gratis"
+                  rightElement={
+                    <Switch
+                      value={memberPerms.start_voice_room !== false}
+                      disabled={savingPerm}
+                      onValueChange={async (nextVal) => {
+                        const prev = memberPerms;
+                        const updated: MemberPermissions = { ...prev, start_voice_room: nextVal };
+                        setSavingPerm(true);
+                        setMemberPerms(updated);
+                        try {
+                          const res = await groupsApi.updateGroupPermissions(groupId, {
+                            member_permissions: updated,
+                          });
+                          if (res?.permissions?.member_permissions) {
+                            setMemberPerms({ ...DEFAULT_MEMBER_PERMISSIONS, ...res.permissions.member_permissions });
+                          }
+                        } catch (err: any) {
+                          setMemberPerms(prev);
+                          showAlert('Gagal Menyimpan Izin', err?.message || 'Tidak dapat mengubah izin obrolan suara anggota.');
+                        } finally {
+                          setSavingPerm(false);
+                        }
+                      }}
+                      trackColor={{ false: colors.borderStrong, true: colors.accentPrimary }}
+                      thumbColor={colors.textOnAccent}
+                    />
+                  }
+                />
+
+                <GroupedRow
                   icon="clock"
                   iconColor={colors.colorWarning}
                   iconBg={colors.tintWarning10}

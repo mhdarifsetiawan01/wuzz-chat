@@ -1,0 +1,26 @@
+# Kunci HTTP/WS API ke loopback saja (127.0.0.1:7880) agar hanya bisa diakses via Nginx TLS (443)
+# dan tidak pernah terekspos ke IP publik saat container memakai network_mode: host.
+bind_addresses:
+  - "127.0.0.1"
+port: 7880
+
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  use_external_ip: true
+
+turn:
+  # Port 3478 sudah dipakai oleh wuzz-coturn di VPS; nonaktifkan TURN internal LiveKit.
+  enabled: false
+
+keys:
+  # Ganti dengan API Key & Secret yang sama dengan VOICE_LIVEKIT_API_KEY & VOICE_LIVEKIT_API_SECRET di backend/.env
+  VOICE_LIVEKIT_API_KEY_HERE: VOICE_LIVEKIT_API_SECRET_HERE
+
+webhook:
+  api_key: VOICE_LIVEKIT_API_KEY_HERE
+  urls:
+    - "http://127.0.0.1:8080/api/webhooks/livekit-voice"
+
+logging:
+  level: info

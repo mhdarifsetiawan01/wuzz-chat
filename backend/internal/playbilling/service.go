@@ -58,6 +58,7 @@ type Service struct {
 	onVoidKick           func(groupID, userID string)
 	onLiveTicketVoided   func(liveID, userID string)
 	onVerificationVoided func(userID string)
+	onProVoided          func(userID string)
 	extraProductStars    func(ctx context.Context) map[string]int
 	testAllowlist        map[string]bool
 	testAllowAll         bool
@@ -79,6 +80,9 @@ func (s *Service) SetOnLiveTicketVoided(fn func(liveID, userID string)) { s.onLi
 
 // SetOnVerificationVoided mendaftarkan callback saat lencana verifikasi dicabut akibat pembelian Play di-void.
 func (s *Service) SetOnVerificationVoided(fn func(userID string)) { s.onVerificationVoided = fn }
+
+// SetOnProVoided mendaftarkan callback saat paket PRO self-service dicabut akibat pembelian Play di-void.
+func (s *Service) SetOnProVoided(fn func(userID string)) { s.onProVoided = fn }
 
 // SetExtraProductStarsProvider memasang penyedia SKU tambahan (mis. paket khusus verifikasi) untuk VerifyAndCredit.
 func (s *Service) SetExtraProductStarsProvider(fn func(ctx context.Context) map[string]int) {
@@ -345,6 +349,9 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 					if s.onVerificationVoided != nil {
 						s.onVerificationVoided(vres.RevokedVerificationUserID)
 					}
+				}
+				if vres.RevokedProUserID != "" && s.onProVoided != nil {
+					s.onProVoided(vres.RevokedProUserID)
 				}
 				continue
 			}

@@ -326,6 +326,7 @@ type VoidPlayResult struct {
 	RevokedLiveTickets        int
 	RevokedLiveTicketsList    []RevokedLiveTicket
 	RevokedVerificationUserID string
+	RevokedProUserID          string
 	Kicked                    []VoidKickInfo
 }
 
@@ -596,6 +597,28 @@ func (s *StarStore) VoidPlayPurchaseDetailed(ctx context.Context, tokenHash stri
 				}
 				out.RevokedVerificationUserID = p.UserID
 			}
+		}
+
+		// Lapis 5 (Paket PRO self-service): cabut PRO secara ATOMIK di dalam transaksi saat pembelian Play di-void.
+		// Tidak pernah mencabut grant manual dari admin (hanya source star_purchase/play_purchase).
+		proRes, perr := tx.ExecContext(ctx, s.q(`
+			UPDATE user_entitlements
+			SET status = 'revoked', note = 'buyer_play_voided', updated_at = ?
+			WHERE tenant_id = 'default' AND user_id = ? AND plan = 'pro' AND status = 'active' AND source IN (?, ?)`),
+			now, p.UserID, ProPayMethodStar, ProPayMethodPlay)
+		if perr != nil {
+			return VoidPlayResult{}, perr
+		}
+		if pn, _ := proRes.RowsAffected(); pn > 0 {
+			_ = insertEntitlementEvent(ctx, tx, s.driverName, starTenantDefault, p.UserID, "system", "revoke", "pro", nil, "", "buyer_play_voided", now)
+			if _, err := tx.ExecContext(ctx, s.q(`
+				UPDATE pro_purchases
+				SET status = 'revoked', revoked_at = ?, revoke_reason = 'buyer_play_voided'
+				WHERE user_id = ? AND status = 'active'`),
+				now, p.UserID); err != nil {
+				return VoidPlayResult{}, err
+			}
+			out.RevokedProUserID = p.UserID
 		}
 	}
 

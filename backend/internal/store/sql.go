@@ -952,11 +952,40 @@ func (s *SQLMessageStore) autoMigrate() error {
 			scheduled_end_at TIMESTAMP NOT NULL,
 			empty_since TIMESTAMP NULL,
 			ended_at TIMESTAMP NULL,
-			end_reason VARCHAR(64) NOT NULL DEFAULT ''
+			end_reason VARCHAR(64) NOT NULL DEFAULT '',
+			media_state VARCHAR(16) NOT NULL DEFAULT 'standby',
+			media_sleep_at TIMESTAMP NULL,
+			last_audio_activity_at TIMESTAMP NULL
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_voice_rooms_group_status ON voice_rooms(group_id, status);`,
 		`CREATE INDEX IF NOT EXISTS idx_voice_rooms_status_end ON voice_rooms(status, scheduled_end_at);`,
+		`CREATE INDEX IF NOT EXISTS idx_voice_rooms_host_started ON voice_rooms(host_user_id, plan_tier, started_at);`,
+		`CREATE INDEX IF NOT EXISTS idx_voice_rooms_group_started ON voice_rooms(group_id, plan_tier, started_at);`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_voice_rooms_one_active_per_group ON voice_rooms(group_id) WHERE status IN ('active', 'paused') AND ended_at IS NULL;`,
+		`CREATE TABLE IF NOT EXISTS pro_plan_settings (
+			setting_key VARCHAR(64) PRIMARY KEY,
+			setting_value TEXT NOT NULL,
+			updated_by VARCHAR(64) NOT NULL DEFAULT '',
+			updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);`,
+		`CREATE TABLE IF NOT EXISTS pro_purchases (
+			id VARCHAR(64) PRIMARY KEY,
+			tenant_id VARCHAR(64) NOT NULL DEFAULT 'default',
+			user_id VARCHAR(64) NOT NULL,
+			payment_method VARCHAR(32) NOT NULL,
+			stars_spent INTEGER NOT NULL,
+			duration_days INTEGER NOT NULL,
+			idempotency_key VARCHAR(128) NOT NULL,
+			play_purchase_token_hash VARCHAR(128) NOT NULL DEFAULT '',
+			status VARCHAR(24) NOT NULL DEFAULT 'active',
+			valid_from TIMESTAMP NOT NULL,
+			valid_until TIMESTAMP NOT NULL,
+			revoked_at TIMESTAMP NULL,
+			revoke_reason VARCHAR(128) NOT NULL DEFAULT '',
+			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_pro_purchases_user_idem ON pro_purchases(user_id, idempotency_key);`,
+		`CREATE INDEX IF NOT EXISTS idx_pro_purchases_user_created ON pro_purchases(user_id, created_at DESC);`,
 		`CREATE TABLE IF NOT EXISTS voice_room_participants (
 			room_id VARCHAR(64) NOT NULL,
 			user_id VARCHAR(64) NOT NULL,
@@ -1228,6 +1257,9 @@ func (s *SQLMessageStore) autoMigrate() error {
 		_, _ = s.db.Exec(`ALTER TABLE star_ledger ADD COLUMN IF NOT EXISTS item_type VARCHAR(32) NOT NULL DEFAULT '';`)
 		_, _ = s.db.Exec(`ALTER TABLE star_ledger ADD COLUMN IF NOT EXISTS item_id VARCHAR(128) NOT NULL DEFAULT '';`)
 		_, _ = s.db.Exec(`ALTER TABLE creator_earnings ADD COLUMN IF NOT EXISTS item_type VARCHAR(32) NOT NULL DEFAULT 'group_access';`)
+		_, _ = s.db.Exec(`ALTER TABLE voice_rooms ADD COLUMN IF NOT EXISTS media_state VARCHAR(16) NOT NULL DEFAULT 'standby';`)
+		_, _ = s.db.Exec(`ALTER TABLE voice_rooms ADD COLUMN IF NOT EXISTS media_sleep_at TIMESTAMP NULL;`)
+		_, _ = s.db.Exec(`ALTER TABLE voice_rooms ADD COLUMN IF NOT EXISTS last_audio_activity_at TIMESTAMP NULL;`)
 		_, _ = s.db.Exec(`ALTER TABLE creator_earnings ADD COLUMN IF NOT EXISTS item_id VARCHAR(128) NOT NULL DEFAULT '';`)
 		_, _ = s.db.Exec(`ALTER TABLE creator_earnings ADD COLUMN IF NOT EXISTS dispute_reason TEXT NOT NULL DEFAULT '';`)
 		_, _ = s.db.Exec(`ALTER TABLE paid_group_creators ADD COLUMN IF NOT EXISTS kyc_verified BOOLEAN NOT NULL DEFAULT FALSE;`)
@@ -1348,6 +1380,9 @@ func (s *SQLMessageStore) autoMigrate() error {
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_creator_earnings_item ON creator_earnings(item_type, item_id);`)
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_paid_groups_enabled ON paid_groups(enabled, group_id);`)
 		_, _ = s.db.Exec(`ALTER TABLE game_settings ADD COLUMN hide_from_social BOOLEAN NOT NULL DEFAULT 0;`)
+		_, _ = s.db.Exec(`ALTER TABLE voice_rooms ADD COLUMN media_state VARCHAR(16) NOT NULL DEFAULT 'standby';`)
+		_, _ = s.db.Exec(`ALTER TABLE voice_rooms ADD COLUMN media_sleep_at TIMESTAMP NULL;`)
+		_, _ = s.db.Exec(`ALTER TABLE voice_rooms ADD COLUMN last_audio_activity_at TIMESTAMP NULL;`)
 		// Kuota upload harian per user: kolom aditif file_size pada upload_tickets + indeks agregasi cepat (SQLite).
 		_, _ = s.db.Exec(`ALTER TABLE upload_tickets ADD COLUMN file_size BIGINT NOT NULL DEFAULT 0;`)
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_upload_tickets_user_created ON upload_tickets(user_id, created_at);`)

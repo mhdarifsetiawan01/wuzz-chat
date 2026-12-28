@@ -1479,3 +1479,65 @@ dialog.adm-dialog::backdrop {
   border-radius: 2px 2px 0 0;
   background: var(--adm-accent-text);
 }
+
+/* Shared form & layout helpers used by /admin/voice and /admin/plans */
+.adm-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.adm-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.adm-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.adm-section-title {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--adm-text);
+}
+
+.adm-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+}
+
+.adm-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--adm-radius);
+  border: 1px solid var(--adm-border);
+  background: var(--adm-bg-elevated, var(--adm-surface));
+  color: var(--adm-text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.adm-toggle-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  accent-color: var(--adm-accent, #2563eb);
+  cursor: pointer;
+}
+
+.adm-alert-success {
+  background: color-mix(in srgb, #10b981 14%, transparent);
+  border: 1px solid color-mix(in srgb, #10b981 40%, transparent);
+  color: #10b981;
+}

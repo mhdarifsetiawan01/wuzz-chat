@@ -1,6 +1,6 @@
 # Backlog Wuzz Chat — Indeks dan Sisa Pekerjaan
 
-> Diperbarui 27 Des 2026. Serah terima 21 Nov ada di bagian 0a dan sesi 14–15 Nov di bagian 0. Sumber kebenaran sisa pekerjaan untuk sesi AI mana pun. Berkas selesai ada di `../archived/28-10-2026-backlog-selesai/`. Aturan kerja ada di `PROMPT.md`; runbook operasional di `docs/OPERATIONS.md`.
+> Diperbarui 28 Des 2026. Serah terima 21 Nov ada di bagian 0a dan sesi 14–15 Nov di bagian 0. Sumber kebenaran sisa pekerjaan untuk sesi AI mana pun. Berkas selesai ada di `../archived/28-10-2026-backlog-selesai/`. Aturan kerja ada di `PROMPT.md`; runbook operasional di `docs/OPERATIONS.md`.
 > **Kerjakan hanya yang diminta pengguna.** Memiliki item di sini bukan izin implementasi.
 
 ## Selesai terbaru — Obrolan suara grup, polish gelembung chat, identitas akun & foto grup
@@ -105,6 +105,7 @@ Production `1.51.0 (85)` sudah tayang di Google Play sejak 24 Desember 2026. Ind
 
 | Berkas | Status | Catatan |
 |---|---|---|
+| [`NOTIFICATION_DIRECT_REPLY.md`](NOTIFICATION_DIRECT_REPLY.md) | **Backlog baru (28 Des 2026), belum dimulai** | Balas chat langsung dari bar notifikasi (*Direct/Inline Reply*) + tombol **Tandai Dibaca** (*Mark as Read*) untuk **DM & Grup**. Interview lanjutan & desain teknis (background E2EE, Android `RemoteInput`, REST send path) menunggu giliran prioritas. |
 | [`GROUP_VOICE_ROOM.md`](GROUP_VOICE_ROOM.md) | **Draf spesifikasi disepakati (27 Des 2026), belum dieksekusi** | Obrolan suara grup *audio-only* (Mode Rapat Zoom ⇄ Mode Podcast), LiveKit + FGS `microphone` eksisting, Gratis/Berbayar Star, benefit durasi Paket Pro, tambah durasi pakai Star (V1 Host/Owner, dinamis dari admin), arsitektur *scalable* untuk Pause/Gift/Forum/patungan Star. |
 | [`CHAT_BUBBLE_ANIMATION.md`](CHAT_BUBBLE_ANIMATION.md) | **SELESAI & *terbukti* di HP fisik `RMX3506` (27 Des 2026)** | Polish animasi gelembung chat baru di **Mobile Android** saja (`useNativeDriver`, anti-kedip *stable local key* `client_key`, `MessageStatusIcon`, tombol kirim `ChatInputBar`, singleton `useReduceMotion`, `74/74` unit test lulus). Arsip: [`../archived/27-12-2026-chat-bubble-animation/HANDOVER.md`](../archived/27-12-2026-chat-bubble-animation/HANDOVER.md). |
 | [`LIVE_HOST_PERMISSIONS.md`](LIVE_HOST_PERMISSIONS.md) | **Masuk AAB 1.53.1 (88), QA Android 15 terbuka** | Periksa izin sebelum host mulai/lanjutkan live dan sebelum tamu naik panggung. Layanan Android mengonfirmasi keberhasilan sebelum media diaktifkan. |

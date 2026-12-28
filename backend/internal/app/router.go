@@ -667,6 +667,7 @@ func (a *Application) setupRouter() http.Handler {
 		// Webhook LiveKit: tanpa RequireJWT pengguna, diverifikasi kriptografi JWT SHA-256 dengan LIVEKIT_API_SECRET + IP rate limit anti-flood.
 		liveWebhookLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(180, time.Minute), "Terlalu banyak permintaan webhook, coba lagi sebentar.", 60)
 		mux.Handle("/api/webhooks/livekit", liveWebhookLimit(http.HandlerFunc(a.LiveHandler.HandleLiveKitWebhook)))
+		mux.Handle("/api/webhooks/livekit-voice", liveWebhookLimit(http.HandlerFunc(a.LiveHandler.HandleVoiceWebhook)))
 	}
 
 	// =========================================================================
@@ -686,6 +687,25 @@ func (a *Application) setupRouter() http.Handler {
 				auth.RequireJWT()(voiceAdminLimit(http.HandlerFunc(a.AdminVoiceHandler.HandleAdmin))).ServeHTTP(w, r)
 			}))
 		}
+	}
+
+	// =========================================================================
+	// 9F. PAKET PRO SELF-SERVICE DUAL-PAYMENT
+	// =========================================================================
+	if a.ProHandler != nil {
+		proLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(30, time.Minute), "Terlalu banyak permintaan paket PRO, coba lagi sebentar.", 60)
+		mux.HandleFunc("/api/me/pro/offer", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(http.HandlerFunc(a.ProHandler.HandleOffer)).ServeHTTP(w, r)
+		}))
+		mux.HandleFunc("/api/me/pro/purchase", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(proLimit(http.HandlerFunc(a.ProHandler.HandlePurchase))).ServeHTTP(w, r)
+		}))
+		mux.HandleFunc("/api/admin/pro/settings", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(proLimit(http.HandlerFunc(a.ProHandler.HandleAdminSettings))).ServeHTTP(w, r)
+		}))
+		mux.HandleFunc("/api/admin/pro/purchases", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(proLimit(http.HandlerFunc(a.ProHandler.HandleAdminPurchases))).ServeHTTP(w, r)
+		}))
 	}
 
 	// =========================================================================

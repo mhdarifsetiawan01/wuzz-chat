@@ -21,8 +21,10 @@ export interface CreateVoiceRoomModalProps {
   visible: boolean;
   initialMode: VoiceMode;
   config: VoicePublicConfig | null;
+  canCreatePaidVoice?: boolean;
   canSellPaidMedia: boolean;
   onClose: () => void;
+  onRequestUpgradePro?: () => void;
   onSubmit: (input: {
     title: string;
     mode: VoiceMode;
@@ -35,8 +37,10 @@ export const CreateVoiceRoomModal: React.FC<CreateVoiceRoomModalProps> = ({
   visible,
   initialMode,
   config,
+  canCreatePaidVoice = false,
   canSellPaidMedia,
   onClose,
+  onRequestUpgradePro,
   onSubmit,
 }) => {
   const { colors } = useTheme();
@@ -60,7 +64,21 @@ export const CreateVoiceRoomModal: React.FC<CreateVoiceRoomModalProps> = ({
     }
   }, [visible, config?.ticket_price_min]);
 
-  const paidAllowed = Boolean(config?.paid_voice_enabled && canSellPaidMedia);
+  const paidAllowed = Boolean(config?.paid_voice_enabled && canSellPaidMedia && canCreatePaidVoice);
+  const isProUser = config?.user_plan === 'pro';
+  const freeRemainingMin =
+    typeof config?.free_daily_remaining_seconds === 'number'
+      ? Math.floor(config.free_daily_remaining_seconds / 60)
+      : null;
+  const quotaExhausted = !isProUser && freeRemainingMin !== null && freeRemainingMin <= 0;
+  const modeMaxPart =
+    mode === 'podcast'
+      ? (isProUser
+          ? config?.voice_pro_podcast_max_participants ?? config?.voice_pro_max_participants ?? 50
+          : config?.voice_free_podcast_max_participants ?? config?.voice_free_max_participants ?? 15)
+      : (isProUser
+          ? config?.voice_pro_meeting_max_participants ?? config?.voice_pro_max_participants ?? 25
+          : config?.voice_free_meeting_max_participants ?? config?.voice_free_max_participants ?? 8);
 
   const handlePressSubmit = async () => {
     const clean = title.trim();
@@ -159,14 +177,30 @@ export const CreateVoiceRoomModal: React.FC<CreateVoiceRoomModalProps> = ({
             ) : null}
 
             {config ? (
-              <View style={[styles.infoBox, { backgroundColor: colors.bgElevated }]}>
+              <View style={[styles.infoBox, { backgroundColor: colors.bgElevated, gap: 6 }]}>
                 <Text style={[styles.infoText, { color: colors.textSecondary }]}>
-                  {t('voice.create.quotaInfo', {
-                    tier: 'Free / Pro',
-                    minutes: `${config.voice_free_base_duration_minutes}/${config.voice_pro_base_duration_minutes}`,
-                    participants: String(config.voice_free_max_participants),
-                  })}
+                  {isProUser
+                    ? `${t('voice.create.proUnlimited')} · ${modeMaxPart} peserta`
+                    : quotaExhausted
+                      ? t('voice.create.freeExhausted')
+                      : freeRemainingMin !== null
+                        ? `${t('voice.create.freeRemaining', { minutes: String(freeRemainingMin) })} · ${modeMaxPart} peserta`
+                        : t('voice.create.quotaInfo', {
+                            tier: 'Free',
+                            minutes: String(config.voice_free_base_duration_minutes),
+                            participants: String(modeMaxPart),
+                          })}
                 </Text>
+                {!isProUser && onRequestUpgradePro ? (
+                  <TouchableOpacity
+                    onPress={onRequestUpgradePro}
+                    style={{ alignSelf: 'flex-start', paddingVertical: 4, paddingHorizontal: 10, borderRadius: radius.sm, backgroundColor: colors.tintAccent10 }}
+                  >
+                    <Text style={{ color: colors.accentPrimary, fontSize: 12, fontWeight: '700' }}>
+                      {t('voice.create.upgradePro')}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
             ) : null}
 
@@ -182,14 +216,21 @@ export const CreateVoiceRoomModal: React.FC<CreateVoiceRoomModalProps> = ({
               <Text style={[styles.secondaryBtnText, { color: colors.textPrimary }]}>{t('voice.room.cancel')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.primaryBtn, { backgroundColor: mode === 'podcast' ? '#7C3AED' : '#30AFFF' }]}
+              style={[
+                styles.primaryBtn,
+                quotaExhausted
+                  ? { backgroundColor: colors.bgElevated, borderWidth: 1, borderColor: colors.borderSubtle }
+                  : { backgroundColor: mode === 'podcast' ? '#7C3AED' : '#30AFFF' },
+              ]}
               onPress={handlePressSubmit}
-              disabled={submitting}
+              disabled={submitting || quotaExhausted}
             >
               {submitting ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <Text style={styles.primaryBtnText}>{t('voice.create.submit')}</Text>
+                <Text style={[styles.primaryBtnText, quotaExhausted ? { color: colors.textSecondary } : null]}>
+                  {t('voice.create.submit')}
+                </Text>
               )}
             </TouchableOpacity>
           </View>

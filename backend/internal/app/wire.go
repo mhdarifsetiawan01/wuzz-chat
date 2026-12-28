@@ -127,6 +127,7 @@ type Application struct {
 	VoiceHandler      *api.VoiceHandler
 	AdminVoiceHandler *api.AdminVoiceHandler
 	VoiceWorker       *worker.VoiceLifecycleWorker
+	ProHandler        *api.ProHandler
 	// Notifier mengirim pemberitahuan laporan baru ke Telegram dll; nil bila tidak ada saluran aktif.
 	Notifier *notify.Dispatcher
 	// Suspension menolak akun yang ditangguhkan moderator; nil bila alat moderasi tidak aktif.
@@ -566,9 +567,21 @@ func New(cfg *config.Config) (*Application, error) {
 				}
 				log.Printf("⭐ Star aktif (grup berbayar: %v, kredit uji: %v, pembelian Play: %v)", cfg.PaidGroupsEnabled, cfg.StarsTestGrants, playOn)
 			}
-			// Group Voice Room V1 (fail-closed via voice_room_settings.voice_enabled=false).
+			// Group Voice Room V2 (fail-closed via voice_room_settings.voice_enabled=false).
+			// Hybrid provider: gunakan VOICE_LIVEKIT_* jika terisi, atau fallback ke liveProvider.
+			voiceProvider := liveProvider
+			voiceDedicated := false
+			if cfg != nil && cfg.VoiceLiveKitURL != "" {
+				voiceProvider = live.NewLiveKitProvider(cfg.VoiceLiveKitURL, cfg.VoiceLiveKitAPIKey, cfg.VoiceLiveKitAPISecret)
+				voiceDedicated = true
+			}
 			voiceStore := store.NewVoiceStore(sqlStore.DB(), sqlStore.DriverName(), starStore)
-			voiceSvc := voice.NewService(voiceStore, groupStore, permStore, userStore, starStore, entitlementStore, liveProvider)
+			voiceSvc := voice.NewService(voiceStore, groupStore, permStore, userStore, starStore, entitlementStore, voiceProvider)
+			if voiceDedicated {
+				voiceSvc.SetProviderMode("self_host")
+			} else {
+				voiceSvc.SetProviderMode("shared_cloud")
+			}
 			voiceSvc.SetEventHandler(func(ev voice.ServiceEvent) {
 				if app.Hub == nil || ev.Room == nil {
 					return
@@ -583,10 +596,47 @@ func New(cfg *config.Config) (*Application, error) {
 				}
 				ws.BroadcastVoiceEvent(app.Hub, ev)
 			})
-			app.LiveHandler.SetVoiceWebhookHandler(liveProvider, voiceSvc.HandleVerifiedEvent)
+			app.LiveHandler.SetVoiceWebhookHandler(voiceProvider, voiceDedicated, voiceSvc.HandleVerifiedEvent)
 			app.VoiceHandler = api.NewVoiceHandler(voiceSvc)
 			app.AdminVoiceHandler = api.NewAdminVoiceHandler(voiceStore, voiceSvc)
 			app.VoiceWorker = worker.NewVoiceLifecycleWorker(voiceSvc, liveInterval)
+
+			// Paket PRO Self-Service Dual-Payment (Star + Google Play star_pro_30d)
+			proStore := store.NewProStore(sqlStore.DB(), sqlStore.DriverName())
+			playBillingActive := false
+			if app.StarsHandler != nil && cfg != nil && cfg.StarsPlayBilling {
+				if pbSvc := app.StarsHandler.PlayBilling(); pbSvc != nil {
+					playBillingActive = true
+					pbSvc.SetExtraProductStarsProvider(func(ctx context.Context) map[string]int {
+						out := make(map[string]int)
+						if verifStore != nil {
+							if vst, err := verifStore.GetSettings(ctx); err == nil && vst.VerifiedPlayProductID != "" && vst.VerifiedPlayProductStars > 0 {
+								out[vst.VerifiedPlayProductID] = vst.VerifiedPlayProductStars
+							}
+						}
+						if pst, err := proStore.GetSettings(ctx); err == nil && pst.PlayProductID != "" && pst.PlayProductStars > 0 {
+							out[pst.PlayProductID] = pst.PlayProductStars
+						}
+						if len(out) == 0 {
+							return nil
+						}
+						return out
+					})
+					pbSvc.SetOnProVoided(func(userID string) {
+						ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+						defer cancel()
+						// Pencabutan DB sudah atomik di VoidPlayPurchaseDetailed; pastikan sesi Voice PRO aktif ikut dihentikan & beri notifikasi.
+						voiceSvc.EndActiveProRoomsForHost(ctx, userID, "pro_voided")
+						if pushService != nil {
+							go pushService.NotifyUsers([]string{userID}, "Paket PRO Dicabut", "Paket PRO dinonaktifkan karena pembelian Google Play dibatalkan.", "pro-voided-"+userID, "/settings")
+						}
+					})
+				}
+			}
+			app.ProHandler = api.NewProHandler(proStore, starStore, entitlementStore, playBillingActive, func(ctx context.Context, userID string) []*store.VoiceRoom {
+				rooms, _ := voiceSvc.UpgradeActiveRoomsForHost(ctx, userID)
+				return rooms
+			})
 		}
 
 		app.NotificationHandler = api.NewNotificationHandler(pushService, userStore)
