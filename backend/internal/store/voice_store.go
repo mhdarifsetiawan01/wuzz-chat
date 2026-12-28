@@ -701,6 +701,14 @@ func (s *VoiceStore) MuteAllParticipants(ctx context.Context, roomID string) err
 	return err
 }
 
+func (s *VoiceStore) UnmuteAllParticipants(ctx context.Context, roomID string) error {
+	_, err := s.db.ExecContext(ctx, s.q(`
+		UPDATE voice_room_participants
+		SET is_muted_by_host = FALSE, hand_raised = FALSE, hand_raised_at = NULL
+		WHERE room_id = ? AND role != 'host' AND is_kicked = FALSE AND is_muted_by_host = TRUE`), roomID)
+	return err
+}
+
 func (s *VoiceStore) KickParticipant(ctx context.Context, roomID, userID string) error {
 	now := s.now()
 	_, err := s.db.ExecContext(ctx, s.q(`

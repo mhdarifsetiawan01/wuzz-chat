@@ -13,6 +13,7 @@
 import { Platform } from 'react-native';
 import { secureStorage } from './secureStorage';
 import { isIncomingCallPushStale } from '../utils/callLifecycle';
+import { formatVoiceNotificationBody } from '../utils/voiceSession';
 import {
   decryptText,
   isEncryptedMessage,
@@ -67,8 +68,16 @@ export async function decryptNotificationPayload(data: Record<string, any>): Pro
   const roomId = data.room_id;
   const mediaType = data.media_type;
 
-  // 1. Fallback untuk pesan non-terenkripsi (misal notifikasi sistem/pengumuman)
+  // 1. Fallback untuk pesan non-terenkripsi (misal notifikasi sistem/pengumuman/kartu voice room)
   if (!isEncryptedMessage(rawContent)) {
+    if (mediaType === 'voice_room_card' || data.event_type === 'voice_room_started') {
+      return {
+        title,
+        body: formatVoiceNotificationBody(rawContent),
+        channelId,
+        isDecrypted: true,
+      };
+    }
     let body = rawContent || 'Pesan baru diterima';
     if (mediaType) {
       body = formatMediaSnippet(mediaType);
@@ -146,6 +155,8 @@ function formatMediaSnippet(mediaType?: string): string {
       return '📄 Mengirim dokumen';
     case 'video':
       return '🎥 Mengirim video';
+    case 'voice_room_card':
+      return '🎙️ Obrolan suara';
     default:
       return '📎 Mengirim lampiran';
   }

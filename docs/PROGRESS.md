@@ -1,5 +1,18 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Polish UI/UX Group Voice Room (Meeting & Podcast), Fix FCM Push & Host `Unmute All` (28 Des 2026 — di branch `dev`, belum deploy VPS)
+
+Perbaikan UI/UX lintas daftar chat & mini bar global, perbaikan bug notifikasi FCM, serta penambahan fitur `Unmute All` Host untuk **Meeting & Podcast** (arsip: [`docs/plans/archived/28-12-2026-voice-room-ux-fcm-unmute/HANDOVER.md`](plans/archived/28-12-2026-voice-room-ux-fcm-unmute/HANDOVER.md)):
+- **Backend (`push.go`, `wire.go`, `voice_store.go`, `moderation.go`, `voice_handler.go`):**
+  - **Fix FCM & Web Push `voice_room_card`:** menambah `SetGroupTitleResolver` (wired ke `groupStore.GetGroupSummary`) sehingga judul notifikasi menampilkan nama grup (bukan `"Sistem"`), body terformat `"🎙️ Meeting dimulai: <judul>"` / `"🎧 Podcast dimulai: <judul>"` (bukan `"📎 Mengirim lampiran"`), serta *backward-compatible* untuk APK lama (`event_type: "voice_room_started"`, `voice_mode`, `media_type: ""`).
+  - **Host `Unmute All`:** menambah `POST /api/voice-rooms/{id}/unmute-all` (`UnmuteAllParticipants` & `Service.UnmuteAll`, tanpa perubahan skema SQL) yang melepas `is_muted_by_host` dan memulihkan izin `canPublish` LiveKit sesuai mode (Meeting: semua speaker non-host; Podcast: hanya speaker berizin).
+- **Mobile (`GlobalVoiceMiniBar.tsx`, `App.tsx`, `ChatListItem.tsx`, `RecentChatsScreen.tsx`, `VoiceRoomScreen.tsx`, `VoiceRoomContext.tsx`, `api/voice.ts`, `notificationBackgroundTask.ts`, `voiceSession.ts`, i18n ID/EN):**
+  - **Anti Double Safe-Area Gap:** `GlobalVoiceMiniBarLayout` memakai `SafeAreaInsetsContext.Provider` (`top: 0` saat mini bar aktif) sehingga celah kosong gelap di bawah mini bar hilang sepenuhnya; teks memakai i18n (`joined`/`bergabung`, `left`/`tersisa`), ikon mode, dan chevron tap-to-return.
+  - **Chat List Gaya WhatsApp:** menghapus pill `AUDIO`, mengunci `flexShrink: 0` pada tag `Group`, menampilkan baris status aksen (`Meeting · N joined` emerald / `Podcast · N joined` ungu) + ring avatar sesuai mode saat aktif, dan menghilangkan prefix `System:` pada preview kartu arsip.
+  - **Host `Unmute All` & Meeting Queue Banner:** tombol dock Host otomatis beralih `Mute All` ⇄ `Unmute All` (privasi peserta terjaga: mic kembali aktif tanpa *hot-mic* otomatis), serta menampilkan banner antrean raise hand di mode Meeting saat `raisedCount > 0`.
+  - **Defense-in-Depth FCM:** `notificationBackgroundTask.ts` menangani `voice_room_card` / `voice_room_started` secara eksplisit.
+- **Bukti Verifikasi:** `cd backend && go test ./...` **PASS 100%** (termasuk `voice_push_test.go` & `TestVoiceService_MuteAllAndUnmuteAll_Meeting`), `cd mobile && npx tsc --noEmit` **0 error**, `cd mobile && npm run test:unit` **76/76 berkas uji lulus**.
+
 ## Obrolan Suara di Dalam Grup (*Group Voice Room* V1) & Rilis Produksi `1.55.0 (90)` — Backend, Web Admin & Mobile Android (27 Des 2026 — LIVE di VPS `d1333e5`, Vercel & Google Play Production)
 
 Implementasi fitur **Obrolan Suara di Dalam Grup (*audio-only*, mode terpisah Meeting gaya Zoom & Podcast dengan Angkat Tangan)** lintas Backend Go, Web Admin `/admin/voice`, dan Mobile Android tanpa dependensi native atau izin Play Console baru (arsip: [`docs/plans/archived/27-12-2026-group-voice-room/HANDOVER.md`](plans/archived/27-12-2026-group-voice-room/HANDOVER.md)):

@@ -62,6 +62,7 @@ interface VoiceRoomContextValue {
   revokeSpeak: (userId: string) => Promise<void>;
   muteParticipant: (userId: string) => Promise<void>;
   muteAll: () => Promise<void>;
+  unmuteAll: () => Promise<void>;
   kickParticipant: (userId: string) => Promise<void>;
 }
 
@@ -578,6 +579,12 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     await voiceApi.muteAll(rm.id);
   }, []);
 
+  const unmuteAll = useCallback(async () => {
+    const rm = currentRoomRef.current;
+    if (!rm) return;
+    await voiceApi.unmuteAll(rm.id);
+  }, []);
+
   const kickParticipant = useCallback(async (userId: string) => {
     const rm = currentRoomRef.current;
     if (!rm) return;
@@ -616,6 +623,7 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       revokeSpeak,
       muteParticipant,
       muteAll,
+      unmuteAll,
       kickParticipant,
     }),
     [
@@ -646,6 +654,7 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       revokeSpeak,
       muteParticipant,
       muteAll,
+      unmuteAll,
       kickParticipant,
     ]
   );

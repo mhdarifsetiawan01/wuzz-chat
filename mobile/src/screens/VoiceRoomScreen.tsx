@@ -21,6 +21,7 @@ import { radius, spacing } from '../theme';
 import {
   formatVoiceCountdown,
   isVoiceExtendWarning,
+  resolveHostMuteAllAction,
   resolveVoiceRoomDockMode,
 } from '../utils/voiceSession';
 
@@ -52,6 +53,7 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
     revokeSpeak,
     muteParticipant,
     muteAll,
+    unmuteAll,
     kickParticipant,
   } = useVoiceRoom();
 
@@ -69,6 +71,12 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
   });
   const isPodcast = currentRoom.mode === 'podcast';
   const raisedCount = participants.filter((p) => p.hand_raised).length;
+  const hostMuteAction = resolveHostMuteAllAction({
+    mode: currentRoom.mode,
+    participants,
+    hostUserId: currentRoom.host_user_id,
+  });
+  const isUnmuteAllMode = hostMuteAction === 'unmute_all';
   const resolveName = (uid: string) => {
     const p = participants.find((item) => item.user_id === uid);
     if (p?.display_name?.trim()) return p.display_name.trim();
@@ -173,6 +181,16 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
           numColumns={2}
           contentContainerStyle={styles.gridContent}
           columnWrapperStyle={styles.gridRow}
+          ListHeaderComponent={
+            isHost && raisedCount > 0 ? (
+              <TouchableOpacity style={styles.meetingQueueBanner} onPress={() => setShowQueue(true)}>
+                <Text style={styles.queueBannerText}>
+                  ✋ {t('voice.room.raiseHandQueue', { count: String(raisedCount) })}
+                </Text>
+                <Text style={styles.queueManageText}>{t('voice.room.manage')}</Text>
+              </TouchableOpacity>
+            ) : null
+          }
           renderItem={({ item }) => (
             <VoiceParticipantTile
               participant={item}
@@ -263,10 +281,13 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
 
         {isHost ? (
           <>
-            <TouchableOpacity style={styles.dockBtn} onPress={() => void muteAll()}>
-              <Icon name="mute" size={19} color="#F8FAFC" />
+            <TouchableOpacity
+              style={[styles.dockBtn, isUnmuteAllMode && styles.dockBtnUnmuteAll]}
+              onPress={() => void (isUnmuteAllMode ? unmuteAll() : muteAll())}
+            >
+              <Icon name={isUnmuteAllMode ? 'mic' : 'mute'} size={19} color="#F8FAFC" />
               <Text style={styles.dockLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
-                {t('voice.room.muteAll')}
+                {isUnmuteAllMode ? t('voice.room.unmuteAll') : t('voice.room.muteAll')}
               </Text>
             </TouchableOpacity>
             {isPodcast ? (
@@ -431,6 +452,17 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
+  meetingQueueBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    borderColor: 'rgba(245, 158, 11, 0.45)',
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.sm,
+  },
   queueManageText: {
     color: '#FFFFFF',
     fontSize: 12,
@@ -463,6 +495,11 @@ const styles = StyleSheet.create({
   },
   dockBtnActive: {
     backgroundColor: '#30AFFF',
+  },
+  dockBtnUnmuteAll: {
+    backgroundColor: '#065F46',
+    borderWidth: 1,
+    borderColor: '#10B981',
   },
   dockBtnDanger: {
     backgroundColor: '#EF4444',

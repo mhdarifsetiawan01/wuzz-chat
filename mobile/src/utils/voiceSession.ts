@@ -95,3 +95,65 @@ export function resolveVoiceRoomDockMode(opts: {
   }
   return opts.canSpeak && !opts.isMutedByHost ? 'speaker' : 'listener';
 }
+
+export function formatVoiceCardPreviewText(
+  rawContent: string,
+  labels?: { meeting?: string; podcast?: string }
+): { mode: VoiceMode; topic: string; formatted: string } | null {
+  const trimmed = (rawContent || '').trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  const meetingLabel = labels?.meeting || 'Meeting';
+  const podcastLabel = labels?.podcast || 'Podcast';
+  if (lower.startsWith('podcast:')) {
+    const topic = trimmed.slice('podcast:'.length).trim();
+    return {
+      mode: 'podcast',
+      topic,
+      formatted: topic ? `🎧 ${podcastLabel}: ${topic}` : `🎧 ${podcastLabel}`,
+    };
+  }
+  if (lower.startsWith('meeting:')) {
+    const topic = trimmed.slice('meeting:'.length).trim();
+    return {
+      mode: 'meeting',
+      topic,
+      formatted: topic ? `🎙️ ${meetingLabel}: ${topic}` : `🎙️ ${meetingLabel}`,
+    };
+  }
+  return null;
+}
+
+export function formatVoiceNotificationBody(rawContent: string): string {
+  const trimmed = (rawContent || '').trim();
+  if (trimmed.startsWith('🎙️') || trimmed.startsWith('🎧')) {
+    return trimmed;
+  }
+  const parsed = formatVoiceCardPreviewText(trimmed);
+  if (parsed) {
+    return parsed.formatted;
+  }
+  return trimmed ? `🎙️ ${trimmed}` : '🎙️ Obrolan suara';
+}
+
+export function resolveHostMuteAllAction(opts: {
+  mode: VoiceMode;
+  participants: Array<{
+    user_id: string;
+    role: string;
+    can_speak: boolean;
+    is_muted_by_host: boolean;
+  }>;
+  hostUserId: string;
+}): 'mute_all' | 'unmute_all' {
+  const others = opts.participants.filter(
+    (p) => p.user_id !== opts.hostUserId && p.role !== 'host'
+  );
+  const targets = opts.mode === 'podcast'
+    ? others.filter((p) => p.can_speak)
+    : others;
+  if (targets.length > 0 && targets.every((p) => p.is_muted_by_host)) {
+    return 'unmute_all';
+  }
+  return 'mute_all';
+}

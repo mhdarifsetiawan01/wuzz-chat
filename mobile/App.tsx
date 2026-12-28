@@ -30,7 +30,7 @@ import {
   useConversations,
   useVoiceRoom,
 } from './src/context';
-import { GlobalVoiceMiniBar } from './src/components/voice/GlobalVoiceMiniBar';
+import { GlobalVoiceMiniBarLayout } from './src/components/voice/GlobalVoiceMiniBar';
 import { VoiceRoomScreen } from './src/screens/VoiceRoomScreen';
 import {
   cachePeerPublicKey,
@@ -553,12 +553,13 @@ function AppContent() {
     <View style={styles.rootContainer}>
       {/* Ikon status bar: putih hanya di splash biru; gelap di UI terang (putih di atas latar terang nyaris tak terbaca). */}
       <StatusBar style={isLoading || isDark ? 'light' : 'dark'} />
-      <GlobalVoiceMiniBar />
-      <GoogleLinkBannerLayout enabled={isAuthenticated}>
-        <UpdateBannerLayout enabled={isAuthenticated}>
-          {renderContent()}
-        </UpdateBannerLayout>
-      </GoogleLinkBannerLayout>
+      <GlobalVoiceMiniBarLayout>
+        <GoogleLinkBannerLayout enabled={isAuthenticated}>
+          <UpdateBannerLayout enabled={isAuthenticated}>
+            {renderContent()}
+          </UpdateBannerLayout>
+        </GoogleLinkBannerLayout>
+      </GlobalVoiceMiniBarLayout>
 
       {/* Global Terminal Session Replaced Guard Modal */}
       {!!sessionReplacedMessage && (

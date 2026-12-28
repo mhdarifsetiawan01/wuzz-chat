@@ -351,3 +351,46 @@ func TestVoiceService_WebhookParticipantJoinedZeroNumParticipantsDoesNotAutoClos
 		t.Fatalf("room LiveKit tidak boleh dihapus saat host masih aktif")
 	}
 }
+
+func TestVoiceService_MuteAllAndUnmuteAll_Meeting(t *testing.T) {
+	ctx := context.Background()
+	env := newVoiceTestEnv(t)
+
+	res, err := env.svc.StartRoom(ctx, voice.StartVoiceInput{
+		GroupID: env.groupID, ActorID: env.creatorID, Title: "Meeting UnmuteAll", Mode: store.VoiceModeMeeting,
+	})
+	if err != nil {
+		t.Fatalf("StartRoom: %v", err)
+	}
+	if _, err := env.svc.JoinRoom(ctx, "", res.Room.ID, env.memberID); err != nil {
+		t.Fatalf("JoinRoom member: %v", err)
+	}
+
+	// Non-host tidak boleh UnmuteAll
+	if err := env.svc.UnmuteAll(ctx, "", res.Room.ID, env.memberID); !errors.Is(err, store.ErrVoiceForbidden) {
+		t.Fatalf("expected ErrVoiceForbidden for member UnmuteAll, got %v", err)
+	}
+
+	// Host MuteAll -> member is_muted_by_host=true
+	if err := env.svc.MuteAll(ctx, "", res.Room.ID, env.creatorID); err != nil {
+		t.Fatalf("MuteAll: %v", err)
+	}
+	pMuted, err := env.vs.GetParticipant(ctx, res.Room.ID, env.memberID)
+	if err != nil || pMuted == nil || !pMuted.IsMutedByHost {
+		t.Fatalf("expected member is_muted_by_host=true after MuteAll, got %+v err=%v", pMuted, err)
+	}
+
+	// Member raise hand saat dimute
+	if err := env.svc.RaiseHand(ctx, "", res.Room.ID, env.memberID, true); err != nil {
+		t.Fatalf("RaiseHand: %v", err)
+	}
+
+	// Host UnmuteAll -> member is_muted_by_host=false & hand_raised=false
+	if err := env.svc.UnmuteAll(ctx, "", res.Room.ID, env.creatorID); err != nil {
+		t.Fatalf("UnmuteAll: %v", err)
+	}
+	pUnmuted, err := env.vs.GetParticipant(ctx, res.Room.ID, env.memberID)
+	if err != nil || pUnmuted == nil || pUnmuted.IsMutedByHost || pUnmuted.HandRaised {
+		t.Fatalf("expected member unmuted & hand_raised=false after UnmuteAll, got %+v err=%v", pUnmuted, err)
+	}
+}

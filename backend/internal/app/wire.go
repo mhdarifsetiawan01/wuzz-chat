@@ -871,6 +871,14 @@ func New(cfg *config.Config) (*Application, error) {
 		hub.SetUserStore(userStore)
 	}
 	hub.SetPushService(pushService)
+	if pushService != nil && groupStore != nil {
+		pushService.SetGroupTitleResolver(func(groupID string) string {
+			if grp, err := groupStore.GetGroupSummary(groupID); err == nil && grp != nil {
+				return grp.Title
+			}
+			return ""
+		})
+	}
 	var freezeFilter func([]string) []string
 	if app.LinkFreeze != nil {
 		freeze := app.LinkFreeze

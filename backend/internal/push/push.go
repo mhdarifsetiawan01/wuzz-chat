@@ -43,6 +43,49 @@ type Service struct {
 
 	// recipientFilter menyaring penerima push (nil = semua boleh). Dipakai untuk tidak mengirim isi pesan ke akun yang dibekukan.
 	recipientFilter func(userIDs []string) []string
+	// groupTitleResolver mengambil nama grup/ruang untuk judul notifikasi sistem (mis. kartu voice room).
+	groupTitleResolver func(groupID string) string
+}
+
+// SetGroupTitleResolver memasang fungsi pemetaan roomID -> judul grup agar notifikasi kartu ruang suara
+// menampilkan nama grup, bukan "Sistem".
+func (s *Service) SetGroupTitleResolver(resolver func(groupID string) string) {
+	s.mu.Lock()
+	s.groupTitleResolver = resolver
+	s.mu.Unlock()
+}
+
+func (s *Service) resolveGroupTitle(roomID string) string {
+	s.mu.RLock()
+	resolver := s.groupTitleResolver
+	s.mu.RUnlock()
+	if resolver == nil || strings.TrimSpace(roomID) == "" {
+		return ""
+	}
+	return strings.TrimSpace(resolver(roomID))
+}
+
+func formatVoiceRoomCardPush(content string) (mode string, body string) {
+	trimmed := strings.TrimSpace(content)
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "podcast:") {
+		topic := strings.TrimSpace(trimmed[len("podcast:"):])
+		if topic != "" {
+			return "podcast", "🎧 Podcast dimulai: " + topic
+		}
+		return "podcast", "🎧 Podcast sedang berlangsung"
+	}
+	if strings.HasPrefix(lower, "meeting:") {
+		topic := strings.TrimSpace(trimmed[len("meeting:"):])
+		if topic != "" {
+			return "meeting", "🎙️ Meeting dimulai: " + topic
+		}
+		return "meeting", "🎙️ Meeting sedang berlangsung"
+	}
+	if trimmed != "" {
+		return "meeting", "🎙️ Obrolan suara: " + trimmed
+	}
+	return "meeting", "🎙️ Obrolan suara sedang berlangsung"
 }
 
 // SetRecipientFilter memasang penyaring penerima push; fungsi mengembalikan hanya user ID yang boleh menerima notifikasi.
@@ -403,9 +446,13 @@ func (s *Service) NotifyOfflineRecipients(
 		}
 
 		// 4. Susun pesan notifikasi yang ramah dan aman (selalu masker DM dan konten E2EE)
+		isVoiceCard := mediaType == "voice_room_card"
+		voiceMode := ""
 		bodyText := content
 		if strings.HasPrefix(content, "e2ee:v1:") || strings.HasPrefix(roomID, "dm_") {
 			bodyText = "🔒 Pesan Baru (Terenkripsi)"
+		} else if isVoiceCard {
+			voiceMode, bodyText = formatVoiceRoomCardPush(content)
 		} else if mediaType != "" {
 			switch mediaType {
 			case "image":
@@ -424,16 +471,25 @@ func (s *Service) NotifyOfflineRecipients(
 		}
 
 		title := senderNickname
+		if isVoiceCard {
+			if grpTitle := s.resolveGroupTitle(roomID); grpTitle != "" {
+				title = grpTitle
+			} else if strings.EqualFold(strings.TrimSpace(title), "sistem") || strings.EqualFold(strings.TrimSpace(title), "system") {
+				title = ""
+			}
+		}
 		if title == "" {
 			title = "Wuzz Chat"
 		}
 
 		// Ambil public key pengirim untuk mempermudah dekripsi client-side di Service Worker
 		var senderPubKey string
-		if senderUser, err := us.GetUserByID(senderID); err == nil && senderUser != nil {
-			senderPubKey = senderUser.PublicKey
-		} else if senderUser, err := us.GetUserByUsernameOrDisplayName(senderNickname); err == nil && senderUser != nil {
-			senderPubKey = senderUser.PublicKey
+		if !isVoiceCard {
+			if senderUser, err := us.GetUserByID(senderID); err == nil && senderUser != nil {
+				senderPubKey = senderUser.PublicKey
+			} else if senderUser, err := us.GetUserByUsernameOrDisplayName(senderNickname); err == nil && senderUser != nil {
+				senderPubKey = senderUser.PublicKey
+			}
 		}
 
 		// Map mention user ID untuk pengecekan cepat (DEC-013: Immutable UUID check)
@@ -444,22 +500,36 @@ func (s *Service) NotifyOfflineRecipients(
 			}
 		}
 
+		pushTag := "chat-" + roomID
+		pushData := map[string]interface{}{
+			"message_id":        msgID,
+			"room_id":           roomID,
+			"sender_id":         senderID,
+			"sender_nickname":   senderNickname,
+			"sender_public_key": senderPubKey,
+			"encrypted_content": content,
+			"media_type":        mediaType,
+			"url":               "/chat?room=" + roomID,
+		}
+		if isVoiceCard {
+			// Kompatibel untuk APK baru maupun APK lama: sender_nickname diisi nama grup,
+			// encrypted_content diisi body ramah, dan media_type dikosongkan agar APK lama
+			// tidak jatuh ke fallback "📎 Mengirim lampiran".
+			pushTag = "voice-" + roomID
+			pushData["sender_nickname"] = title
+			pushData["encrypted_content"] = bodyText
+			pushData["media_type"] = ""
+			pushData["event_type"] = "voice_room_started"
+			pushData["voice_mode"] = voiceMode
+		}
+
 		payloadObj := NotificationPayload{
-			Title: title,
-			Body:  bodyText,
-			Icon:  "/favicon.ico",
-			Badge: "/favicon.ico",
-			Tag:   "chat-" + roomID,
-			Data: map[string]interface{}{
-				"message_id":        msgID,
-				"room_id":           roomID,
-				"sender_id":         senderID,
-				"sender_nickname":   senderNickname,
-				"sender_public_key": senderPubKey,
-				"encrypted_content": content,
-				"media_type":        mediaType,
-				"url":               "/chat?room=" + roomID,
-			},
+			Title:     title,
+			Body:      bodyText,
+			Icon:      "/favicon.ico",
+			Badge:     "/favicon.ico",
+			Tag:       pushTag,
+			Data:      pushData,
 			Timestamp: time.Now().UnixMilli(),
 		}
 

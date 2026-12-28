@@ -159,6 +159,35 @@ func (s *Service) MuteAll(ctx context.Context, tenantID, roomID, actorID string)
 	return nil
 }
 
+func (s *Service) UnmuteAll(ctx context.Context, tenantID, roomID, actorID string) error {
+	if tenantID != "" && tenantID != store.VoiceTenantDefault {
+		return store.ErrVoiceTenant
+	}
+	room, err := s.requireHostOrCreator(ctx, roomID, actorID)
+	if err != nil {
+		return err
+	}
+	if err := s.voiceStore.UnmuteAllParticipants(ctx, roomID); err != nil {
+		return err
+	}
+	parts, _ := s.voiceStore.ListParticipants(ctx, roomID)
+	for _, p := range parts {
+		if p.UserID == room.HostUserID || p.Role == store.VoiceRoleHost {
+			continue
+		}
+		if computeCanPublish(room.Mode, p.Role, p.CanSpeak, p.IsMutedByHost) {
+			_ = s.updateMediaPermission(ctx, room.LiveKitRoomName, p.UserID, true)
+		}
+	}
+	s.emit(ServiceEvent{
+		Type:    EventVoiceParticipantsUpdated,
+		Room:    room,
+		GroupID: room.GroupID,
+		Payload: map[string]any{"participants": parts, "mute_all": false},
+	})
+	return nil
+}
+
 func (s *Service) KickParticipant(ctx context.Context, tenantID, roomID, actorID, targetUserID string) error {
 	if tenantID != "" && tenantID != store.VoiceTenantDefault {
 		return store.ErrVoiceTenant

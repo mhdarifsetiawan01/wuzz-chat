@@ -233,6 +233,14 @@ export const voiceApi = {
     });
   },
 
+  async unmuteAll(roomId: string, signal?: AbortSignal): Promise<void> {
+    await apiClient(`/api/voice-rooms/${encodeURIComponent(roomId)}/unmute-all`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+      signal,
+    });
+  },
+
   async listParticipants(roomId: string, signal?: AbortSignal): Promise<VoiceParticipant[]> {
     const res = await apiClient<{ participants: VoiceParticipant[] }>(
       `/api/voice-rooms/${encodeURIComponent(roomId)}/participants`,

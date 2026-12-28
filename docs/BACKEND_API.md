@@ -3169,7 +3169,7 @@ Ruang obrolan audio (*audio-only*) di grup induk (`grp_*`) berbasis LiveKit Clou
 - `POST /api/voice-rooms/{id}/tickets` (`Idempotency-Key` wajib): pembelian tiket Star atomik (`item_type = 'voice_ticket'`, 100% bagian kreator ke `creator_id`, menolak user `is_kicked` & `star_debts > 0`).
 - `POST /api/voice-rooms/{id}/extend` (`Idempotency-Key` wajib): tambah durasi live dengan Star (`item_type = 'voice_duration_extend'`, **100% pendapatan platform / 0 `creator_earnings`**, *hard cap* total durasi, tanpa memutus audio LiveKit; V1 khusus Host/Owner, V2 siap patungan peserta via `voice_extend_allow_participants`).
 - `POST /api/voice-rooms/{id}/raise-hand` (`{ raised: boolean }`, rate limit 10/mnt, wajib anggota grup aktif & terhubung).
-- `POST /api/voice-rooms/{id}/participants/{userId}/speak` (`{ allow: boolean }`), `/mute`, `/kick`, `POST /api/voice-rooms/{id}/mute-all`, dan `GET /api/voice-rooms/{id}/participants`.
+- `POST /api/voice-rooms/{id}/participants/{userId}/speak` (`{ allow: boolean }`), `/mute`, `/kick`, `POST /api/voice-rooms/{id}/mute-all`, `POST /api/voice-rooms/{id}/unmute-all` (memulihkan `is_muted_by_host = FALSE` & izin `canPublish` LiveKit sesuai mode), dan `GET /api/voice-rooms/{id}/participants`.
 
 ### Endpoint Admin (`/api/admin/voice/*`, `wuzz_admin` + tenant `'default'`)
 - `GET` / `PATCH /api/admin/voice/settings`: baca & ubah (mendukung partial PATCH) konfigurasi dinamis `voice_room_settings` tanpa restart VPS.
@@ -3178,6 +3178,6 @@ Ruang obrolan audio (*audio-only*) di grup induk (`grp_*`) berbasis LiveKit Clou
 ### Webhook & Event WebSocket
 - `POST /api/webhooks/livekit`: rute tunggal terverifikasi JWT SHA-256 — room berprefix `voice_` didelegasikan ke `voice.Service.HandleVerifiedEvent` (anti-replay terikat 2048 entri).
 - Event WS: `voice_room_started`, `voice_room_ended`, `voice_room_extended`, `voice_room_participants_updated`, `voice_room_hand_updated`, `voice_room_kicked` (unicast ke target + broadcast peserta terbaru).
-- **In-Chat Voice Card:** disimpan pada tabel `messages` tanpa `ALTER TABLE` (`media_type = 'voice_room_card'`, `content = "Podcast/Meeting: <judul>"`, `file_name` JSON ringkas `<= 220` byte; diperbarui otomatis ke `st:"ended"` saat sesi berakhir).
+- **In-Chat Voice Card & FCM Push:** disimpan pada tabel `messages` tanpa `ALTER TABLE` (`media_type = 'voice_room_card'`, `content = "Podcast/Meeting: <judul>"`, `file_name` JSON ringkas `<= 220` byte; diperbarui otomatis ke `st:"ended"` saat sesi berakhir). Notifikasi FCM/Web Push offline menyelesaikan judul grup via `groupTitleResolver` (bukan `"Sistem"`), memformat body menjadi `"🎙️ Meeting dimulai: <judul>"` / `"🎧 Podcast dimulai: <judul>"`, dan menyertakan `event_type: "voice_room_started"` + `voice_mode` dengan `media_type: ""` agar kompatibel untuk APK baru maupun APK lama.
 
 

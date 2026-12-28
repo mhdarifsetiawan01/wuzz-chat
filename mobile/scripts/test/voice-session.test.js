@@ -10,6 +10,9 @@ const {
   getVisibleFanMenuActions,
   shouldStartVoiceMicrophoneFgs,
   resolveVoiceRoomDockMode,
+  formatVoiceCardPreviewText,
+  formatVoiceNotificationBody,
+  resolveHostMuteAllAction,
 } = loadFresh(['utils/voiceSession.ts']).voiceSession;
 
 // 1. parseVoiceCardMetadata
@@ -63,5 +66,67 @@ assert.equal(resolveVoiceRoomDockMode({ isHost: true, mode: 'podcast', canSpeak:
 assert.equal(resolveVoiceRoomDockMode({ isHost: false, mode: 'meeting', canSpeak: false, isMutedByHost: false }), 'speaker');
 assert.equal(resolveVoiceRoomDockMode({ isHost: false, mode: 'podcast', canSpeak: false, isMutedByHost: false }), 'listener');
 assert.equal(resolveVoiceRoomDockMode({ isHost: false, mode: 'podcast', canSpeak: true, isMutedByHost: false }), 'speaker');
+
+// 6. formatVoiceCardPreviewText & formatVoiceNotificationBody
+assert.deepEqual(formatVoiceCardPreviewText('Meeting: Tes miting'), {
+  mode: 'meeting',
+  topic: 'Tes miting',
+  formatted: '🎙️ Meeting: Tes miting',
+});
+assert.deepEqual(formatVoiceCardPreviewText('Podcast: to talk'), {
+  mode: 'podcast',
+  topic: 'to talk',
+  formatted: '🎧 Podcast: to talk',
+});
+assert.equal(formatVoiceCardPreviewText('Halo biasa'), null);
+assert.equal(formatVoiceNotificationBody('🎙️ Meeting dimulai: Tes miting'), '🎙️ Meeting dimulai: Tes miting');
+assert.equal(formatVoiceNotificationBody('Podcast: to talk'), '🎧 Podcast: to talk');
+assert.equal(formatVoiceNotificationBody(''), '🎙️ Obrolan suara');
+
+// 7. resolveHostMuteAllAction (Meeting & Podcast)
+assert.equal(
+  resolveHostMuteAllAction({
+    mode: 'meeting',
+    hostUserId: 'u_host',
+    participants: [
+      { user_id: 'u_host', role: 'host', can_speak: true, is_muted_by_host: false },
+      { user_id: 'u_1', role: 'speaker', can_speak: true, is_muted_by_host: true },
+      { user_id: 'u_2', role: 'speaker', can_speak: true, is_muted_by_host: true },
+    ],
+  }),
+  'unmute_all'
+);
+assert.equal(
+  resolveHostMuteAllAction({
+    mode: 'meeting',
+    hostUserId: 'u_host',
+    participants: [
+      { user_id: 'u_host', role: 'host', can_speak: true, is_muted_by_host: false },
+      { user_id: 'u_1', role: 'speaker', can_speak: true, is_muted_by_host: true },
+      { user_id: 'u_2', role: 'speaker', can_speak: true, is_muted_by_host: false },
+    ],
+  }),
+  'mute_all'
+);
+assert.equal(
+  resolveHostMuteAllAction({
+    mode: 'podcast',
+    hostUserId: 'u_host',
+    participants: [
+      { user_id: 'u_host', role: 'host', can_speak: true, is_muted_by_host: false },
+      { user_id: 'u_spk', role: 'speaker', can_speak: true, is_muted_by_host: true },
+      { user_id: 'u_lst', role: 'listener', can_speak: false, is_muted_by_host: false },
+    ],
+  }),
+  'unmute_all'
+);
+assert.equal(
+  resolveHostMuteAllAction({
+    mode: 'meeting',
+    hostUserId: 'u_host',
+    participants: [{ user_id: 'u_host', role: 'host', can_speak: true, is_muted_by_host: false }],
+  }),
+  'mute_all'
+);
 
 console.log('voice-session.test.js PASS');

@@ -42,6 +42,7 @@ export const voice = {
   'voice.room.speaker': 'Speaker',
   'voice.room.mic': 'Mikrofon',
   'voice.room.muteAll': 'Bisukan Semua',
+  'voice.room.unmuteAll': 'Buka Semua',
   'voice.room.queue': 'Antrean',
   'voice.room.end': 'Tutup',
   'voice.room.leave': 'Keluar',
@@ -66,5 +67,8 @@ export const voice = {
   'voice.permission.settings': 'Buka Pengaturan',
   'voice.permission.cancel': 'Batal',
   'voice.permission.unavailable': 'Izin mikrofon tidak dapat diperiksa. Coba lagi.',
+  'voice.mini.participants': '{{count}} bergabung',
+  'voice.mini.timeLeft': 'sisa {{time}}',
+  'voice.mini.returnA11y': 'Kembali ke ruang suara',
   'voice.settings.startVoiceRoom': 'Izinkan Admin Mulai Obrolan Suara',
 } as const;

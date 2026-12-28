@@ -202,7 +202,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
           onPress={handleChatPress}
           onLongPress={handleChatLongPress}
           decrypting={isDecrypting}
-          hasActiveVoice={Boolean(gid && activeVoiceByGroup[gid])}
+          activeVoice={gid ? activeVoiceByGroup[gid] ?? null : null}
         />
       );
     },

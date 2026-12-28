@@ -42,6 +42,7 @@ export const voice = {
   'voice.room.speaker': 'Speaker',
   'voice.room.mic': 'Mic',
   'voice.room.muteAll': 'Mute All',
+  'voice.room.unmuteAll': 'Unmute All',
   'voice.room.queue': 'Queue',
   'voice.room.end': 'End',
   'voice.room.leave': 'Leave',
@@ -66,5 +67,8 @@ export const voice = {
   'voice.permission.settings': 'Open Settings',
   'voice.permission.cancel': 'Cancel',
   'voice.permission.unavailable': 'Unable to check microphone permission. Please try again.',
+  'voice.mini.participants': '{{count}} joined',
+  'voice.mini.timeLeft': '{{time}} left',
+  'voice.mini.returnA11y': 'Return to voice room',
   'voice.settings.startVoiceRoom': 'Allow Admins to Start Voice Room',
 } as const;

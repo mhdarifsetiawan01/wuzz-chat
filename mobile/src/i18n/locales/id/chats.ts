@@ -13,6 +13,9 @@ export const chats = {
   'chats.item.undecryptable': 'Pesan terenkripsi dari sesi sebelumnya',
   'chats.item.communityPost': '📢 Postingan Komunitas',
   'chats.item.groupTag': 'Grup',
+  'chats.item.activeMeeting': 'Meeting',
+  'chats.item.activePodcast': 'Podcast',
+  'chats.item.voiceJoined': '{{count}} bergabung',
 
   // RecentChatsScreen
   'chats.recent.pinFailedTitle': 'Gagal',

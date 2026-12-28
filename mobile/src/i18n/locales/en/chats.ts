@@ -15,6 +15,9 @@ export const chats: Record<keyof typeof idChats, string> = {
   'chats.item.undecryptable': 'Encrypted message from a previous session',
   'chats.item.communityPost': '📢 Community Post',
   'chats.item.groupTag': 'Group',
+  'chats.item.activeMeeting': 'Meeting',
+  'chats.item.activePodcast': 'Podcast',
+  'chats.item.voiceJoined': '{{count}} joined',
 
   // RecentChatsScreen
   'chats.recent.pinFailedTitle': 'Failed',

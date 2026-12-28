@@ -2,7 +2,8 @@
 
 > **Standby:** Tidak ada rencana fitur baru yang sedang dikerjakan.
 
-- Rencana terakhir **Obrolan Suara di Dalam Grup (*Group Voice Room* V1)** telah diarsipkan ke [27-12-2026-group-voice-room](../archived/27-12-2026-group-voice-room/HANDOVER.md) (*Backend Go + Web Admin `/admin/voice` + Mobile Android, diaudit 2 pass, semua test suite 100% PASS, menunggu deploy VPS/Vercel & uji perangkat*).
+- Rencana terakhir **Polish UI/UX Group Voice Room, Fix FCM Push & Host `Unmute All`** telah diarsipkan ke [28-12-2026-voice-room-ux-fcm-unmute](../archived/28-12-2026-voice-room-ux-fcm-unmute/HANDOVER.md) (*Backend Go + Mobile Android di `dev`, `go test ./...` 100% PASS, `tsc --noEmit` 0 error, 76/76 mobile unit test PASS, menunggu deploy VPS atas instruksi user*).
+- Rencana sebelumnya **Obrolan Suara di Dalam Grup (*Group Voice Room* V1)** telah diarsipkan ke [27-12-2026-group-voice-room](../archived/27-12-2026-group-voice-room/HANDOVER.md) (*Backend Go + Web Admin `/admin/voice` + Mobile Android, diaudit 2 pass, semua test suite 100% PASS, menunggu deploy VPS/Vercel & uji perangkat*).
 - Rencana sebelumnya **Polish UI/UX Gelembung Chat (Mobile Only)** telah diarsipkan ke [27-12-2026-chat-bubble-animation](../archived/27-12-2026-chat-bubble-animation/HANDOVER.md) (*74/74 unit test lulus & terbukti di perangkat fisik `RMX3506`*).
 - Rencana sebelumnya **Ganti & Hapus Foto Grup di Android** telah diarsipkan ke [27-12-2026-group-avatar-android](../archived/27-12-2026-group-avatar-android/HANDOVER.md) (*live di VPS & terbukti di perangkat fisik `RMX3506`*).
 - Rencana sebelumnya **Pengajuan Akun Terverifikasi (`is_verified`)** diarsipkan ke [26-12-2026-account-verification](../archived/26-12-2026-account-verification/HANDOVER.md).

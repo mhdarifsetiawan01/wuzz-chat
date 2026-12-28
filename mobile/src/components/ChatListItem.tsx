@@ -6,8 +6,10 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Conversation, Message } from '../api/types';
+import type { ActiveVoiceInfo } from '../api/voice';
 import { UNDECRYPTABLE_PREVIEW, isUndecryptablePlaceholder } from '../utils/undecryptable';
-import { radius, spacing, useThemedStyles, ColorTokens } from '../theme';
+import { spacing, useTheme, useThemedStyles, ColorTokens } from '../theme';
+import { Icon } from './Icon';
 import { IconText } from './IconText';
 import { Avatar } from './Avatar';
 import { VerifiedBadge } from './VerifiedBadge';
@@ -18,6 +20,7 @@ import {
 } from '../i18n';
 import { parseSharedPost } from '../utils/feedShare';
 import { formatChatListTime } from '../utils/dayLabel';
+import { formatVoiceCardPreviewText } from '../utils/voiceSession';
 
 interface ChatListItemProps {
   conversation: Conversation;
@@ -25,7 +28,8 @@ interface ChatListItemProps {
   onLongPress?: (conversation: Conversation) => void;
   /** Cache lokal sedang didekripsi: snippet e2ee: tampil "Memuat pesan…" (bukan gembok, yang berarti gagal). */
   decrypting?: boolean;
-  hasActiveVoice?: boolean;
+  /** Info sesi Meeting/Podcast aktif di grup (jika ada) untuk tampilan status bergaya WhatsApp. */
+  activeVoice?: ActiveVoiceInfo | null;
 }
 
 function getConversationName(conv: Conversation, t: TranslateFn): string {
@@ -56,7 +60,20 @@ function getMessagePreview(
     : '';
 
   const senderId = lastMsg?.sender_id || conversation.last_sender_id;
-  if (raw && (lastMsg?.type === 'system' || (senderId || lastMsg?.from) === 'server')) {
+  const isServerMsg = lastMsg?.type === 'system' || (senderId || lastMsg?.from) === 'server';
+  if (raw && (mediaType === 'voice_room_card' || isServerMsg)) {
+    const voicePreview = formatVoiceCardPreviewText(raw, {
+      meeting: t('chats.item.activeMeeting'),
+      podcast: t('chats.item.activePodcast'),
+    });
+    if (voicePreview) {
+      return voicePreview.formatted;
+    }
+    if (mediaType === 'voice_room_card') {
+      return `🎙️ ${raw}`;
+    }
+  }
+  if (raw && isServerMsg) {
     return `${t('chat.system.sender')}: ${localizeGroupSystemMessage(raw, language)}`;
   }
 
@@ -115,13 +132,20 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
   onPress,
   onLongPress,
   decrypting = false,
-  hasActiveVoice = false,
+  activeVoice = null,
 }) => {
+  const { isDark } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { language, t } = useI18n();
   const { user } = useAuth();
   const unreadCount = conversation.unread_count || 0;
   const hasUnread = unreadCount > 0;
+  const isVoiceActive = Boolean(activeVoice && activeVoice.room?.status === 'active');
+  const isVoicePodcast = activeVoice?.room?.mode === 'podcast';
+  const voiceAccentColor = isVoicePodcast
+    ? (isDark ? '#A78BFA' : '#7C3AED')
+    : (isDark ? '#10B981' : '#059669');
+  const voiceJoinedCount = Math.max(1, activeVoice?.room?.current_participants ?? 1);
   const timeFormatted = formatChatListTime(
     typeof conversation.last_message === 'object'
       ? conversation.last_message.created_at
@@ -148,7 +172,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
       onLongPress={onLongPress ? () => onLongPress(conversation) : undefined}
       delayLongPress={300}
     >
-      <View style={hasActiveVoice ? styles.voiceAvatarRing : undefined}>
+      <View style={isVoiceActive ? [styles.voiceAvatarRing, { borderColor: voiceAccentColor }] : undefined}>
         <Avatar
           name={displayName}
           avatarUrl={avatarUrl}
@@ -175,11 +199,6 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
                 <Text style={styles.groupTypeTagText}>{t('chats.item.groupTag')}</Text>
               </View>
             )}
-            {hasActiveVoice && (
-              <View style={styles.voiceAudioTag}>
-                <Text style={styles.voiceAudioTagText}>AUDIO</Text>
-              </View>
-            )}
           </View>
           <Text style={[styles.time, hasUnread && styles.timeUnread]}>
             {timeFormatted}
@@ -187,12 +206,29 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
         </View>
 
         <View style={styles.bottomRow}>
-          <IconText
-            numberOfLines={1}
-            style={[styles.preview, hasUnread && styles.previewUnread]}
-          >
-            {previewText}
-          </IconText>
+          {isVoiceActive ? (
+            <View style={styles.voicePreviewRow}>
+              <Icon
+                name={isVoicePodcast ? 'headphones' : 'mic'}
+                size={14}
+                color={voiceAccentColor}
+              />
+              <Text style={styles.voicePreviewText} numberOfLines={1}>
+                <Text style={[styles.voicePreviewMode, { color: voiceAccentColor }]}>
+                  {isVoicePodcast ? t('chats.item.activePodcast') : t('chats.item.activeMeeting')}
+                </Text>
+                {' · '}
+                {t('chats.item.voiceJoined', { count: String(voiceJoinedCount) })}
+              </Text>
+            </View>
+          ) : (
+            <IconText
+              numberOfLines={1}
+              style={[styles.preview, hasUnread && styles.previewUnread]}
+            >
+              {previewText}
+            </IconText>
+          )}
 
           {isPinned && <IconText style={styles.pinIcon}>📌</IconText>}
         </View>
@@ -251,6 +287,7 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 1.5,
     borderRadius: 6,
+    flexShrink: 0,
   },
   groupTypeTagText: {
     fontSize: 10,
@@ -259,21 +296,26 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
   },
   voiceAvatarRing: {
     borderWidth: 2,
-    borderColor: '#30AFFF',
+    borderColor: '#10B981',
     borderRadius: 30,
     padding: 1,
   },
-  voiceAudioTag: {
-    backgroundColor: '#30AFFF',
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: radius.sm,
+  voicePreviewRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginRight: spacing.sm,
+    minWidth: 0,
   },
-  voiceAudioTagText: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: 0.3,
+  voicePreviewText: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.textSecondary,
+    flexShrink: 1,
+  },
+  voicePreviewMode: {
+    fontWeight: '600',
   },
   time: {
     fontSize: 13,

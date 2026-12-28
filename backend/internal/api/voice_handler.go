@@ -335,6 +335,16 @@ func (h *VoiceHandler) HandleVoiceRoomAction(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		writeVoiceJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	case "unmute-all":
+		if r.Method != http.MethodPost {
+			writeVoiceErr(w, http.StatusMethodNotAllowed, "method_not_allowed", "metode tidak diizinkan")
+			return
+		}
+		if err := h.svc.UnmuteAll(r.Context(), claims.TenantID, roomID, claims.UserID); err != nil {
+			mapVoiceError(w, err)
+			return
+		}
+		writeVoiceJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	default:
 		writeVoiceErr(w, http.StatusNotFound, "not_found", "aksi ruang suara tidak dikenal")
 	}
