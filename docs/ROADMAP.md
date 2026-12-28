@@ -1,5 +1,9 @@
 # Roadmap Arsitektur Wuzz Chat — Menuju Modern Chat Platform (WhatsApp / Telegram Grade)
 
+### Tab Pengumuman Resmi (`Resmi`), Web Admin CMS & Polish Obrolan Suara (28 Des 2026)
+
+Pemisahan Community Feed menjadi 3 tab (`Terbaru`, `Jelajah`, `Resmi`) dengan identitas brand `"WuzzChat Official"`, Web Admin `/admin/announcements` (4 preset template, Markdown ringan aman, direct-to-R2 video + thumbnail, embed YouTube inline terkunci di Android via `react-native-webview`, push FCM opsional), serta polish UI/UX Voice Room (daftar chat gaya WhatsApp, anti *double safe-area gap* mini-bar, perbaikan FCM nama grup, & Host `Unmute All`) sudah **live di VPS (`4e6720d`) & Vercel (`40e1024`)** dan **terbukti di HP fisik `RMX3506`** (`1.55.0 / 90` uji).
+
 ### Obrolan suara di dalam grup (*Group Voice Room* V1) & rilis produksi `1.55.0 (90)`
 
 Obrolan suara grup audio-only (mode terkunci Meeting & Podcast, Menu Kipas 3 ikon,
@@ -545,7 +549,7 @@ Infrastructure Layer (SQL Implementation: SQLGroupStore, SQLUserStore, Redis, AI
     - `DELETE /api/feed/:id`: Penghapusan postingan oleh pemilik asli atau admin/moderator.
 
 - **Tahap 3: Integrasi Real Mobile UI, Interaksi & Viral Share Loop (Milestone M-Mobile-9.3) [SELESAI ✅]**:
-  - **Arsitektur Dual Tab & SWR SQLite Cache**: Migrasi `FeedScreen.tsx` dari mock statis `SAMPLE_POSTS` ke SWR Context Layer & persistensi SQLite lokal (`local_feed_posts`) dengan rolling window auto-pruning cap (max 50 posts per tab, < 200 KB) untuk cold-start render instan (< 50ms). Dukungan tab ganda: "⏱️ Terbaru" (kursor waktu) & "🎲 Jelajah" (deterministic pseudo-random discovery via seed).
+  - **Arsitektur 3 Tab & SWR SQLite Cache**: Migrasi `FeedScreen.tsx` dari mock statis `SAMPLE_POSTS` ke SWR Context Layer & persistensi SQLite lokal (`local_feed_posts` + `local_meta`) dengan rolling window auto-pruning cap (max 50 posts per tab, < 200 KB; cap memori 150 post) untuk cold-start render instan (< 50ms). Dukungan 3 tab: "⏱️ Terbaru" (kursor waktu post user), "🎲 Jelajah" (deterministic pseudo-random discovery via seed), dan "📢 Resmi" (khusus pengumuman `"WuzzChat Official"` dengan titik indikator unread lokal, CTA `https://`, teks kaya ringan, video R2 inline, & embed YouTube `youtube-nocookie.com`), dikelola penuh dari Web Admin `/admin/announcements`.
   - **Pembuat Postingan (Create Post Modal)**: Floating Action Button (FAB `+`) yang membuka `CreatePostModal.tsx` dengan dukungan teks, live 1.000 char counter, pemilih media kamera/galeri native terintegrasi upload REST, serta kontrol admin (`is_pinned`, `post_type`).
   - **Interaksi Instan (Optimistic UI)**: Animasi ketuk Like hati 0ms dengan atomic rollback jika server gagal, serta bottom sheet `PostCommentsModal.tsx` untuk membaca dan mengirim komentar dengan sinkronisasi counter live.
   - **Mekanisme Akuisisi Pengguna & Viral Loop**: Modal `SharePostToChatModal.tsx` untuk meneruskan kartu postingan langsung ke 1–5 ruang obrolan (DM atau Grup) melalui WebSocket dengan preview pesan berformat `[FEED_POST]`.
