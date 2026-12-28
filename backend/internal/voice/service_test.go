@@ -605,6 +605,20 @@ func TestStandbyWakeSleepLifecycle_ZeroLiveKitOnStart_WakeOnSecondJoin_SleepOnLe
 	if rAfter.MediaState != store.VoiceMediaStandby || rAfter.EndedAt != nil {
 		t.Fatalf("room harus kembali standby dan tetap aktif, got %+v", rAfter)
 	}
+
+	// 4. LiveKit DeleteRoom memicu webhook participant_left untuk Host -> WAJIB diabaikan saat Standby!
+	if err := env.svc.HandleVerifiedEvent(ctx, &live.MediaWebhookEvent{
+		EventID:             "ev_sleep_host_left",
+		Event:               "participant_left",
+		RoomName:            startRes.Room.LiveKitRoomName,
+		ParticipantIdentity: env.creatorID,
+	}); err != nil {
+		t.Fatalf("HandleVerifiedEvent participant_left during standby: %v", err)
+	}
+	rAfterHook, _ := env.vs.GetRoom(ctx, startRes.Room.ID)
+	if rAfterHook.CurrentParticipants != 1 || rAfterHook.EmptySince != nil {
+		t.Fatalf("webhook participant_left saat standby tidak boleh menandai Host keluar/kosong, got count=%d empty=%v", rAfterHook.CurrentParticipants, rAfterHook.EmptySince)
+	}
 }
 
 func TestTickLifecycle_ProEmptyPersistent24h_vs_FreeEmpty3m_vs_PaidEmpty20m(t *testing.T) {

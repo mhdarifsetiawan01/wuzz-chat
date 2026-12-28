@@ -323,6 +323,11 @@ func (s *Service) HandleVerifiedEvent(ctx context.Context, ev *live.MediaWebhook
 			_ = s.voiceStore.MarkParticipantConnected(ctx, roomID, ev.ParticipantIdentity)
 		}
 	case "participant_left":
+		// Jika room sudah dalam mode 'standby', webhook participant_left berasal dari DeleteRoom (Standby Sleep),
+		// bukan peserta keluar dari ruang logis. Abaikan agar Host di Standby tidak ditandai keluar / empty_since.
+		if cur, gerr := s.voiceStore.GetRoom(ctx, roomID); gerr == nil && cur != nil && cur.MediaState == store.VoiceMediaStandby {
+			return nil
+		}
 		if ev.ParticipantIdentity != "" {
 			_ = s.voiceStore.MarkParticipantLeft(ctx, roomID, ev.ParticipantIdentity)
 		}
