@@ -12,7 +12,7 @@
  * - CreatePostModal, PostCommentsModal, and SharePostToChatModal integrations
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -21,8 +21,9 @@ import {
   Text,
   TouchableOpacity,
   View,
+  type ViewToken,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FeedPost } from '../api/types';
@@ -42,6 +43,8 @@ import { spacing, useTheme, useThemedStyles, ColorTokens } from '../theme';
 import { makeFabStyle, getFabBottom } from '../theme/fab';
 import { IconText } from '../components/IconText';
 import { VerifiedBadge } from '../components/VerifiedBadge';
+import { OfficialPostCard } from '../components/feed/OfficialPostCard';
+import { isOfficialPost } from '../utils/officialAnnouncement';
 import { formatPostTime } from '../utils/feedTime';
 import { extractFirstUrl } from '../utils/linkUtils';
 import { showAlert } from '../services/dialog';
@@ -64,6 +67,7 @@ export const FeedScreen: React.FC = () => {
     isRefreshing,
     isLoadingMore,
     hasMore,
+    hasUnreadOfficial,
     refreshFeed,
     loadMore,
     toggleLike,
@@ -76,6 +80,39 @@ export const FeedScreen: React.FC = () => {
   const [activeSharePost, setActiveSharePost] = useState<FeedPost | null>(null);
   const [viewerState, setViewerState] = useState<{ urls: string[]; index: number } | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [activeMediaPostId, setActiveMediaPostId] = useState<string | null>(null);
+  const activeMediaPostIdRef = useRef<string | null>(null);
+  activeMediaPostIdRef.current = activeMediaPostId;
+
+  const handleActivatePlayer = useCallback((postId: string) => {
+    setActiveMediaPostId(postId);
+  }, []);
+
+  const handlePressOfficialImage = useCallback((url: string, index: number, allUrls: string[]) => {
+    setViewerState({ urls: allUrls.length > 0 ? allUrls : [url], index });
+  }, []);
+
+  // Hentikan otomatis video/YouTube yang sedang diputar bila kartunya keluar dari viewport
+  // agar scroll tetap 60fps & hemat RAM/kuota walau ada ratusan postingan.
+  const viewabilityConfigRef = useRef({ itemVisiblePercentThreshold: 20 });
+  const onViewableItemsChangedRef = useRef(
+    ({ viewableItems }: { viewableItems: Array<ViewToken> }) => {
+      const currentActive = activeMediaPostIdRef.current;
+      if (!currentActive) return;
+      const stillVisible = viewableItems.some((v) => v.item && (v.item as FeedPost).id === currentActive && v.isViewable);
+      if (!stillVisible) {
+        setActiveMediaPostId(null);
+      }
+    }
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        setActiveMediaPostId(null);
+      };
+    }, [])
+  );
 
   const openGame = useCallback(() => navigation.navigate('Game'), [navigation]);
 
@@ -146,6 +183,19 @@ export const FeedScreen: React.FC = () => {
   };
 
   const renderPostItem = ({ item }: { item: FeedPost }) => {
+    if (isOfficialPost(item)) {
+      return (
+        <OfficialPostCard
+          post={item}
+          isActivePlayer={activeMediaPostId === item.id}
+          onActivatePlayer={handleActivatePlayer}
+          onToggleLike={toggleLike}
+          onOpenComments={setActiveCommentsPost}
+          onShare={setActiveSharePost}
+          onPressImage={handlePressOfficialImage}
+        />
+      );
+    }
     const isPinned = item.is_pinned;
     const authorName = item.author?.display_name || item.author?.username || 'Pengguna';
     const isVerified = Boolean(item.author?.is_verified);
@@ -291,6 +341,16 @@ export const FeedScreen: React.FC = () => {
       );
     }
 
+    if (activeTab === 'official') {
+      return (
+        <View style={styles.emptyContainer}>
+          <IconText style={styles.emptyIcon}>📢</IconText>
+          <Text style={styles.emptyTitle}>{t('feed.official.emptyTitle')}</Text>
+          <Text style={styles.emptySubtitle}>{t('feed.official.emptySubtitle')}</Text>
+        </View>
+      );
+    }
+
     return (
       <View style={styles.emptyContainer}>
         <IconText style={styles.emptyIcon}>🌐</IconText>
@@ -317,21 +377,26 @@ export const FeedScreen: React.FC = () => {
           <Text style={styles.headerSubtitle}>{t('feed.header.subtitle')}</Text>
         </View>
 
-        <TouchableOpacity
-          style={styles.headerNewPostBtn}
-          onPress={() => setIsCreateModalOpen(true)}
-          activeOpacity={0.8}
-        >
-          <IconText style={styles.headerNewPostIcon}>✏️</IconText>
-          <Text style={styles.headerNewPostText}>{t('feed.header.createBtn')}</Text>
-        </TouchableOpacity>
+        {activeTab !== 'official' && (
+          <TouchableOpacity
+            style={styles.headerNewPostBtn}
+            onPress={() => setIsCreateModalOpen(true)}
+            activeOpacity={0.8}
+          >
+            <IconText style={styles.headerNewPostIcon}>✏️</IconText>
+            <Text style={styles.headerNewPostText}>{t('feed.header.createBtn')}</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
-      {/* Segmented Pill Tab Bar: Terbaru vs Jelajah */}
+      {/* Segmented Pill Tab Bar: Terbaru | Jelajah | Resmi */}
       <View style={styles.tabsContainer}>
         <TouchableOpacity
           style={[styles.tabPill, activeTab === 'latest' && styles.tabPillActive]}
-          onPress={() => setActiveTab('latest')}
+          onPress={() => {
+            setActiveMediaPostId(null);
+            setActiveTab('latest');
+          }}
           activeOpacity={0.75}
         >
           <IconText
@@ -346,7 +411,10 @@ export const FeedScreen: React.FC = () => {
 
         <TouchableOpacity
           style={[styles.tabPill, activeTab === 'explore' && styles.tabPillActive]}
-          onPress={() => setActiveTab('explore')}
+          onPress={() => {
+            setActiveMediaPostId(null);
+            setActiveTab('explore');
+          }}
           activeOpacity={0.75}
         >
           <Text
@@ -358,6 +426,25 @@ export const FeedScreen: React.FC = () => {
             {t('feed.tab.explore')}
           </Text>
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.tabPill, activeTab === 'official' && styles.tabPillActive]}
+          onPress={() => {
+            setActiveMediaPostId(null);
+            setActiveTab('official');
+          }}
+          activeOpacity={0.75}
+        >
+          <Text
+            style={[
+              styles.tabPillText,
+              activeTab === 'official' && styles.tabPillTextActive,
+            ]}
+          >
+            {t('feed.tab.official')}
+          </Text>
+          {hasUnreadOfficial && activeTab !== 'official' && <View style={styles.unreadDot} />}
+        </TouchableOpacity>
       </View>
 
       {/* Feed List */}
@@ -365,6 +452,7 @@ export const FeedScreen: React.FC = () => {
         data={posts}
         keyExtractor={(item) => item.id}
         renderItem={renderPostItem}
+        extraData={activeMediaPostId}
         contentContainerStyle={[
           styles.listContent,
           { paddingBottom: Math.max(insets.bottom + 90, 110) },
@@ -379,11 +467,14 @@ export const FeedScreen: React.FC = () => {
         }
         initialNumToRender={5}
         maxToRenderPerBatch={5}
-        windowSize={7}
-        removeClippedSubviews
+        windowSize={5}
+        updateCellsBatchingPeriod={50}
+        removeClippedSubviews={activeTab !== 'official'}
+        viewabilityConfig={viewabilityConfigRef.current}
+        onViewableItemsChanged={onViewableItemsChangedRef.current}
         onEndReached={loadMore}
         onEndReachedThreshold={0.4}
-        ListHeaderComponent={<GameEntryCard onPress={openGame} />}
+        ListHeaderComponent={activeTab === 'official' ? null : <GameEntryCard onPress={openGame} />}
         ListEmptyComponent={renderEmptyComponent}
         ListFooterComponent={
           isLoadingMore ? (
@@ -395,16 +486,18 @@ export const FeedScreen: React.FC = () => {
       />
 
       {/* Floating Action Button (FAB +) */}
-      <TouchableOpacity
-        style={[
-          styles.fab,
-          { bottom: getFabBottom(insets.bottom) },
-        ]}
-        onPress={() => setIsCreateModalOpen(true)}
-        activeOpacity={0.85}
-      >
-        <Text style={styles.fabIcon}>+</Text>
-      </TouchableOpacity>
+      {activeTab !== 'official' && (
+        <TouchableOpacity
+          style={[
+            styles.fab,
+            { bottom: getFabBottom(insets.bottom) },
+          ]}
+          onPress={() => setIsCreateModalOpen(true)}
+          activeOpacity={0.85}
+        >
+          <Text style={styles.fabIcon}>+</Text>
+        </TouchableOpacity>
+      )}
 
       {/* Modals */}
       <MediaViewerModal
@@ -519,6 +612,13 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
   tabPillTextActive: {
     color: '#ffffff',
     fontWeight: '700',
+  },
+  unreadDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#ef4444',
+    marginLeft: 6,
   },
   listContent: {
     paddingHorizontal: 16,

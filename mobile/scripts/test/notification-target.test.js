@@ -65,3 +65,7 @@ test('game reminder tap opens the game screen and never needs a room', () => {
   assert.deepEqual(parse({ type: 'game_reminder', room_id: 'grp_x' }), { type: 'game' }, 'tipe game menang atas room_id');
   assert.notDeepEqual(parse({ type: 'game_remind' }), { type: 'game' });
 });
+test('feed_official tap routes to official tab with optional postId', () => {
+  assert.deepEqual(parse({ type: 'feed_official', post_id: 'post_123' }), { type: 'feed_official', postId: 'post_123' });
+  assert.deepEqual(parse({ type: 'feed_official' }), { type: 'feed_official', postId: null });
+});

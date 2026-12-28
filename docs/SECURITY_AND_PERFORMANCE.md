@@ -746,3 +746,18 @@ Menutup sisa temuan `Medium` dan `Low` prioritas P2 lintas `backend/`, `frontend
 - **Android 11–16+ Anti Force-Close (`voiceMediaPermissions.ts`):** 0 izin kamera; Host wajib lolos `requireVoiceMicPermission()` sebelum `POST /api/groups/{groupId}/voice-rooms`; peserta dapat masuk *listen-only* tanpa crash `SecurityException` Android 14+ (`shouldStartVoiceMicrophoneFgs` melarang start FGS `microphone` sebelum `RECORD_AUDIO` granted); `AppState` memantau pencabutan izin tengah sesi; `activeMediaLock.ts` + `mediaSessionGuard` menegakkan mutual exclusion 3 arah (`call` ↔ `live` ↔ `voice`).
 - **Performance:** `ListParticipants` 1 query `LEFT JOIN users` (0 N+1), `SkipPersist: true` pada broadcast kartu chat (0 double-insert), dan `ChatScreen.tsx` hanya meneruskan prop voice ke bubble `voice_room_card` (0 re-render bubble chat biasa).
 
+---
+
+## Security & Performance Guardrails — Tab Pengumuman Resmi (`Resmi`) & Web Admin CMS (28 Des 2026)
+
+- **Hardened YouTube WebView Sandbox (`OfficialMediaPlayer.tsx` & `officialAnnouncement.ts`):**
+  - Validasi ID YouTube ketat 11 karakter (`^[A-Za-z0-9_-]{11}$`) di server & client; hanya `youtube_id` yang disimpan.
+  - `<WebView>` terkunci ketat: `originWhitelist={['https://www.youtube-nocookie.com', 'https://youtube-nocookie.com']}`, `incognito`, `sharedCookiesEnabled={false}`, `thirdPartyCookiesEnabled={false}`, `domStorageEnabled={false}`, `geolocationEnabled={false}`, `allowFileAccess={false}`, `allowFileAccessFromFileURLs={false}`, `allowUniversalAccessFromFileURLs={false}`, `javaScriptCanOpenWindowsAutomatically={false}`, `setSupportMultipleWindows={false}`, `mixedContentMode="never"`, **tanpa bridge `onMessage` / `injectedJavaScript`**, `Referer: https://chat.wuzzhub.id/` + `&origin=...`, serta `onShouldStartLoadWithRequest` exact pathname `/embed/<id>` tanpa auto-open browser dari dalam WebView. Guard dikunci otomatis oleh `.agents/skills/wuzz-chat-security/scripts/security-scan.sh` (`PASS=10 WARN=1 FAIL=0`).
+- **Persona Masking, RBAC & Input Validation (`backend/internal/feed/`, `backend/internal/api/`):**
+  - `MaskOfficialAuthor` menimpa `UserID`/`Author` menjadi `"WuzzChat Official"` dan menghapus `edited_by`, `edited_by_username`, serta `push_sent_at` dari `metadata` publik `/api/feed*`.
+  - Hanya `wuzz_admin` (tenant `'default'`) yang dapat membuat, mengedit, mem-pin, atau menghapus `PostTypeAnnouncement` (`wuzz_moderator` ditolak `403`, `DeleteOfficialPost` menolak post reguler `404`).
+  - `comments_enabled: false` ditegakkan di server (`403 ErrCommentsDisabled`); CTA wajib `https://`; video MP4/MOV/WebM diverifikasi magic bytes via `VerifyFeedVideo`; teks kaya ringan memakai parser AST murni (0 raw HTML / 0 `dangerouslySetInnerHTML`); dan pengiriman push broadcast diklaim terserialisasi (`ClaimOfficialPushSend`, maks 1x/post, rate limit 5x/jam) melalui `s.allowedRecipients(...)`.
+- **High-Scale Performance & Cost:**
+  - **Zero `ALTER TABLE`:** memanfaatkan `feed_posts.metadata` (`<= 16 KB`) + 2 composite index aditif (`idx_feed_posts_tenant_type_created` & `idx_feed_posts_tenant_type_latest`).
+  - `LatestOfficialPostAt` hanya dijalankan pada halaman 1 non-official; cursor sentinel `"unpinned"` mencegah post unpinned terlewat; broadcast FCM memakai keyset cursor (`ListPushSubscriberUserIDsAfter`, O(N)) dengan batch 200 user × 16 worker; direct-to-R2 video + thumbnail `<canvas>` dari Web Admin menghindari batas 4.5 MB proxy Vercel; Mobile `FeedContext` memakai guard anti-race + batas memori 150 post, dan `FeedScreen` memakai *lazy thumbnail facade*, `activeMediaPostId` tunggal, serta `onViewableItemsChanged` auto-pause saat video keluar viewport.
+

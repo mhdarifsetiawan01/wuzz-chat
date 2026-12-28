@@ -268,6 +268,11 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
 
         CREATE INDEX IF NOT EXISTS idx_friends_user_connected 
         ON local_friends(user_id, connected_at DESC);
+
+        CREATE TABLE IF NOT EXISTS local_meta (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
       `);
 
       // Safe schema migration for local_call_logs.room_id (backward-compatibility)
@@ -1577,6 +1582,36 @@ export function clearLocalFriends(userId: string): Promise<void> {
       await db.runAsync(`DELETE FROM local_friends WHERE user_id = ?`, [userId]);
     } catch (error) {
       console.warn('[sqliteStorage] Failed to clearLocalFriends:', error);
+    }
+  });
+}
+
+export async function getLocalMeta(key: string): Promise<string | null> {
+  if (!key) return null;
+  try {
+    const db = await getDatabase();
+    const row = await db.getFirstAsync<{ value: string }>(
+      `SELECT value FROM local_meta WHERE key = ?`,
+      [key]
+    );
+    return row?.value ?? null;
+  } catch (error) {
+    console.warn('[sqliteStorage] Failed to getLocalMeta:', error);
+    return null;
+  }
+}
+
+export function setLocalMeta(key: string, value: string): Promise<void> {
+  return runExclusive(async () => {
+    if (!key) return;
+    try {
+      const db = await getDatabase();
+      await db.runAsync(
+        `INSERT OR REPLACE INTO local_meta (key, value) VALUES (?, ?)`,
+        [key, value]
+      );
+    } catch (error) {
+      console.warn('[sqliteStorage] Failed to setLocalMeta:', error);
     }
   });
 }

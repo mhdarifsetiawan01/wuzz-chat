@@ -38,6 +38,10 @@ func (noopFeedRepo) CreateComment(context.Context, *FeedComment) error          
 func (noopFeedRepo) ListComments(context.Context, string, string, time.Time, int) ([]*FeedComment, error) {
 	return nil, nil
 }
+func (noopFeedRepo) UpdatePost(context.Context, *FeedPost) error { return nil }
+func (noopFeedRepo) LatestOfficialPostAt(context.Context, string) (time.Time, error) {
+	return time.Time{}, nil
+}
 
 func TestFeedService_CreatePost_MediaVerification(t *testing.T) {
 	svc := NewFeedService(noopFeedRepo{})

@@ -1,0 +1,21 @@
+# Implementation Summary — Official WuzzChat Announcements Tab & Admin CMS
+
+- **Status**: `READY_FOR_EXECUTION` (Rencana terverifikasi & siap dieksekusi mulai Task 1 di sesi baru)
+- **Target Branch**: `dev`
+- **Architecture Overview**:
+  - **Database (Zero Table Alteration)**: Memanfaatkan tabel `feed_posts` eksisting (`post_type = 'announcement'`, `is_pinned`, `metadata` JSON `<= 16 KB`, `updated_at`) + 1 composite index aditif `idx_feed_posts_tenant_type_created` di `backend/internal/store/sql.go` untuk query O(log N) per tab dan `MAX(created_at)` sub-milidetik.
+  - **Backend Go (Tasks 1–3)**:
+    - `backend/internal/feed/official.go`: Struct `OfficialPostMetadata`, sanitasi ketat (kategori, judul `<= 140`, konten pengumuman `<= 4000`, CTA `https://`-only, YouTube 11-char ID extractor, media mutual exclusion), `MaskOfficialAuthor`, serta `UpdateOfficialPost` & enforcement `comments_enabled` di `CreateComment`.
+    - `backend/internal/feed/infra/sql_repository.go`: Pisahkan query `tab=latest` & `tab=explore` (`post_type != 'announcement'`) vs `tab=official` (`post_type = 'announcement'`), tambah `UpdatePost`, `ListOfficialPostsAdmin`, dan `LatestOfficialPostAt`.
+    - `backend/internal/api/feed_media_verifier.go` & `upload_security.go`: Tambah verifikasi magic bytes video (`VerifyFeedVideo`: MP4/MOV `ftyp` & WebM EBML) khusus pengumuman resmi admin.
+    - `backend/internal/push/push.go` & `backend/internal/store/user_store.go`: Tambah `BroadcastOfficialAnnouncement` (batch 200 user, bounded 16 workers, WAJIB melalui `s.allowedRecipients`, cooldown/anti-duplicate via `push_sent_at`).
+    - `backend/internal/api/admin_announcements_handler.go` + wiring di `wire.go` & `router.go`: REST Admin CRUD `/api/admin/announcements` (GET, POST, PATCH/PUT `/{id}`, POST `/{id}/pin`, DELETE `/{id}`, POST `/upload-media` atau reuse `/api/media/upload` + `/api/media/presign`).
+  - **Web Admin Next.js (Tasks 4–5)**:
+    - `frontend/lib/adminAnnouncements.ts` & `frontend/lib/officialMarkdown.ts`: API client, 4 preset template (*Release*, *Event*, *Maintenance*, *Bebas*), parser markdown ringan murni (zero raw HTML) + unit test Node `.cjs`.
+    - `frontend/app/admin/announcements/` (modular: `page.tsx`, `AnnouncementEditor.tsx`, `AnnouncementPreview.tsx`, `AnnouncementList.tsx`) + item sidebar di `AdminShell.tsx`.
+  - **Mobile Android Expo React Native (Tasks 6–8)**:
+    - Tambah `react-native-webview` ke `mobile/package.json` untuk pemutaran YouTube inline terkunci (`youtube-nocookie.com`).
+    - `mobile/src/utils/officialAnnouncement.ts`: Pure parser metadata, safe lightweight Markdown tokenizer, YouTube facade/embed URL builder, unread dot helper + unit tests di `mobile/scripts/test/official-announcement.test.js`.
+    - Komponen modular di `mobile/src/components/feed/`: `RichAnnouncementText.tsx`, `OfficialMediaPlayer.tsx` (inline `expo-video` MP4 + lazy thumbnail YouTube `WebView` dengan `activeMediaPostId` single-player lock), `OfficialPostCard.tsx` (persona `"WuzzChat Official"`, badge kategori, tombol CTA `safeOpenUrl`, non-clickable author header).
+    - Integrasi 3 tab (`Terbaru`, `Jelajah`, `Resmi` + unread dot lokal) di `FeedContext.tsx`, `FeedScreen.tsx`, `PostCommentsModal.tsx` (hormati `comments_enabled: false`), `PostReaderScreen.tsx`, `SharedPostCard.tsx`, `notificationTarget.ts` (`feed_official`), dan i18n ID/EN.
+  - **Verification & Security Gate (Task 9)**: `go vet ./...`, `go test ./...`, `frontend` unit test + `tsc` + `npm run build`, `mobile` `tsc` + `npm run test:unit`, dan `bash .agents/skills/wuzz-chat-security/scripts/security-scan.sh`.

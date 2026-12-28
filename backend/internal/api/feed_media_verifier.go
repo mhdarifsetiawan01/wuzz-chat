@@ -43,3 +43,26 @@ func (v *R2FeedMediaVerifier) VerifyFeedImage(ctx context.Context, mediaURL stri
 	}
 	return ValidateFeedImageMagicBytes(ext, head), nil
 }
+
+// VerifyFeedVideo membaca 512 byte pertama objek R2 via Range GET dan memvalidasi magic bytes video MP4/MOV/WebM.
+func (v *R2FeedMediaVerifier) VerifyFeedVideo(ctx context.Context, mediaURL string) (bool, error) {
+	if v == nil || v.r2 == nil {
+		return true, nil
+	}
+	if !v.r2.OwnsURL(mediaURL) {
+		return false, nil
+	}
+	u, err := url.Parse(mediaURL)
+	if err != nil {
+		return false, nil
+	}
+	ext := strings.ToLower(filepath.Ext(u.Path))
+	head, err := v.r2.ReadObjectHead(ctx, mediaURL, 512)
+	if err != nil {
+		if errors.Is(err, storage.ErrObjectNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return ValidateFeedVideoMagicBytes(ext, head), nil
+}

@@ -95,7 +95,8 @@ type Application struct {
 	TransferHandler       *api.TransferHandler
 	ProvisioningHandler   *api.ProvisioningHandler
 	OpenAPIHandler        *api.OpenAPIHandler
-	FeedHandler           *api.FeedHandler
+	FeedHandler               *api.FeedHandler
+	AdminAnnouncementsHandler *api.AdminAnnouncementsHandler
 	GameHandler           *api.GameHandler
 	ReportHandler         *api.ReportHandler
 	ModerationHandler     *api.ModerationHandler
@@ -753,9 +754,12 @@ func New(cfg *config.Config) (*Application, error) {
 			feedSvc.SetMediaReleaser(mediaReleaser)
 		}
 		if r2Storage, ok := mediaStorage.(*storage.R2Storage); ok {
-			feedSvc.SetMediaVerifier(api.NewR2FeedMediaVerifier(r2Storage))
+			verifier := api.NewR2FeedMediaVerifier(r2Storage)
+			feedSvc.SetMediaVerifier(verifier)
+			feedSvc.SetVideoVerifier(verifier)
 		}
 		app.FeedHandler = api.NewFeedHandlerWithService(feedSvc)
+		app.AdminAnnouncementsHandler = api.NewAdminAnnouncementsHandler(feedSvc, pushService)
 	}
 
 	// Game harian Wuzz Grid: mati kecuali GAME_ENABLED=true (tanpa cfg/pengujian juga mati).

@@ -16,7 +16,12 @@ export type MemoryNotificationTarget = {
 };
 /** Pengingat harian Wuzz Grid (notifikasi lokal): ketukan membuka layar game. */
 export type GameNotificationTarget = { type: 'game' };
-export type NotificationTarget = RoomNotificationTarget | MemoryNotificationTarget | GameNotificationTarget;
+export type OfficialFeedNotificationTarget = { type: 'feed_official'; postId: string | null };
+export type NotificationTarget =
+  | RoomNotificationTarget
+  | MemoryNotificationTarget
+  | GameNotificationTarget
+  | OfficialFeedNotificationTarget;
 const value = (v: unknown): string | null => typeof v === 'string' && v.trim() ? v.trim() : null;
 // SDP RFC 4566 wajib mempertahankan akhiran CRLF (\r\n); jangan pernah memangkasnya dengan .trim().
 const rawNonEmpty = (v: unknown): string | null => typeof v === 'string' && v.trim() ? v : null;
@@ -24,6 +29,9 @@ const rawNonEmpty = (v: unknown): string | null => typeof v === 'string' && v.tr
 export function parseNotificationTarget(data?: Record<string, unknown>): NotificationTarget | null {
   if (!data) return null;
   if (data.type === 'game_reminder') return { type: 'game' };
+  if (data.type === 'feed_official') {
+    return { type: 'feed_official', postId: value(data.post_id) };
+  }
   if (data.type === 'memory_draft_ready') {
     const groupId = value(data.group_id), forumId = value(data.forum_id), draftId = value(data.draft_id);
     if (!groupId?.startsWith('grp_') || !forumId?.startsWith('sub_') || !draftId) return null;

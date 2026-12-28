@@ -284,31 +284,46 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
           )}
 
           {/* Input Bar */}
-          <View style={styles.inputBar}>
-            <TextInput
-              style={styles.textInput}
-              placeholder={t('feed.comments.placeholder')}
-              placeholderTextColor={colors.textMuted}
-              value={commentText}
-              onChangeText={setCommentText}
-              maxLength={MAX_COMMENT_CHARS}
-              multiline
-            />
-            <TouchableOpacity
-              onPress={handleSendComment}
-              disabled={isSubmitting || !commentText.trim()}
-              style={[
-                styles.sendBtn,
-                (!commentText.trim() || isSubmitting) && styles.sendBtnDisabled,
-              ]}
-            >
-              {isSubmitting ? (
-                <ActivityIndicator size="small" color="#ffffff" />
-              ) : (
-                <Text style={styles.sendBtnText}>Kirim</Text>
-              )}
-            </TouchableOpacity>
-          </View>
+          {(() => {
+            const isLocked =
+              Boolean(post) &&
+              (post!.post_type === 'announcement' || post!.author?.role === 'wuzz_official') &&
+              post!.metadata?.comments_enabled === false;
+            if (isLocked) {
+              return (
+                <View style={styles.lockedCommentsBar}>
+                  <Text style={styles.lockedCommentsText}>🔒 {t('feed.official.commentsDisabled')}</Text>
+                </View>
+              );
+            }
+            return (
+              <View style={styles.inputBar}>
+                <TextInput
+                  style={styles.textInput}
+                  placeholder={t('feed.comments.placeholder')}
+                  placeholderTextColor={colors.textMuted}
+                  value={commentText}
+                  onChangeText={setCommentText}
+                  maxLength={MAX_COMMENT_CHARS}
+                  multiline
+                />
+                <TouchableOpacity
+                  onPress={handleSendComment}
+                  disabled={isSubmitting || !commentText.trim()}
+                  style={[
+                    styles.sendBtn,
+                    (!commentText.trim() || isSubmitting) && styles.sendBtnDisabled,
+                  ]}
+                >
+                  {isSubmitting ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <Text style={styles.sendBtnText}>Kirim</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            );
+          })()}
         </View>
       </KeyboardAvoidingView>
       <ReportModal visible={Boolean(reportTarget)} target={reportTarget} onClose={() => setReportTarget(null)} />
@@ -492,6 +507,19 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     color: '#ffffff',
     fontSize: 13,
     fontWeight: '700',
+  },
+  lockedCommentsBar: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSubtle,
+    backgroundColor: colors.bgElevated,
+    alignItems: 'center',
+  },
+  lockedCommentsText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
   },
   footerLoader: {
     flexDirection: 'row',

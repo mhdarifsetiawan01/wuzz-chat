@@ -195,6 +195,27 @@ func validateFeedImage(ext string, head []byte) bool {
 	return false
 }
 
+// ValidateFeedVideoMagicBytes memvalidasi 512 byte pertama video pengumuman resmi (MP4/MOV/WebM).
+func ValidateFeedVideoMagicBytes(ext string, head []byte) bool {
+	ext = strings.ToLower(ext)
+	switch ext {
+	case ".mp4", ".mov":
+		if len(head) < 12 || string(head[4:8]) != "ftyp" {
+			return false
+		}
+		switch string(head[8:12]) {
+		case "heic", "heix", "hevc", "hevx", "mif1", "msf1", "heim", "heis", "avif", "avis":
+			return false
+		default:
+			return true
+		}
+	case ".webm":
+		return len(head) >= 4 && head[0] == 0x1A && head[1] == 0x45 && head[2] == 0xDF && head[3] == 0xA3
+	default:
+		return false
+	}
+}
+
 // UserRateLimit membatasi request per user (fallback ke IP). Dipasang setelah RequireJWT.
 func UserRateLimit(limiter *ratelimit.IPRateLimiter) func(http.Handler) http.Handler {
 	return UserRateLimitMsg(limiter, "Terlalu banyak permintaan unggah, coba lagi sebentar lagi.", 60)

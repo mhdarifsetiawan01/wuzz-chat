@@ -19,6 +19,11 @@ var (
 	ErrInvalidMediaURL            = errors.New("lampiran media tidak valid: hanya gambar (JPG, PNG, WebP, GIF, HEIC) yang diperbolehkan")
 	ErrMediaVerificationUnavailable = errors.New("gagal memverifikasi lampiran gambar, coba lagi sebentar lagi")
 	ErrUnauthorizedAction         = errors.New("tidak memiliki hak akses untuk tindakan ini")
+	ErrCommentsDisabled             = errors.New("komentar dinonaktifkan untuk pengumuman ini")
+	ErrInvalidOfficialPayload       = errors.New("payload pengumuman resmi tidak valid")
+	ErrInvalidVideoURL              = errors.New("lampiran video tidak valid: hanya MP4/WebM/MOV yang diizinkan")
+	ErrInvalidYouTubeURL            = errors.New("tautan YouTube tidak valid")
+	ErrPushAlreadySent              = errors.New("push notifikasi sudah pernah dikirim untuk pengumuman ini")
 )
 
 // ─── Post Type Constants ─────────────────────────────────────────────────────
@@ -36,6 +41,15 @@ const (
 	SystemRoleUser          = "user"
 	SystemRoleWuzzAdmin     = "wuzz_admin"
 	SystemRoleWuzzModerator = "wuzz_moderator"
+	SystemRoleWuzzOfficial  = "wuzz_official"
+)
+
+// ─── Official Brand Persona Constants ────────────────────────────────────────
+
+const (
+	OfficialAuthorID          = "wuzzchat_official"
+	OfficialAuthorUsername    = "wuzzchat"
+	OfficialAuthorDisplayName = "WuzzChat Official"
 )
 
 // ─── Domain Models ───────────────────────────────────────────────────────────
@@ -111,9 +125,10 @@ type ToggleLikeResult struct {
 
 // FeedTimelineResponse adalah struktur respon linimasa postingan ber-cursor.
 type FeedTimelineResponse struct {
-	Posts      []*FeedPost `json:"posts"`
-	NextCursor string      `json:"next_cursor,omitempty"`
-	HasMore    bool        `json:"has_more"`
+	Posts            []*FeedPost `json:"posts"`
+	NextCursor       string      `json:"next_cursor,omitempty"`
+	HasMore          bool        `json:"has_more"`
+	LatestOfficialAt string      `json:"latest_official_at,omitempty"`
 }
 
 // FeedCommentsResponse adalah struktur respon daftar komentar postingan ber-cursor.

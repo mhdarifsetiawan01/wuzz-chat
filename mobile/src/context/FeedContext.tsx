@@ -22,11 +22,14 @@ import { feedApi } from '../api/feedApi';
 import { CreateFeedPostRequest, FeedPost, FeedTabKey } from '../api/types';
 import {
   deleteStoredFeedPost,
+  getLocalMeta,
   getStoredFeedPosts,
   saveStoredFeedPosts,
+  setLocalMeta,
   updateStoredFeedPostCommentsCount,
   updateStoredFeedPostLike,
 } from '../services/sqliteStorage';
+import { hasUnreadOfficialAnnouncement } from '../utils/officialAnnouncement';
 import { useAuth } from './AuthContext';
 import { showAlert } from '../services/dialog';
 
@@ -38,6 +41,8 @@ export interface FeedContextType {
   isRefreshing: boolean;
   isLoadingMore: boolean;
   hasMore: boolean;
+  hasUnreadOfficial: boolean;
+  markOfficialSeen: () => void;
   refreshFeed: () => Promise<void>;
   loadMore: () => Promise<void>;
   toggleLike: (postId: string) => Promise<void>;
@@ -62,11 +67,17 @@ export const FeedProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [hasMore, setHasMore] = useState<boolean>(true);
+  const [hasUnreadOfficial, setHasUnreadOfficial] = useState<boolean>(false);
 
   const nextCursorRef = useRef<string | undefined>(undefined);
   const exploreSeedRef = useRef<string>(generateExploreSeed());
   const exploreOffsetRef = useRef<number>(0);
+  const activeTabRef = useRef<FeedTabKey>('latest');
+  const requestSeqRef = useRef<number>(0);
+  const latestOfficialAtRef = useRef<string | undefined>(undefined);
+  const lastSeenOfficialAtRef = useRef<string | null>(null);
   const isMountedRef = useRef<boolean>(true);
+  const MAX_IN_MEMORY_POSTS = 150;
   // Guard per-postId untuk mencegah race condition rapid-tap like.
   // Selama request in-flight untuk suatu postId, klik berikutnya diabaikan.
   const likeInFlightRef = useRef<Set<string>>(new Set());
@@ -77,6 +88,30 @@ export const FeedProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isMountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!userId) {
+      lastSeenOfficialAtRef.current = null;
+      setHasUnreadOfficial(false);
+      return;
+    }
+    getLocalMeta(`feed_official_seen_at_${userId}`).then((val) => {
+      if (!isMountedRef.current) return;
+      lastSeenOfficialAtRef.current = val;
+      setHasUnreadOfficial(
+        hasUnreadOfficialAnnouncement(latestOfficialAtRef.current, lastSeenOfficialAtRef.current)
+      );
+    });
+  }, [userId]);
+
+  const markOfficialSeen = useCallback(() => {
+    const seenTs = latestOfficialAtRef.current || new Date().toISOString();
+    lastSeenOfficialAtRef.current = seenTs;
+    setHasUnreadOfficial(false);
+    if (userId) {
+      void setLocalMeta(`feed_official_seen_at_${userId}`, seenTs);
+    }
+  }, [userId]);
 
   /**
    * SWR Step 1: Instant load from local SQLite cache (< 50ms) for given tab
@@ -107,8 +142,9 @@ export const FeedProvider: React.FC<{ children: React.ReactNode }> = ({ children
    * SWR Step 2: Background revalidation from backend API for given tab
    */
   const revalidateTimeline = useCallback(
-    async (tab: FeedTabKey) => {
+    async (tab: FeedTabKey, seq?: number) => {
       if (!userId || !isAuthenticated) return;
+      const mySeq = seq ?? ++requestSeqRef.current;
 
       try {
         let res;
@@ -122,46 +158,71 @@ export const FeedProvider: React.FC<{ children: React.ReactNode }> = ({ children
           });
         } else {
           res = await feedApi.getTimeline({
-            tab: 'latest',
+            tab,
             limit: 20,
           });
         }
 
-        if (!isMountedRef.current) return;
+        // Buang respons usang jika user sudah berpindah ke tab lain sebelum network selesai.
+        if (!isMountedRef.current || activeTabRef.current !== tab || requestSeqRef.current !== mySeq) {
+          return;
+        }
 
         const remotePosts = res.posts || [];
         nextCursorRef.current = res.next_cursor;
         setHasMore(Boolean(res.has_more));
         setPosts(remotePosts);
 
+        if (res.latest_official_at) {
+          latestOfficialAtRef.current = res.latest_official_at;
+        }
+        if (tab === 'official') {
+          markOfficialSeen();
+        } else {
+          setHasUnreadOfficial(
+            hasUnreadOfficialAnnouncement(latestOfficialAtRef.current, lastSeenOfficialAtRef.current)
+          );
+        }
+
         // Async write-through cache to SQLite with auto-pruning cap
         await saveStoredFeedPosts(userId, remotePosts, tab);
       } catch (err) {
         console.warn('[FeedContext] Background revalidation failed (using cache):', err);
       } finally {
-        if (isMountedRef.current) {
+        if (isMountedRef.current && activeTabRef.current === tab && requestSeqRef.current === mySeq) {
           setIsLoading(false);
         }
       }
     },
-    [userId, isAuthenticated]
+    [userId, isAuthenticated, markOfficialSeen]
   );
 
   /**
-   * Switch active tab
+   * Switch active tab with anti-race guard & clean empty-cache transition
    */
   const setActiveTab = useCallback(
     async (newTab: FeedTabKey) => {
-      if (newTab === activeTab) return;
+      if (newTab === activeTabRef.current) return;
+      const mySeq = ++requestSeqRef.current;
+      activeTabRef.current = newTab;
+      nextCursorRef.current = undefined;
       setActiveTabState(newTab);
+      setPosts([]);
+      setHasMore(true);
+      if (newTab === 'official') {
+        markOfficialSeen();
+      }
       setIsLoading(true);
 
       // Instant cache load for the target tab
       await loadLocalCache(newTab);
+      if (!isMountedRef.current || activeTabRef.current !== newTab || requestSeqRef.current !== mySeq) {
+        return;
+      }
       // Background revalidation
-      await revalidateTimeline(newTab);
+      await revalidateTimeline(newTab, mySeq);
     },
-    [activeTab, loadLocalCache, revalidateTimeline]
+    [loadLocalCache, revalidateTimeline, markOfficialSeen]
   );
 
   // Initial load when user changes or authenticates
@@ -208,7 +269,7 @@ export const FeedProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
       } else {
         res = await feedApi.getTimeline({
-          tab: 'latest',
+          tab: activeTab,
           limit: 20,
         });
       }
@@ -219,6 +280,17 @@ export const FeedProvider: React.FC<{ children: React.ReactNode }> = ({ children
       nextCursorRef.current = res.next_cursor;
       setHasMore(Boolean(res.has_more));
       setPosts(remotePosts);
+
+      if (res.latest_official_at) {
+        latestOfficialAtRef.current = res.latest_official_at;
+      }
+      if (activeTab === 'official') {
+        markOfficialSeen();
+      } else {
+        setHasUnreadOfficial(
+          hasUnreadOfficialAnnouncement(latestOfficialAtRef.current, lastSeenOfficialAtRef.current)
+        );
+      }
 
       await saveStoredFeedPosts(userId, remotePosts, activeTab);
     } catch (err) {
@@ -234,12 +306,14 @@ export const FeedProvider: React.FC<{ children: React.ReactNode }> = ({ children
    * Infinite scroll: load more posts using cursor or offset pagination
    */
   const loadMore = useCallback(async () => {
-    if (isLoadingMore || !hasMore || !userId) return;
+    if (isLoadingMore || !hasMore || !userId || posts.length >= MAX_IN_MEMORY_POSTS) return;
+    const reqTab = activeTabRef.current;
+    const reqSeq = requestSeqRef.current;
 
     setIsLoadingMore(true);
     try {
       let res;
-      if (activeTab === 'explore') {
+      if (reqTab === 'explore') {
         const nextOffset = exploreOffsetRef.current + 20;
         res = await feedApi.getTimeline({
           tab: 'explore',
@@ -247,7 +321,7 @@ export const FeedProvider: React.FC<{ children: React.ReactNode }> = ({ children
           offset: nextOffset,
           limit: 20,
         });
-        if (res.posts && res.posts.length > 0) {
+        if (res.posts && res.posts.length > 0 && activeTabRef.current === reqTab) {
           exploreOffsetRef.current = nextOffset;
         }
       } else {
@@ -255,20 +329,22 @@ export const FeedProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!cursor && posts.length > 0) {
           const nonPinned = posts.filter((p) => !p.is_pinned);
           const oldest = nonPinned[nonPinned.length - 1] || posts[posts.length - 1];
-          cursor = oldest.created_at;
+          cursor = oldest.is_pinned ? 'unpinned' : oldest.created_at;
         }
         if (!cursor) {
           setIsLoadingMore(false);
           return;
         }
         res = await feedApi.getTimeline({
-          tab: 'latest',
+          tab: reqTab,
           before: cursor,
           limit: 20,
         });
       }
 
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || activeTabRef.current !== reqTab || requestSeqRef.current !== reqSeq) {
+        return;
+      }
 
       const incoming = res.posts || [];
       nextCursorRef.current = res.next_cursor;
@@ -278,8 +354,8 @@ export const FeedProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setPosts((prev) => {
           const existingIds = new Set(prev.map((p) => p.id));
           const uniqueNew = incoming.filter((p) => !existingIds.has(p.id));
-          const combined = [...prev, ...uniqueNew];
-          saveStoredFeedPosts(userId, uniqueNew, activeTab).catch(() => {});
+          const combined = [...prev, ...uniqueNew].slice(0, MAX_IN_MEMORY_POSTS);
+          saveStoredFeedPosts(userId, uniqueNew, reqTab).catch(() => {});
           return combined;
         });
       }
@@ -447,6 +523,8 @@ export const FeedProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isRefreshing,
         isLoadingMore,
         hasMore,
+        hasUnreadOfficial,
+        markOfficialSeen,
         refreshFeed,
         loadMore,
         toggleLike,

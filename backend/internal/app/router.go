@@ -605,6 +605,15 @@ func (a *Application) setupRouter() http.Handler {
 			auth.RequireJWT()(http.HandlerFunc(a.FeedHandler.RouteFeedRequest)).ServeHTTP(w, r)
 		}))
 	}
+	if a.AdminAnnouncementsHandler != nil {
+		adminAnnLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(60, time.Minute), "Terlalu banyak permintaan admin pengumuman, coba lagi sebentar.", 60)
+		mux.HandleFunc("/api/admin/announcements", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(adminAnnLimit(http.HandlerFunc(a.AdminAnnouncementsHandler.HandleRoot))).ServeHTTP(w, r)
+		}))
+		mux.HandleFunc("/api/admin/announcements/", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(adminAnnLimit(http.HandlerFunc(a.AdminAnnouncementsHandler.HandleSubroute))).ServeHTTP(w, r)
+		}))
+	}
 
 	// =========================================================================
 	// 9B2. GAME HARIAN WUZZ GRID (mati kecuali GAME_ENABLED=true; lihat internal/game)

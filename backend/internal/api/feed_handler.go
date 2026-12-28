@@ -251,6 +251,8 @@ func (h *FeedHandler) createComment(w http.ResponseWriter, r *http.Request, clai
 		switch {
 		case errors.Is(err, feed.ErrPostNotFound):
 			writeFeedError(w, http.StatusNotFound, "Postingan tidak ditemukan")
+		case errors.Is(err, feed.ErrCommentsDisabled):
+			writeFeedError(w, http.StatusForbidden, "Komentar dinonaktifkan untuk pengumuman ini")
 		case errors.Is(err, feed.ErrCommentEmpty), errors.Is(err, feed.ErrCommentTooLong):
 			writeFeedError(w, http.StatusBadRequest, err.Error())
 		default:

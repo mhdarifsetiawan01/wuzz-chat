@@ -487,6 +487,8 @@ func (s *SQLMessageStore) autoMigrate() error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_feed_posts_tenant_created ON feed_posts(tenant_id, is_pinned DESC, created_at DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_feed_posts_tenant_user ON feed_posts(tenant_id, user_id);`,
+		`CREATE INDEX IF NOT EXISTS idx_feed_posts_tenant_type_created ON feed_posts(tenant_id, post_type, is_pinned DESC, created_at DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_feed_posts_tenant_type_latest ON feed_posts(tenant_id, post_type, created_at DESC);`,
 
 		`CREATE TABLE IF NOT EXISTS feed_likes (
 			post_id VARCHAR(64) NOT NULL,
@@ -1139,6 +1141,8 @@ func (s *SQLMessageStore) autoMigrate() error {
 		_, _ = s.db.Exec(`ALTER TABLE feed_posts ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN NOT NULL DEFAULT FALSE;`)
 		_, _ = s.db.Exec(`ALTER TABLE feed_posts ADD COLUMN IF NOT EXISTS metadata TEXT NOT NULL DEFAULT '{}';`)
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_feed_posts_tenant_pinned ON feed_posts(tenant_id, is_pinned DESC, created_at DESC);`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_feed_posts_tenant_type_created ON feed_posts(tenant_id, post_type, is_pinned DESC, created_at DESC);`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_feed_posts_tenant_type_latest ON feed_posts(tenant_id, post_type, created_at DESC);`)
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;`)
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT false;`)
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_users_is_verified_true ON users(id) WHERE is_verified = TRUE;`)
@@ -1321,6 +1325,8 @@ func (s *SQLMessageStore) autoMigrate() error {
 		_, _ = s.db.Exec(`ALTER TABLE feed_posts ADD COLUMN is_pinned BOOLEAN NOT NULL DEFAULT 0;`)
 		_, _ = s.db.Exec(`ALTER TABLE feed_posts ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}';`)
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_feed_posts_tenant_pinned ON feed_posts(tenant_id, is_pinned DESC, created_at DESC);`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_feed_posts_tenant_type_created ON feed_posts(tenant_id, post_type, is_pinned DESC, created_at DESC);`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_feed_posts_tenant_type_latest ON feed_posts(tenant_id, post_type, created_at DESC);`)
 
 		// Auto-migration Milestone M-Mobile-10: User Connections & Private Profile (SQLite)
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN is_private_account BOOLEAN DEFAULT 0;`)

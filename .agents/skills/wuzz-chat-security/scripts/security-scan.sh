@@ -48,7 +48,17 @@ API_KEY_QUERY="$(grep -rnE '\?key=%s|\?key=' backend/internal/ --exclude='*_test
 show_matches "No API key passed via URL ?key= query string" "$API_KEY_QUERY" "warn"
 
 # 5. Dangerous Web/Mobile JS sinks
-JS_SINKS="$(grep -rnE 'dangerouslySetInnerHTML|\.innerHTML\s*=|\beval\(|new Function\(|<WebView\b' frontend/app frontend/lib mobile/src 2>/dev/null || true)"
+# OfficialMediaPlayer.tsx is explicitly allowlisted ONLY for hardened YouTube-nocookie embed
+# when incognito + allowFileAccess={false} + originWhitelist are present and onMessage is absent.
+JS_SINKS="$(grep -rnE 'dangerouslySetInnerHTML|\.innerHTML\s*=|\beval\(|new Function\(|<WebView\b' frontend/app frontend/lib mobile/src 2>/dev/null | grep -v 'mobile/src/components/feed/OfficialMediaPlayer.tsx:.*<WebView' || true)"
+if [[ -f mobile/src/components/feed/OfficialMediaPlayer.tsx ]]; then
+  if ! grep -q 'allowFileAccess={false}' mobile/src/components/feed/OfficialMediaPlayer.tsx \
+     || ! grep -q 'incognito' mobile/src/components/feed/OfficialMediaPlayer.tsx \
+     || ! grep -q 'originWhitelist=' mobile/src/components/feed/OfficialMediaPlayer.tsx \
+     || grep -q 'onMessage=' mobile/src/components/feed/OfficialMediaPlayer.tsx; then
+    JS_SINKS="${JS_SINKS}"$'\n'"mobile/src/components/feed/OfficialMediaPlayer.tsx: WebView sandbox guard weakened"
+  fi
+fi
 show_matches "No dangerous JS DOM/eval/WebView sinks" "$JS_SINKS" "fail"
 
 # 6. Raw Linking.openURL outside mobile/src/utils/linkUtils.ts

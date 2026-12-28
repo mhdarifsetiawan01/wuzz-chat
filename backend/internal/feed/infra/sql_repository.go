@@ -149,7 +149,8 @@ func (r *SQLFeedRepository) ListTimeline(ctx context.Context, tenantID, currentU
 	var rows *sql.Rows
 	var err error
 
-	if strings.ToLower(tab) == "explore" {
+	tabLower := strings.ToLower(strings.TrimSpace(tab))
+	if tabLower == "explore" {
 		if r.isPostgres() {
 			query = `SELECT 
 				p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
@@ -158,7 +159,7 @@ func (r *SQLFeedRepository) ListTimeline(ctx context.Context, tenantID, currentU
 			FROM feed_posts p
 			JOIN users u ON p.user_id = u.id
 			LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = $2
-			WHERE p.tenant_id = $1
+			WHERE p.tenant_id = $1 AND p.post_type != 'announcement'
 			ORDER BY p.is_pinned DESC, md5(p.id || $3)
 			LIMIT $4 OFFSET $5`
 			rows, err = r.db.QueryContext(ctx, query, tenantID, currentUserID, seed, limit, offset)
@@ -170,62 +171,68 @@ func (r *SQLFeedRepository) ListTimeline(ctx context.Context, tenantID, currentU
 			FROM feed_posts p
 			JOIN users u ON p.user_id = u.id
 			LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = ?
-			WHERE p.tenant_id = ?
+			WHERE p.tenant_id = ? AND p.post_type != 'announcement'
 			ORDER BY p.is_pinned DESC, (p.id || ?)
 			LIMIT ? OFFSET ?`
 			rows, err = r.db.QueryContext(ctx, query, currentUserID, tenantID, seed, limit, offset)
 		}
-	} else if before.IsZero() {
-		if r.isPostgres() {
-			query = `SELECT 
-				p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
-				u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false),
-				(CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked
-			FROM feed_posts p
-			JOIN users u ON p.user_id = u.id
-			LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = $2
-			WHERE p.tenant_id = $1
-			ORDER BY p.is_pinned DESC, p.created_at DESC
-			LIMIT $3`
-			rows, err = r.db.QueryContext(ctx, query, tenantID, currentUserID, limit)
-		} else {
-			query = `SELECT 
-				p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
-				u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false),
-				(CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked
-			FROM feed_posts p
-			JOIN users u ON p.user_id = u.id
-			LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = ?
-			WHERE p.tenant_id = ?
-			ORDER BY p.is_pinned DESC, p.created_at DESC
-			LIMIT ?`
-			rows, err = r.db.QueryContext(ctx, query, currentUserID, tenantID, limit)
-		}
 	} else {
-		if r.isPostgres() {
-			query = `SELECT 
-				p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
-				u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false),
-				(CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked
-			FROM feed_posts p
-			JOIN users u ON p.user_id = u.id
-			LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = $2
-			WHERE p.tenant_id = $1 AND p.created_at < $3
-			ORDER BY p.is_pinned DESC, p.created_at DESC
-			LIMIT $4`
-			rows, err = r.db.QueryContext(ctx, query, tenantID, currentUserID, before, limit)
+		typeFilter := "p.post_type != 'announcement'"
+		if tabLower == "official" {
+			typeFilter = "p.post_type = 'announcement'"
+		}
+		if before.IsZero() {
+			if r.isPostgres() {
+				query = `SELECT 
+					p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
+					u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false),
+					(CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked
+				FROM feed_posts p
+				JOIN users u ON p.user_id = u.id
+				LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = $2
+				WHERE p.tenant_id = $1 AND ` + typeFilter + `
+				ORDER BY p.is_pinned DESC, p.created_at DESC
+				LIMIT $3`
+				rows, err = r.db.QueryContext(ctx, query, tenantID, currentUserID, limit)
+			} else {
+				query = `SELECT 
+					p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
+					u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false),
+					(CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked
+				FROM feed_posts p
+				JOIN users u ON p.user_id = u.id
+				LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = ?
+				WHERE p.tenant_id = ? AND ` + typeFilter + `
+				ORDER BY p.is_pinned DESC, p.created_at DESC
+				LIMIT ?`
+				rows, err = r.db.QueryContext(ctx, query, currentUserID, tenantID, limit)
+			}
 		} else {
-			query = `SELECT 
-				p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
-				u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false),
-				(CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked
-			FROM feed_posts p
-			JOIN users u ON p.user_id = u.id
-			LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = ?
-			WHERE p.tenant_id = ? AND p.created_at < ?
-			ORDER BY p.is_pinned DESC, p.created_at DESC
-			LIMIT ?`
-			rows, err = r.db.QueryContext(ctx, query, currentUserID, tenantID, before, limit)
+			if r.isPostgres() {
+				query = `SELECT 
+					p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
+					u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false),
+					(CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked
+				FROM feed_posts p
+				JOIN users u ON p.user_id = u.id
+				LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = $2
+				WHERE p.tenant_id = $1 AND ` + typeFilter + ` AND p.is_pinned = FALSE AND p.created_at < $3
+				ORDER BY p.is_pinned DESC, p.created_at DESC
+				LIMIT $4`
+				rows, err = r.db.QueryContext(ctx, query, tenantID, currentUserID, before, limit)
+			} else {
+				query = `SELECT 
+					p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
+					u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false),
+					(CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked
+				FROM feed_posts p
+				JOIN users u ON p.user_id = u.id
+				LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = ?
+				WHERE p.tenant_id = ? AND ` + typeFilter + ` AND p.is_pinned = 0 AND p.created_at < ?
+				ORDER BY p.is_pinned DESC, p.created_at DESC
+				LIMIT ?`
+				rows, err = r.db.QueryContext(ctx, query, currentUserID, tenantID, before, limit)
+			}
 		}
 	}
 
@@ -520,4 +527,56 @@ func (r *SQLFeedRepository) DeletePost(ctx context.Context, tenantID, postID str
 	}
 
 	return tx.Commit()
+}
+
+// UpdatePost memperbarui konten, lampiran, status pin, dan metadata pengumuman resmi.
+func (r *SQLFeedRepository) UpdatePost(ctx context.Context, post *feed.FeedPost) error {
+	mediaJSON := feed.MediaURLsToJSON(post.MediaURLs)
+	metaStr := "{}"
+	if len(post.Metadata) > 0 {
+		metaStr = string(post.Metadata)
+	}
+
+	var query string
+	if r.isPostgres() {
+		query = `UPDATE feed_posts
+			SET content = $1, media_urls = $2, is_pinned = $3, metadata = $4, updated_at = $5
+			WHERE id = $6 AND tenant_id = $7 AND post_type = 'announcement'`
+	} else {
+		query = `UPDATE feed_posts
+			SET content = ?, media_urls = ?, is_pinned = ?, metadata = ?, updated_at = ?
+			WHERE id = ? AND tenant_id = ? AND post_type = 'announcement'`
+	}
+
+	res, err := r.db.ExecContext(ctx, query, post.Content, mediaJSON, post.IsPinned, metaStr, post.UpdatedAt, post.ID, post.TenantID)
+	if err != nil {
+		return fmt.Errorf("gagal memperbarui pengumuman: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return feed.ErrPostNotFound
+	}
+	return nil
+}
+
+// LatestOfficialPostAt mengembalikan waktu pembuatan pengumuman resmi terbaru di tenant.
+func (r *SQLFeedRepository) LatestOfficialPostAt(ctx context.Context, tenantID string) (time.Time, error) {
+	var query string
+	if r.isPostgres() {
+		query = `SELECT created_at FROM feed_posts WHERE tenant_id = $1 AND post_type = 'announcement' ORDER BY created_at DESC LIMIT 1`
+	} else {
+		query = `SELECT created_at FROM feed_posts WHERE tenant_id = ? AND post_type = 'announcement' ORDER BY created_at DESC LIMIT 1`
+	}
+	var latest time.Time
+	err := r.db.QueryRowContext(ctx, query, tenantID).Scan(&latest)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return time.Time{}, nil
+		}
+		return time.Time{}, err
+	}
+	return latest, nil
 }

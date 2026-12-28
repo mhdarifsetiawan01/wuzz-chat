@@ -661,7 +661,7 @@ export interface FeedAuthor {
 }
 
 export type FeedPostType = 'standard' | 'announcement' | 'article' | 'sponsored' | string;
-export type FeedTabKey = 'latest' | 'explore';
+export type FeedTabKey = 'latest' | 'explore' | 'official';
 
 export interface FeedPost {
   id: string;
@@ -694,6 +694,7 @@ export interface FeedTimelineResponse {
   posts: FeedPost[];
   next_cursor?: string;
   has_more: boolean;
+  latest_official_at?: string;
 }
 
 export interface FeedCommentsResponse {

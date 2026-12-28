@@ -121,6 +121,31 @@ func (m *mockFeedRepository) DeletePost(ctx context.Context, tenantID, postID st
 	return nil
 }
 
+func (m *mockFeedRepository) UpdatePost(ctx context.Context, post *feed.FeedPost) error {
+	p, ok := m.posts[post.ID]
+	if !ok || p.TenantID != post.TenantID || p.PostType != feed.PostTypeAnnouncement {
+		return feed.ErrPostNotFound
+	}
+	p.Content = post.Content
+	p.MediaURLs = post.MediaURLs
+	p.IsPinned = post.IsPinned
+	p.Metadata = post.Metadata
+	p.UpdatedAt = post.UpdatedAt
+	return nil
+}
+
+func (m *mockFeedRepository) LatestOfficialPostAt(ctx context.Context, tenantID string) (time.Time, error) {
+	var latest time.Time
+	for _, p := range m.posts {
+		if p.TenantID == tenantID && p.PostType == feed.PostTypeAnnouncement {
+			if latest.IsZero() || p.CreatedAt.After(latest) {
+				latest = p.CreatedAt
+			}
+		}
+	}
+	return latest, nil
+}
+
 // ─── Tests ───────────────────────────────────────────────────────────────────
 
 func TestFeedService_CreatePost_Validation(t *testing.T) {
@@ -401,5 +426,114 @@ func TestFeedService_DeletePostReleasesMedia(t *testing.T) {
 	}
 	if len(rel.calls) != 1 {
 		t.Fatalf("postingan tanpa lampiran tidak boleh memanggil releaser: %v", rel.calls)
+	}
+}
+
+func TestExtractYouTubeID(t *testing.T) {
+	valid := []struct {
+		in   string
+		want string
+	}{
+		{"dQw4w9WgXcQ", "dQw4w9WgXcQ"},
+		{"https://youtu.be/dQw4w9WgXcQ?t=12", "dQw4w9WgXcQ"},
+		{"https://www.youtube.com/watch?v=dQw4w9WgXcQ&feature=share", "dQw4w9WgXcQ"},
+		{"https://m.youtube.com/shorts/AbCdEf12345", "AbCdEf12345"},
+		{"https://www.youtube.com/embed/AbCdEf12345", "AbCdEf12345"},
+	}
+	for _, tc := range valid {
+		got, ok := feed.ExtractYouTubeID(tc.in)
+		if !ok || got != tc.want {
+			t.Fatalf("ExtractYouTubeID(%q) = (%q, %v), want (%q, true)", tc.in, got, ok, tc.want)
+		}
+	}
+
+	invalid := []string{
+		"",
+		"javascript:alert(1)",
+		"http://evil.com/watch?v=dQw4w9WgXcQ",
+		"https://youtube.com.evil.com/watch?v=dQw4w9WgXcQ",
+		"short123",
+		"toolong123456",
+		"../../etc/passwd",
+	}
+	for _, raw := range invalid {
+		if got, ok := feed.ExtractYouTubeID(raw); ok {
+			t.Fatalf("ExtractYouTubeID(%q) should fail, got %q", raw, got)
+		}
+	}
+}
+
+func TestValidateOfficialCTA(t *testing.T) {
+	if got, err := feed.ValidateOfficialCTA(nil); err != nil || got != nil {
+		t.Fatalf("nil CTA should pass, got (%v, %v)", got, err)
+	}
+	if _, err := feed.ValidateOfficialCTA(&feed.OfficialCTA{Label: "Klik", URL: "javascript:alert(1)"}); err == nil {
+		t.Fatalf("javascript: URL must be rejected")
+	}
+	if _, err := feed.ValidateOfficialCTA(&feed.OfficialCTA{Label: "Klik", URL: "http://example.com"}); err == nil {
+		t.Fatalf("http: URL must be rejected")
+	}
+	okCTA, err := feed.ValidateOfficialCTA(&feed.OfficialCTA{Label: "Update", URL: "https://play.google.com/store/apps"})
+	if err != nil || okCTA == nil || okCTA.Label != "Update" {
+		t.Fatalf("valid https CTA failed: (%v, %v)", okCTA, err)
+	}
+}
+
+func TestOfficialPost_MaskingCommentLockAndMediaRelease(t *testing.T) {
+	repo := newMockFeedRepository()
+	service := feed.NewFeedService(repo)
+	rel := &fakeReleaser{}
+	service.SetMediaReleaser(rel)
+	ctx := context.Background()
+
+	commentsOff := false
+	created, err := service.CreateOfficialPost(ctx, "default", "u-admin-1", "semantic", feed.UpsertOfficialInput{
+		Title:           "WuzzChat v1.56",
+		Category:        "release",
+		Content:         "Pembaruan **Tab Resmi**",
+		IsPinned:        true,
+		CommentsEnabled: &commentsOff,
+		MediaKind:       feed.OfficialMediaVideo,
+		VideoURL:        "https://cdn.wuzzhub.id/feed/demo.mp4",
+		VideoThumbURL:   "https://cdn.wuzzhub.id/feed/thumb.jpg",
+		CTA:             &feed.OfficialCTA{Label: "Update", URL: "https://wuzzhub.id"},
+	})
+	if err != nil {
+		t.Fatalf("CreateOfficialPost failed: %v", err)
+	}
+
+	// Jalur publik harus menyamarkan identitas admin menjadi WuzzChat Official
+	pub, err := service.GetPostByID(ctx, "default", created.ID, "u-regular")
+	if err != nil {
+		t.Fatalf("GetPostByID failed: %v", err)
+	}
+	if pub.UserID != feed.OfficialAuthorID || pub.Author.DisplayName != feed.OfficialAuthorDisplayName || pub.Author.Role != feed.SystemRoleWuzzOfficial {
+		t.Fatalf("author not masked: %+v", pub.Author)
+	}
+
+	// Komentar wajib ditolak saat comments_enabled=false
+	if _, err := service.CreateComment(ctx, "default", created.ID, "u-regular", feed.CreateCommentInput{Content: "Halo"}); err != feed.ErrCommentsDisabled {
+		t.Fatalf("want ErrCommentsDisabled, got %v", err)
+	}
+
+	// Update menjadi YouTube harus melepas video + thumb lama
+	commentsOn := true
+	if _, err := service.UpdateOfficialPost(ctx, "default", created.ID, "u-admin-1", "semantic", feed.UpsertOfficialInput{
+		Title:           "WuzzChat v1.56",
+		Category:        "release",
+		Content:         "Sekarang pakai YouTube",
+		CommentsEnabled: &commentsOn,
+		MediaKind:       feed.OfficialMediaYouTube,
+		YouTubeURL:      "https://youtu.be/dQw4w9WgXcQ",
+	}); err != nil {
+		t.Fatalf("UpdateOfficialPost failed: %v", err)
+	}
+	if len(rel.calls) != 1 || len(rel.calls[0]) != 2 {
+		t.Fatalf("expected 2 old video/thumb URLs released on edit, got %v", rel.calls)
+	}
+
+	// Komentar sekarang diizinkan
+	if _, err := service.CreateComment(ctx, "default", created.ID, "u-regular", feed.CreateCommentInput{Content: "Mantap!"}); err != nil {
+		t.Fatalf("comment should succeed when comments_enabled=true: %v", err)
 	}
 }

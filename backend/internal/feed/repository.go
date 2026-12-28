@@ -28,4 +28,10 @@ type FeedRepository interface {
 
 	// DeletePost menghapus postingan beserta likes dan komentar terkait (cascade).
 	DeletePost(ctx context.Context, tenantID, postID string) error
+
+	// UpdatePost memperbarui konten, lampiran, pin, dan metadata postingan pengumuman resmi.
+	UpdatePost(ctx context.Context, post *FeedPost) error
+
+	// LatestOfficialPostAt mengembalikan waktu pembuatan pengumuman resmi terbaru di tenant (zero jika belum ada).
+	LatestOfficialPostAt(ctx context.Context, tenantID string) (time.Time, error)
 }

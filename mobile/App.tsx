@@ -28,6 +28,7 @@ import {
   useAuth,
   useCall,
   useConversations,
+  useFeed,
   useVoiceRoom,
 } from './src/context';
 import { GlobalVoiceMiniBarLayout } from './src/components/voice/GlobalVoiceMiniBar';
@@ -365,6 +366,12 @@ function AppContent() {
     userRef.current = user;
   }, [user]);
 
+  const { setActiveTab } = useFeed();
+  const setActiveTabRef = useRef(setActiveTab);
+  useEffect(() => {
+    setActiveTabRef.current = setActiveTab;
+  }, [setActiveTab]);
+
   const notificationQueueRef = useRef<ReturnType<typeof createNotificationNavigationQueue> | null>(null);
 
   // Push notification tap & cold start listener
@@ -374,6 +381,15 @@ function AppContent() {
     const handleTargetNavigation = (target: NotificationTarget) => {
       if (target.type === 'game') {
         navigationRef.navigate('Game');
+        return;
+      }
+      if (target.type === 'feed_official') {
+        setActiveTabRef.current('official');
+        if (navigationRef.isReady()) {
+          (navigationRef.navigate as (name: string, params?: unknown) => void)('MainTabs', {
+            screen: 'Feed',
+          });
+        }
         return;
       }
       if (target.type === 'memory_draft_ready') {

@@ -583,6 +583,141 @@ func (s *Service) NotifyOfflineRecipients(
 	}()
 }
 
+type pushSubscriberKeysetLister interface {
+	ListPushSubscriberUserIDsAfter(ctx context.Context, tenantID, afterUserID string, limit int) ([]string, error)
+}
+
+type pushSubscriberLister interface {
+	ListPushSubscriberUserIDs(tenantID string, limit, offset int) ([]string, error)
+}
+
+func stripAnnouncementMarkdown(s string) string {
+	s = strings.ReplaceAll(s, "**", "")
+	s = strings.ReplaceAll(s, "*", "")
+	s = strings.ReplaceAll(s, "### ", "")
+	s = strings.ReplaceAll(s, "## ", "")
+	s = strings.ReplaceAll(s, "\r", "")
+	s = strings.ReplaceAll(s, "\n", " ")
+	return strings.TrimSpace(s)
+}
+
+func truncateRunes(s string, max int) string {
+	runes := []rune(s)
+	if len(runes) <= max {
+		return s
+	}
+	return strings.TrimSpace(string(runes[:max-1])) + "…"
+}
+
+// BroadcastOfficialAnnouncement mengirimkan push notification pengumuman resmi ke seluruh subscriber
+// secara bertahap (keyset cursor batch 200 user, maks 16 worker paralel) melalui filter allowedRecipients.
+func (s *Service) BroadcastOfficialAnnouncement(tenantID, postID, title, body string) {
+	s.mu.RLock()
+	us := s.userStore
+	s.mu.RUnlock()
+	if us == nil {
+		return
+	}
+	keysetLister, hasKeyset := us.(pushSubscriberKeysetLister)
+	offsetLister, hasOffset := us.(pushSubscriberLister)
+	if !hasKeyset && !hasOffset {
+		return
+	}
+	if tenantID == "" {
+		tenantID = "default"
+	}
+
+	cleanTitle := strings.TrimSpace(title)
+	cleanSnippet := stripAnnouncementMarkdown(body)
+	notifTitle := "WuzzChat Official"
+	var notifBody string
+	if cleanTitle != "" && cleanSnippet != "" {
+		notifBody = truncateRunes("📢 "+cleanTitle+" — "+cleanSnippet, 160)
+	} else if cleanTitle != "" {
+		notifBody = truncateRunes("📢 "+cleanTitle, 160)
+	} else if cleanSnippet != "" {
+		notifBody = truncateRunes("📢 "+cleanSnippet, 160)
+	} else {
+		notifBody = "📢 Ada pengumuman resmi baru dari WuzzChat Official."
+	}
+
+	payloadObj := NotificationPayload{
+		Title: notifTitle,
+		Body:  notifBody,
+		Icon:  "/favicon.ico",
+		Badge: "/favicon.ico",
+		Tag:   "official-feed-" + postID,
+		Data: map[string]interface{}{
+			"type":            "feed_official",
+			"post_id":         postID,
+			"sender_nickname": "WuzzChat Official",
+			"url":             "/chat",
+		},
+		Timestamp: time.Now().UnixMilli(),
+	}
+	payloadBytes, err := json.Marshal(payloadObj)
+	if err != nil {
+		return
+	}
+
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("⚠️ [Push] panic recovered in BroadcastOfficialAnnouncement: %v", r)
+			}
+		}()
+		const batchSize = 200
+		const maxUsers = 50000
+		sem := make(chan struct{}, 16)
+		afterUserID := ""
+
+		for processed := 0; processed < maxUsers; processed += batchSize {
+			var batch []string
+			var err error
+			if hasKeyset {
+				qCtx, qCancel := context.WithTimeout(context.Background(), 10*time.Second)
+				batch, err = keysetLister.ListPushSubscriberUserIDsAfter(qCtx, tenantID, afterUserID, batchSize)
+				qCancel()
+			} else {
+				batch, err = offsetLister.ListPushSubscriberUserIDs(tenantID, batchSize, processed)
+			}
+			if err != nil || len(batch) == 0 {
+				break
+			}
+			afterUserID = batch[len(batch)-1]
+
+			subs, err := us.GetPushSubscriptionsForRecipients(s.allowedRecipients(batch))
+			if err != nil {
+				log.Printf("⚠️ [Push] gagal ambil subscription batch processed=%d: %v", processed, err)
+				if len(batch) < batchSize {
+					break
+				}
+				continue
+			}
+
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			var wg sync.WaitGroup
+			for _, sub := range subs {
+				wg.Add(1)
+				sem <- struct{}{}
+				go func(subscription store.PushSubscription) {
+					defer wg.Done()
+					defer func() { <-sem }()
+					if err := s.SendWebPush(ctx, subscription, payloadBytes); err != nil {
+						log.Printf("⚠️ [Push] gagal broadcast official ke %s: %v", safePrefix(subscription.Endpoint, 24), err)
+					}
+				}(sub)
+			}
+			wg.Wait()
+			cancel()
+
+			if len(batch) < batchSize {
+				break
+			}
+		}
+	}()
+}
+
 // NotifyUsers mengirimkan push notification langsung ke daftar user IDs penerima (misal admin subgrup atau pemohon).
 func (s *Service) NotifyUsers(userIDs []string, title, body, tag, url string) {
 	if len(userIDs) == 0 {

@@ -14,6 +14,11 @@ import { useI18n } from '../i18n';
 import { getBubblePalette } from '../theme/bubblePalette';
 import { IconText } from './IconText';
 import { spacing } from '../theme/spacing';
+import {
+  buildYouTubeThumbnailUrl,
+  isOfficialPost,
+  parseOfficialPostMetadata,
+} from '../utils/officialAnnouncement';
 
 type PostState = { status: 'ok'; post: FeedPost } | { status: 'gone' } | { status: 'error' };
 
@@ -73,10 +78,16 @@ export const SharedPostCard: React.FC<SharedPostCardProps> = ({ postId, text, is
 
   const gone = state?.status === 'gone';
   const post = state?.status === 'ok' ? state.post : undefined;
-  const thumb = post?.media_urls?.[0];
-  const authorName = post?.author?.display_name || post?.author?.username;
+  const official = isOfficialPost(post);
+  const officialMeta = official ? parseOfficialPostMetadata(post?.metadata) : null;
+  const thumb =
+    (officialMeta?.youtubeId ? buildYouTubeThumbnailUrl(officialMeta.youtubeId) : null) ||
+    officialMeta?.videoThumbUrl ||
+    post?.media_urls?.[0];
+  const authorName = official ? t('feed.official.name') : post?.author?.display_name || post?.author?.username;
   // Baris pertama pesan ("📢 Postingan Komunitas oleh @…") sudah diwakili label kartu; buang agar tidak ganda
-  const snippetText = text.replace(/^📢[^\n]*\n+/, '').trim() || text;
+  const rawSnippet = text.replace(/^📢[^\n]*\n+/, '').trim() || text;
+  const snippetText = officialMeta?.title ? `${officialMeta.title} — ${rawSnippet}` : rawSnippet;
 
   return (
     <TouchableOpacity

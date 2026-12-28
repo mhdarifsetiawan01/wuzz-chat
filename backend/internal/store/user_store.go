@@ -1713,3 +1713,92 @@ func (s *SQLUserStore) GetPushSubscriptionsForRecipients(recipientUserIDs []stri
 
 	return subs, rows.Err()
 }
+
+// ListPushSubscriberUserIDsAfter mengambil user ID unik subscriber push memakai keyset cursor (O(N), tanpa OFFSET).
+func (s *SQLUserStore) ListPushSubscriberUserIDsAfter(ctx context.Context, tenantID, afterUserID string, limit int) ([]string, error) {
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	if limit <= 0 {
+		limit = 200
+	}
+	var query string
+	if s.driverName == "postgres" {
+		query = `SELECT DISTINCT ps.user_id
+		         FROM push_subscriptions ps
+		         JOIN users u ON u.id = ps.user_id
+		         WHERE COALESCE(u.tenant_id, 'default') = $1 AND ps.user_id > $2
+		         ORDER BY ps.user_id ASC
+		         LIMIT $3`
+	} else {
+		query = `SELECT DISTINCT ps.user_id
+		         FROM push_subscriptions ps
+		         JOIN users u ON u.id = ps.user_id
+		         WHERE COALESCE(u.tenant_id, 'default') = ? AND ps.user_id > ?
+		         ORDER BY ps.user_id ASC
+		         LIMIT ?`
+	}
+	rows, err := s.db.QueryContext(ctx, query, tenantID, afterUserID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var userIDs []string
+	for rows.Next() {
+		var uid string
+		if err := rows.Scan(&uid); err != nil {
+			return nil, err
+		}
+		if uid != "" {
+			userIDs = append(userIDs, uid)
+		}
+	}
+	return userIDs, rows.Err()
+}
+
+// ListPushSubscriberUserIDs mengambil user ID unik yang memiliki push subscription di tenant tertentu secara bertahap.
+func (s *SQLUserStore) ListPushSubscriberUserIDs(tenantID string, limit, offset int) ([]string, error) {
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	if limit <= 0 {
+		limit = 200
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var query string
+	if s.driverName == "postgres" {
+		query = `SELECT DISTINCT ps.user_id
+		         FROM push_subscriptions ps
+		         JOIN users u ON u.id = ps.user_id
+		         WHERE COALESCE(u.tenant_id, 'default') = $1
+		         ORDER BY ps.user_id ASC
+		         LIMIT $2 OFFSET $3`
+	} else {
+		query = `SELECT DISTINCT ps.user_id
+		         FROM push_subscriptions ps
+		         JOIN users u ON u.id = ps.user_id
+		         WHERE COALESCE(u.tenant_id, 'default') = ?
+		         ORDER BY ps.user_id ASC
+		         LIMIT ? OFFSET ?`
+	}
+	rows, err := s.db.Query(query, tenantID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var userIDs []string
+	for rows.Next() {
+		var uid string
+		if err := rows.Scan(&uid); err != nil {
+			return nil, err
+		}
+		if uid != "" {
+			userIDs = append(userIDs, uid)
+		}
+	}
+	return userIDs, rows.Err()
+}

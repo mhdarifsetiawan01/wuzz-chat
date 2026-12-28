@@ -21,6 +21,10 @@ import { useTheme, useThemedStyles, ColorTokens } from '../theme';
 import { IconText } from '../components/IconText';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { Icon } from '../components/Icon';
+import { RichAnnouncementText } from '../components/feed/RichAnnouncementText';
+import { OfficialMediaPlayer } from '../components/feed/OfficialMediaPlayer';
+import { isOfficialPost, parseOfficialPostMetadata } from '../utils/officialAnnouncement';
+import { safeOpenUrl } from '../utils/linkUtils';
 import { formatPostTime } from '../utils/feedTime';
 import { extractFirstUrl } from '../utils/linkUtils';
 import { showAlert } from '../services/dialog';
@@ -48,8 +52,15 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, init
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [viewerState, setViewerState] = useState<{ urls: string[]; index: number } | null>(null);
+  const [playerActive, setPlayerActive] = useState(false);
 
-  const previewUrl = useMemo(() => (post ? extractFirstUrl(post.content) : null), [post?.content]);
+  const official = isOfficialPost(post);
+  const officialMeta = useMemo(
+    () => (post && official ? parseOfficialPostMetadata(post.metadata) : null),
+    [post, official]
+  );
+
+  const previewUrl = useMemo(() => (post && !official ? extractFirstUrl(post.content) : null), [post?.content, official]);
 
   if (!post) {
     return (
@@ -62,7 +73,7 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, init
     );
   }
 
-  const authorName = post.author?.display_name || post.author?.username || 'Pengguna';
+  const authorName = official ? t('feed.official.name') : post.author?.display_name || post.author?.username || 'Pengguna';
   const canModerate =
     Boolean(user) &&
     (post.author?.id === user!.id ||
@@ -97,42 +108,93 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, init
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.authorRow}>
-          <Avatar name={authorName} avatarUrl={post.author?.avatar_url} size={48} shape="circle" />
+          <Avatar name={authorName} avatarUrl={official ? undefined : post.author?.avatar_url} size={48} shape="circle" />
           <View style={styles.authorInfo}>
             <View style={styles.authorNameRow}>
               <Text style={[styles.authorName, styles.authorNameText]} numberOfLines={1}>
                 {authorName}
               </Text>
-              {post.author?.is_verified ? <VerifiedBadge size={16} style={styles.authorBadge} /> : null}
+              {official || post.author?.is_verified ? <VerifiedBadge size={16} style={styles.authorBadge} /> : null}
             </View>
             <Text style={styles.meta}>
-              {post.author?.role ? `${post.author.role} • ` : ''}
+              {official ? '@wuzzchat • ' : post.author?.role ? `${post.author.role} • ` : ''}
               {formatPostTime(post.created_at, Date.now(), language)}
             </Text>
           </View>
         </View>
 
-        <LinkifiedText text={post.content} style={styles.body} selectable />
+        {official && officialMeta ? (
+          <>
+            {Boolean(officialMeta.title) && (
+              <Text style={[styles.body, { fontSize: 18, fontWeight: '800', marginBottom: 8 }]}>
+                {officialMeta.title}
+              </Text>
+            )}
+            <RichAnnouncementText content={post.content} expandAll />
+            <OfficialMediaPlayer
+              postId={post.id}
+              mediaKind={officialMeta.mediaKind}
+              mediaUrls={post.media_urls}
+              videoUrl={officialMeta.videoUrl}
+              videoThumbUrl={officialMeta.videoThumbUrl}
+              youtubeId={officialMeta.youtubeId}
+              isActivePlayer={playerActive}
+              onActivatePlayer={() => setPlayerActive(true)}
+              onPressImage={(url, index, allUrls) =>
+                setViewerState({ urls: allUrls.length > 0 ? allUrls : [url], index })
+              }
+            />
+            {officialMeta.cta && (
+              <TouchableOpacity
+                style={{
+                  marginTop: 12,
+                  backgroundColor: '#0ea5e9',
+                  borderRadius: 12,
+                  paddingVertical: 12,
+                  alignItems: 'center',
+                }}
+                activeOpacity={0.85}
+                onPress={() => {
+                  void safeOpenUrl(officialMeta.cta!.url);
+                }}
+              >
+                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 14 }}>
+                  {officialMeta.cta.label} ↗
+                </Text>
+              </TouchableOpacity>
+            )}
+          </>
+        ) : (
+          <>
+            <LinkifiedText text={post.content} style={styles.body} selectable />
 
-        {previewUrl ? <LinkPreviewCard url={previewUrl} /> : null}
+            {previewUrl ? <LinkPreviewCard url={previewUrl} /> : null}
 
-        <PostMedia
-          urls={post.media_urls}
-          large
-          onPressImage={(url, index, allUrls) =>
-            setViewerState({ urls: allUrls.length > 0 ? allUrls : [url], index })
-          }
-        />
+            <PostMedia
+              urls={post.media_urls}
+              large
+              onPressImage={(url, index, allUrls) =>
+                setViewerState({ urls: allUrls.length > 0 ? allUrls : [url], index })
+              }
+            />
+          </>
+        )}
 
         <View style={styles.actions}>
           <TouchableOpacity style={styles.actionBtn} onPress={() => toggleLike(post.id)} activeOpacity={0.7}>
             <IconText style={styles.actionIcon}>{post.is_liked ? '❤️' : '🤍'}</IconText>
             <Text style={[styles.actionCount, post.is_liked && styles.liked]}>{post.likes_count}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.actionBtn} onPress={() => setCommentsOpen(true)} activeOpacity={0.7}>
-            <IconText style={styles.actionIcon}>💬</IconText>
-            <Text style={styles.actionCount}>{t('feed.reader.commentsCount', { count: post.comments_count })}</Text>
-          </TouchableOpacity>
+          {official && officialMeta && !officialMeta.commentsEnabled ? (
+            <View style={styles.actionBtn}>
+              <Text style={styles.actionCount}>🔒 {t('feed.official.commentsDisabled')}</Text>
+            </View>
+          ) : (
+            <TouchableOpacity style={styles.actionBtn} onPress={() => setCommentsOpen(true)} activeOpacity={0.7}>
+              <IconText style={styles.actionIcon}>💬</IconText>
+              <Text style={styles.actionCount}>{t('feed.reader.commentsCount', { count: post.comments_count })}</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity style={styles.shareBtn} onPress={() => setShareOpen(true)} activeOpacity={0.7}>
             <IconText style={styles.shareText}>{t('feed.reader.shareBtn')}</IconText>
           </TouchableOpacity>

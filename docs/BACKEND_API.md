@@ -2057,17 +2057,20 @@ Mengambil detail memori grup terkurasi lengkap beserta butir keputusan, bukti ku
 
 Modul linimasa sosial komunitas publik yang mendukung cursor pagination, reaksi suka (*atomic toggle*), komentar, pengumuman resmi disematkan (*sticky pinning*), serta otorisasi berjenjang berbasis prefix `wuzz_` (`wuzz_admin`, `wuzz_moderator`, `user`).
 
-#### 1. `GET /api/feed?tab=<latest|explore>&before=<timestamp>&offset=<offset>&seed=<seed>&limit=<limit>`
-Mengambil linimasa postingan komunitas dalam tenant aktif dengan dukungan dual tab ("Terbaru" kursor waktu vs "Jelajah" deterministic pseudo-random discovery).
+#### 1. `GET /api/feed?tab=<latest|explore|official>&before=<timestamp|unpinned>&offset=<offset>&seed=<seed>&limit=<limit>`
+Mengambil linimasa postingan komunitas dalam tenant aktif dengan dukungan 3 tab: `latest` (Terbaru, khusus post user `post_type != 'announcement'`), `explore` (Jelajah, khusus post user `post_type != 'announcement'`), dan `official` (Resmi WuzzChat, khusus `post_type = 'announcement'`).
 - **Autentikasi**: `Bearer <token>`
 - **Query Params**:
-  - `tab`: *(Opsional)* Mode linimasa: `latest` (default) atau `explore`.
-  - `before`: *(Opsional)* ISO8601 string / timestamp kursor waktu (untuk tab `latest`).
+  - `tab`: *(Opsional)* Mode linimasa: `latest` (default), `explore`, atau `official`.
+  - `before`: *(Opsional)* ISO8601 string / timestamp kursor waktu atau sentinel `"unpinned"` (untuk tab `latest` & `official`).
   - `offset`: *(Opsional)* Integer offset pagination (default `0`, untuk tab `explore`).
   - `seed`: *(Opsional)* Seed acak (misal Unix timestamp) untuk stabilitas pseudo-random discovery pada tab `explore` agar kartu tidak terduplikasi saat infinite scroll.
   - `limit`: *(Opsional)* Jumlah item (default 20, max 50).
+- **Masking Persona & Indikator Unread**:
+  - Seluruh item `post_type = "announcement"` otomatis melewati `MaskOfficialAuthor` (identitas publik selalu `WuzzChat Official` / `@wuzzchat` / `role: "wuzz_official"`, dan field audit internal `edited_by`, `edited_by_username`, `push_sent_at` dibersihkan dari `metadata` publik).
+  - Halaman pertama menyertakan `latest_official_at` (RFC3339Nano) untuk indikator titik unread lokal tanpa ekstra request API.
 - **Pengurutan**:
-  - `latest`: `is_pinned DESC, created_at DESC` (pengumuman disematkan selalu di atas, diikuti postingan terbaru).
+  - `latest` & `official`: `is_pinned DESC, created_at DESC` (post disematkan di atas, tanpa duplikasi pada halaman berikutnya).
   - `explore`: `is_pinned DESC, md5(id || seed) ASC` (random ordering stabil per sesi).
 - **Success Response (200 OK)**:
   ```json
@@ -2175,6 +2178,7 @@ Menambahkan komentar baru pada postingan.
     "content": "Komentar teks (1-500 karakter)"
   }
   ```
+- **Error Khusus**: `403 Forbidden` jika postingan bertipe `announcement` dengan `metadata.comments_enabled == false`.
 - **Success Response (201 Created)**: Mengembalikan objek `FeedComment` lengkap.
 
 ---
@@ -2182,7 +2186,9 @@ Menambahkan komentar baru pada postingan.
 #### 6. `DELETE /api/feed/:id`
 Menghapus postingan komunitas beserta cascade pembersihan seluruh likes dan komentar terkait.
 - **Autentikasi**: `Bearer <token>`
-- **Otorisasi**: Pembuat postingan asli (`user_id == post.user_id`) ATAU staf (`wuzz_admin` / `wuzz_moderator`) dalam tenant yang sama. Pihak lain ditolak dengan `403 Forbidden`.
+- **Otorisasi**:
+  - Untuk `post_type == "announcement"`: **hanya `wuzz_admin`** (moderator & user biasa ditolak `403 Forbidden`).
+  - Untuk post biasa: pembuat asli (`user_id == post.user_id`) ATAU staf (`wuzz_admin` / `wuzz_moderator`) dalam tenant yang sama.
 - **Success Response (200 OK)**:
   ```json
   {
@@ -2190,6 +2196,15 @@ Menghapus postingan komunitas beserta cascade pembersihan seluruh likes dan kome
     "message": "Postingan berhasil dihapus"
   }
   ```
+
+---
+
+#### 7. Endpoint Admin Pengumuman Resmi (`/api/admin/announcements*`, khusus `wuzz_admin` + tenant `'default'`)
+- `GET /api/admin/announcements?before=<cursor>&limit=<1..50>`: daftar pengumuman resmi beserta audit `created_by` dan `edited_by_username` (terpaginasi cursor).
+- `POST /api/admin/announcements`: terbitkan pengumuman resmi baru (`title <= 140`, `category: release|event|maintenance|info`, `content <= 4000` markdown ringan tanpa HTML, `is_pinned`, `comments_enabled`, `cta` wajib `https://`, `media_kind: none|images|video|youtube` saling eksklusif, `send_push` opsional maks 5x/jam).
+- `PATCH` / `PUT /api/admin/announcements/:id`: edit pengumuman resmi & melepas media R2 lama yang tidak lagi dipakai via `MediaReleaser`. Pengiriman `send_push: true` diklaim secara terserialisasi (`ClaimOfficialPushSend`) dan menolak duplikasi dengan `409 push_already_sent`.
+- `POST /api/admin/announcements/:id/pin`: toggle cepat `{ "is_pinned": boolean }`.
+- `DELETE /api/admin/announcements/:id`: hapus khusus `post_type == "announcement"` (`404` bila ID adalah post user biasa) beserta pelepasan seluruh media gambar/video/thumbnail R2.
 
 ---
 
