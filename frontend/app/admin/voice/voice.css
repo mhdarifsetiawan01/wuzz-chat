@@ -1,0 +1,263 @@
+/* Scoped styling untuk /admin/voice — 100% memakai token --adm-* dari admin.css */
+
+.vadm-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--adm-radius);
+  border: 1px solid var(--adm-border);
+  background: var(--adm-bg-elevated, var(--adm-surface));
+}
+
+.vadm-summary-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: 13px;
+  color: var(--adm-text-secondary);
+}
+
+.vadm-summary-items strong {
+  color: var(--adm-text);
+  font-weight: 700;
+}
+
+.vadm-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vadm-section-desc {
+  margin: -6px 0 14px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--adm-text-secondary);
+}
+
+.vadm-switch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+
+.vadm-switch-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--adm-radius);
+  border: 1px solid var(--adm-border);
+  background: var(--adm-bg-elevated, var(--adm-surface));
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.vadm-switch-card:hover {
+  border-color: var(--adm-accent, #2563eb);
+}
+
+.vadm-switch-card input[type='checkbox'] {
+  margin-top: 2px;
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  accent-color: var(--adm-accent, #2563eb);
+  cursor: pointer;
+}
+
+.vadm-switch-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.vadm-switch-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--adm-text);
+}
+
+.vadm-switch-hint {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--adm-text-secondary);
+}
+
+.vadm-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+}
+
+.vadm-tier-panel {
+  border: 1px solid var(--adm-border);
+  border-radius: var(--adm-radius);
+  padding: 16px;
+  background: var(--adm-bg-elevated, var(--adm-surface));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vadm-tier-panel--pro {
+  border-color: color-mix(in srgb, var(--adm-accent, #3b82f6) 45%, var(--adm-border));
+}
+
+.vadm-tier-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--adm-border);
+}
+
+.vadm-tier-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--adm-text);
+}
+
+.vadm-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--adm-text-secondary) 14%, transparent);
+  color: var(--adm-text-secondary);
+}
+
+.vadm-pill--pro {
+  background: color-mix(in srgb, #f59e0b 18%, transparent);
+  color: #f59e0b;
+}
+
+.vadm-field-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vadm-field-unit {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--adm-accent-text, #60a5fa);
+  white-space: nowrap;
+}
+
+.vadm-field-help {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--adm-text-secondary);
+}
+
+.vadm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.vadm-chip {
+  border: 1px solid var(--adm-border);
+  background: transparent;
+  color: var(--adm-text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.vadm-chip:hover {
+  border-color: var(--adm-accent, #2563eb);
+  color: var(--adm-text);
+}
+
+.vadm-chip--active {
+  background: color-mix(in srgb, var(--adm-accent, #2563eb) 18%, transparent);
+  border-color: var(--adm-accent, #2563eb);
+  color: var(--adm-accent-text, #60a5fa);
+}
+
+.vadm-two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 12px;
+}
+
+.vadm-advanced-details {
+  border: 1px solid var(--adm-border);
+  border-radius: var(--adm-radius);
+  background: var(--adm-surface);
+  overflow: hidden;
+}
+
+.vadm-advanced-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--adm-text);
+}
+
+.vadm-advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+.vadm-advanced-body {
+  padding: 0 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border-top: 1px solid var(--adm-border);
+  padding-top: 16px;
+}
+
+.vadm-subhead {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--adm-text-secondary);
+}
+
+.vadm-save-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: var(--adm-radius);
+  border: 1px solid var(--adm-border);
+  background: var(--adm-surface);
+  position: sticky;
+  bottom: 12px;
+  z-index: 20;
+}
+
+.vadm-dirty-badge {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f59e0b;
+}
+
+.vadm-clean-badge {
+  font-size: 12.5px;
+  color: var(--adm-text-secondary);
+}

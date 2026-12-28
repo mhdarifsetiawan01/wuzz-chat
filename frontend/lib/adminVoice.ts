@@ -196,6 +196,50 @@ export function formatVoiceRemaining(scheduledEndAt: string, nowMs: number = Dat
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
+export function formatMinutesHuman(raw: string): string {
+  const n = Number(raw.trim())
+  if (!Number.isFinite(n) || n < 0) return '—'
+  if (n === 0) return 'Mati'
+  if (n < 60) return `${n} menit`
+  const h = Math.floor(n / 60)
+  const rem = n % 60
+  return rem === 0 ? `${h} jam` : `${h} jam ${rem} mnt`
+}
+
+export function formatSecondsHuman(raw: string): string {
+  const n = Number(raw.trim())
+  if (!Number.isFinite(n) || n < 0) return '—'
+  if (n === 0) return 'Mati'
+  if (n < 60) return `${n} detik`
+  const m = Math.floor(n / 60)
+  const rem = n % 60
+  return rem === 0 ? `${m} menit` : `${m} mnt ${rem} dtk`
+}
+
+export function buildRecommendedV2VoiceForm(current: AdminVoiceSettingsForm): AdminVoiceSettingsForm {
+  return {
+    ...current,
+    voice_free_base_duration_minutes: '60',
+    voice_pro_base_duration_minutes: '1440',
+    voice_free_daily_quota_minutes: '60',
+    voice_free_group_daily_limit_enabled: false,
+    voice_free_meeting_max_participants: '8',
+    voice_pro_meeting_max_participants: '25',
+    voice_free_podcast_max_participants: '15',
+    voice_pro_podcast_max_participants: '50',
+    voice_free_podcast_max_speakers: '3',
+    voice_pro_podcast_max_speakers: '8',
+    voice_pro_empty_persistent: true,
+    voice_extend_enabled: false,
+    voice_max_total_duration_minutes: '1440',
+    voice_empty_room_grace_seconds: '180',
+    voice_paid_empty_grace_seconds: '1200',
+    voice_standby_sleep_grace_seconds: '45',
+    voice_anti_zombie_silence_minutes: '25',
+    voice_member_start_cooldown_seconds: '60',
+  }
+}
+
 export async function fetchAdminVoiceSettings(): Promise<AdminResult<AdminVoiceSettings>> {
   return adminFetch<AdminVoiceSettings>('/api/admin/voice/settings')
 }

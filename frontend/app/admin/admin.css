@@ -1526,6 +1526,12 @@ dialog.adm-dialog::backdrop {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  min-width: 0;
+}
+
+.adm-toggle-row span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .adm-toggle-row input[type="checkbox"] {

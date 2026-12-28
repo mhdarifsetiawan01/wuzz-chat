@@ -31,6 +31,9 @@ const {
   voiceSettingsToForm,
   parseVoiceSettingsForm,
   formatVoiceRemaining,
+  formatMinutesHuman,
+  formatSecondsHuman,
+  buildRecommendedV2VoiceForm,
 } = load('adminVoice.ts')
 
 const {
@@ -91,6 +94,18 @@ assert.throws(() => parseVoiceSettingsForm({ ...form, voice_max_total_duration_m
 
 const rem = formatVoiceRemaining('2026-12-27T12:05:30.000Z', new Date('2026-12-27T12:00:00.000Z').getTime())
 assert.equal(rem, '05:30')
+assert.equal(formatMinutesHuman('1440'), '24 jam')
+assert.equal(formatMinutesHuman('90'), '1 jam 30 mnt')
+assert.equal(formatMinutesHuman('0'), 'Mati')
+assert.equal(formatSecondsHuman('1200'), '20 menit')
+assert.equal(formatSecondsHuman('45'), '45 detik')
+
+const rec = buildRecommendedV2VoiceForm({ ...form, voice_pro_base_duration_minutes: '60', voice_max_total_duration_minutes: '180' })
+const recParsed = parseVoiceSettingsForm(rec)
+assert.equal(recParsed.voice_free_base_duration_minutes, 60)
+assert.equal(recParsed.voice_pro_base_duration_minutes, 1440)
+assert.equal(recParsed.voice_max_total_duration_minutes, 1440)
+assert.equal(recParsed.voice_extend_enabled, false)
 
 const proForm = proSettingsToForm({})
 assert.equal(proForm.pro_price_stars, '300')
