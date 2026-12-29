@@ -370,7 +370,7 @@ export const SettingsScreen: React.FC = () => {
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom + 88, 100) },
+          { paddingBottom: Math.max(insets.bottom + 112, 124) },
         ]}
         showsVerticalScrollIndicator={false}
       >

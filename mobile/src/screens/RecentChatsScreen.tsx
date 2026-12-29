@@ -586,7 +586,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
             removeClippedSubviews
             contentContainerStyle={[
               styles.listContent,
-              { paddingBottom: Math.max(insets.bottom + 88, 100) },
+              { paddingBottom: Math.max(insets.bottom + 112, 124) },
             ]}
             refreshControl={
               <RefreshControl

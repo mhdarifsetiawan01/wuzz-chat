@@ -9,9 +9,9 @@ import { ColorTokens } from './colors';
 export const FAB_SIZE = 56;
 export const FAB_RIGHT = 20;
 
-/** Jarak dari bawah layar; cukup tinggi agar berada di atas tab bar. */
+/** Jarak dari bawah layar; cukup tinggi agar berada di atas kapsul tab bar melayang. */
 export function getFabBottom(safeAreaBottom: number): number {
-  return Math.max(safeAreaBottom + 70, 85);
+  return Math.max(safeAreaBottom, 12) + 86;
 }
 
 export const makeFabStyle = (colors: ColorTokens): ViewStyle => ({

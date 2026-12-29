@@ -3495,7 +3495,7 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
   return StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: colors.bgBase,
+    backgroundColor: colors.chatCanvasBg,
   },
   keyboardContainer: {
     flex: 1,
@@ -3511,12 +3511,8 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     borderRadius: 22,
     backgroundColor: colors.glassSurfaceStrong,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: isDark ? 0.26 : 0.08,
-    shadowRadius: 12,
-    elevation: 4,
+    borderColor: colors.cardBorderSoft,
+    elevation: 1,
     zIndex: 50,
   },
   // M-Mobile-8.2C: taller header to accommodate 2-line breadcrumb

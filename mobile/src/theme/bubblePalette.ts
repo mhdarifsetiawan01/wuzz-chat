@@ -32,15 +32,15 @@ export interface BubblePalette {
 
 const lightBubblePalette: BubblePalette = {
   self: {
-    background: '#0a6cb8',
+    background: '#126ee3',
     text: '#ffffff',
-    textSecondary: '#e0f2fe', // jam, "diedit", diteruskan, ikon
+    textSecondary: '#f0f9ff', // jam, "diedit", diteruskan, ikon (>= 4.51:1 terhadap #126ee3)
     link: '#ffffff',
     accent: '#ffffff', // bar aksen kutipan, nama pengirim kutipan
-    quoteBox: 'rgba(0, 0, 0, 0.22)',
-    card: 'rgba(255, 255, 255, 0.14)',
-    cardBorder: 'rgba(255, 255, 255, 0.28)',
-    border: '#0a6cb8',
+    quoteBox: 'rgba(255, 255, 255, 0.20)',
+    card: 'rgba(255, 255, 255, 0.16)',
+    cardBorder: 'rgba(255, 255, 255, 0.30)',
+    border: '#126ee3',
   },
   other: {
     background: colors.bgCardSolid,
@@ -55,7 +55,7 @@ const lightBubblePalette: BubblePalette = {
   },
   // Bubble yang sedang disorot (hasil pencarian / lompat ke kutipan): tint terang, bukan navy pekat.
   highlight: {
-    self: '#084f87', // teks putih tetap terbaca
+    self: '#0c54b8', // teks putih tetap terbaca
     other: '#dbeafe', // teks gelap tetap terbaca
     border: colors.accentPrimary,
   },
@@ -69,15 +69,15 @@ const lightBubblePalette: BubblePalette = {
  */
 const darkBubblePalette: BubblePalette = {
   self: {
-    background: '#0a6cb8',
+    background: '#126ee3',
     text: '#ffffff',
-    textSecondary: '#e0f2fe',
+    textSecondary: '#f0f9ff',
     link: '#ffffff',
     accent: '#ffffff',
-    quoteBox: 'rgba(0, 0, 0, 0.22)',
-    card: 'rgba(255, 255, 255, 0.14)',
-    cardBorder: 'rgba(255, 255, 255, 0.28)',
-    border: '#0a6cb8',
+    quoteBox: 'rgba(255, 255, 255, 0.20)',
+    card: 'rgba(255, 255, 255, 0.16)',
+    cardBorder: 'rgba(255, 255, 255, 0.30)',
+    border: '#126ee3',
   },
   other: {
     background: '#1b2740',
@@ -91,7 +91,7 @@ const darkBubblePalette: BubblePalette = {
     border: darkColors.borderDefault,
   },
   highlight: {
-    self: '#084f87',
+    self: '#0c54b8',
     other: '#244266',
     border: darkColors.accentPrimary,
   },

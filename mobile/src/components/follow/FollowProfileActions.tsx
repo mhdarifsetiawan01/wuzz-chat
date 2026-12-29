@@ -16,13 +16,15 @@ import { BottomSheetModal } from '../BottomSheetModal';
 import { contactError, FollowFeedback } from './FollowFeedback';
 import type { FollowList } from '../../api/follows';
 
-export function FollowProfileActions({ profile, status, onStartChat, onOpenList, onPrivacy, menuVisible, onCloseMenu,
+export function FollowProfileActions({ profile, status, onStartChat, onOpenList, onPrivacy, onEditProfile, renderBetweenCountsAndActions, menuVisible, onCloseMenu,
   onCopyUsername, usernameCopied, onReport }: {
   profile: User;
   status: ReturnType<typeof useContactStatus>;
   onStartChat: (conversation: ConversationItem) => void;
   onOpenList?: (kind: FollowList) => void;
   onPrivacy: () => void;
+  onEditProfile?: () => void;
+  renderBetweenCountsAndActions?: React.ReactNode;
   menuVisible: boolean;
   onCloseMenu: () => void;
   onCopyUsername: () => void;
@@ -94,9 +96,13 @@ export function FollowProfileActions({ profile, status, onStartChat, onOpenList,
           </TouchableOpacity>
         ))}
       </View>
+      {renderBetweenCountsAndActions}
       <QuickActionBar style={styles.actionBar}>
-        <QuickActionTile compact icon="lock" label={t('follow.profilePrivacy')} onPress={onPrivacy} />
-        <QuickActionTile compact icon="userPlus" label={t('follow.profileRequests')} indicator={hasRequests}
+        {onEditProfile ? (
+          <QuickActionTile shape="pill" variant="primary" icon="edit" label={t('settings.editProfileA11y')} onPress={onEditProfile} />
+        ) : null}
+        <QuickActionTile shape="pill" icon="lock" label={t('follow.profilePrivacy')} onPress={onPrivacy} />
+        <QuickActionTile shape="pill" icon="userPlus" label={t('follow.profileRequests')} indicator={hasRequests}
           accessibilityLabel={t(hasRequests ? 'follow.newRequests' : 'follow.requests')}
           onPress={onOpenList ? () => onOpenList('incoming') : undefined} />
       </QuickActionBar>
@@ -136,13 +142,13 @@ export function FollowProfileActions({ profile, status, onStartChat, onOpenList,
       {relationship?.is_mutual && !blocked ? <Text style={styles.mutual}>· {t('follow.friends')}</Text> : null}
     </View>
     <QuickActionBar style={styles.actionBar}>
-      <QuickActionTile compact icon="user" label={relationshipLabel} isLoading={busy || checkingContact}
+      <QuickActionTile shape="pill" icon="chat" label={t('follow.message')} variant={!emphasis && canMessage ? 'primary' : 'default'}
+        disabled={busy || !canMessage} onPress={startChat} />
+      <QuickActionTile shape="pill" icon="call" label={t('follow.phone')} disabled={busy || !canCall}
+        onPress={() => act(() => startCall('', profile.id, profile.display_name, profile.avatar_url))} />
+      <QuickActionTile shape="pill" icon="user" label={relationshipLabel} isLoading={busy || checkingContact}
         variant={emphasis && !blocked ? 'primary' : 'default'} disabled={busy || !relationship || blocked}
         onPress={reviewFirst ? () => setShowRequest(true) : confirmFollow} />
-      <QuickActionTile compact icon="chat" label={t('follow.message')} variant={!emphasis && canMessage ? 'primary' : 'default'}
-        disabled={busy || !canMessage} onPress={startChat} />
-      <QuickActionTile compact icon="call" label={t('follow.phone')} disabled={busy || !canCall}
-        onPress={() => act(() => startCall('', profile.id, profile.display_name, profile.avatar_url))} />
     </QuickActionBar>
     {hint ? <Text style={styles.hint}>{t(hint)}</Text> : null}
     <FollowFeedback error={error || status.error} retry={retry} />
@@ -165,60 +171,53 @@ export function FollowProfileActions({ profile, status, onStartChat, onOpenList,
   </View>;
 }
 
-const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
-  const isDark = scheme === 'dark';
+const makeStyles = (colors: ColorTokens, _scheme: ResolvedScheme) => {
   return StyleSheet.create({
-    content: { marginBottom: spacing.md, gap: spacing.sm },
+    content: { marginBottom: spacing.sm, gap: 10 },
     contactCounts: {
       alignSelf: 'center',
       flexDirection: 'row',
       flexWrap: 'wrap',
-      alignItems: 'baseline',
+      alignItems: 'center',
       justifyContent: 'center',
-      gap: spacing.xs,
-      paddingHorizontal: spacing.lg,
-      paddingVertical: 8,
-      minHeight: 38,
+      gap: 6,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+      minHeight: 32,
       borderRadius: 999,
-      backgroundColor: colors.glassPillBg,
+      backgroundColor: colors.bgSurface,
       borderWidth: 1,
-      borderColor: colors.glassBorder,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: isDark ? 0.22 : 0.06,
-      shadowRadius: 8,
-      elevation: 2,
+      borderColor: colors.cardBorderSoft,
+      elevation: 0,
     },
     ownerCounts: {
       alignSelf: 'center',
       flexDirection: 'row',
+      alignItems: 'center',
       justifyContent: 'center',
-      paddingHorizontal: spacing.sm,
+      paddingHorizontal: 6,
       paddingVertical: 4,
       marginHorizontal: spacing.lg,
       borderRadius: 999,
-      backgroundColor: colors.glassPillBg,
+      backgroundColor: colors.bgSurface,
       borderWidth: 1,
-      borderColor: colors.glassBorder,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: isDark ? 0.22 : 0.06,
-      shadowRadius: 8,
-      elevation: 2,
+      borderColor: colors.cardBorderSoft,
+      elevation: 0,
     },
     ownerCount: {
-      minWidth: 108,
-      minHeight: 40,
-      paddingVertical: spacing.xs,
-      paddingHorizontal: spacing.md,
+      flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
+      gap: 5,
+      minHeight: 28,
+      paddingVertical: 2,
+      paddingHorizontal: 12,
     },
-    countDivider: { borderStartWidth: StyleSheet.hairlineWidth, borderStartColor: colors.borderDefault },
-    countValue: { color: colors.textPrimary, fontSize: 16, fontWeight: '700' },
-    countLabel: { color: colors.textSecondary, fontSize: 13, textAlign: 'center' },
-    mutual: { color: colors.colorInfoText, fontSize: 13, fontWeight: '600' },
-    actionBar: { gap: spacing.sm, flexWrap: 'wrap' },
-    hint: { color: colors.textSecondary, fontSize: 12, textAlign: 'center', paddingHorizontal: spacing.lg, marginTop: spacing.xs },
+    countDivider: { borderStartWidth: 1, borderStartColor: colors.borderDefault },
+    countValue: { color: colors.textPrimary, fontSize: 13.5, fontWeight: '800' },
+    countLabel: { color: colors.textSecondary, fontSize: 12.5, fontWeight: '500', textAlign: 'center' },
+    mutual: { color: colors.colorInfoText, fontSize: 12.5, fontWeight: '700' },
+    actionBar: { gap: 8 },
+    hint: { color: colors.textSecondary, fontSize: 12, textAlign: 'center', paddingHorizontal: spacing.lg, marginTop: 2 },
   });
 };

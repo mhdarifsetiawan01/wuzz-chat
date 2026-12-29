@@ -624,7 +624,7 @@ const makeStyles = (colors: ColorTokens) => {
   listContent: {
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
-    paddingBottom: spacing.xxxl * 2,
+    paddingBottom: 124,
   },
   listContentEmpty: {
     flex: 1,

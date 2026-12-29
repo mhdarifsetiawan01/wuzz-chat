@@ -113,6 +113,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   const [showUnfriendConfirm, setShowUnfriendConfirm] = useState<boolean>(false);
   const [showBlockConfirm, setShowBlockConfirm] = useState<boolean>(false);
   const [showReport, setShowReport] = useState<boolean>(false);
+  const [isHeroScrolled, setIsHeroScrolled] = useState<boolean>(false);
   const [profileMenuScope, setProfileMenuScope] = useState<string | null>(null);
   const [expandedBioScope, setExpandedBioScope] = useState<string | null>(null);
   const [peerPublicKey, setPeerPublicKey] = useState<string | null>(null);
@@ -657,27 +658,62 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     return 'Upgrade PRO';
   })();
 
+  const topIconColor = isHeroScrolled ? colors.textPrimary : colors.textOnAccent;
+  const topIconBtnStyle = [styles.topIconBtn, isHeroScrolled && styles.topBtnScrolled];
+  const topTextBtnStyle = [styles.topTextBtn, isHeroScrolled && styles.topBtnScrolled];
+  const topEditTextStyle = [styles.topEditText, isHeroScrolled && styles.topEditTextScrolled];
+
+  const bentoNode = showStarBento || showProBento ? (
+    <View style={styles.bentoRow}>
+      {showStarBento ? (
+        <BentoHighlightCard
+          tone="amber"
+          icon="star"
+          label="Saldo Star"
+          value={`${starBalance!.toLocaleString()} ★`}
+          subtext="Top up & Riwayat →"
+          compactRow={!showProBento}
+          onPress={() => {
+            pendingHighlightsRefreshRef.current = true;
+            onOpenStarsWallet?.();
+          }}
+        />
+      ) : null}
+      {showProBento ? (
+        <BentoHighlightCard
+          tone="violet"
+          icon="sparkle"
+          label="Paket PRO"
+          value={proBentoValue}
+          subtext="Voice 24 Jam →"
+          compactRow={!showStarBento}
+          onPress={() => setShowProModal(true)}
+        />
+      ) : null}
+    </View>
+  ) : null;
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
       {/* Hero Mesh hanya statis di layar loading/error (tanpa ScrollView); saat profil termuat, Hero ikut tergulung di dalam ScrollView */}
       {isLoading || (errorMessage && !user) ? (
-        <ProfileHeroBackdrop variant="azureMesh" height={225 + insets.top} />
+        <ProfileHeroBackdrop variant="azureMesh" height={138 + insets.top} />
       ) : null}
 
-      {/* Top Bar kaca mengambang di atas layar */}
+      {/* Top Bar kaca terang di atas Hero Banner; otomatis beralih ke surface solid saat di-scroll */}
       <View
         pointerEvents="box-none"
         style={[styles.topBar, { paddingTop: insets.top + 6, height: insets.top + 54 }]}
       >
         <TouchableOpacity
           onPress={onBack}
-          style={styles.topIconBtn}
+          style={topIconBtnStyle}
           activeOpacity={0.75}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           accessibilityRole="button"
           accessibilityLabel="Kembali"
         >
-          <Icon name="back" size={22} color={colors.textOnAccent} />
+          <Icon name="back" size={21} color={topIconColor} />
         </TouchableOpacity>
         <View style={styles.topBarSpacer} />
         <View style={styles.topRightSlot}>
@@ -685,24 +721,24 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
             <>
               <TouchableOpacity
                 onPress={handleShareProfile}
-                style={styles.topIconBtn}
+                style={topIconBtnStyle}
                 activeOpacity={0.75}
                 accessibilityRole="button"
                 accessibilityLabel={t('common.share')}
               >
-                <Icon name="qr" size={19} color={colors.textOnAccent} />
+                <Icon name="qr" size={18} color={topIconColor} />
               </TouchableOpacity>
               {isSelf ? (
-                <TouchableOpacity onPress={() => openEditor('main')} style={styles.topTextBtn}
+                <TouchableOpacity onPress={() => openEditor('main')} style={topTextBtnStyle}
                   activeOpacity={0.75}
                   accessibilityRole="button" accessibilityLabel={t('settings.editProfileA11y')}>
-                  <Text style={styles.topEditText}>{t('common.edit')}</Text>
+                  <Text style={topEditTextStyle}>{t('common.edit')}</Text>
                 </TouchableOpacity>
               ) : (
-                <TouchableOpacity onPress={() => setProfileMenuScope(profileScope)} style={styles.topIconBtn}
+                <TouchableOpacity onPress={() => setProfileMenuScope(profileScope)} style={topIconBtnStyle}
                   activeOpacity={0.75}
                   accessibilityRole="button" accessibilityLabel={t('follow.profileActions')}>
-                  <Icon name="more" size={20} color={colors.textOnAccent} />
+                  <Icon name="more" size={19} color={topIconColor} />
                 </TouchableOpacity>
               )}
             </>
@@ -712,22 +748,22 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                 setEditModalSection('main');
                 setShowEditModal(true);
               }}
-              style={styles.topTextBtn}
+              style={topTextBtnStyle}
               activeOpacity={0.75}
               accessibilityRole="button"
               accessibilityLabel="Edit Profil"
             >
-              <Text style={styles.topEditText}>Edit</Text>
+              <Text style={topEditTextStyle}>Edit</Text>
             </TouchableOpacity>
           ) : user ? (
             <TouchableOpacity
               onPress={handleShareProfile}
-              style={styles.topIconBtn}
+              style={topIconBtnStyle}
               activeOpacity={0.75}
               accessibilityRole="button"
               accessibilityLabel="Bagikan Profil"
             >
-              <Icon name="qr" size={19} color={colors.textOnAccent} />
+              <Icon name="qr" size={18} color={topIconColor} />
             </TouchableOpacity>
           ) : (
             <View style={styles.topSpacerBtn} />
@@ -759,10 +795,15 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           contentContainerStyle={[
             styles.modernScrollContent,
             {
-              paddingTop: insets.top + 82,
+              paddingTop: insets.top + 86,
               paddingBottom: Math.max(insets.bottom + 28, 36),
             },
           ]}
+          onScroll={(e) => {
+            const next = e.nativeEvent.contentOffset.y >= 92;
+            if (next !== isHeroScrolled) setIsHeroScrolled(next);
+          }}
+          scrollEventThrottle={32}
           refreshControl={
             <RefreshControl
               refreshing={isRefreshing}
@@ -777,8 +818,8 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           }
           showsVerticalScrollIndicator={false}
         >
-          {/* Immersive Azure Mesh Hero ikut tergulung bersama konten agar tidak menabrak teks saat scroll */}
-          <ProfileHeroBackdrop variant="azureMesh" height={225 + insets.top} />
+          {/* Hero Azure Mesh dengan potongan tegas tepat di tengah avatar (siap custom bannerSource) */}
+          <ProfileHeroBackdrop variant="azureMesh" height={138 + insets.top} />
 
           {/* Hero Identity Header (avatar elevated di tepi bawah Azure Mesh) */}
           <View style={[styles.modernHero, followEnabled && styles.compactHero]}>
@@ -845,55 +886,73 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
             ) : null}
           </View>
 
-          {/* Baris Quick-Action Tiles langsung di bawah nama */}
+          {/* Baris Pengikut, Bento (khusus self), & Tombol Pill Aksi */}
           {followEnabled ? (
-            <FollowProfileActions key={profileScope} profile={user} status={contact} onStartChat={onStartChat} onOpenList={onOpenFollowList}
-              onPrivacy={() => openEditor('privacy')} menuVisible={profileMenuScope === profileScope}
-              onCloseMenu={() => setProfileMenuScope(null)} onCopyUsername={handleCopyUsername}
-              usernameCopied={copiedUsername} onReport={() => setShowReport(true)} />
+            <FollowProfileActions
+              key={profileScope}
+              profile={user}
+              status={contact}
+              onStartChat={onStartChat}
+              onOpenList={onOpenFollowList}
+              onPrivacy={() => openEditor('privacy')}
+              onEditProfile={isSelf ? () => openEditor('main') : undefined}
+              renderBetweenCountsAndActions={isSelf ? bentoNode : undefined}
+              menuVisible={profileMenuScope === profileScope}
+              onCloseMenu={() => setProfileMenuScope(null)}
+              onCopyUsername={handleCopyUsername}
+              usernameCopied={copiedUsername}
+              onReport={() => setShowReport(true)}
+            />
           ) : isSelf ? (
-            <QuickActionBar style={styles.modernActionBar}>
-              <QuickActionTile
-                icon="edit"
-                label={t('settings.editProfileA11y')}
-                variant="primary"
-                onPress={() => {
-                  setEditModalSection('main');
-                  setShowEditModal(true);
-                }}
-              />
-              <QuickActionTile
-                icon="share"
-                label={t('common.share')}
-                onPress={handleShareProfile}
-              />
-              <QuickActionTile
-                icon="lock"
-                label={t('settings.sectionPrivacy')}
-                onPress={() => {
-                  setEditModalSection('privacy');
-                  setShowEditModal(true);
-                }}
-              />
-            </QuickActionBar>
+            <>
+              {bentoNode}
+              <QuickActionBar style={styles.modernActionBar}>
+                <QuickActionTile
+                  shape="pill"
+                  icon="edit"
+                  label={t('settings.editProfileA11y')}
+                  variant="primary"
+                  onPress={() => {
+                    setEditModalSection('main');
+                    setShowEditModal(true);
+                  }}
+                />
+                <QuickActionTile
+                  shape="pill"
+                  icon="share"
+                  label={t('common.share')}
+                  onPress={handleShareProfile}
+                />
+                <QuickActionTile
+                  shape="pill"
+                  icon="lock"
+                  label={t('settings.sectionPrivacy')}
+                  onPress={() => {
+                    setEditModalSection('privacy');
+                    setShowEditModal(true);
+                  }}
+                />
+              </QuickActionBar>
+            </>
           ) : showFullActions ? (
             <QuickActionBar style={styles.modernActionBar}>
               <QuickActionTile
+                shape="pill"
                 icon="chat"
                 label={t('chat.pinned.defaultSender')}
                 variant="primary"
                 onPress={handleSendMessage}
                 isLoading={isStartingChat}
               />
-              <QuickActionTile icon="call" label={t('tabs.calls')} onPress={handleStartCall} />
+              <QuickActionTile shape="pill" icon="call" label={t('tabs.calls')} onPress={handleStartCall} />
               <QuickActionTile
+                shape="pill"
                 icon={friendTileMeta.icon}
                 label={friendTileMeta.label}
                 onPress={friendTileMeta.onPress}
                 disabled={!friendTileMeta.onPress}
                 isLoading={isConnActionLoading}
               />
-              <QuickActionTile icon="share" label={t('common.share')} onPress={handleShareProfile} />
             </QuickActionBar>
           ) : (
             <View style={styles.privateHeroWrap}>
@@ -907,6 +966,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                 {connStatus?.status === 'pending' && connStatus?.direction === 'incoming' ? (
                   <>
                     <QuickActionTile
+                      shape="pill"
                       icon="check"
                       label={t('chats.friends.accept')}
                       variant="primary"
@@ -914,6 +974,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                       isLoading={isConnActionLoading}
                     />
                     <QuickActionTile
+                      shape="pill"
                       icon="close"
                       label={t('chats.friends.decline')}
                       variant="danger"
@@ -923,6 +984,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                   </>
                 ) : (
                   <QuickActionTile
+                    shape="pill"
                     icon={friendTileMeta.icon}
                     label={connStatus?.status === 'pending' ? t('feed.profile.pending') : t('feed.profile.addFriend')}
                     variant={connStatus?.status === 'pending' ? 'default' : 'primary'}
@@ -931,39 +993,10 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                     isLoading={isConnActionLoading}
                   />
                 )}
-                <QuickActionTile icon="share" label={t('common.share')} onPress={handleShareProfile} />
+                <QuickActionTile shape="pill" icon="share" label={t('common.share')} onPress={handleShareProfile} />
               </QuickActionBar>
             </View>
           )}
-
-          {/* 2-Column Bento Highlights (khusus isSelf — fail-soft saat fitur mati) */}
-          {showStarBento || showProBento ? (
-            <View style={styles.bentoRow}>
-              {showStarBento ? (
-                <BentoHighlightCard
-                  tone="amber"
-                  icon="star"
-                  label="Saldo Star"
-                  value={`${starBalance!.toLocaleString()} ★`}
-                  subtext="Top up & Riwayat →"
-                  onPress={() => {
-                    pendingHighlightsRefreshRef.current = true;
-                    onOpenStarsWallet?.();
-                  }}
-                />
-              ) : null}
-              {showProBento ? (
-                <BentoHighlightCard
-                  tone="violet"
-                  icon="sparkle"
-                  label="Paket PRO"
-                  value={proBentoValue}
-                  subtext="Voice 24 Jam →"
-                  onPress={() => setShowProModal(true)}
-                />
-              ) : null}
-            </View>
-          ) : null}
 
           {/* Baris Kontekstual Verifikasi Akun (Khusus isSelf) */}
           {(() => {
@@ -1765,34 +1798,41 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     flex: 1,
   },
   topIconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.glassOverlayBtnBg,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: colors.heroGlassBtnBg,
     borderWidth: 1,
-    borderColor: colors.glassOverlayBtnBorder,
+    borderColor: colors.heroGlassBtnBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   topSpacerBtn: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
   },
   topTextBtn: {
-    minWidth: 58,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.glassOverlayBtnBg,
+    minWidth: 56,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.heroGlassBtnBg,
     borderWidth: 1,
-    borderColor: colors.glassOverlayBtnBorder,
+    borderColor: colors.heroGlassBtnBorder,
     paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  topBtnScrolled: {
+    backgroundColor: colors.bgSurface,
+    borderColor: colors.cardBorderSoft,
+  },
   topEditText: {
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: '700',
     color: colors.textOnAccent,
+  },
+  topEditTextScrolled: {
+    color: colors.textPrimary,
   },
   topBarTitle: {
     flex: 1,
@@ -1831,19 +1871,17 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     padding: 4,
     borderRadius: radius.full,
     backgroundColor: colors.bgSurface,
-    marginBottom: 12,
-    shadowColor: colors.accentPrimary,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: isDark ? 0.34 : 0.22,
-    shadowRadius: 14,
-    elevation: 6,
+    borderWidth: 1.5,
+    borderColor: isDark ? 'rgba(48, 175, 255, 0.35)' : 'rgba(48, 175, 255, 0.25)',
+    marginBottom: 10,
+    elevation: 2,
   },
   bentoRow: {
     flexDirection: 'row',
     paddingHorizontal: spacing.lg,
     gap: 10,
-    marginTop: spacing.xs,
-    marginBottom: spacing.xs,
+    marginTop: 2,
+    marginBottom: 2,
   },
   infoChipsRow: {
     flexDirection: 'row',

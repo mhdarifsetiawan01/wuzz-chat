@@ -2,6 +2,8 @@
 
 > **Standby:** Tidak ada rencana fitur baru yang sedang dikerjakan.
 
+- Rencana terakhir **Mobile Brand Polish (*Mockup Fidelity Pass*), Kalibrasi Light/Dark & Floating Bottom Bar** telah diarsipkan ke [30-12-2026-mobile-mockup-fidelity](../archived/30-12-2026-mobile-mockup-fidelity/HANDOVER.md) (*`mobile/` only, Hero cut-off + `HeroBannerSource`, Bento SVG gradient, `bubblePresets.ts` siap PRO vs Free, kalibrasi Cool Daylight Light & Dark, floating transparent bottom tab bar gaya Telegram, `tsc --noEmit` 0 error, `82/82` unit test PASS, `stability-scan.sh` `PASS=6 FAIL=0`, `security-scan.sh` `PASS=10 FAIL=0`, terverifikasi di `RMX3506`*).
+
 - Rencana terakhir **Optimasi Kualitas Audio Voice Room (Meeting/Podcast), Isolasi FGS & Mode Suara Lembut** telah diarsipkan ke [29-12-2026-voice-audio-quality](../archived/29-12-2026-voice-audio-quality/HANDOVER.md) (*`mobile/` only, 100% kompatibel Self-Hosted LiveKit, Opus 36/56 kbps `dtx: false`, dynamic Media↔Communication `AudioSession`, isolasi `manageAudioRouting: false` di `OngoingCallService.kt`, toggle **Suara Lembut**, `tsc --noEmit` 0 error, `81/81` unit test PASS, `stability-scan.sh` `PASS=6 FAIL=0`, `security-scan.sh` `PASS=10 FAIL=0`*).
 
 - Rencana terakhir **Redesain Mobile UI/UX *Tinted Glass & Soft Depth* (Tahap 1–4)** telah diarsipkan ke [29-12-2026-mobile-tinted-glass-redesign](../archived/29-12-2026-mobile-tinted-glass-redesign/HANDOVER.md) (*100% Mobile `ChatScreen`, `MessageBubble`, `ChatInputBar`, `Voice/Live` chrome, `UserProfileScreen`, `FollowProfileActions`, `GroupInfoScreen`, Light & Dark Mode WCAG AA, 0 dep native baru, 0 perubahan backend, lulus audit 5 temuan, `tsc --noEmit` 0 error, `78/78` unit test PASS, `security-scan.sh` `PASS=10 WARN=1 FAIL=0`*).

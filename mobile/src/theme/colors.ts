@@ -4,16 +4,16 @@
  */
 
 export const lightColors = {
-  // Background & Surface (Clean Soft-Blue Modern - Image Reference)
-  bgBase: '#f4f7fb',          // Soft Ice-Blue clean canvas
+  // Background & Surface (Cool Daylight — adem, tidak silau, kartu putih pop tegas)
+  bgBase: '#eaeff6',          // Cool Ice-Slate canvas (1.15x vs white cards)
   bgSurface: '#ffffff',       // Pure clean white cards & list rows
-  bgSurfaceHover: '#edf2f7',  // Pressed row state
+  bgSurfaceHover: '#e6edf5',  // Pressed row state
   bgElevated: '#ffffff',      // Header, modals, floating tab bar
   bgOverlay: 'rgba(15, 23, 42, 0.45)',
   bgCard: '#ffffff',          // Pure white card surfaces
   bgCardSolid: '#ffffff',
-  bgInput: '#eef2f6',         // Soft pill input background
-  bgInputFocused: '#e2e8f0',
+  bgInput: '#e4ebf3',         // Soft pill input background
+  bgInputFocused: '#dce5f0',
 
   // Border & Dividers
   borderSubtle: '#f1f5f9',    // Ultra-subtle hairline dividers
@@ -77,15 +77,27 @@ export const lightColors = {
   glassPillBg: 'rgba(255, 255, 255, 0.88)',
   glassOverlayBtnBg: 'rgba(15, 23, 42, 0.58)',
   glassOverlayBtnBorder: 'rgba(255, 255, 255, 0.28)',
+  heroGlassBtnBg: 'rgba(255, 255, 255, 0.24)',
+  heroGlassBtnBorder: 'rgba(255, 255, 255, 0.48)',
+  chatCanvasBg: '#dfe9f4',
+  cardBorderSoft: 'rgba(100, 116, 139, 0.24)',
   heroMeshStart: '#38bdf8',
   heroMeshMid: '#30AFFF',
   heroMeshEnd: '#1677ff',
   bentoAmberBg: 'rgba(255, 251, 235, 0.96)',
-  bentoAmberBorder: 'rgba(245, 158, 11, 0.30)',
+  bentoAmberBorder: 'rgba(245, 158, 11, 0.44)',
+  bentoAmberGradStart: '#fef3c7',
+  bentoAmberGradEnd: '#fde68a',
+  bentoAmberAccent: '#92400e',
   bentoVioletBg: 'rgba(251, 249, 255, 0.96)',
-  bentoVioletBorder: 'rgba(124, 58, 237, 0.24)',
+  bentoVioletBorder: 'rgba(124, 58, 237, 0.32)',
+  bentoVioletGradStart: '#e0ecff',
+  bentoVioletGradEnd: '#ddd6fe',
+  bentoVioletAccent: '#6d28d9',
   bentoAzureBg: 'rgba(244, 250, 255, 0.96)',
-  bentoAzureBorder: 'rgba(48, 175, 255, 0.28)',
+  bentoAzureBorder: 'rgba(48, 175, 255, 0.36)',
+  bentoAzureGradStart: '#e0f2fe',
+  bentoAzureGradEnd: '#dbeafe',
 } as const;
 
 /** Bentuk token yang wajib dipenuhi setiap palet (terang/gelap); nilainya string biasa, bukan literal. */

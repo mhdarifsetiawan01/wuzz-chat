@@ -35,23 +35,19 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) =>
       marginTop: spacing.md,
       marginBottom: spacing.sm,
     },
-    // Frosted glass pill dengan teks textSecondary (>= 4.5:1 di Light & Dark)
+    // Cool-slate translucent pill agar memutus dominasi putih di Mode Terang & elegan di Mode Gelap
     pill: {
-      backgroundColor: colors.glassPillBg,
+      backgroundColor: scheme === 'dark' ? 'rgba(30, 41, 59, 0.84)' : 'rgba(15, 35, 66, 0.09)',
       borderWidth: 1,
-      borderColor: colors.glassBorder,
+      borderColor: scheme === 'dark' ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 35, 66, 0.08)',
       borderRadius: 999,
       paddingHorizontal: spacing.md,
       paddingVertical: 5,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: scheme === 'dark' ? 0.22 : 0.07,
-      shadowRadius: 6,
-      elevation: 1,
+      elevation: 0,
     },
     text: {
       fontSize: 12,
       fontWeight: '600',
-      color: colors.textSecondary,
+      color: scheme === 'dark' ? '#cbd5e1' : '#334155',
     },
   });

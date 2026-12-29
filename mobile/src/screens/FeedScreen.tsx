@@ -455,7 +455,7 @@ export const FeedScreen: React.FC = () => {
         extraData={activeMediaPostId}
         contentContainerStyle={[
           styles.listContent,
-          { paddingBottom: Math.max(insets.bottom + 90, 110) },
+          { paddingBottom: Math.max(insets.bottom + 112, 124) },
         ]}
         refreshControl={
           <RefreshControl

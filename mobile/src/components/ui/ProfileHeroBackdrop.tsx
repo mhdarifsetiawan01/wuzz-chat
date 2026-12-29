@@ -1,21 +1,33 @@
 /**
  * WuzzChat Design System — ProfileHeroBackdrop
- * Latar atmosfer halus bergaya Telegram modern di bagian atas layar profil/pengaturan.
- * Menggunakan react-native-svg (tanpa dependensi native tambahan) dan otomatis menyesuaikan tema terang/gelap.
+ * Hero banner modern dengan potongan horizontal tegas (tanpa fade kabut) dan kurva Azure Mesh.
+ * Siap masa depan untuk fitur custom hero banner profil & grup melalui prop `bannerSource`.
  */
 
 import React, { useId } from 'react';
-import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { Image, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { useTheme } from '../../theme';
 
+export type HeroBannerPreset = 'wuzzAzure';
+
+/**
+ * Kontrak siap masa depan untuk custom hero banner profil & grup.
+ * Default saat ini: `{ type: 'mesh', preset: 'wuzzAzure' }`.
+ */
+export type HeroBannerSource =
+  | { type: 'mesh'; preset?: HeroBannerPreset }
+  | { type: 'image'; uri: string };
+
 export interface ProfileHeroBackdropProps {
-  /** Tinggi area pendar latar belakang (default 260dp). */
+  /** Tinggi area hero banner (default 260dp untuk subtle, ~138+insets.top untuk azureMesh). */
   height?: number;
   /** Warna aksen kustom (default colors.accentPrimary). */
   tintColor?: string;
-  /** 'subtle' (default, kompatibel layar lama) | 'azureMesh' (hero mesh WuzzChat V2). */
+  /** 'subtle' (default, kompatibel layar lama) | 'azureMesh' (hero mesh WuzzChat V2 cut-off tegas). */
   variant?: 'subtle' | 'azureMesh';
+  /** Sumber banner kustom opsional (siap masa depan: preset mesh atau URI gambar). */
+  bannerSource?: HeroBannerSource | null;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -23,6 +35,7 @@ export const ProfileHeroBackdrop: React.FC<ProfileHeroBackdropProps> = ({
   height = 260,
   tintColor,
   variant = 'subtle',
+  bannerSource,
   style,
 }) => {
   const { colors, isDark } = useTheme();
@@ -31,7 +44,21 @@ export const ProfileHeroBackdrop: React.FC<ProfileHeroBackdropProps> = ({
   const meshId = `${baseId}-mesh`;
   const glowLeftId = `${baseId}-glow-l`;
   const glowRightId = `${baseId}-glow-r`;
-  const fadeId = `${baseId}-fade`;
+  const waveId = `${baseId}-wave`;
+
+  // Siap masa depan: render gambar custom banner dengan scrim halus agar tombol overlay tetap kontras
+  if (bannerSource?.type === 'image' && bannerSource.uri) {
+    return (
+      <View pointerEvents="none" style={[styles.container, { height }, style]}>
+        <Image
+          source={{ uri: bannerSource.uri }}
+          style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+        />
+        <View style={styles.imageScrim} />
+      </View>
+    );
+  }
 
   if (variant === 'azureMesh') {
     return (
@@ -39,32 +66,39 @@ export const ProfileHeroBackdrop: React.FC<ProfileHeroBackdropProps> = ({
         pointerEvents="none"
         style={[styles.container, { height }, style]}
       >
-        <Svg width="100%" height="100%" preserveAspectRatio="none">
+        <Svg width="100%" height="100%" viewBox="0 0 360 180" preserveAspectRatio="none">
           <Defs>
             <LinearGradient id={meshId} x1="0%" y1="0%" x2="100%" y2="100%">
               <Stop offset="0%" stopColor={colors.heroMeshStart} stopOpacity={1} />
-              <Stop offset="52%" stopColor={colors.heroMeshMid} stopOpacity={1} />
+              <Stop offset="48%" stopColor={colors.heroMeshMid} stopOpacity={1} />
               <Stop offset="100%" stopColor={colors.heroMeshEnd} stopOpacity={1} />
             </LinearGradient>
-            <RadialGradient id={glowLeftId} cx="16%" cy="22%" rx="52%" ry="52%" fx="16%" fy="22%">
-              <Stop offset="0%" stopColor={colors.accentHover} stopOpacity={isDark ? 0.24 : 0.26} />
+            <RadialGradient id={glowLeftId} cx="18%" cy="28%" rx="56%" ry="60%" fx="18%" fy="28%">
+              <Stop offset="0%" stopColor="#7dd3fc" stopOpacity={isDark ? 0.22 : 0.42} />
               <Stop offset="100%" stopColor={colors.heroMeshStart} stopOpacity={0} />
             </RadialGradient>
-            <RadialGradient id={glowRightId} cx="84%" cy="14%" rx="56%" ry="56%" fx="84%" fy="14%">
-              <Stop offset="0%" stopColor={colors.textOnAccent} stopOpacity={isDark ? 0.14 : 0.28} />
-              <Stop offset="100%" stopColor={colors.heroMeshMid} stopOpacity={0} />
+            <RadialGradient id={glowRightId} cx="86%" cy="20%" rx="50%" ry="55%" fx="86%" fy="20%">
+              <Stop offset="0%" stopColor="#1d4ed8" stopOpacity={isDark ? 0.42 : 0.36} />
+              <Stop offset="100%" stopColor={colors.heroMeshEnd} stopOpacity={0} />
             </RadialGradient>
-            <LinearGradient id={fadeId} x1="0%" y1="0%" x2="0%" y2="100%">
-              <Stop offset="0%" stopColor={colors.bgBase} stopOpacity={0} />
-              <Stop offset="58%" stopColor={colors.bgBase} stopOpacity={0} />
-              <Stop offset="84%" stopColor={colors.bgBase} stopOpacity={0.65} />
-              <Stop offset="100%" stopColor={colors.bgBase} stopOpacity={1} />
+            <LinearGradient id={waveId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <Stop offset="0%" stopColor="#ffffff" stopOpacity={isDark ? 0.10 : 0.24} />
+              <Stop offset="100%" stopColor="#ffffff" stopOpacity={0.02} />
             </LinearGradient>
           </Defs>
-          <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${meshId})`} />
-          <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${glowLeftId})`} />
-          <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${glowRightId})`} />
-          <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${fadeId})`} />
+          <Rect x="0" y="0" width="360" height="180" fill={`url(#${meshId})`} />
+          <Rect x="0" y="0" width="360" height="180" fill={`url(#${glowLeftId})`} />
+          <Rect x="0" y="0" width="360" height="180" fill={`url(#${glowRightId})`} />
+          {/* Kurva ribbon mesh halus untuk dimensi modern tanpa mengaburkan garis potong bawah */}
+          <Path
+            d="M0 112 C 90 62, 188 148, 360 74 L 360 180 L 0 180 Z"
+            fill={`url(#${waveId})`}
+          />
+          <Path
+            d="M0 44 C 110 92, 232 18, 360 66 L 360 0 L 0 0 Z"
+            fill="#ffffff"
+            fillOpacity={isDark ? 0.05 : 0.12}
+          />
         </Svg>
       </View>
     );
@@ -108,5 +142,13 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     overflow: 'hidden',
+  },
+  imageScrim: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(15, 23, 42, 0.28)',
   },
 });

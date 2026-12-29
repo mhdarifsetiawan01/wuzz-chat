@@ -123,6 +123,17 @@ for (const [label, pal] of [['terang', light], ['gelap', dark]]) {
   assert.ok(ratioRgb(rgb(pal.colorPurple, violetBg), violetBg) >= 4.5, `${label}: colorPurple di bentoVioletBg < 4.5:1`);
   assert.ok(ratioRgb(rgb(pal.colorInfoText, azureBg), azureBg) >= 4.5, `${label}: colorInfoText di bentoAzureBg < 4.5:1`);
 
+  // Audit gradien Bento (end-stop terpekat) terhadap textPrimary & aksen subtext
+  const amberEnd = rgb(pal.bentoAmberGradEnd, base);
+  const violetEnd = rgb(pal.bentoVioletGradEnd, base);
+  const azureEnd = rgb(pal.bentoAzureGradEnd, base);
+  assert.ok(ratioRgb(rgb(pal.textPrimary, amberEnd), amberEnd) >= 7, `${label}: textPrimary di bentoAmberGradEnd < 7:1`);
+  assert.ok(ratioRgb(rgb(pal.bentoAmberAccent, amberEnd), amberEnd) >= 4.5, `${label}: bentoAmberAccent di bentoAmberGradEnd < 4.5:1`);
+  assert.ok(ratioRgb(rgb(pal.textPrimary, violetEnd), violetEnd) >= 7, `${label}: textPrimary di bentoVioletGradEnd < 7:1`);
+  assert.ok(ratioRgb(rgb(pal.bentoVioletAccent, violetEnd), violetEnd) >= 4.5, `${label}: bentoVioletAccent di bentoVioletGradEnd < 4.5:1`);
+  assert.ok(ratioRgb(rgb(pal.textPrimary, azureEnd), azureEnd) >= 7, `${label}: textPrimary di bentoAzureGradEnd < 7:1`);
+  assert.ok(ratioRgb(rgb(pal.colorInfoText, azureEnd), azureEnd) >= 4.5, `${label}: colorInfoText di bentoAzureGradEnd < 4.5:1`);
+
   // Tombol kaca mengambang (ikon/teks textOnAccent) wajib >= 4.5:1 di atas Hero Mesh maupun di atas bgBase saat di-scroll
   const heroStart = rgb(pal.heroMeshStart, [0, 0, 0]);
   const overlayOnHero = rgb(pal.glassOverlayBtnBg, heroStart);

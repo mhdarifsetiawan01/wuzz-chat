@@ -119,6 +119,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
   const [showAvatarSheet, setShowAvatarSheet] = useState<boolean>(false);
   const [showAvatarPreview, setShowAvatarPreview] = useState<boolean>(false);
   const [isUpdatingAvatar, setIsUpdatingAvatar] = useState<boolean>(false);
+  const [isHeroScrolled, setIsHeroScrolled] = useState<boolean>(false);
 
   const [activeTab, setActiveTab] = useState<InfoTab>('members');
   const [memberFilter, setMemberFilter] = useState<string>('');
@@ -679,10 +680,10 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
   if (isLoading) {
     return (
       <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
-        <ProfileHeroBackdrop variant="azureMesh" height={215 + insets.top} />
+        <ProfileHeroBackdrop variant="azureMesh" height={136 + insets.top} />
         <View style={[styles.topBar, { paddingTop: insets.top + 6, height: insets.top + 54 }]}>
           <TouchableOpacity style={styles.heroIconBtn} onPress={onBack}>
-            <Icon name="back" size={22} color={colors.textOnAccent} />
+            <Icon name="back" size={21} color={colors.textOnAccent} />
           </TouchableOpacity>
         </View>
         <View style={styles.centerContainer}>
@@ -699,35 +700,36 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
     isAdmin && isMainGroup && group && (!group.is_public || group.require_approval),
   );
   const showManagementSection = Boolean(isAdmin && isMainGroup && group);
+  const topIconColor = isHeroScrolled ? colors.textPrimary : colors.textOnAccent;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
-      {/* Top Bar kaca mengambang di atas layar */}
+      {/* Top Bar kaca terang di atas Hero Banner; otomatis beralih ke surface solid saat di-scroll */}
       <View
         pointerEvents="box-none"
         style={[styles.topBar, { paddingTop: insets.top + 6, height: insets.top + 54 }]}
       >
         <TouchableOpacity
-          style={styles.heroIconBtn}
+          style={[styles.heroIconBtn, isHeroScrolled && styles.heroBtnScrolled]}
           onPress={onBack}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           accessibilityRole="button"
           accessibilityLabel="Kembali"
         >
-          <Icon name="back" size={22} color={colors.textOnAccent} />
+          <Icon name="back" size={21} color={topIconColor} />
         </TouchableOpacity>
         <View style={styles.topBarSpacer} />
         {canEditInfo ? (
           <TouchableOpacity
-            style={styles.heroEditPill}
+            style={[styles.heroEditPill, isHeroScrolled && styles.heroBtnScrolled]}
             onPress={() => setShowEditModal(true)}
             activeOpacity={0.75}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             accessibilityRole="button"
             accessibilityLabel="Edit Info Grup"
           >
-            <Icon name="edit" size={16} color={colors.textOnAccent} />
-            <Text style={styles.heroEditText}>Edit</Text>
+            <Icon name="edit" size={15} color={topIconColor} />
+            <Text style={[styles.heroEditText, isHeroScrolled && styles.heroEditTextScrolled]}>Edit</Text>
           </TouchableOpacity>
         ) : null}
       </View>
@@ -737,14 +739,19 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
         contentContainerStyle={[
           styles.heroScrollContent,
           {
-            paddingTop: insets.top + 76,
+            paddingTop: insets.top + 82,
             paddingBottom: Math.max(insets.bottom + 28, 36),
           },
         ]}
+        onScroll={(e) => {
+          const next = e.nativeEvent.contentOffset.y >= 92;
+          if (next !== isHeroScrolled) setIsHeroScrolled(next);
+        }}
+        scrollEventThrottle={32}
         showsVerticalScrollIndicator={false}
       >
-        {/* Immersive Azure Mesh Hero ikut tergulung bersama konten agar tidak menabrak teks saat scroll */}
-        <ProfileHeroBackdrop variant="azureMesh" height={215 + insets.top} />
+        {/* Hero Azure Mesh potongan tegas tepat di tengah avatar grup (siap custom bannerSource) */}
+        <ProfileHeroBackdrop variant="azureMesh" height={136 + insets.top} />
 
         {errorMessage ? (
           <View style={styles.errorBanner}>
@@ -873,6 +880,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
                     label="Grup Berbayar"
                     value={isPaidActive && activePrice > 0 ? formatStars(activePrice) : 'Nonaktif'}
                     subtext="Kelola akses →"
+                    compactRow={!showRequestsManageRow}
                     onPress={() => setShowPaidSheet(true)}
                   />
                 ) : null}
@@ -884,6 +892,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
                     value={pendingCount > 0 ? `${pendingCount} Menunggu` : '0 Menunggu'}
                     badge={pendingCount > 0 ? pendingCount : undefined}
                     subtext="Tinjau anggota →"
+                    compactRow={!showPaidManageRow}
                     onPress={() => setShowJoinRequests(true)}
                   />
                 ) : null}
@@ -1679,12 +1688,12 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
       flex: 1,
     },
     heroIconBtn: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      backgroundColor: colors.glassOverlayBtnBg,
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      backgroundColor: colors.heroGlassBtnBg,
       borderWidth: 1,
-      borderColor: colors.glassOverlayBtnBorder,
+      borderColor: colors.heroGlassBtnBorder,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -1692,17 +1701,24 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      height: 38,
+      height: 36,
       paddingHorizontal: 14,
-      borderRadius: 19,
-      backgroundColor: colors.glassOverlayBtnBg,
+      borderRadius: 18,
+      backgroundColor: colors.heroGlassBtnBg,
       borderWidth: 1,
-      borderColor: colors.glassOverlayBtnBorder,
+      borderColor: colors.heroGlassBtnBorder,
+    },
+    heroBtnScrolled: {
+      backgroundColor: colors.bgSurface,
+      borderColor: colors.cardBorderSoft,
     },
     heroEditText: {
       fontSize: 14,
       fontWeight: '700',
       color: colors.textOnAccent,
+    },
+    heroEditTextScrolled: {
+      color: colors.textPrimary,
     },
     iconBtn: {
       width: 44,
@@ -1725,16 +1741,12 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
       marginHorizontal: spacing.lg,
       marginBottom: spacing.sm,
       borderRadius: 14,
-      backgroundColor: colors.glassSurfaceStrong,
+      backgroundColor: colors.bgSurface,
       borderWidth: 1,
       borderColor: colors.colorError,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: isDark ? 0.24 : 0.06,
-      shadowRadius: 8,
-      elevation: 2,
+      elevation: 0,
     },
     errorBannerText: {
       fontSize: 13,
@@ -1757,12 +1769,10 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
       padding: 4,
       borderRadius: 56,
       backgroundColor: colors.bgSurface,
-      marginBottom: 12,
-      shadowColor: colors.accentPrimary,
-      shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: isDark ? 0.34 : 0.22,
-      shadowRadius: 14,
-      elevation: 6,
+      borderWidth: 1.5,
+      borderColor: isDark ? 'rgba(48, 175, 255, 0.35)' : 'rgba(48, 175, 255, 0.25)',
+      marginBottom: 10,
+      elevation: 2,
     },
     heroAvatarBtn: {
       position: 'relative',
@@ -1881,12 +1891,10 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
       borderRadius: 12,
     },
     tabItemActive: {
-      backgroundColor: colors.glassSurfaceStrong,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: isDark ? 0.24 : 0.08,
-      shadowRadius: 6,
-      elevation: 2,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.cardBorderSoft,
+      elevation: 0,
     },
     tabLabel: {
       fontSize: 13.5,
@@ -1907,9 +1915,9 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     memberSearchWrap: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: colors.glassSurfaceStrong,
+      backgroundColor: colors.bgSurface,
       borderWidth: 1,
-      borderColor: colors.glassBorder,
+      borderColor: colors.cardBorderSoft,
       borderRadius: 14,
       paddingHorizontal: 12,
       height: 42,
@@ -1923,16 +1931,12 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
       paddingVertical: 0,
     },
     memberCard: {
-      backgroundColor: colors.glassSurfaceStrong,
+      backgroundColor: colors.bgSurface,
       borderWidth: 1,
-      borderColor: colors.glassBorder,
-      borderRadius: 20,
+      borderColor: colors.cardBorderSoft,
+      borderRadius: 18,
       overflow: 'hidden',
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: isDark ? 0.24 : 0.06,
-      shadowRadius: 12,
-      elevation: 2,
+      elevation: 0,
     },
     memberRow: {
       flexDirection: 'row',

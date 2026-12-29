@@ -1,10 +1,10 @@
 /**
  * WuzzChat Design System — BentoHighlightCard
- * Kartu sorotan Bento 2-kolom bernuansa Tinted Glass (Amber, Violet, Azure)
+ * Kartu sorotan Bento 2-kolom dengan gradien diagonal SVG sejati (Amber, Violet, Azure)
  * untuk Saldo Star, Paket PRO, Grup Berbayar, dan Permohonan Bergabung.
  */
 
-import React from 'react';
+import React, { useId } from 'react';
 import {
   StyleProp,
   StyleSheet,
@@ -13,9 +13,10 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Icon } from '../Icon';
 import type { IconName } from '../icons/registry';
-import { ColorTokens, ResolvedScheme, spacing, useTheme, useThemedStyles } from '../../theme';
+import { ColorTokens, ResolvedScheme, useTheme, useThemedStyles } from '../../theme';
 
 export type BentoTone = 'amber' | 'violet' | 'azure';
 
@@ -26,6 +27,8 @@ export interface BentoHighlightCardProps {
   value: string;
   subtext?: string;
   badge?: number | string;
+  /** Mode baris horizontal ringkas saat hanya 1 kartu Bento yang tampil penuh lebar layar. */
+  compactRow?: boolean;
   onPress?: () => void;
   disabled?: boolean;
   accessibilityLabel?: string;
@@ -39,44 +42,86 @@ export const BentoHighlightCard: React.FC<BentoHighlightCardProps> = ({
   value,
   subtext,
   badge,
+  compactRow = false,
   onPress,
   disabled = false,
   accessibilityLabel,
   style,
 }) => {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const styles = useThemedStyles(makeStyles);
+  const gradId = `${useId()}-bento-${tone}`;
 
   const toneStyle =
     tone === 'amber'
       ? {
-          bg: colors.bentoAmberBg,
+          gradStart: colors.bentoAmberGradStart,
+          gradEnd: colors.bentoAmberGradEnd,
           border: colors.bentoAmberBorder,
-          iconColor: colors.colorWarningText,
-          iconBg: colors.tintWarning10,
-          subColor: colors.colorWarningText,
+          iconColor: colors.bentoAmberAccent,
+          iconBg: isDark ? 'rgba(251, 191, 36, 0.16)' : 'rgba(245, 158, 11, 0.16)',
+          subColor: colors.bentoAmberAccent,
         }
       : tone === 'violet'
         ? {
-            bg: colors.bentoVioletBg,
+            gradStart: colors.bentoVioletGradStart,
+            gradEnd: colors.bentoVioletGradEnd,
             border: colors.bentoVioletBorder,
-            iconColor: colors.colorPurple,
-            iconBg: colors.tintPurple10,
-            subColor: colors.colorPurple,
+            iconColor: colors.bentoVioletAccent,
+            iconBg: isDark ? 'rgba(192, 132, 252, 0.18)' : 'rgba(124, 58, 237, 0.12)',
+            subColor: colors.bentoVioletAccent,
           }
         : {
-            bg: colors.bentoAzureBg,
+            gradStart: colors.bentoAzureGradStart,
+            gradEnd: colors.bentoAzureGradEnd,
             border: colors.bentoAzureBorder,
             iconColor: colors.colorInfoText,
             iconBg: colors.tintAccent10,
             subColor: colors.colorInfoText,
           };
 
-  const inner = (
+  const backgroundSvg = (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Svg width="100%" height="100%" preserveAspectRatio="none">
+        <Defs>
+          <LinearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <Stop offset="0%" stopColor={toneStyle.gradStart} stopOpacity={1} />
+            <Stop offset="100%" stopColor={toneStyle.gradEnd} stopOpacity={1} />
+          </LinearGradient>
+        </Defs>
+        <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${gradId})`} />
+      </Svg>
+    </View>
+  );
+
+  const inner = compactRow ? (
     <>
+      {backgroundSvg}
+      <View style={styles.compactRowWrap}>
+        <View style={[styles.iconWrapCompact, { backgroundColor: toneStyle.iconBg }]}>
+          <Icon name={icon} size={17} color={toneStyle.iconColor} />
+        </View>
+        <View style={styles.compactBody}>
+          <Text style={styles.label} numberOfLines={1}>
+            {label}
+          </Text>
+          <Text style={styles.value} numberOfLines={1}>
+            {value}
+          </Text>
+        </View>
+        {subtext ? (
+          <Text style={[styles.compactSubtext, { color: toneStyle.subColor }]} numberOfLines={1}>
+            {subtext}
+          </Text>
+        ) : null}
+      </View>
+    </>
+  ) : (
+    <>
+      {backgroundSvg}
       <View style={styles.topRow}>
         <View style={[styles.iconWrap, { backgroundColor: toneStyle.iconBg }]}>
-          <Icon name={icon} size={17} color={toneStyle.iconColor} />
+          <Icon name={icon} size={15} color={toneStyle.iconColor} />
         </View>
         {badge !== undefined && badge !== 0 && badge !== '' ? (
           <View style={[styles.badge, { backgroundColor: toneStyle.iconBg, borderColor: toneStyle.border }]}>
@@ -101,7 +146,8 @@ export const BentoHighlightCard: React.FC<BentoHighlightCardProps> = ({
 
   const cardStyle = [
     styles.card,
-    { backgroundColor: toneStyle.bg, borderColor: toneStyle.border },
+    compactRow && styles.cardCompactRow,
+    { borderColor: toneStyle.border },
     disabled && styles.disabled,
     style,
   ];
@@ -112,7 +158,7 @@ export const BentoHighlightCard: React.FC<BentoHighlightCardProps> = ({
         style={cardStyle}
         onPress={onPress}
         disabled={disabled}
-        activeOpacity={0.76}
+        activeOpacity={0.78}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel || `${label}: ${value}`}
       >
@@ -137,12 +183,13 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
       borderRadius: 18,
       borderWidth: 1,
       paddingHorizontal: 13,
+      paddingVertical: 11,
+      overflow: 'hidden',
+      elevation: 0,
+    },
+    cardCompactRow: {
       paddingVertical: 12,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: isDark ? 0.24 : 0.06,
-      shadowRadius: 10,
-      elevation: 2,
+      paddingHorizontal: 14,
     },
     disabled: {
       opacity: 0.5,
@@ -151,14 +198,35 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      marginBottom: 8,
+      marginBottom: 6,
     },
     iconWrap: {
-      width: 30,
-      height: 30,
-      borderRadius: 10,
+      width: 26,
+      height: 26,
+      borderRadius: 8,
       alignItems: 'center',
       justifyContent: 'center',
+    },
+    iconWrapCompact: {
+      width: 34,
+      height: 34,
+      borderRadius: 11,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    compactRowWrap: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 11,
+    },
+    compactBody: {
+      flex: 1,
+      minWidth: 0,
+    },
+    compactSubtext: {
+      fontSize: 12,
+      fontWeight: '700',
+      flexShrink: 0,
     },
     badge: {
       minWidth: 22,
@@ -176,8 +244,8 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     label: {
       fontSize: 11.5,
       fontWeight: '600',
-      color: colors.textSecondary,
-      marginBottom: 2,
+      color: isDark ? colors.textSecondary : '#475569',
+      marginBottom: 1,
     },
     value: {
       fontSize: 15.5,
@@ -187,8 +255,8 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     },
     subtext: {
       fontSize: 11.5,
-      fontWeight: '600',
-      marginTop: spacing.xs,
+      fontWeight: '700',
+      marginTop: 4,
     },
   });
 };

@@ -169,6 +169,8 @@ export interface QuickActionTileProps {
   label: string;
   onPress?: () => void;
   variant?: 'default' | 'primary' | 'danger';
+  /** 'card' (default kotak membulat untuk grid 4-tile) | 'pill' (pil bulat penuh ramping untuk tombol aksi profil). */
+  shape?: 'card' | 'pill';
   disabled?: boolean;
   isLoading?: boolean;
   badge?: number;
@@ -182,6 +184,7 @@ export const QuickActionTile: React.FC<QuickActionTileProps> = ({
   label,
   onPress,
   variant = 'default',
+  shape = 'card',
   disabled = false,
   isLoading = false,
   badge,
@@ -194,6 +197,7 @@ export const QuickActionTile: React.FC<QuickActionTileProps> = ({
 
   const isPrimary = variant === 'primary';
   const isDanger = variant === 'danger';
+  const isPill = shape === 'pill';
   const iconColor = isPrimary
     ? colors.textOnAccent
     : isDanger
@@ -204,7 +208,7 @@ export const QuickActionTile: React.FC<QuickActionTileProps> = ({
     <TouchableOpacity
       style={[
         styles.tile,
-        compact ? styles.tileCompact : styles.tileRegular,
+        isPill ? styles.tilePill : compact ? styles.tileCompact : styles.tileRegular,
         isPrimary && styles.tilePrimary,
         isDanger && styles.tileDanger,
         disabled && styles.tileDisabled,
@@ -223,7 +227,7 @@ export const QuickActionTile: React.FC<QuickActionTileProps> = ({
             color={isPrimary ? colors.textOnAccent : colors.accentPrimary}
           />
         ) : (
-          <Icon name={icon} size={compact ? 16 : 21} color={iconColor} />
+          <Icon name={icon} size={isPill || compact ? 15 : 20} color={iconColor} />
         )}
         {badge !== undefined && badge > 0 ? (
           <View style={styles.tileBadge}>
@@ -234,11 +238,11 @@ export const QuickActionTile: React.FC<QuickActionTileProps> = ({
       <Text
         style={[
           styles.tileLabel,
-          compact && styles.tileLabelCompact,
+          (compact || isPill) && styles.tileLabelCompact,
           isPrimary && styles.tileLabelPrimary,
           isDanger && styles.tileLabelDanger,
         ]}
-        numberOfLines={compact ? undefined : 1}
+        numberOfLines={compact && !isPill ? undefined : 1}
       >
         {label}
       </Text>
@@ -273,15 +277,11 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
       marginBottom: 8,
     },
     sectionCard: {
-      backgroundColor: colors.glassSurfaceStrong,
-      borderRadius: 20,
+      backgroundColor: colors.bgSurface,
+      borderRadius: 18,
       borderWidth: 1,
-      borderColor: colors.glassBorder,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: isDark ? 0.24 : 0.06,
-      shadowRadius: 12,
-      elevation: 2,
+      borderColor: colors.cardBorderSoft,
+      elevation: 0,
       overflow: 'hidden',
     },
     sectionFooter: {
@@ -369,38 +369,40 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     tileRow: {
       flexDirection: 'row',
       paddingHorizontal: spacing.lg,
-      gap: 10,
+      gap: 8,
     },
     tile: {
       flex: 1,
-      borderRadius: 18,
-      backgroundColor: colors.glassSurfaceStrong,
+      borderRadius: 16,
+      backgroundColor: colors.bgSurface,
       borderWidth: 1,
-      borderColor: colors.glassBorder,
+      borderColor: colors.cardBorderSoft,
       alignItems: 'center',
       justifyContent: 'center',
       paddingHorizontal: 6,
-      gap: 6,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: isDark ? 0.22 : 0.06,
-      shadowRadius: 8,
-      elevation: 2,
+      gap: 5,
+      elevation: 0,
     },
-    tileRegular: { height: 68 },
+    tileRegular: { height: 62 },
     tileCompact: {
       flexDirection: 'row',
-      minHeight: 46,
-      minWidth: 84,
+      minHeight: 42,
+      minWidth: 80,
       paddingVertical: spacing.sm,
       borderRadius: radius.md,
       gap: spacing.xs,
     },
+    tilePill: {
+      flexDirection: 'row',
+      minHeight: 40,
+      paddingVertical: 8,
+      paddingHorizontal: 10,
+      borderRadius: radius.full,
+      gap: 6,
+    },
     tilePrimary: {
-      backgroundColor: colors.accentFill,
-      borderColor: colors.accentFill,
-      shadowColor: colors.accentPrimary,
-      shadowOpacity: isDark ? 0.3 : 0.22,
+      backgroundColor: isDark ? colors.accentFill : '#147ae6',
+      borderColor: isDark ? colors.accentFill : '#147ae6',
     },
     tileDanger: {
       backgroundColor: colors.tintError10,

@@ -38,7 +38,9 @@ import { VideoPlayerModal } from './VideoPlayerModal';
 import { isVideoMessage } from '../utils/videoMedia';
 import { useTheme, useThemedStyles, ColorTokens, ResolvedScheme } from '../theme';
 import { useI18n, localizeServerMessage } from '../i18n';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { getBubblePalette } from '../theme/bubblePalette';
+import { resolveBubblePreset } from '../theme/bubblePresets';
 import { getDeletedBubblePalette } from '../theme/deletedBubble';
 import { IconText } from './IconText';
 import { Icon } from './Icon';
@@ -223,7 +225,9 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 }) => {
   const { colors, scheme } = useTheme();
   const { language, t } = useI18n();
-  const bubblePalette = getBubblePalette(scheme);
+  const bubblePreset = resolveBubblePreset(scheme);
+  const bubblePalette = bubblePreset.palette;
+  const selfGradId = `wuzz-bgrad-${bubblePreset.id}-${scheme}`;
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -738,6 +742,19 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             isDeleted ? styles.deletedBubble : null,
           ]}
         >
+          {isSelf && !isDeleted && !isHighlighted ? (
+            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+              <Svg width="100%" height="100%" preserveAspectRatio="none">
+                <Defs>
+                  <LinearGradient id={selfGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+                    <Stop offset="0%" stopColor={bubblePreset.selfGradient[0]} stopOpacity={1} />
+                    <Stop offset="100%" stopColor={bubblePreset.selfGradient[1]} stopOpacity={1} />
+                  </LinearGradient>
+                </Defs>
+                <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${selfGradId})`} />
+              </Svg>
+            </View>
+          ) : null}
           {renderSenderHeader()}
 
           {/* Forwarded Message Header */}
@@ -1018,7 +1035,8 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 export const MessageBubble = React.memo(MessageBubbleComponent);
 
 const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
-  const bubblePalette = getBubblePalette(scheme);
+  const bubblePreset = resolveBubblePreset(scheme);
+  const bubblePalette = bubblePreset.palette;
   const deletedBubblePalette = getDeletedBubblePalette(colors);
   return StyleSheet.create({
   mentionText: {
@@ -1174,22 +1192,18 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
   reactionPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.glassPillBg,
+    backgroundColor: bubblePreset.reactionPillBg,
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: bubblePreset.reactionPillBorder,
     gap: 3,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: scheme === 'dark' ? 0.24 : 0.08,
-    shadowRadius: 4,
-    elevation: 1,
+    elevation: 0,
   },
   reactionPillActive: {
-    borderColor: colors.accentPrimary,
-    backgroundColor: colors.tintAccent20,
+    borderColor: bubblePreset.reactionPillActiveBorder,
+    backgroundColor: bubblePreset.reactionPillActiveBg,
   },
   reactionEmoji: {
     fontSize: 13,
@@ -1210,26 +1224,18 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     paddingBottom: 4,
   },
   selfBubble: {
-    backgroundColor: bubblePalette.self.background,
-    borderWidth: 1,
-    borderColor: colors.glassOverlayBtnBorder,
+    backgroundColor: bubblePreset.selfSolidFallback,
+    borderWidth: 0,
     borderBottomRightRadius: 5,
-    shadowColor: colors.accentPrimary,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: scheme === 'dark' ? 0.26 : 0.18,
-    shadowRadius: 8,
-    elevation: 2,
+    overflow: 'hidden',
+    elevation: 0,
   },
   otherBubble: {
-    backgroundColor: bubblePalette.other.background,
+    backgroundColor: bubblePreset.otherBg,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: bubblePreset.otherBorder,
     borderBottomLeftRadius: 5,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: scheme === 'dark' ? 0.22 : 0.06,
-    shadowRadius: 8,
-    elevation: 1,
+    elevation: 0,
   },
   senderName: {
     fontSize: 12,
@@ -1451,17 +1457,13 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     marginVertical: spacing.sm,
   },
   systemBubble: {
-    backgroundColor: colors.glassPillBg,
+    backgroundColor: scheme === 'dark' ? 'rgba(30, 41, 59, 0.84)' : 'rgba(15, 35, 66, 0.09)',
     paddingHorizontal: 14,
     paddingVertical: 5,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: scheme === 'dark' ? 0.2 : 0.06,
-    shadowRadius: 4,
-    elevation: 1,
+    borderColor: scheme === 'dark' ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 35, 66, 0.08)',
+    elevation: 0,
   },
   systemText: {
     fontSize: 11.5,

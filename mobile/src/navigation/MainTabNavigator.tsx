@@ -194,11 +194,12 @@ function AuroraTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
 
   return (
     <View
+      pointerEvents="box-none"
       style={[
         styles.tabBarOuter,
-        // Minimal 16 dp: sebagian HP (mis. Realme dengan navigasi gestur) melaporkan inset bawah ±1 dp padahal garis
-        // gestur digambar ±7 dp dari tepi, sehingga dengan 8 dp garis itu menimpa tepi bawah kapsul.
-        { paddingBottom: Math.max(insets.bottom, spacing.lg) },
+        // Terangkat +12dp di atas safe-area/nav bar dengan latar transparan penuh agar konten
+        // menggulung halus di belakang kapsul melayang (gaya Telegram).
+        { paddingBottom: Math.max(insets.bottom, spacing.md) + 12 },
       ]}
     >
       <View
@@ -309,24 +310,28 @@ const ICON_SIZE = 24;
 
 const makeStyles = (colors: ColorTokens) => StyleSheet.create({
   tabBarOuter: {
-    backgroundColor: colors.bgBase,
-    paddingTop: spacing.sm,
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'transparent',
+    paddingTop: spacing.xs,
     paddingHorizontal: spacing.lg,
   },
   tabBar: {
     flexDirection: 'row',
-    backgroundColor: colors.bgElevated,
+    backgroundColor: colors.glassSurfaceStrong,
     borderRadius: radius.full,
     borderWidth: 1,
-    borderColor: colors.borderDefault,
+    borderColor: colors.cardBorderSoft,
     padding: BAR_PADDING,
     ...Platform.select({
-      android: { elevation: 10 },
+      android: { elevation: 6 },
       ios: {
         shadowColor: colors.accentPrimary,
         shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.18,
-        shadowRadius: 16,
+        shadowOpacity: 0.16,
+        shadowRadius: 14,
       },
     }),
   },
