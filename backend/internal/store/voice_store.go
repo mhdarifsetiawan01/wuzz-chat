@@ -44,6 +44,7 @@ var (
 	ErrVoiceNotFound         = errors.New("ruang obrolan suara tidak ditemukan")
 	ErrVoiceAlreadyEnded     = errors.New("ruang obrolan suara sudah berakhir")
 	ErrVoiceGroupBusy        = errors.New("grup masih memiliki ruang obrolan suara aktif")
+	ErrVoiceUserBusy         = errors.New("anda masih berada di obrolan suara aktif di grup lain")
 	ErrVoiceLiveConflict     = errors.New("grup sedang menjalankan siaran langsung video")
 	ErrVoiceFull             = errors.New("kapasitas peserta ruang obrolan suara sudah penuh")
 	ErrVoiceForbidden        = errors.New("tidak memiliki izin untuk mengelola ruang obrolan suara ini")
@@ -597,6 +598,24 @@ func (s *VoiceStore) CreateRoom(ctx context.Context, room VoiceRoom, maxGlobal i
 		return nil, ErrVoiceGroupBusy
 	}
 
+	var userBusyCnt int
+	if err := tx.QueryRowContext(ctx, s.q(`
+		SELECT COUNT(*)
+		FROM voice_room_participants p
+		INNER JOIN voice_rooms r ON r.id = p.room_id
+		WHERE p.user_id = ?
+		  AND p.is_connected = TRUE
+		  AND p.is_kicked = FALSE
+		  AND r.group_id != ?
+		  AND r.status IN ('active', 'paused')
+		  AND r.ended_at IS NULL`),
+		room.HostUserID, room.GroupID).Scan(&userBusyCnt); err != nil {
+		return nil, err
+	}
+	if userBusyCnt > 0 {
+		return nil, ErrVoiceUserBusy
+	}
+
 	if maxGlobal > 0 {
 		var globalCnt int
 		if err := tx.QueryRowContext(ctx, s.q(`
@@ -752,6 +771,25 @@ func (s *VoiceStore) UpsertParticipant(ctx context.Context, p VoiceParticipant) 
 		return err
 	}
 	return s.recomputeConnectedCount(ctx, p.RoomID)
+}
+
+func (s *VoiceStore) HasOtherActiveRoomForUser(ctx context.Context, userID, excludeRoomID string) (bool, error) {
+	var cnt int
+	err := s.db.QueryRowContext(ctx, s.q(`
+		SELECT COUNT(*)
+		FROM voice_room_participants p
+		INNER JOIN voice_rooms r ON r.id = p.room_id
+		WHERE p.user_id = ?
+		  AND p.is_connected = TRUE
+		  AND p.is_kicked = FALSE
+		  AND r.id != ?
+		  AND r.status IN ('active', 'paused')
+		  AND r.ended_at IS NULL`),
+		userID, excludeRoomID).Scan(&cnt)
+	if err != nil {
+		return false, err
+	}
+	return cnt > 0, nil
 }
 
 func (s *VoiceStore) MarkParticipantLeft(ctx context.Context, roomID, userID string) error {

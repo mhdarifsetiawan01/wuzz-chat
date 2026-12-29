@@ -53,6 +53,8 @@ func mapVoiceError(w http.ResponseWriter, err error) {
 		writeVoiceErr(w, http.StatusPaymentRequired, "ticket_required", err.Error())
 	case errors.Is(err, store.ErrVoiceGroupBusy):
 		writeVoiceErr(w, http.StatusConflict, "voice_group_busy", err.Error())
+	case errors.Is(err, store.ErrVoiceUserBusy):
+		writeVoiceErr(w, http.StatusConflict, "voice_user_busy", err.Error())
 	case errors.Is(err, store.ErrGroupPendingDeletion):
 		writeVoiceErr(w, http.StatusConflict, "group_pending_deletion", err.Error())
 	case errors.Is(err, store.ErrVoiceLiveConflict):

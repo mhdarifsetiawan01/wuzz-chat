@@ -523,8 +523,23 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   }, [isAuthenticated, user?.id, disconnectMedia, disconnectLiveKitOnly, connectLiveKitAudio, stopVoiceFgsSafely]);
 
+  const leaveVoiceRoom = useCallback(async () => {
+    const rm = currentRoomRef.current;
+    await disconnectMedia();
+    if (rm) {
+      try {
+        await voiceApi.leaveRoom(rm.id);
+      } catch {
+        // ignore
+      }
+    }
+  }, [disconnectMedia]);
+
   const startVoiceRoom = useCallback(
     async (groupId: string, input: { title: string; mode: VoiceMode; is_paid?: boolean; ticket_price_stars?: number }) => {
+      if (currentRoomRef.current) {
+        await leaveVoiceRoom();
+      }
       if (mediaSessionGuard.isCallActive() || mediaSessionGuard.isLiveActive() || !acquireMediaLock('voice')) {
         throw new Error('Ada panggilan atau sesi live yang sedang aktif.');
       }
@@ -568,11 +583,14 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         throw err;
       }
     },
-    [connectLiveKitAudio, disconnectMedia, user?.display_name, user?.username, user?.avatar_url]
+    [connectLiveKitAudio, disconnectMedia, leaveVoiceRoom, user?.display_name, user?.username, user?.avatar_url]
   );
 
   const joinVoiceRoom = useCallback(
     async (groupId: string, roomId: string) => {
+      if (currentRoomRef.current && currentRoomRef.current.id !== roomId) {
+        await leaveVoiceRoom();
+      }
       if (mediaSessionGuard.isCallActive() || mediaSessionGuard.isLiveActive() || !acquireMediaLock('voice')) {
         throw new Error('Ada panggilan atau sesi live yang sedang aktif.');
       }
@@ -605,20 +623,8 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         throw err;
       }
     },
-    [connectLiveKitAudio, disconnectMedia, user?.id]
+    [connectLiveKitAudio, disconnectMedia, leaveVoiceRoom, user?.id]
   );
-
-  const leaveVoiceRoom = useCallback(async () => {
-    const rm = currentRoomRef.current;
-    await disconnectMedia();
-    if (rm) {
-      try {
-        await voiceApi.leaveRoom(rm.id);
-      } catch {
-        // ignore
-      }
-    }
-  }, [disconnectMedia]);
 
   const endVoiceRoom = useCallback(async () => {
     const rm = currentRoomRef.current;

@@ -392,6 +392,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     refreshGroupVoice,
     startVoiceRoom,
     joinVoiceRoom,
+    leaveVoiceRoom,
     maximizeRoom: maximizeVoiceRoom,
     buyTicket: buyVoiceTicket,
   } = useVoiceRoom();
@@ -427,12 +428,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     void refreshGroupVoice(conversation.id);
   }, [isParentGroup, voiceEnabled, conversation.id, refreshGroupVoice]);
 
-  const handleJoinOrBuyVoice = useCallback(async () => {
+  const proceedJoinOrBuyVoice = useCallback(async () => {
     if (!activeVoiceInfo) return;
-    if (currentVoiceRoom && currentVoiceRoom.id === activeVoiceInfo.room.id) {
-      maximizeVoiceRoom();
-      return;
-    }
     const rm = activeVoiceInfo.room;
     if (rm.is_paid && !activeVoiceInfo.has_ticket && !activeVoiceInfo.can_manage) {
       setShowVoiceTicketSheet(true);
@@ -448,7 +445,54 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       }
       showAlert('Gagal Masuk Ruang Suara', err?.message || 'Tidak dapat bergabung ke ruang suara.');
     }
-  }, [activeVoiceInfo, currentVoiceRoom, maximizeVoiceRoom, joinVoiceRoom, conversation.id]);
+  }, [activeVoiceInfo, joinVoiceRoom, conversation.id]);
+
+  const handleJoinOrBuyVoice = useCallback(async () => {
+    if (!activeVoiceInfo) return;
+    if (currentVoiceRoom && currentVoiceRoom.id === activeVoiceInfo.room.id) {
+      maximizeVoiceRoom();
+      return;
+    }
+    if (currentVoiceRoom && currentVoiceRoom.id !== activeVoiceInfo.room.id) {
+      showAlert(
+        'Pindah Obrolan Suara?',
+        `Anda sedang berada di "${currentVoiceRoom.title}". Keluar dari sesi tersebut untuk bergabung ke "${activeVoiceInfo.room.title}"?`,
+        [
+          { text: 'Batal', style: 'cancel' },
+          {
+            text: 'Keluar & Gabung',
+            onPress: () => {
+              void leaveVoiceRoom().then(() => proceedJoinOrBuyVoice());
+            },
+          },
+        ]
+      );
+      return;
+    }
+    await proceedJoinOrBuyVoice();
+  }, [activeVoiceInfo, currentVoiceRoom, maximizeVoiceRoom, leaveVoiceRoom, proceedJoinOrBuyVoice]);
+
+  const handleSelectVoiceCreate = useCallback(
+    (mode: VoiceMode) => {
+      const openModal = () => {
+        setVoiceCreateMode(mode);
+        setShowCreateVoiceModal(true);
+      };
+      if (currentVoiceRoom) {
+        showAlert(
+          'Pindah Obrolan Suara?',
+          `Anda sedang berada di "${currentVoiceRoom.title}". Keluar dari sesi tersebut untuk memulai obrolan suara baru?`,
+          [
+            { text: 'Batal', style: 'cancel' },
+            { text: 'Keluar & Mulai', onPress: () => { void leaveVoiceRoom().then(openModal); } },
+          ]
+        );
+        return;
+      }
+      openModal();
+    },
+    [currentVoiceRoom, leaveVoiceRoom]
+  );
 
   const handlePressVoiceCard = useCallback(
     (_card: VoiceCardMetadata) => {
@@ -2977,14 +3021,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                 voiceEnabled={voiceEnabled}
                 hasActiveSession={Boolean(activeLiveInfo || activeVoiceInfo)}
                 onSelectLive={() => setShowCreateLiveModal(true)}
-                onSelectMeeting={() => {
-                  setVoiceCreateMode('meeting');
-                  setShowCreateVoiceModal(true);
-                }}
-                onSelectPodcast={() => {
-                  setVoiceCreateMode('podcast');
-                  setShowCreateVoiceModal(true);
-                }}
+                onSelectMeeting={() => handleSelectVoiceCreate('meeting')}
+                onSelectPodcast={() => handleSelectVoiceCreate('podcast')}
               />
             )}
 

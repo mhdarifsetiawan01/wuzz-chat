@@ -1001,6 +1001,7 @@ func (s *SQLMessageStore) autoMigrate() error {
 			PRIMARY KEY (room_id, user_id)
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_voice_participants_room_conn ON voice_room_participants(room_id, is_connected);`,
+		`CREATE INDEX IF NOT EXISTS idx_voice_participants_user_conn ON voice_room_participants(user_id, is_connected);`,
 		`CREATE TABLE IF NOT EXISTS voice_room_tickets (
 			id VARCHAR(64) PRIMARY KEY,
 			room_id VARCHAR(64) NOT NULL,

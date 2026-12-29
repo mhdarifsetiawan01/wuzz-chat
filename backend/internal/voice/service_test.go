@@ -793,3 +793,71 @@ func TestLegacyClientCompatibility_NoStandbyFlag(t *testing.T) {
 		t.Fatalf("APK lama gabung room PRO kosong wajib membangunkan LiveKit & dapat token non-nil, got %+v", legacyJoin)
 	}
 }
+
+func TestVoiceService_SingleActiveRoomPerUser(t *testing.T) {
+	ctx := context.Background()
+	env := newVoiceTestEnv(t)
+
+	// Buat grup ke-2 dengan creator dan member yang sama
+	grp2, err := env.gs.CreateGroup("Grup Voice 2", "", "", env.creatorID, "vc2", true, []string{env.memberID})
+	if err != nil {
+		t.Fatalf("create group 2: %v", err)
+	}
+
+	// 1. Creator mulai room di Grup 1 -> sukses
+	r1, err := env.svc.StartRoom(ctx, voice.StartVoiceInput{
+		GroupID: env.groupID, ActorID: env.creatorID, Title: "Room Grup 1", Mode: store.VoiceModeMeeting, SupportsStandby: true,
+	})
+	if err != nil {
+		t.Fatalf("StartRoom grp1: %v", err)
+	}
+
+	// 2. Creator mencoba mulai room di Grup 2 saat masih terhubung di Grup 1 -> ditolak ErrVoiceUserBusy
+	if _, err := env.svc.StartRoom(ctx, voice.StartVoiceInput{
+		GroupID: grp2.ID, ActorID: env.creatorID, Title: "Room Grup 2", Mode: store.VoiceModeMeeting, SupportsStandby: true,
+	}); !errors.Is(err, store.ErrVoiceUserBusy) {
+		t.Fatalf("StartRoom kedua oleh user yang sama saat masih aktif di Grup 1 harus ErrVoiceUserBusy, got %v", err)
+	}
+	if active2, _ := env.vs.GetActiveByGroup(ctx, grp2.ID); active2 != nil {
+		t.Fatalf("Grup 2 tidak boleh punya room aktif yatim setelah gagal StartRoom, got %+v", active2)
+	}
+
+	// 3. Re-join room yang SAMA (Grup 1) tetap harus diizinkan
+	if _, err := env.svc.JoinRoom(ctx, "", r1.Room.ID, env.creatorID, true); err != nil {
+		t.Fatalf("Re-join room yang sama harus tetap diizinkan, got %v", err)
+	}
+
+	// 4. Member masuk ke Grup 1, lalu mencoba StartRoom atau JoinRoom di Grup 2 -> ditolak ErrVoiceUserBusy
+	if _, err := env.svc.JoinRoom(ctx, "", r1.Room.ID, env.memberID, true); err != nil {
+		t.Fatalf("Member join r1: %v", err)
+	}
+	if _, err := env.svc.StartRoom(ctx, voice.StartVoiceInput{
+		GroupID: grp2.ID, ActorID: env.memberID, Title: "Member Coba Grup 2", Mode: store.VoiceModePodcast, SupportsStandby: true,
+	}); !errors.Is(err, store.ErrVoiceUserBusy) {
+		t.Fatalf("Member yang masih terhubung di Grup 1 harus ditolak StartRoom di Grup 2, got %v", err)
+	}
+
+	// 5. Creator keluar dari Room 1 (is_connected = false), lalu buat Room 2 di Grup 2 -> sukses!
+	if err := env.svc.LeaveRoom(ctx, "", r1.Room.ID, env.creatorID); err != nil {
+		t.Fatalf("Creator LeaveRoom r1: %v", err)
+	}
+	r2, err := env.svc.StartRoom(ctx, voice.StartVoiceInput{
+		GroupID: grp2.ID, ActorID: env.creatorID, Title: "Room Grup 2 Sah", Mode: store.VoiceModePodcast, SupportsStandby: true,
+	})
+	if err != nil {
+		t.Fatalf("Creator StartRoom grp2 setelah LeaveRoom r1 harus sukses, got %v", err)
+	}
+
+	// 6. Member yang masih terhubung di Room 1 mencoba JoinRoom ke Room 2 -> ditolak ErrVoiceUserBusy
+	if _, err := env.svc.JoinRoom(ctx, "", r2.Room.ID, env.memberID, true); !errors.Is(err, store.ErrVoiceUserBusy) {
+		t.Fatalf("Member masih terhubung di Room 1 harus ditolak JoinRoom Room 2, got %v", err)
+	}
+
+	// 7. Setelah Member LeaveRoom dari Room 1 -> JoinRoom ke Room 2 sukses!
+	if err := env.svc.LeaveRoom(ctx, "", r1.Room.ID, env.memberID); err != nil {
+		t.Fatalf("Member LeaveRoom r1: %v", err)
+	}
+	if _, err := env.svc.JoinRoom(ctx, "", r2.Room.ID, env.memberID, true); err != nil {
+		t.Fatalf("Member JoinRoom r2 setelah LeaveRoom r1 harus sukses, got %v", err)
+	}
+}

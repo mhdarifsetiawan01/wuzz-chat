@@ -554,6 +554,15 @@ func (s *Service) JoinRoom(ctx context.Context, tenantID, roomID, userID string,
 		return nil, err
 	}
 	alreadyConnected := existing != nil && existing.IsConnected
+	if !alreadyConnected {
+		busy, busyErr := s.voiceStore.HasOtherActiveRoomForUser(ctx, userID, roomID)
+		if busyErr != nil {
+			return nil, busyErr
+		}
+		if busy {
+			return nil, store.ErrVoiceUserBusy
+		}
+	}
 	if !alreadyConnected && len(parts) >= room.MaxParticipants {
 		return nil, store.ErrVoiceFull
 	}

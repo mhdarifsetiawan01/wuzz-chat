@@ -1,5 +1,16 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Penegakan 1 User Maksimal 1 Obrolan Suara Aktif (29 Des 2026 — di branch `dev`)
+
+Mencegah 1 akun membuka/terhubung ke >1 obrolan suara aktif lintas grup secara bersamaan (mengatasi risiko audio/mikrofon background saat transisi live→standby, zombie host state, dan pengakalan kuota harian Free):
+- **Backend (`backend/internal/{store/sql.go,store/voice_store.go,voice/service.go,api/voice_handler.go,voice/service_test.go}`):**
+  - Menambah index `idx_voice_participants_user_conn(user_id, is_connected)` serta error `ErrVoiceUserBusy` (HTTP `409 Conflict` / `voice_user_busy`).
+  - Memvalidasi di transaksi `CreateRoom` dan di `JoinRoom` (`!alreadyConnected`) bahwa user tidak sedang `is_connected = TRUE` di room aktif grup lain, sambil tetap mengizinkan *re-join* pada room yang sama.
+  - Menambah `TestVoiceService_SingleActiveRoomPerUser` (7 skenario).
+- **Mobile (`mobile/src/context/VoiceRoomContext.tsx`, `mobile/src/screens/ChatScreen.tsx`):**
+  - Menambah dialog konfirmasi *"Pindah Obrolan Suara?"* dan memanggil `await leaveVoiceRoom()` bersih (LiveKit + `AudioSession` + Foreground Service + server `leaveRoom`) sebelum `startVoiceRoom` atau `joinVoiceRoom` ke room baru.
+- **Bukti Verifikasi:** `cd backend && go vet ./... && go test -v ./internal/voice -run TestVoiceService_SingleActiveRoomPerUser && go test ./...` **PASS 100%**, `cd mobile && npx tsc --noEmit && npm run test:unit` **PASS (78/78 berkas uji)**.
+
 ## Default Izin Mulai Obrolan Suara Admin & Member Dinamis dari Dashboard Admin (29 Des 2026 — di branch `dev`)
 
 Perbaikan ketidaksinkronan default izin `start_voice_room` untuk Admin grup baru (sebelumnya `false` di `DefaultAdminPermissions` sementara Member `true`) sekaligus penambahan sakelar dinamis di Dashboard Admin `/admin/voice`:
