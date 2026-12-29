@@ -8,7 +8,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Conversation, Message } from '../api/types';
 import type { ActiveVoiceInfo } from '../api/voice';
 import { UNDECRYPTABLE_PREVIEW, isUndecryptablePlaceholder } from '../utils/undecryptable';
-import { spacing, useTheme, useThemedStyles, ColorTokens } from '../theme';
+import { spacing, useTheme, useThemedStyles, ColorTokens, ResolvedScheme } from '../theme';
 import { Icon } from './Icon';
 import { IconText } from './IconText';
 import { Avatar } from './Avatar';
@@ -145,6 +145,12 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
   const voiceAccentColor = isVoicePodcast
     ? (isDark ? '#A78BFA' : '#7C3AED')
     : (isDark ? '#10B981' : '#059669');
+  const voicePillBg = isVoicePodcast
+    ? (isDark ? 'rgba(167, 139, 250, 0.18)' : 'rgba(124, 58, 237, 0.12)')
+    : (isDark ? 'rgba(52, 211, 153, 0.18)' : 'rgba(16, 185, 129, 0.14)');
+  const voicePillTextColor = isVoicePodcast
+    ? (isDark ? '#c4b5fd' : '#6d28d9')
+    : (isDark ? '#34d399' : '#047857');
   const voiceJoinedCount = Math.max(1, activeVoice?.room?.current_participants ?? 1);
   const timeFormatted = formatChatListTime(
     typeof conversation.last_message === 'object'
@@ -167,7 +173,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
   return (
     <TouchableOpacity
       activeOpacity={0.7}
-      style={[styles.rowContainer, hasUnread && styles.rowUnread]}
+      style={styles.rowContainer}
       onPress={() => onPress(conversation)}
       onLongPress={onLongPress ? () => onLongPress(conversation) : undefined}
       delayLongPress={300}
@@ -180,7 +186,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
           isGroup={isGroup}
           isOnline={!isGroup && Boolean(conversation.peer_online)}
           shape="circle"
-          unreadCount={unreadCount}
+          unreadCount={0}
         />
       </View>
 
@@ -194,11 +200,6 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
               {displayName}
             </Text>
             {conversation.peer_is_verified && <VerifiedBadge size={14} />}
-            {isGroup && (
-              <View style={styles.groupTypeTag}>
-                <Text style={styles.groupTypeTagText}>{t('chats.item.groupTag')}</Text>
-              </View>
-            )}
           </View>
           <Text style={[styles.time, hasUnread && styles.timeUnread]}>
             {timeFormatted}
@@ -230,9 +231,32 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
             </IconText>
           )}
 
-          {isPinned && <IconText style={styles.pinIcon}>📌</IconText>}
+          <View style={styles.rightMeta}>
+            {isPinned && <IconText style={styles.pinIcon}>📌</IconText>}
+            {isVoiceActive && (
+              <View style={[styles.voiceCountPill, { backgroundColor: voicePillBg }]}>
+                <Icon
+                  name={isVoicePodcast ? 'headphones' : 'mic'}
+                  size={11}
+                  color={voicePillTextColor}
+                />
+                <Text style={[styles.voiceCountPillText, { color: voicePillTextColor }]}>
+                  {voiceJoinedCount}
+                </Text>
+              </View>
+            )}
+            {hasUnread && (
+              <View style={styles.unreadBadge}>
+                <Text style={styles.unreadBadgeText}>
+                  {unreadCount > 99 ? '99+' : String(unreadCount)}
+                </Text>
+              </View>
+            )}
+          </View>
         </View>
       </View>
+
+      <View pointerEvents="none" style={styles.indentedDivider} />
     </TouchableOpacity>
   );
 };
@@ -240,18 +264,24 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
 // Memoized: baris hanya re-render bila conversation/callback berubah
 export const ChatListItem = React.memo(ChatListItemComponent);
 
-const makeStyles = (colors: ColorTokens) => StyleSheet.create({
+const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
+  const isDark = scheme === 'dark';
+  return StyleSheet.create({
   rowContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 20,
+    paddingVertical: 13,
+    paddingHorizontal: 18,
     backgroundColor: colors.bgSurface,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.borderSubtle,
+    position: 'relative',
   },
-  rowUnread: {
-    backgroundColor: colors.bgBase,
+  indentedDivider: {
+    position: 'absolute',
+    left: 86,
+    right: 0,
+    bottom: 0,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.borderSubtle,
   },
   content: {
     flex: 1,
@@ -282,18 +312,6 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     fontWeight: '700',
     color: colors.textPrimary,
   },
-  groupTypeTag: {
-    backgroundColor: colors.tintAccent10,
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 6,
-    flexShrink: 0,
-  },
-  groupTypeTagText: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: colors.accentPrimary,
-  },
   voiceAvatarRing: {
     borderWidth: 2,
     borderColor: '#10B981',
@@ -318,18 +336,51 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     fontWeight: '600',
   },
   time: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '400',
     color: colors.textMuted,
   },
   timeUnread: {
-    color: colors.accentPrimary,
+    color: isDark ? colors.accentPrimary : '#126ee3',
     fontWeight: '600',
   },
   bottomRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  rightMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  voiceCountPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 999,
+  },
+  voiceCountPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  unreadBadge: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    backgroundColor: isDark ? colors.unreadBadgeBg : '#126ee3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unreadBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#ffffff',
+    lineHeight: 14,
   },
   preview: {
     fontSize: 14,
@@ -344,6 +395,6 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
   },
   pinIcon: {
     fontSize: 12,
-    marginLeft: 4,
   },
-});
+  });
+};

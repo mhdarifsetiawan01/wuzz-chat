@@ -17,7 +17,7 @@ import { ForumListState, needsForumReview } from '../../services/forumLifecycle'
 import { groupsApi } from '../../api/groups';
 import type { Conversation, GroupRole, MyForum, SubGroup } from '../../api/types';
 import { consumePendingForumGroup } from '../../services/forumCreateIntent';
-import { ColorTokens, spacing, useTheme, useThemedStyles } from '../../theme';
+import { ColorTokens, ResolvedScheme, spacing, useTheme, useThemedStyles } from '../../theme';
 import { FAB_RIGHT, FAB_SIZE, getFabBottom, makeFabStyle } from '../../theme/fab';
 import { ActionMenuItem, BottomSheetModal } from '../BottomSheetModal';
 import { CreateSubGroupModal } from '../CreateSubGroupModal';
@@ -32,6 +32,8 @@ export interface ForumBubbleProps {
   onCreateGroupForForum: () => void;
   /** Masuk ke topik yang baru dibuat. */
   onEnterForum: (subConversation: Conversation, parentGroup: Conversation) => void;
+  /** Posisi tombol: 'fab' (default melayang kanan bawah) atau 'header' (ikon kompak di pojok kanan atas). */
+  placement?: 'fab' | 'header';
 }
 
 type SheetStep = 'hub' | 'picker' | 'mine' | 'review' | null;
@@ -51,6 +53,7 @@ export const ForumBubble: React.FC<ForumBubbleProps> = ({
   conversations,
   onCreateGroupForForum,
   onEnterForum,
+  placement = 'fab',
 }) => {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -173,16 +176,30 @@ export const ForumBubble: React.FC<ForumBubbleProps> = ({
 
   return (
     <>
-      <TouchableOpacity
-        style={[styles.bubble, { bottom: getFabBottom(insets.bottom) + FAB_SIZE + spacing.md }]}
-        onPress={() => { refreshForums(); setStep('hub'); }}
-        activeOpacity={0.82}
-        accessibilityRole="button"
-        accessibilityLabel={reviewCount ? `Forum, ${reviewCount} draf perlu ditinjau` : 'Forum'}
-      >
-        <Icon name="forum" size={22} color={colors.textOnAccent} />
-        {reviewCount > 0 ? <Text style={styles.badge}>{reviewCount}</Text> : null}
-      </TouchableOpacity>
+      {placement === 'header' ? (
+        <TouchableOpacity
+          style={styles.headerBtn}
+          onPress={() => { refreshForums(); setStep('hub'); }}
+          activeOpacity={0.78}
+          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          accessibilityRole="button"
+          accessibilityLabel={reviewCount ? `Forum, ${reviewCount} draf perlu ditinjau` : 'Forum'}
+        >
+          <Icon name="forum" size={18} color={colors.textPrimary} />
+          {reviewCount > 0 ? <View style={styles.headerDot} /> : null}
+        </TouchableOpacity>
+      ) : (
+        <TouchableOpacity
+          style={[styles.bubble, { bottom: getFabBottom(insets.bottom) + FAB_SIZE + spacing.md }]}
+          onPress={() => { refreshForums(); setStep('hub'); }}
+          activeOpacity={0.82}
+          accessibilityRole="button"
+          accessibilityLabel={reviewCount ? `Forum, ${reviewCount} draf perlu ditinjau` : 'Forum'}
+        >
+          <Icon name="forum" size={22} color={colors.textOnAccent} />
+          {reviewCount > 0 ? <Text style={styles.badge}>{reviewCount}</Text> : null}
+        </TouchableOpacity>
+      )}
 
       <BottomSheetModal
         visible={step !== null}
@@ -263,7 +280,9 @@ export const ForumBubble: React.FC<ForumBubbleProps> = ({
   );
 };
 
-const makeStyles = (colors: ColorTokens) => StyleSheet.create({
+const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
+  const isDark = scheme === 'dark';
+  return StyleSheet.create({
   badge: { position: 'absolute', top: -4, right: -4, borderRadius: 12, minWidth: 20, textAlign: 'center', padding: 2, backgroundColor: colors.unreadBadgeBg, color: colors.unreadBadgeText, fontSize: 12, fontWeight: '700' },
   bubble: {
     ...makeFabStyle(colors),
@@ -272,10 +291,32 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     height: 44,
     borderRadius: 22,
   },
+  headerBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.bgSurface,
+    borderWidth: 1,
+    borderColor: colors.cardBorderSoft,
+  },
+  headerDot: {
+    position: 'absolute',
+    top: 5,
+    right: 5,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: isDark ? '#38bdf8' : '#126ee3',
+    borderWidth: 1.5,
+    borderColor: colors.bgBase,
+  },
   explainer: {
     fontSize: 13,
     lineHeight: 19,
     color: colors.textSecondary,
     marginBottom: spacing.lg,
   },
-});
+  });
+};

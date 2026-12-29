@@ -8,7 +8,7 @@
  *  - Chats tab integrates with ConversationContext for live unread badge count
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -25,12 +25,13 @@ import { useNavigation, CompositeNavigationProp } from '@react-navigation/native
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { TabParamList, RootStackParamList } from './types';
 import { RecentChatsScreen } from '../screens/RecentChatsScreen';
 import { CallsHistoryScreen } from '../screens/CallsHistoryScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { FeedScreen } from '../screens/FeedScreen';
-import { spacing, radius, useTheme, useThemedStyles, ColorTokens } from '../theme';
+import { spacing, radius, useTheme, useThemedStyles, ColorTokens, ResolvedScheme } from '../theme';
 import { useI18n, type TranslationKey } from '../i18n';
 import { Icon } from '../components/Icon';
 import type { IconName } from '../components/icons/registry';
@@ -162,9 +163,12 @@ const TabItem: React.FC<TabItemProps> = ({
 //  - Indikator kapsul meluncur halus (spring) mengikuti tab aktif
 // ─────────────────────────────────────────────────────────────────────────────
 function AuroraTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
+  const { colors, scheme, isDark } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
+  const scrimId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const scrimGradId = `wuzz-tab-scrim-${scheme}-${scrimId}`;
   const { conversations } = useConversations();
   const [barWidth, setBarWidth] = useState(0);
   const slide = useRef(new Animated.Value(state.index)).current;
@@ -197,11 +201,23 @@ function AuroraTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
       pointerEvents="box-none"
       style={[
         styles.tabBarOuter,
-        // Terangkat +12dp di atas safe-area/nav bar dengan latar transparan penuh agar konten
-        // menggulung halus di belakang kapsul melayang (gaya Telegram).
+        // Terangkat +12dp di atas safe-area/nav bar dengan latar scrim halus agar daftar chat
+        // menghilang rapi di belakang kapsul frosted dan bar navigasi sistem.
         { paddingBottom: Math.max(insets.bottom, spacing.md) + 12 },
       ]}
     >
+      <View pointerEvents="none" style={styles.scrimWrap}>
+        <Svg pointerEvents="none" width="100%" height="100%" preserveAspectRatio="none">
+          <Defs>
+            <LinearGradient id={scrimGradId} x1="0%" y1="0%" x2="0%" y2="100%">
+              <Stop offset="0%" stopColor={colors.bgBase} stopOpacity={0} />
+              <Stop offset="42%" stopColor={colors.bgBase} stopOpacity={isDark ? 0.55 : 0.45} />
+              <Stop offset="100%" stopColor={colors.bgBase} stopOpacity={0.96} />
+            </LinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${scrimGradId})`} />
+        </Svg>
+      </View>
       <View
         style={styles.tabBar}
         onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}
@@ -308,22 +324,31 @@ export const MainTabNavigator: React.FC = () => {
 const BAR_PADDING = spacing.xs;
 const ICON_SIZE = 24;
 
-const makeStyles = (colors: ColorTokens) => StyleSheet.create({
+const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
+  const isDark = scheme === 'dark';
+  return StyleSheet.create({
   tabBarOuter: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
     backgroundColor: 'transparent',
-    paddingTop: spacing.xs,
+    paddingTop: spacing.md,
     paddingHorizontal: spacing.lg,
+  },
+  scrimWrap: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   tabBar: {
     flexDirection: 'row',
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: isDark ? 'rgba(20, 30, 48, 0.96)' : 'rgba(255, 255, 255, 0.96)',
     borderRadius: radius.full,
     borderWidth: 1,
-    borderColor: colors.cardBorderSoft,
+    borderColor: isDark ? 'rgba(148, 163, 184, 0.22)' : colors.cardBorderSoft,
     padding: BAR_PADDING,
     ...Platform.select({
       android: { elevation: 6 },
@@ -389,4 +414,5 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     color: colors.unreadBadgeText,
     lineHeight: 14,
   },
-});
+  });
+};

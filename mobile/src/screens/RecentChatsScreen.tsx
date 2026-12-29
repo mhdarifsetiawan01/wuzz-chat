@@ -7,7 +7,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -27,11 +26,13 @@ import { BottomSheetModal, ActionMenuItem } from '../components/BottomSheetModal
 import { useAuth, useConversations, useMessageActions, useVoiceRoom } from '../context';
 import { useFavoriteChats } from '../hooks/useFavoriteChats';
 import { ConnectionState, websocketClient } from '../services/websocket';
-import { radius, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
+import { spacing, useTheme, useThemedStyles, ColorTokens, ResolvedScheme, makeTypography } from '../theme';
 import { makeFabStyle, getFabBottom } from '../theme/fab';
 import { IconText } from '../components/IconText';
 import { Icon } from '../components/Icon';
 import { ForumBubble } from '../components/forum/ForumBubble';
+import { ProfileHeroBackdrop } from '../components/ui/ProfileHeroBackdrop';
+import { buildHomeTrayItems, type HomeTrayItem } from '../utils/homeTray';
 import { showAlert } from '../services/dialog';
 import { useI18n } from '../i18n';
 
@@ -52,7 +53,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
   onCreateGroupForForum,
   onEnterForum,
 }) => {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
@@ -302,17 +303,30 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
     });
   }, [conversations, favoriteIds]);
 
-  const handleFavoriteContactPress = useCallback(
-    (item: (typeof favoriteContacts)[number]) => {
-      handleChatPress(item.conversation);
+  const trayItems = useMemo(
+    () =>
+      buildHomeTrayItems({
+        conversations,
+        favoriteContacts,
+        activeVoiceByGroup,
+      }),
+    [conversations, favoriteContacts, activeVoiceByGroup]
+  );
+
+  const handleTrayItemPress = useCallback(
+    (item: HomeTrayItem) => {
+      if (item.conversation) {
+        handleChatPress(item.conversation);
+      }
     },
     [handleChatPress]
   );
 
-  const handleFavoriteContactLongPress = useCallback(
-    (item: (typeof favoriteContacts)[number]) => setChatMenuTarget(item.conversation),
-    []
-  );
+  const handleTrayItemLongPress = useCallback((item: HomeTrayItem) => {
+    if (item.conversation) {
+      setChatMenuTarget(item.conversation);
+    }
+  }, []);
 
   const handleConfirmLogout = () => {
     setIsActionMenuOpen(false);
@@ -412,12 +426,15 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      {/* Clean Top Header — Reference Image 1 */}
+      {/* Pendar halus biru di bagian atas layar */}
+      <ProfileHeroBackdrop variant="subtle" height={150 + insets.top} />
+
+      {/* Clean Top Header — Wordmark + Forum Header Action + Menu */}
       <View style={styles.header}>
         <View style={styles.headerTitleRow}>
           <Text style={styles.headerTitle}>
-            <Text style={{ color: colors.accentPrimary }}>Wuzz</Text>
-            <Text style={{ color: colors.colorWarning }}>Chat</Text>
+            <Text style={{ color: isDark ? '#38bdf8' : '#126ee3' }}>Wuzz</Text>
+            <Text style={{ color: isDark ? '#fbbf24' : '#f59e0b' }}>Chat</Text>
           </Text>
           <View style={styles.statusDotIndicator}>
             <View
@@ -430,6 +447,14 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
         </View>
 
         <View style={styles.headerRightActions}>
+          {onCreateGroupForForum && onEnterForum && (
+            <ForumBubble
+              placement="header"
+              conversations={conversations}
+              onCreateGroupForForum={onCreateGroupForForum}
+              onEnterForum={onEnterForum}
+            />
+          )}
           <TouchableOpacity
             onPress={() => setIsActionMenuOpen(true)}
             activeOpacity={0.7}
@@ -442,7 +467,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
         </View>
       </View>
 
-      {/* Clean Search Input */}
+      {/* Pill Search Input */}
       <View style={styles.searchBarContainer}>
         <View style={styles.searchInputWrapper}>
           <Icon name="search" size={18} color={colors.textMuted} style={{ marginRight: 8 }} />
@@ -469,42 +494,65 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
         </View>
       </View>
 
-      {/* Kontak Favorit — dipilih pengguna lewat tekan-tahan di daftar obrolan (disimpan lokal) */}
-      <View style={styles.favoritesSection}>
-        <Text style={styles.favoritesSectionTitle}>{t('chats.recent.favoritesTitle')}</Text>
-        {favoriteContacts.length === 0 ? (
-          <Text style={styles.favoritesEmptyHint}>
-            {t('chats.recent.favoritesEmpty')}
-          </Text>
-        ) : (
+      {/* Tray Horizontal Aktif & Favorit — auto-hide total saat kosong (0 ruang mati) */}
+      {trayItems.length > 0 && (
+        <View style={styles.traySection}>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.favoritesScrollContent}
+            contentContainerStyle={styles.trayScrollContent}
           >
-            {favoriteContacts.map((contact) => (
-              <TouchableOpacity
-                key={contact.id}
-                style={styles.favoriteCard}
-                onPress={() => handleFavoriteContactPress(contact)}
-                onLongPress={() => handleFavoriteContactLongPress(contact)}
-                activeOpacity={0.75}
-              >
-                <Avatar
-                  name={contact.fullName || contact.name}
-                  avatarUrl={contact.avatarUrl}
-                  size={44}
-                  shape="circle"
-                  unreadCount={contact.unreadCount}
-                />
-                <Text style={styles.favoriteCardName} numberOfLines={1}>
-                  {contact.name}
-                </Text>
-              </TouchableOpacity>
-            ))}
+            {trayItems.map((item) => {
+              const isVoice = item.kind === 'voice';
+              const isPodcast = item.voiceMode === 'podcast';
+              const ringColor = isVoice
+                ? (isPodcast ? (isDark ? '#A78BFA' : '#7C3AED') : (isDark ? '#10B981' : '#059669'))
+                : colors.cardBorderSoft;
+              const badgeBg = isPodcast ? '#7C3AED' : '#059669';
+
+              const accessibilityLabel = isVoice
+                ? `${item.fullName || item.label}, ${isPodcast ? t('chats.item.activePodcast') : t('chats.item.activeMeeting')}`
+                : item.fullName || item.label;
+
+              return (
+                <TouchableOpacity
+                  key={item.id}
+                  style={styles.trayItem}
+                  onPress={() => handleTrayItemPress(item)}
+                  onLongPress={() => handleTrayItemLongPress(item)}
+                  activeOpacity={0.78}
+                  accessibilityRole="button"
+                  accessibilityLabel={accessibilityLabel}
+                >
+                  <View style={[styles.trayAvatarRing, { borderColor: ringColor }]}>
+                    <Avatar
+                      name={item.fullName || item.label}
+                      avatarUrl={item.avatarUrl}
+                      size={50}
+                      isGroup={isVoice ? false : item.isGroup}
+                      isOnline={item.isOnline}
+                      shape="circle"
+                      unreadCount={0}
+                    />
+                    {isVoice && (
+                      <View style={[styles.trayVoiceBadge, { backgroundColor: badgeBg }]}>
+                        <Icon
+                          name={isPodcast ? 'headphones' : 'mic'}
+                          size={11}
+                          color="#ffffff"
+                        />
+                      </View>
+                    )}
+                  </View>
+                  <Text style={styles.trayItemLabel} numberOfLines={1}>
+                    {item.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </ScrollView>
-        )}
-      </View>
+        </View>
+      )}
 
       {/* Filter Tabs (All, Unread, Groups) */}
       <View style={styles.filterTabsContainer}>
@@ -537,8 +585,10 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
             {t('chats.recent.filterUnread')}
           </Text>
           {unreadCount > 0 && (
-            <View style={styles.filterBadge}>
-              <Text style={styles.filterBadgeText}>{unreadCount}</Text>
+            <View style={[styles.filterBadge, activeFilter === 'unread' && styles.filterBadgeOnActive]}>
+              <Text style={[styles.filterBadgeText, activeFilter === 'unread' && styles.filterBadgeTextOnActive]}>
+                {unreadCount}
+              </Text>
             </View>
           )}
         </TouchableOpacity>
@@ -557,8 +607,10 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
             {t('chats.recent.filterGroups')}
           </Text>
           {groupsCount > 0 && (
-            <View style={styles.filterCountTag}>
-              <Text style={styles.filterCountTagText}>{groupsCount}</Text>
+            <View style={[styles.filterCountTag, activeFilter === 'groups' && styles.filterBadgeOnActive]}>
+              <Text style={[styles.filterCountTagText, activeFilter === 'groups' && styles.filterBadgeTextOnActive]}>
+                {groupsCount}
+              </Text>
             </View>
           )}
         </TouchableOpacity>
@@ -732,16 +784,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
         onClose={() => setIsDeviceTransferModalOpen(false)}
       />
 
-      {/* Bubble Forum — di atas FAB obrolan */}
-      {onCreateGroupForForum && onEnterForum && (
-        <ForumBubble
-          conversations={conversations}
-          onCreateGroupForForum={onCreateGroupForForum}
-          onEnterForum={onEnterForum}
-        />
-      )}
-
-      {/* FAB — New Chat Bubble (floating bottom-right, above tab bar) */}
+      {/* Single Primary Compose FAB (floating bottom-right, above tab bar) */}
       {onStartNewChat && (
         <TouchableOpacity
           style={[
@@ -753,15 +796,17 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
           accessibilityLabel={t('chats.recent.fabStartNewChat')}
           accessibilityRole="button"
         >
-          <IconText style={styles.fabIcon}>💬</IconText>
+          <Icon name="edit" size={22} color="#ffffff" />
         </TouchableOpacity>
       )}
     </View>
   );
 };
 
-const makeStyles = (colors: ColorTokens) => {
+const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
+  const isDark = scheme === 'dark';
   const typography = makeTypography(colors);
+  const primaryBlue = isDark ? '#1479cc' : '#126ee3';
   return StyleSheet.create({
   container: {
     flex: 1,
@@ -773,8 +818,8 @@ const makeStyles = (colors: ColorTokens) => {
     alignItems: 'center',
     paddingHorizontal: 20,
     paddingTop: 12,
-    paddingBottom: 6,
-    backgroundColor: colors.bgBase,
+    paddingBottom: 8,
+    backgroundColor: 'transparent',
   },
   headerTitleRow: {
     flexDirection: 'row',
@@ -804,42 +849,41 @@ const makeStyles = (colors: ColorTokens) => {
   headerRightActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   headerActionButton: {
     width: 36,
     height: 36,
     borderRadius: 18,
     backgroundColor: colors.bgSurface,
+    borderWidth: 1,
+    borderColor: colors.cardBorderSoft,
     justifyContent: 'center',
     alignItems: 'center',
-    elevation: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 3,
   },
   headerActionIcon: {
     fontSize: 18,
-    color: colors.textSecondary,
+    color: colors.textPrimary,
   },
-  fab: makeFabStyle(colors),
-  fabIcon: {
-    fontSize: 26,
+  fab: {
+    ...makeFabStyle(colors),
+    backgroundColor: primaryBlue,
   },
   searchBarContainer: {
     paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 12,
-    backgroundColor: colors.bgBase,
+    paddingTop: 4,
+    paddingBottom: 10,
+    backgroundColor: 'transparent',
   },
   searchInputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.bgInput,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    height: 42,
+    backgroundColor: isDark ? 'rgba(30, 41, 59, 0.78)' : 'rgba(255, 255, 255, 0.92)',
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.cardBorderSoft,
+    paddingHorizontal: 16,
+    height: 44,
   },
   searchInput: {
     flex: 1,
@@ -853,75 +897,69 @@ const makeStyles = (colors: ColorTokens) => {
     justifyContent: 'center',
     alignItems: 'center',
   },
-  favoritesSection: {
-    paddingTop: 10,
-    paddingBottom: 12,
-    backgroundColor: colors.bgBase,
+  traySection: {
+    paddingTop: 2,
+    paddingBottom: 10,
+    backgroundColor: 'transparent',
   },
-  favoritesSectionTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textMuted,
-    letterSpacing: 0.8,
+  trayScrollContent: {
     paddingHorizontal: 20,
-    marginBottom: 10,
-  },
-  favoritesEmptyHint: {
-    fontSize: 12,
-    color: colors.textMuted,
-    paddingHorizontal: 20,
-  },
-  favoritesScrollContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 4,
     gap: 12,
   },
-  favoriteCard: {
-    backgroundColor: colors.bgSurface,
-    borderRadius: 16,
-    width: 72,
-    paddingVertical: 10,
+  trayItem: {
+    width: 66,
     alignItems: 'center',
-    elevation: 2,
-    shadowColor: '#0f172a',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    borderWidth: Platform.OS === 'ios' ? 0.5 : 0,
-    borderColor: colors.borderDefault,
   },
-  favoriteCardName: {
+  trayAvatarRing: {
+    borderWidth: 2,
+    borderRadius: 30,
+    padding: 2,
+    position: 'relative',
+  },
+  trayVoiceBadge: {
+    position: 'absolute',
+    right: -1,
+    bottom: -1,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: colors.bgBase,
+  },
+  trayItemLabel: {
     fontSize: 11,
     fontWeight: '600',
     color: colors.textPrimary,
-    marginTop: 6,
+    marginTop: 5,
     textAlign: 'center',
   },
   filterTabsContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 20,
-    paddingBottom: 8,
+    paddingBottom: 10,
     gap: 8,
-    backgroundColor: colors.bgBase,
+    backgroundColor: 'transparent',
   },
   filterChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 3,
-    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 999,
     backgroundColor: colors.bgSurface,
     borderWidth: 1,
-    borderColor: colors.borderDefault,
-    minHeight: 24,
+    borderColor: colors.cardBorderSoft,
+    minHeight: 32,
   },
   filterChipActive: {
-    backgroundColor: colors.accentFill,
-    borderColor: colors.accentPrimary,
+    backgroundColor: primaryBlue,
+    borderColor: primaryBlue,
   },
   filterChipText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
     color: colors.textSecondary,
   },
@@ -931,32 +969,38 @@ const makeStyles = (colors: ColorTokens) => {
   },
   filterBadge: {
     marginLeft: 6,
-    backgroundColor: colors.bgSurface,
+    backgroundColor: colors.tintAccent10,
     borderRadius: 10,
-    minWidth: 16,
-    height: 16,
-    paddingHorizontal: 4,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 5,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  filterBadgeOnActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.24)',
   },
   filterBadgeText: {
     fontSize: 10,
     fontWeight: '800',
-    color: colors.accentPrimary,
+    color: isDark ? '#38bdf8' : '#126ee3',
+  },
+  filterBadgeTextOnActive: {
+    color: '#ffffff',
   },
   filterCountTag: {
     marginLeft: 6,
     backgroundColor: colors.bgSurfaceHover,
     borderRadius: 10,
-    minWidth: 16,
-    height: 16,
-    paddingHorizontal: 4,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 5,
     justifyContent: 'center',
     alignItems: 'center',
   },
   filterCountTagText: {
     fontSize: 10,
-    fontWeight: '600',
+    fontWeight: '700',
     color: colors.textSecondary,
   },
   listWrapper: {
