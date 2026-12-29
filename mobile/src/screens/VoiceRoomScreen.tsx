@@ -42,6 +42,7 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
     activeSpeakerIds,
     isMuted,
     isSpeaker,
+    micProfile,
     remainingSeconds,
     isExtending,
     mediaState,
@@ -52,6 +53,7 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
     confirmStillHere,
     toggleMute,
     toggleSpeaker,
+    toggleMicProfile,
     extendDuration,
     toggleRaiseHand,
     grantSpeak,
@@ -158,6 +160,29 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
             </Text>
           </View>
         </View>
+
+        {dockMode !== 'listener' ? (
+          <TouchableOpacity
+            style={[
+              styles.micProfilePill,
+              micProfile === 'soft' && styles.micProfilePillActive,
+            ]}
+            onPress={() => void toggleMicProfile()}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel={t('voice.room.micProfileA11y')}
+          >
+            <Text
+              style={[
+                styles.micProfilePillText,
+                micProfile === 'soft' && styles.micProfilePillTextActive,
+              ]}
+              numberOfLines={1}
+            >
+              {micProfile === 'soft' ? t('voice.room.micSoft') : t('voice.room.micBalanced')}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       {/* Standby Eco Mode Banner */}
@@ -453,6 +478,28 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     fontSize: 12,
     fontWeight: '600',
+  },
+  micProfilePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#151F32',
+    borderWidth: 1,
+    borderColor: '#334155',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  micProfilePillActive: {
+    backgroundColor: '#10B981',
+    borderColor: '#10B981',
+  },
+  micProfilePillText: {
+    color: '#E2E8F0',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  micProfilePillTextActive: {
+    color: '#0F172A',
   },
   extendStrip: {
     flexDirection: 'row',

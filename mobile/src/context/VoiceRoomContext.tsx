@@ -1,6 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
-import { AudioSession } from '@livekit/react-native';
 import { Room, RoomEvent } from 'livekit-client';
 import {
   ActiveVoiceInfo,
@@ -22,11 +21,16 @@ import {
 } from '../services/voiceMediaPermissions';
 import { websocketClient } from '../services/websocket';
 import { mediaSessionGuard } from '../services/mediaSessionGuard';
+import { voiceAudioSession } from '../services/voiceAudioSession';
 import { acquireMediaLock, releaseMediaLock } from '../utils/activeMediaLock';
+import {
+  resolveVoiceCaptureOptions,
+  resolveVoicePublishOptions,
+  type VoiceMicProfile,
+} from '../utils/voiceAudioProfile';
 import {
   createVoiceActivityThrottle,
   nextIdleCountdownSecond,
-  VOICE_AUDIO_PUBLISH_OPTIONS,
   VOICE_IDLE_WARNING_DEFAULT_SECONDS,
 } from '../utils/voiceIdleGuard';
 import { shouldStartVoiceMicrophoneFgs } from '../utils/voiceSession';
@@ -44,6 +48,7 @@ interface VoiceRoomContextValue {
   isMinimized: boolean;
   isMuted: boolean;
   isSpeaker: boolean;
+  micProfile: VoiceMicProfile;
   micPermissionGranted: boolean;
   remainingSeconds: number;
   isExtending: boolean;
@@ -65,6 +70,7 @@ interface VoiceRoomContextValue {
   maximizeRoom: () => void;
   toggleMute: () => Promise<void>;
   toggleSpeaker: () => void;
+  toggleMicProfile: () => Promise<void>;
   buyTicket: (roomId: string) => Promise<VoiceTicketPurchaseResult>;
   extendDuration: () => Promise<VoiceExtendResult | null>;
   toggleRaiseHand: (raised: boolean) => Promise<void>;
@@ -102,6 +108,7 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [isMinimized, setIsMinimized] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
   const [isSpeaker, setIsSpeaker] = useState(true);
+  const [micProfile, setMicProfile] = useState<VoiceMicProfile>('balanced');
   const [micPermissionGranted, setMicPermissionGranted] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [isExtending, setIsExtending] = useState(false);
@@ -116,6 +123,10 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   mediaStateRef.current = mediaState;
   const isMutedRef = useRef(true);
   isMutedRef.current = isMuted;
+  const isSpeakerRef = useRef(true);
+  isSpeakerRef.current = isSpeaker;
+  const micProfileRef = useRef<VoiceMicProfile>('balanced');
+  micProfileRef.current = micProfile;
   const intentionalDisconnectRef = useRef(false);
   const recoveringWakeRef = useRef(false);
   const activityThrottleRef = useRef(createVoiceActivityThrottle());
@@ -135,6 +146,7 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         statusText: 'Obrolan suara berlangsung',
         isSpeaker: speakerOn,
         connectedAtMs: Date.now(),
+        manageAudioRouting: false,
       });
     } catch {
       // non-fatal guard
@@ -157,11 +169,7 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         // ignore
       }
     }
-    try {
-      await AudioSession.stopAudioSession();
-    } catch {
-      // ignore
-    }
+    await voiceAudioSession.resetSession();
     stopVoiceFgsSafely();
     setActiveSpeakerIds([]);
     setConnectionState('disconnected');
@@ -188,18 +196,26 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       intentionalDisconnectRef.current = false;
       setConnectionState('connecting');
       setMediaState('live');
-      try {
-        await AudioSession.startAudioSession();
-      } catch {
-        // ignore if already started
-      }
+
+      const allowFgs = shouldStartVoiceMicrophoneFgs({
+        isConnected: true,
+        micPermissionGranted: micGranted,
+        wantsMicOrCanSpeak: enableMicNow,
+        mediaState: 'live',
+      });
+      const publishOpts = resolveVoicePublishOptions(room.mode);
+      const captureOpts = resolveVoiceCaptureOptions(room.mode, micProfileRef.current);
+
+      await voiceAudioSession.applyRole(allowFgs ? 'speaker' : 'listener', isSpeakerRef.current);
+
       const lkRoom = new Room({
         adaptiveStream: false,
         dynacast: false,
+        audioCaptureDefaults: captureOpts,
         publishDefaults: {
-          audioPreset: { maxBitrate: VOICE_AUDIO_PUBLISH_OPTIONS.audioBitrate },
-          dtx: VOICE_AUDIO_PUBLISH_OPTIONS.dtx,
-          red: VOICE_AUDIO_PUBLISH_OPTIONS.red,
+          audioPreset: { maxBitrate: publishOpts.audioBitrate },
+          dtx: publishOpts.dtx,
+          red: publishOpts.red,
         },
       });
       lkRoomRef.current = lkRoom;
@@ -242,28 +258,24 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       });
 
       await lkRoom.connect(wsUrl, token);
+      if (lkRoomRef.current !== lkRoom) return;
       setConnectionState('connected');
 
-      const allowFgs = shouldStartVoiceMicrophoneFgs({
-        isConnected: true,
-        micPermissionGranted: micGranted,
-        wantsMicOrCanSpeak: enableMicNow,
-        mediaState: 'live',
-      });
-
       if (allowFgs) {
-        startVoiceFgsSafely(room.title, isSpeaker);
+        startVoiceFgsSafely(room.title, isSpeakerRef.current);
         try {
-          await lkRoom.localParticipant.setMicrophoneEnabled(true);
+          await lkRoom.localParticipant.setMicrophoneEnabled(true, captureOpts);
           setIsMuted(false);
         } catch {
           setIsMuted(true);
+          stopVoiceFgsSafely();
+          await voiceAudioSession.applyRole('listener', isSpeakerRef.current);
         }
       } else {
         setIsMuted(true);
       }
     },
-    [isSpeaker, startVoiceFgsSafely, disconnectMedia, disconnectLiveKitOnly, user?.id]
+    [startVoiceFgsSafely, stopVoiceFgsSafely, disconnectMedia, disconnectLiveKitOnly, user?.id]
   );
 
   const refreshConfig = useCallback(async (groupId?: string): Promise<VoicePublicConfig | null> => {
@@ -327,6 +339,7 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           if (rm) {
             void rm.localParticipant.setMicrophoneEnabled(false).catch(() => {});
           }
+          void voiceAudioSession.applyRole('listener', isSpeakerRef.current);
           showAlert(tStatic('voice.permission.title'), tStatic('voice.room.micRevoked'));
         }
       });
@@ -471,6 +484,7 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             setIsMuted(true);
             stopVoiceFgsSafely();
             void lkRoomRef.current?.localParticipant.setMicrophoneEnabled(false).catch(() => {});
+            void voiceAudioSession.applyRole('listener', isSpeakerRef.current);
           }
         }
       }
@@ -654,6 +668,7 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         // ignore
       }
       stopVoiceFgsSafely();
+      await voiceAudioSession.applyRole('listener', isSpeakerRef.current);
       return;
     }
 
@@ -665,33 +680,55 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return;
     }
 
+    await voiceAudioSession.applyRole('speaker', isSpeakerRef.current);
+
     if (shouldStartVoiceMicrophoneFgs({
       isConnected: true,
       micPermissionGranted: true,
       wantsMicOrCanSpeak: true,
       mediaState: mediaStateRef.current,
     })) {
-      startVoiceFgsSafely(rm.title, isSpeaker);
+      startVoiceFgsSafely(rm.title, isSpeakerRef.current);
     }
     try {
-      await lk.localParticipant.setMicrophoneEnabled(true);
+      const captureOpts = resolveVoiceCaptureOptions(rm.mode, micProfileRef.current);
+      await lk.localParticipant.setMicrophoneEnabled(true, captureOpts);
       setIsMuted(false);
     } catch {
       setIsMuted(true);
+      stopVoiceFgsSafely();
+      await voiceAudioSession.applyRole('listener', isSpeakerRef.current);
     }
-  }, [isSpeaker, startVoiceFgsSafely, stopVoiceFgsSafely]);
+  }, [startVoiceFgsSafely, stopVoiceFgsSafely]);
 
   const toggleSpeaker = useCallback(() => {
     setIsSpeaker((prev) => {
       const next = !prev;
-      try {
-        callForegroundService.setNativeSpeakerphone(next);
-      } catch {
-        // ignore
-      }
+      isSpeakerRef.current = next;
+      void voiceAudioSession.selectSpeakerOutput(next);
       return next;
     });
   }, []);
+
+  const toggleMicProfile = useCallback(async () => {
+    const next: VoiceMicProfile = micProfileRef.current === 'soft' ? 'balanced' : 'soft';
+    micProfileRef.current = next;
+    setMicProfile(next);
+
+    const rm = currentRoomRef.current;
+    const lk = lkRoomRef.current;
+    if (!rm || !lk || isMutedRef.current) return;
+
+    try {
+      const captureOpts = resolveVoiceCaptureOptions(rm.mode, next);
+      await lk.localParticipant.setMicrophoneEnabled(false);
+      await lk.localParticipant.setMicrophoneEnabled(true, captureOpts);
+    } catch {
+      setIsMuted(true);
+      stopVoiceFgsSafely();
+      await voiceAudioSession.applyRole('listener', isSpeakerRef.current);
+    }
+  }, [stopVoiceFgsSafely]);
 
   const buyTicket = useCallback(async (roomId: string) => {
     const res = await voiceApi.buyTicket(roomId);
@@ -821,6 +858,7 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       isMinimized,
       isMuted,
       isSpeaker,
+      micProfile,
       micPermissionGranted,
       remainingSeconds,
       isExtending,
@@ -839,6 +877,7 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       maximizeRoom: () => setIsMinimized(false),
       toggleMute,
       toggleSpeaker,
+      toggleMicProfile,
       buyTicket,
       extendDuration,
       toggleRaiseHand,
@@ -858,6 +897,7 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       isMinimized,
       isMuted,
       isSpeaker,
+      micProfile,
       micPermissionGranted,
       remainingSeconds,
       isExtending,
@@ -874,6 +914,7 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       refreshVoiceAfterProUpgrade,
       toggleMute,
       toggleSpeaker,
+      toggleMicProfile,
       buyTicket,
       extendDuration,
       toggleRaiseHand,

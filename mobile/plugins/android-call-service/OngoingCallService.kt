@@ -47,6 +47,7 @@ class OngoingCallService : Service() {
   private var currentStatusText: String = DEFAULT_STATUS_TEXT
   private var currentSpeaker: Boolean = false
   private var currentConnectedAtMs: Long = 0L
+  private var manageAudioRouting: Boolean = true
   private var activeSessionToken: String = ""
 
   private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener {
@@ -98,7 +99,7 @@ class OngoingCallService : Service() {
         val prevSpeaker = currentSpeaker
         applyIntentState(intent)
         updateNotification()
-        if (currentSpeaker != prevSpeaker) {
+        if (manageAudioRouting && currentSpeaker != prevSpeaker) {
           updateProximityWakeLock(currentSpeaker)
           applyAudioRouting(currentSpeaker)
         }
@@ -126,9 +127,11 @@ class OngoingCallService : Service() {
 
         isRunning = true
         acquirePartialWakeLock()
-        requestVoiceAudioFocus()
-        updateProximityWakeLock(currentSpeaker)
-        applyAudioRouting(currentSpeaker)
+        if (manageAudioRouting) {
+          requestVoiceAudioFocus()
+          updateProximityWakeLock(currentSpeaker)
+          applyAudioRouting(currentSpeaker)
+        }
         return START_NOT_STICKY
       }
 
@@ -161,8 +164,10 @@ class OngoingCallService : Service() {
 
   fun setSpeakerphoneLive(enabled: Boolean) {
     currentSpeaker = enabled
-    updateProximityWakeLock(enabled)
-    applyAudioRouting(enabled)
+    if (manageAudioRouting) {
+      updateProximityWakeLock(enabled)
+      applyAudioRouting(enabled)
+    }
   }
 
   private fun hasRecordAudioPermission(): Boolean {
@@ -192,6 +197,9 @@ class OngoingCallService : Service() {
     if (intent.hasExtra(EXTRA_CONNECTED_AT)) {
       val connectedAt = intent.getLongExtra(EXTRA_CONNECTED_AT, 0L)
       currentConnectedAtMs = if (connectedAt > 0L) connectedAt else 0L
+    }
+    if (intent.hasExtra(EXTRA_MANAGE_AUDIO_ROUTING)) {
+      manageAudioRouting = intent.getBooleanExtra(EXTRA_MANAGE_AUDIO_ROUTING, true)
     }
   }
 
@@ -485,7 +493,10 @@ class OngoingCallService : Service() {
       } finally {
         partialWakeLock = null
         proximityWakeLock = null
-        restoreAudioState()
+        if (manageAudioRouting) {
+          restoreAudioState()
+        }
+        manageAudioRouting = true
         isForegroundActive = false
         activeSessionToken = ""
         currentConnectedAtMs = 0L
@@ -521,6 +532,7 @@ class OngoingCallService : Service() {
     const val EXTRA_STATUS_TEXT = "extra_status_text"
     const val EXTRA_IS_SPEAKER = "extra_is_speaker"
     const val EXTRA_CONNECTED_AT = "extra_connected_at"
+    const val EXTRA_MANAGE_AUDIO_ROUTING = "extra_manage_audio_routing"
     private const val EXTRA_SESSION_TOKEN = "extra_session_token"
 
     private const val DEFAULT_PEER_NAME = "Panggilan WuzzChat"

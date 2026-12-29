@@ -64,6 +64,36 @@ class CallForegroundModule(
     connectedAtMs: Double,
     promise: Promise
   ) {
+    startCallServiceInternal(peerName, statusText, isSpeaker, connectedAtMs, true, promise)
+  }
+
+  @ReactMethod
+  fun startCallServiceWithOptions(
+    peerName: String?,
+    statusText: String?,
+    isSpeaker: Boolean,
+    connectedAtMs: Double,
+    manageAudioRouting: Boolean,
+    promise: Promise
+  ) {
+    startCallServiceInternal(
+      peerName,
+      statusText,
+      isSpeaker,
+      connectedAtMs,
+      manageAudioRouting,
+      promise
+    )
+  }
+
+  private fun startCallServiceInternal(
+    peerName: String?,
+    statusText: String?,
+    isSpeaker: Boolean,
+    connectedAtMs: Double,
+    manageAudioRouting: Boolean,
+    promise: Promise
+  ) {
     try {
       val hasMic = ContextCompat.checkSelfPermission(
         reactContext,
@@ -81,6 +111,7 @@ class CallForegroundModule(
         putExtra(OngoingCallService.EXTRA_STATUS_TEXT, statusText ?: "")
         putExtra(OngoingCallService.EXTRA_IS_SPEAKER, isSpeaker)
         putExtra(OngoingCallService.EXTRA_CONNECTED_AT, connectedAtMs.toLong())
+        putExtra(OngoingCallService.EXTRA_MANAGE_AUDIO_ROUTING, manageAudioRouting)
       }
       ContextCompat.startForegroundService(reactContext, intent)
       promise.resolve(true)

@@ -1,5 +1,14 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Optimasi Kualitas Audio Voice Room (Meeting/Podcast), Isolasi FGS & Mode Suara Lembut (29 Des 2026 — di branch `dev`)
+
+Menyelesaikan keluhan audio speaker Meeting & Podcast ("terlalu berisik, tidak soft, kurang smooth") pada arsitektur Hybrid Self-Hosted LiveKit (`mobile/` only, 0 perubahan backend/web, 0 dependensi baru). Arsip rencana: [`docs/plans/archived/29-12-2026-voice-audio-quality/HANDOVER.md`](plans/archived/29-12-2026-voice-audio-quality/HANDOVER.md).
+- **Opus Preset & Headroom (`mobile/src/utils/{voiceAudioProfile,voiceIdleGuard}.ts`):** memisahkan preset Opus Meeting (`36 kbps`, `dtx: false`, `red: true`) dan Podcast (`56 kbps`, `dtx: false`, `red: true`), menambah headroom volume remote (`0.85`), serta profil capture `balanced` vs `soft` (mematikan AGC adaptif & `voiceIsolation` untuk menghilangkan *pumping*).
+- **Dynamic AudioSession Listener ↔ Speaker (`mobile/src/services/voiceAudioSession.ts`):** pendengar (mic mati) menggunakan profil Media (`MODE_NORMAL`/`STREAM_MUSIC` di Android agar EQ lembut & TWS tetap A2DP Hi-Fi; `playback`/`spokenAudio` di iOS), sedangkan pembicara aktif berpindah aman via *promise mutex* ke `MODE_IN_COMMUNICATION` / `playAndRecord`/`voiceChat`, plus sinkronisasi `toggleSpeaker` ke `AudioSession.selectAudioOutput(...)`.
+- **Isolasi Routing FGS Android (`mobile/plugins/android-call-service/{OngoingCallService,CallForegroundModule}.kt` & sync identik ke `mobile/android/.../call/`):** menambah `EXTRA_MANAGE_AUDIO_ROUTING` + `startCallServiceWithOptions` (default `true` untuk 1-on-1 call; `false` untuk Voice Room LiveKit) agar `OngoingCallService` tidak merebut `AudioFocus` atau mereset `MODE_NORMAL` saat mute.
+- **Integrasi & UI (`mobile/src/context/VoiceRoomContext.tsx`, `mobile/src/screens/VoiceRoomScreen.tsx`, `mobile/src/i18n/locales/{id,en}/voice.ts`):** pill toggle **Suara Standar / Suara Lembut** berkontras WCAG AA untuk pembicara (`dockMode !== 'listener'`).
+- **Bukti Verifikasi:** `cd mobile && npx tsc --noEmit` **PASS (0 error)**, `cd mobile && npm run test:unit` **PASS (`81/81` berkas uji lulus)**, `stability-scan.sh` **`PASS=6 WARN=1 FAIL=0`**, `security-scan.sh` **`PASS=10 WARN=1 FAIL=0`**.
+
 ## Perbaikan Force Close Android `connectAnimatedNodes` saat Join Meeting/Podcast (29 Des 2026 — di branch `dev`)
 
 Menyelesaikan crash produksi Crashlytics `JSApplicationIllegalArgumentException: connectAnimatedNodes: Animated node with tag (child) [N] does not exist` di React Native 0.86 Fabric Android (terlaporkan pada perangkat Vivo di versi Play Store `1.55.0 (90)` saat peserta grup bergabung ke Meeting/Podcast):

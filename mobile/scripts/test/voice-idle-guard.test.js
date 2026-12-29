@@ -9,9 +9,9 @@ const {
   nextIdleCountdownSecond,
 } = loadFresh(['utils/voiceIdleGuard.ts']).voiceIdleGuard;
 
-// 1. Opus speech 24 kbps + DTX + RED
-assert.equal(VOICE_AUDIO_PUBLISH_OPTIONS.audioBitrate, 24000);
-assert.equal(VOICE_AUDIO_PUBLISH_OPTIONS.dtx, true);
+// 1. Opus smooth default 36 kbps + DTX off + RED on
+assert.equal(VOICE_AUDIO_PUBLISH_OPTIONS.audioBitrate, 36000);
+assert.equal(VOICE_AUDIO_PUBLISH_OPTIONS.dtx, false);
 assert.equal(VOICE_AUDIO_PUBLISH_OPTIONS.red, true);
 
 // 2. Throttle reportActivity 30 detik

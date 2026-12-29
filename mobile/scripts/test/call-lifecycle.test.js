@@ -217,4 +217,26 @@ assert.ok(idxEnsure > 0 && idxJoin > idxEnsure, 'acceptCall wajib memastikan WS 
 assert.ok(idxAnswer > idxJoin, 'acceptCall wajib joinRoom sebelum sendCallAnswer');
 assert.ok(idxRelease > idxAnswer, 'acceptCall wajib release answerIceRef setelah sendCallAnswer');
 
+// 9) Isolasi routing audio Voice Room LiveKit (manageAudioRouting=false tidak boleh bentrok AudioSwitchManager)
+const ongoingSvcSrc = fs.readFileSync(
+  path.join(mobileRoot, 'plugins', 'android-call-service', 'OngoingCallService.kt'),
+  'utf8'
+);
+const callModSrc = fs.readFileSync(
+  path.join(mobileRoot, 'plugins', 'android-call-service', 'CallForegroundModule.kt'),
+  'utf8'
+);
+assert.ok(
+  ongoingSvcSrc.includes('EXTRA_MANAGE_AUDIO_ROUTING'),
+  'OngoingCallService.kt wajib mendukung EXTRA_MANAGE_AUDIO_ROUTING'
+);
+assert.ok(
+  ongoingSvcSrc.includes('if (manageAudioRouting) {\n          restoreAudioState()'),
+  'cleanupResources() wajib hanya memanggil restoreAudioState() jika manageAudioRouting=true'
+);
+assert.ok(
+  callModSrc.includes('fun startCallServiceWithOptions('),
+  'CallForegroundModule.kt wajib menyediakan startCallServiceWithOptions untuk LiveKit Voice Room'
+);
+
 console.log('OK: call-lifecycle.test.js');

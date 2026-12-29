@@ -16,6 +16,13 @@ interface NativeCallForegroundModule {
     isSpeaker: boolean,
     connectedAtMs: number
   ): Promise<boolean>;
+  startCallServiceWithOptions?(
+    peerName: string,
+    statusText: string,
+    isSpeaker: boolean,
+    connectedAtMs: number,
+    manageAudioRouting: boolean
+  ): Promise<boolean>;
   updateCallService(
     peerName: string,
     statusText: string,
@@ -53,12 +60,23 @@ class CallForegroundServiceClient {
     try {
       const safePeer = sanitizeCallNotificationText(payload.peerName, 'Panggilan WuzzChat');
       const safeStatus = sanitizeCallNotificationText(payload.statusText, 'Panggilan suara berlangsung');
-      const ok = await mod.startCallService(
-        safePeer,
-        safeStatus,
-        Boolean(payload.isSpeaker),
-        payload.connectedAtMs > 0 ? payload.connectedAtMs : 0
-      );
+      const connectedAt = payload.connectedAtMs > 0 ? payload.connectedAtMs : 0;
+      const manageAudioRouting = payload.manageAudioRouting !== false;
+      const ok =
+        typeof mod.startCallServiceWithOptions === 'function'
+          ? await mod.startCallServiceWithOptions(
+              safePeer,
+              safeStatus,
+              Boolean(payload.isSpeaker),
+              connectedAt,
+              manageAudioRouting
+            )
+          : await mod.startCallService(
+              safePeer,
+              safeStatus,
+              Boolean(payload.isSpeaker),
+              connectedAt
+            );
       this.isStarted = Boolean(ok);
       return this.isStarted;
     } catch (err) {

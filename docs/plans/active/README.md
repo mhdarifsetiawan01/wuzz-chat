@@ -2,6 +2,8 @@
 
 > **Standby:** Tidak ada rencana fitur baru yang sedang dikerjakan.
 
+- Rencana terakhir **Optimasi Kualitas Audio Voice Room (Meeting/Podcast), Isolasi FGS & Mode Suara Lembut** telah diarsipkan ke [29-12-2026-voice-audio-quality](../archived/29-12-2026-voice-audio-quality/HANDOVER.md) (*`mobile/` only, 100% kompatibel Self-Hosted LiveKit, Opus 36/56 kbps `dtx: false`, dynamic Media↔Communication `AudioSession`, isolasi `manageAudioRouting: false` di `OngoingCallService.kt`, toggle **Suara Lembut**, `tsc --noEmit` 0 error, `81/81` unit test PASS, `stability-scan.sh` `PASS=6 FAIL=0`, `security-scan.sh` `PASS=10 FAIL=0`*).
+
 - Rencana terakhir **Redesain Mobile UI/UX *Tinted Glass & Soft Depth* (Tahap 1–4)** telah diarsipkan ke [29-12-2026-mobile-tinted-glass-redesign](../archived/29-12-2026-mobile-tinted-glass-redesign/HANDOVER.md) (*100% Mobile `ChatScreen`, `MessageBubble`, `ChatInputBar`, `Voice/Live` chrome, `UserProfileScreen`, `FollowProfileActions`, `GroupInfoScreen`, Light & Dark Mode WCAG AA, 0 dep native baru, 0 perubahan backend, lulus audit 5 temuan, `tsc --noEmit` 0 error, `78/78` unit test PASS, `security-scan.sh` `PASS=10 WARN=1 FAIL=0`*).
 
 - Rencana terakhir **Voice Room V2 (Hybrid Self-Host LiveKit, Standby/Anti-Zombie, Free 1h vs PRO 24h) & Paket PRO Dual-Payment** telah diarsipkan ke [29-12-2026-voice-v2-pro-plan](../archived/29-12-2026-voice-v2-pro-plan/HANDOVER.md) (*Backend Go + VPS Self-Host Templates + Web Admin `/admin/voice` & `/admin/plans` + Mobile Android di `dev`, lulus audit 12 temuan + backward-compatibility `supports_standby` untuk APK `<= 1.55.0`, `go vet && go test -count=1 ./...` 100% PASS, `frontend next build` 33/33 rute, `mobile tsc && test:unit` 78/78 PASS, `security-scan.sh` `PASS=10 WARN=1 FAIL=0`*).

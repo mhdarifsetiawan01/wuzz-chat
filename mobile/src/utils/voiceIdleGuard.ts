@@ -1,6 +1,6 @@
 export const VOICE_AUDIO_PUBLISH_OPTIONS = {
-  audioBitrate: 24000,
-  dtx: true,
+  audioBitrate: 36000,
+  dtx: false,
   red: true,
 } as const;
 

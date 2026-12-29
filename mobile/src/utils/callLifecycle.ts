@@ -13,6 +13,12 @@ export interface OngoingCallNotificationPayload {
   statusText: string;
   isSpeaker: boolean;
   connectedAtMs: number;
+  /**
+   * Default `true` untuk panggilan 1-on-1 (OngoingCallService mengelola AudioFocus & MODE_IN_COMMUNICATION).
+   * Set `false` untuk LiveKit Voice Room agar OngoingCallService hanya menjaga FGS mic + WakeLock
+   * tanpa bentrok dengan AudioSwitchManager LiveKit.
+   */
+  manageAudioRouting?: boolean;
 }
 
 /**
