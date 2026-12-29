@@ -1,5 +1,17 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Backlog Baru (Sticker, AI Bot Grup, Redesain UI) & Standar Desain *Tinted Glass & Soft Depth* (29 Des 2026 — di branch `dev`)
+
+Pencatatan 3 item backlog baru dan penetapan standar desain resmi generasi berikutnya untuk migrasi UI/UX WuzzChat secara bertahap:
+- **Backlog Fitur (`docs/plans/backlog/`):**
+  - [`STICKERS_FREE_PREMIUM.md`](plans/backlog/STICKERS_FREE_PREMIUM.md) — rencana fitur Sticker Chat (Gratis & Premium).
+  - [`GROUP_AI_BOT.md`](plans/backlog/GROUP_AI_BOT.md) — rencana AI Bot di dalam grup (kuis, teka-teki, chat otomatis berkala sesuai instruksi).
+  - [`UI_UX_REDESIGN.md`](plans/backlog/UI_UX_REDESIGN.md) & [`README.md`](plans/backlog/README.md) — peta jalan migrasi bertahap redesain UI/UX WuzzChat.
+- **Standar Desain Resmi (`mobile/DESIGN.md` Bagian 10):**
+  - Menetapkan gaya **Tinted Glass & Soft Depth** berbasis `#30AFFF` (*Wuzz Azure*) + `#1677FF` (*Deep Cobalt*), `#f59e0b` (*Warm Star Amber*), `#7c3aed` (*Royal Violet*), dan `#10b981` (*Emerald*) dengan dukungan penuh **Light & Dark Mode** (`useTheme()` / `ColorTokens`, kontras >= 4.5:1) sebagai acuan desain ke depan.
+  - Aturan UX Info Grup: hapus duplikasi tile `Media` di baris *Quick Action* atas (4 tile lega: `Forum`, `Bagikan`, `Tambah`, `Memori`) karena tab `Media` sudah sejajar di bilah tab bawah.
+  - 5 mockup referensi lokal lengkap disimpan di `mockup/redesign-wuzzchat-{chat-group,chat-dm,group-info,profile-self,profile-visitor}-opt.jpg` (tidak di-track Git sesuai `.git/info/exclude`).
+
 ## Penegakan 1 User Maksimal 1 Obrolan Suara Aktif (29 Des 2026 — di branch `dev`)
 
 Mencegah 1 akun membuka/terhubung ke >1 obrolan suara aktif lintas grup secara bersamaan (mengatasi risiko audio/mikrofon background saat transisi live→standby, zombie host state, dan pengakalan kuota harian Free):

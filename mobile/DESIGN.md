@@ -378,4 +378,45 @@ Setiap layar baru atau pembaruan tampilan di `mobile/` wajib memenuhi seluruh bu
 - [ ] **Dual-theme & kontras**: 100% warna dari `useTheme()`/`useThemedStyles(makeStyles)`, 0 raw hex, serta tombol primer/bahaya berteks putih memakai `accentFill`/`dangerFill`.
 - [ ] **Tidak ada menu dobel**: Setiap aksi utama memiliki satu titik masuk yang jelas (misal Edit & QR/Bagikan di top bar, bukan diulang di kartu dan baris pertama sekaligus).
 
+---
+
+## ✨ 10. Standar Desain Masa Depan: *Tinted Glass & Soft Depth* (Migrasi Bertahap — Disetujui 29 Des 2026)
+
+Untuk menghilangkan kesan antarmuka yang kaku (*boxy/form-like*) dan menghadirkan pengalaman yang lebih hidup, lembut, dan modern, **Tinted Glass & Soft Depth** ditetapkan sebagai **standar desain resmi Wuzz Chat ke depannya**. Penerapan dilakukan **bertahap per layar** (tidak perlu rombak serentak) mulai dari **Chat Grup & DM**, **Info Grup**, **Profil**, lalu layar lainnya.
+
+### A. Harmoni Warna Resmi (Berbasis Warna Dasar WuzzChat `#30AFFF` — Wajib *Light & Dark*)
+
+Seluruh warna wajib didaftarkan di `lightColors` dan `darkColors` (`src/theme/colors.ts` & `darkColors.ts`) dengan rasio kontras teks `>= 4.5:1` di kedua tema:
+
+| Peran Visual | Mode Terang (*Light*) | Mode Gelap (*Dark*) | Penggunaan |
+|---|---|---|---|
+| **Kanvas Utama** | `#f4f7fb` (*Soft Ice-Blue*) + pola/pendar atas `#30AFFF` tipis | `#090e1a` (*Deep Obsidian*) + pendar atmosfer biru pekat | Latar layar utama & ruang chat |
+| **Permukaan Kaca (*Tinted Glass*)** | Putih semi-transparan (`rgba(255,255,255,0.88–0.94)`) + *soft ambient shadow* (tanpa border tegas) | Slate gelap transparan (`rgba(15,23,42,0.76–0.84)`) + *specular border* tipis `rgba(255,255,255,0.08)` | Header mengambang, composer, kartu info, gelembung masuk |
+| **Hero Mesh & Primer** | `#30AFFF` (*Wuzz Azure*) → `#1677FF` (*Deep Cobalt*) / `#38BDF8` | `#0ea5e9` → `#1d4ed8` (lebih dalam agar tidak menyilaukan, teks putih >= 4.5:1) | Hero Profil/Info Grup, tombol primer, gelembung pesan keluar |
+| **Aksen Star / Grup Berbayar** | Tint lembut `#f59e0b` (*Warm Star Amber*) | Tint amber gelap lembut (`rgba(245,158,11,0.16)`) | Kartu Bento Saldo Star & status Grup Berbayar |
+| **Aksen Paket PRO** | Gradasi halus `#30AFFF` → `#7c3aed` (*Royal Violet*) | Tint biru-violet gelap lembut | Badge `PRO` & kartu Bento Paket PRO |
+| **Aksen Kepercayaan / Online** | `#10b981` (*Emerald*) | `#34d399` / `#10b981` | Dot online, badge `Aktif`, perisai enkripsi **E2EE** |
+
+### B. Prinsip Desain per Layar (Acuan Migrasi Bertahap)
+
+1. **Ruang Chat (Grup & DM):**
+   - **Floating Glass Header & Composer:** Header dan kolom ketik berbentuk *pill* kaca mengambang dengan bayangan lembut (tanpa garis border kaku); pastikan header tetap di luar `KeyboardAvoidingView`.
+   - **Organic Message Grouping:** Pesan beruntun dari pengirim sama dirapatkan jaraknya dengan sudut melengkung dinamis (`first`/`middle`/`last`/`single`), avatar muncul sekali per kelompok, dan *timestamp* + centang menyatu *inline* di sudut kanan bawah gelembung.
+   - **Interaksi Luwes:** *Floating date pill*, badge peran ringkas (`Pemilik`, `Admin`, `PRO`, `Verified`), kartu Voice/Podcast in-chat bergaya kaca, *reaction chips*, dan *swipe-to-reply*.
+2. **Halaman Profil (`UserProfileScreen`):**
+   - **Immersive Azure Mesh Hero:** Tombol atas (`←`, `QR`, `Edit`/`⋮`) melayang langsung di atas *mesh gradient* tanpa kotak header; avatar bertumpuk di perbatasan hero dengan ring putih + *glow* lembut.
+   - **Bento 2-Kolom (Profil Sendiri):** Kartu **Saldo Star** (amber tint) & **Paket PRO** (azure-violet tint) tampil berdampingan agar status utama langsung terbaca.
+   - **Bio + Chip Horizontal Ringkas:** Lokasi & tautan ditampilkan sebagai *chip* horizontal ringkas di bawah bio, diikuti kartu kompak **Enkripsi E2EE** / **Verifikasi Official** dan **Grup yang Sama**.
+3. **Halaman Info Grup (`GroupInfoScreen`):**
+   - Menggunakan *Azure Mesh Hero* + avatar tumpang-tindih + **Bento 2-Kolom** (**Grup Berbayar** & **Undangan/Permohonan**) yang seragam dengan halaman Profil.
+   - **Anti-Duplikasi Aksi Cepat:** Ikon **`Media` dihapus** dari baris *Quick Action Tiles* atas karena tab **`Media`** sudah tersedia di bilah tab bawah sejajar dengan **`Anggota`** dan **`Forum`**. Baris atas cukup memuat **4 tile lega** (`Forum`, `Bagikan`, `Tambah`, `Memori`) sehingga ruang napas lebih baik.
+
+### C. Referensi Mockup Resmi (`mockup/`)
+- Chat Grup: [`../mockup/redesign-wuzzchat-chat-group-opt.jpg`](../mockup/redesign-wuzzchat-chat-group-opt.jpg)
+- Chat DM: [`../mockup/redesign-wuzzchat-chat-dm-opt.jpg`](../mockup/redesign-wuzzchat-chat-dm-opt.jpg)
+- Info Grup (4 tile tanpa `Media`): [`../mockup/redesign-wuzzchat-group-info-opt.jpg`](../mockup/redesign-wuzzchat-group-info-opt.jpg)
+- Profil Sendiri: [`../mockup/redesign-wuzzchat-profile-self-opt.jpg`](../mockup/redesign-wuzzchat-profile-self-opt.jpg)
+- Profil Pengunjung: [`../mockup/redesign-wuzzchat-profile-visitor-opt.jpg`](../mockup/redesign-wuzzchat-profile-visitor-opt.jpg)
+
+
 
