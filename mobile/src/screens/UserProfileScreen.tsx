@@ -114,6 +114,9 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   const [showBlockConfirm, setShowBlockConfirm] = useState<boolean>(false);
   const [showReport, setShowReport] = useState<boolean>(false);
   const [isHeroScrolled, setIsHeroScrolled] = useState<boolean>(false);
+  useEffect(() => {
+    setIsHeroScrolled(false);
+  }, [profileScope]);
   const [profileMenuScope, setProfileMenuScope] = useState<string | null>(null);
   const [expandedBioScope, setExpandedBioScope] = useState<string | null>(null);
   const [peerPublicKey, setPeerPublicKey] = useState<string | null>(null);

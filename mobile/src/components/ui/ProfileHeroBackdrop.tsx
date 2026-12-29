@@ -31,6 +31,13 @@ export interface ProfileHeroBackdropProps {
   style?: StyleProp<ViewStyle>;
 }
 
+function isSafeBannerImageUri(uri: unknown): uri is string {
+  if (typeof uri !== 'string') return false;
+  const trimmed = uri.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f\s]/.test(trimmed)) return false;
+  return /^https?:\/\/[^/\s]+/i.test(trimmed);
+}
+
 export const ProfileHeroBackdrop: React.FC<ProfileHeroBackdropProps> = ({
   height = 260,
   tintColor,
@@ -46,12 +53,12 @@ export const ProfileHeroBackdrop: React.FC<ProfileHeroBackdropProps> = ({
   const glowRightId = `${baseId}-glow-r`;
   const waveId = `${baseId}-wave`;
 
-  // Siap masa depan: render gambar custom banner dengan scrim halus agar tombol overlay tetap kontras
-  if (bannerSource?.type === 'image' && bannerSource.uri) {
+  // Siap masa depan: render gambar custom banner dengan validasi skema aman & scrim halus
+  if (bannerSource?.type === 'image' && isSafeBannerImageUri(bannerSource.uri)) {
     return (
       <View pointerEvents="none" style={[styles.container, { height }, style]}>
         <Image
-          source={{ uri: bannerSource.uri }}
+          source={{ uri: bannerSource.uri.trim() }}
           style={StyleSheet.absoluteFill}
           resizeMode="cover"
         />

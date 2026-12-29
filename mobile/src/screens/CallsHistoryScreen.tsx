@@ -409,6 +409,7 @@ export const CallsHistoryScreen: React.FC = () => {
           ListEmptyComponent={ListEmpty}
           contentContainerStyle={[
             styles.listContent,
+            { paddingBottom: Math.max(insets.bottom + 112, 124) },
             groupedCallHistory.length === 0 && styles.listContentEmpty,
           ]}
           ItemSeparatorComponent={() => <View style={styles.separator} />}

@@ -120,6 +120,9 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
   const [showAvatarPreview, setShowAvatarPreview] = useState<boolean>(false);
   const [isUpdatingAvatar, setIsUpdatingAvatar] = useState<boolean>(false);
   const [isHeroScrolled, setIsHeroScrolled] = useState<boolean>(false);
+  useEffect(() => {
+    setIsHeroScrolled(false);
+  }, [groupId]);
 
   const [activeTab, setActiveTab] = useState<InfoTab>('members');
   const [memberFilter, setMemberFilter] = useState<string>('');
