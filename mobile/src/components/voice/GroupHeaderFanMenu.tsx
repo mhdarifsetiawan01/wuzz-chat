@@ -137,12 +137,19 @@ export const GroupHeaderFanMenu: React.FC<GroupHeaderFanMenuProps> = ({
       <View ref={triggerRef} collapsable={false}>
         <TouchableOpacity
           onPress={handleOpen}
-          style={[styles.triggerBtn, { backgroundColor: colors.tintAccent10 }]}
+          style={[
+            styles.triggerBtn,
+            {
+              backgroundColor: colors.tintAccent10,
+              borderWidth: 1,
+              borderColor: colors.glassBorder,
+            },
+          ]}
           activeOpacity={0.8}
           accessibilityRole="button"
           accessibilityLabel={t('voice.fan.openA11y')}
         >
-          <Icon name="broadcast" size={19} color={colors.accentPrimary} />
+          <Icon name="broadcast" size={18} color={colors.accentPrimary} />
         </TouchableOpacity>
       </View>
 
@@ -175,8 +182,16 @@ export const GroupHeaderFanMenu: React.FC<GroupHeaderFanMenuProps> = ({
                   >
                     <Icon name={item.icon} size={20} color="#FFFFFF" />
                   </TouchableOpacity>
-                  <View style={styles.fanLabelPill}>
-                    <Text style={styles.fanLabelText} numberOfLines={1}>
+                  <View
+                    style={[
+                      styles.fanLabelPill,
+                      {
+                        backgroundColor: colors.glassSurfaceStrong,
+                        borderColor: colors.glassBorder,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.fanLabelText, { color: colors.textPrimary }]} numberOfLines={1}>
                       {item.label}
                     </Text>
                   </View>
@@ -185,7 +200,7 @@ export const GroupHeaderFanMenu: React.FC<GroupHeaderFanMenuProps> = ({
             })}
 
             <TouchableOpacity
-              style={[styles.closeCircle, { backgroundColor: '#30AFFF' }]}
+              style={[styles.closeCircle, { backgroundColor: colors.accentFill }]}
               activeOpacity={0.85}
               onPress={() => setOpen(false)}
             >
@@ -245,10 +260,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: 10,
-    backgroundColor: 'rgba(15, 23, 42, 0.92)',
+    borderWidth: 1,
   },
   fanLabelText: {
-    color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '700',
     textAlign: 'center',

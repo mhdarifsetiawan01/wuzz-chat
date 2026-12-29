@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { ActiveVoiceInfo } from '../../api/voice';
 import { useI18n } from '../../i18n';
-import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../../theme';
+import { ColorTokens, ResolvedScheme, radius, spacing, useTheme, useThemedStyles } from '../../theme';
 import { VoiceCardMetadata } from '../../utils/voiceSession';
 import { Icon } from '../Icon';
 
@@ -30,7 +30,7 @@ export const VoiceCardBubble: React.FC<VoiceCardBubbleProps> = ({
     activeVoiceInfo.room.status === 'active';
 
   const isPodcast = card.m === 'podcast';
-  const accent = isPodcast ? '#7C3AED' : '#30AFFF';
+  const accent = isPodcast ? '#7C3AED' : colors.accentFill;
 
   if (!isLive) {
     const dur = card.d ?? activeVoiceInfo?.room.base_duration_minutes ?? 0;
@@ -64,7 +64,15 @@ export const VoiceCardBubble: React.FC<VoiceCardBubbleProps> = ({
   }
 
   return (
-    <View style={[styles.card, { borderColor: accent }]}>
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: isPodcast ? colors.bentoVioletBg : colors.bentoAzureBg,
+          borderColor: isPodcast ? colors.bentoVioletBorder : colors.bentoAzureBorder,
+        },
+      ]}
+    >
       <View style={styles.headerRow}>
         <View style={[styles.livePill, { backgroundColor: accent }]}>
           <Icon name={isPodcast ? 'mic' : 'headphones'} size={12} color="#FFFFFF" />
@@ -102,19 +110,26 @@ export const VoiceCardBubble: React.FC<VoiceCardBubbleProps> = ({
   );
 };
 
-const makeStyles = (colors: ColorTokens) =>
-  StyleSheet.create({
+const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
+  const isDark = scheme === 'dark';
+  return StyleSheet.create({
     card: {
       width: 248,
-      borderRadius: radius.lg,
+      borderRadius: 18,
       padding: spacing.md,
-      backgroundColor: colors.bgSurface,
-      borderWidth: 1.5,
+      backgroundColor: colors.glassSurfaceStrong,
+      borderWidth: 1,
       gap: 6,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: isDark ? 0.24 : 0.06,
+      shadowRadius: 10,
+      elevation: 2,
     },
     endedCard: {
-      borderColor: colors.borderSubtle,
-      opacity: 0.86,
+      backgroundColor: colors.glassSurface,
+      borderColor: colors.glassBorder,
+      opacity: 0.88,
     },
     headerRow: {
       flexDirection: 'row',
@@ -162,3 +177,4 @@ const makeStyles = (colors: ColorTokens) =>
       fontWeight: '700',
     },
   });
+};

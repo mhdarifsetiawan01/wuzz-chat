@@ -104,4 +104,37 @@ assert.strictEqual(mode.parseThemeMode(null), mode.DEFAULT_THEME_MODE);
 assert.ok(mode.THEME_MODES.includes('system'), 'model harus sudah mendukung system');
 assert.ok(mode.SELECTABLE_THEME_MODES.includes('system'), 'opsi system harus tersedia di UI');
 assert.strictEqual(mode.DEFAULT_THEME_MODE, 'system', 'default harus mengikuti sistem');
+
+// Audit permukaan Tinted Glass & Bento pada Light & Dark (di-composite di atas bgBase masing-masing)
+const glassSurfaces = ['glassSurface', 'glassSurfaceStrong', 'glassPillBg', 'bentoAmberBg', 'bentoVioletBg', 'bentoAzureBg'];
+for (const [label, pal] of [['terang', light], ['gelap', dark]]) {
+  const base = rgb(pal.bgBase, [0, 0, 0]);
+  for (const bgKey of glassSurfaces) {
+    const bg = rgb(pal[bgKey], base);
+    const rPrimary = ratioRgb(rgb(pal.textPrimary, bg), bg);
+    const rSecondary = ratioRgb(rgb(pal.textSecondary, bg), bg);
+    assert.ok(rPrimary >= 7, `${label}: textPrimary di ${bgKey} ${rPrimary.toFixed(2)}:1 < 7:1`);
+    assert.ok(rSecondary >= 4.5, `${label}: textSecondary di ${bgKey} ${rSecondary.toFixed(2)}:1 < 4.5:1`);
+  }
+  const amberBg = rgb(pal.bentoAmberBg, base);
+  const violetBg = rgb(pal.bentoVioletBg, base);
+  const azureBg = rgb(pal.bentoAzureBg, base);
+  assert.ok(ratioRgb(rgb(pal.colorWarningText, amberBg), amberBg) >= 4.5, `${label}: colorWarningText di bentoAmberBg < 4.5:1`);
+  assert.ok(ratioRgb(rgb(pal.colorPurple, violetBg), violetBg) >= 4.5, `${label}: colorPurple di bentoVioletBg < 4.5:1`);
+  assert.ok(ratioRgb(rgb(pal.colorInfoText, azureBg), azureBg) >= 4.5, `${label}: colorInfoText di bentoAzureBg < 4.5:1`);
+
+  // Tombol kaca mengambang (ikon/teks textOnAccent) wajib >= 4.5:1 di atas Hero Mesh maupun di atas bgBase saat di-scroll
+  const heroStart = rgb(pal.heroMeshStart, [0, 0, 0]);
+  const overlayOnHero = rgb(pal.glassOverlayBtnBg, heroStart);
+  const overlayOnBase = rgb(pal.glassOverlayBtnBg, base);
+  assert.ok(
+    ratioRgb(rgb(pal.textOnAccent, overlayOnHero), overlayOnHero) >= 4.5,
+    `${label}: textOnAccent di glassOverlayBtnBg (atas heroMeshStart) < 4.5:1`
+  );
+  assert.ok(
+    ratioRgb(rgb(pal.textOnAccent, overlayOnBase), overlayOnBase) >= 4.5,
+    `${label}: textOnAccent di glassOverlayBtnBg (atas bgBase) < 4.5:1`
+  );
+}
+
 console.log('theme-palettes: OK');

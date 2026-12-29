@@ -8,7 +8,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useCall } from '../../context/CallContext';
 import { useFollowResource, type useContactStatus } from '../../hooks/useFollowResource';
 import { useI18n } from '../../i18n';
-import { ColorTokens, radius, spacing, useThemedStyles } from '../../theme';
+import { ColorTokens, ResolvedScheme, spacing, useThemedStyles } from '../../theme';
 import { followLabel, invalidateContacts } from '../../utils/followState';
 import { showAlert } from '../../services/dialog';
 import { GroupedRow, GroupedSection, QuickActionBar, QuickActionTile } from '../ui/GroupedList';
@@ -165,15 +165,60 @@ export function FollowProfileActions({ profile, status, onStartChat, onOpenList,
   </View>;
 }
 
-const makeStyles = (colors: ColorTokens) => StyleSheet.create({
-  content: { marginBottom: spacing.md, gap: spacing.xs },
-  contactCounts: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'center', gap: spacing.xs, paddingHorizontal: spacing.lg, minHeight: 36 },
-  ownerCounts: { flexDirection: 'row', justifyContent: 'center', paddingHorizontal: spacing.lg },
-  ownerCount: { flex: 1, maxWidth: 136, minHeight: 44, paddingVertical: spacing.xs, paddingHorizontal: spacing.sm, alignItems: 'center', justifyContent: 'center' },
-  countDivider: { borderStartWidth: StyleSheet.hairlineWidth, borderStartColor: colors.borderDefault },
-  countValue: { color: colors.textPrimary, fontSize: 16, fontWeight: '700' },
-  countLabel: { color: colors.textSecondary, fontSize: 13, textAlign: 'center' },
-  mutual: { color: colors.colorInfoText, fontSize: 13, fontWeight: '600' },
-  actionBar: { gap: spacing.sm, flexWrap: 'wrap' },
-  hint: { color: colors.textSecondary, fontSize: 12, textAlign: 'center', paddingHorizontal: spacing.lg, marginTop: spacing.xs },
-});
+const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
+  const isDark = scheme === 'dark';
+  return StyleSheet.create({
+    content: { marginBottom: spacing.md, gap: spacing.sm },
+    contactCounts: {
+      alignSelf: 'center',
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'baseline',
+      justifyContent: 'center',
+      gap: spacing.xs,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: 8,
+      minHeight: 38,
+      borderRadius: 999,
+      backgroundColor: colors.glassPillBg,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: isDark ? 0.22 : 0.06,
+      shadowRadius: 8,
+      elevation: 2,
+    },
+    ownerCounts: {
+      alignSelf: 'center',
+      flexDirection: 'row',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 4,
+      marginHorizontal: spacing.lg,
+      borderRadius: 999,
+      backgroundColor: colors.glassPillBg,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: isDark ? 0.22 : 0.06,
+      shadowRadius: 8,
+      elevation: 2,
+    },
+    ownerCount: {
+      minWidth: 108,
+      minHeight: 40,
+      paddingVertical: spacing.xs,
+      paddingHorizontal: spacing.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    countDivider: { borderStartWidth: StyleSheet.hairlineWidth, borderStartColor: colors.borderDefault },
+    countValue: { color: colors.textPrimary, fontSize: 16, fontWeight: '700' },
+    countLabel: { color: colors.textSecondary, fontSize: 13, textAlign: 'center' },
+    mutual: { color: colors.colorInfoText, fontSize: 13, fontWeight: '600' },
+    actionBar: { gap: spacing.sm, flexWrap: 'wrap' },
+    hint: { color: colors.textSecondary, fontSize: 12, textAlign: 'center', paddingHorizontal: spacing.lg, marginTop: spacing.xs },
+  });
+};

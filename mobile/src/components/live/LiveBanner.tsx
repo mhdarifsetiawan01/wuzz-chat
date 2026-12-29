@@ -6,7 +6,7 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { ActiveLiveInfo } from '../../api/live';
-import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../../theme';
+import { ColorTokens, ResolvedScheme, radius, spacing, useTheme, useThemedStyles } from '../../theme';
 import { useI18n } from '../../i18n';
 import { Icon } from '../Icon';
 
@@ -97,21 +97,32 @@ export const LiveBanner: React.FC<LiveBannerProps> = ({
   );
 };
 
-const makeStyles = (colors: ColorTokens) =>
-  StyleSheet.create({
+const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
+  const isDark = scheme === 'dark';
+  return StyleSheet.create({
     container: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      marginHorizontal: 10,
+      marginTop: 6,
+      marginBottom: 2,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
-      backgroundColor: colors.bgSurface,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.borderDefault,
+      borderRadius: 16,
+      backgroundColor: colors.glassSurfaceStrong,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
       gap: spacing.sm,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: isDark ? 0.24 : 0.06,
+      shadowRadius: 8,
+      elevation: 2,
     },
     pausedContainer: {
-      backgroundColor: colors.tintWarning10,
+      backgroundColor: colors.bentoAmberBg,
+      borderColor: colors.bentoAmberBorder,
     },
     leftRow: {
       flex: 1,
@@ -195,3 +206,4 @@ const makeStyles = (colors: ColorTokens) =>
       color: colors.textOnAccent,
     },
   });
+};

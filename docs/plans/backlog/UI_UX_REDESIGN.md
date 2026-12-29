@@ -1,6 +1,7 @@
 # Backlog: Redesain UI/UX WuzzChat — Standar *Tinted Glass & Soft Depth*
 
-> **Status:** 🔮 **BACKLOG / STANDAR DESAIN DISETUJUI (29 Des 2026)** — belum dieksekusi ke kode; migrasi akan dilakukan **perlahan & bertahap per layar** sesuai prioritas pengguna.
+> **Status:** ✅ **TAHAP 1–4 SELESAI & DIAUDIT (29 Des 2026 di `dev`)** — Tahap 5 (layar lainnya) tetap **BACKLOG** untuk migrasi bertahap berikutnya.
+> **Arsip Tahap 1–4:** [`../archived/29-12-2026-mobile-tinted-glass-redesign/HANDOVER.md`](../archived/29-12-2026-mobile-tinted-glass-redesign/HANDOVER.md)
 > **Single Source of Truth:** Terintegrasi di [`mobile/DESIGN.md` Bagian 10](../../../mobile/DESIGN.md) agar seluruh pengembangan UI ke depan mengikuti standar ini.
 
 ## 1. Keputusan Produk & Arah Desain (Terkonfirmasi 29 Des 2026)
@@ -18,16 +19,11 @@
 
 ## 2. Peta Jalan Migrasi Bertahap (Rencana Fase)
 
-- **Tahap 1 — Fondasi Token & Primitif Kaca (`mobile/src/theme/` & `components/ui/`):**
-  - Tambah token permukaan kaca, tint bento (amber/violet/azure), dan shadow/specular border untuk `lightColors` & `darkColors` + perbarui tes kontras otomatis.
-  - Siapkan komponen reusable (*FloatingGlassBar*, *TintedGlassCard*, *BentoHighlightCard*, *AzureMeshHero*).
-- **Tahap 2 — Ruang Chat Grup & Chat DM (`ChatScreen.tsx`):**
-  - *Floating glass header* (tetap di luar `KeyboardAvoidingView`), *floating voice/live banner*, *floating date pill*, *organic message grouping* + *inline timestamp*, *in-chat voice card* kaca, *reaction chips*, *swipe-to-reply*, dan *floating glass composer*.
-- **Tahap 3 — Halaman Profil (`UserProfileScreen.tsx`):**
-  - *Immersive Azure Mesh Hero* + tombol atas mengambang (`←`, `QR`, `Edit`/`⋮`), avatar dengan ring *glow*, **Bento 2-Kolom** (`Saldo Star` + `Paket PRO` di profil sendiri), bio + *inline chips* (lokasi & tautan), kartu E2EE & Grup yang Sama.
-- **Tahap 4 — Halaman Info Grup (`GroupInfoScreen.tsx`):**
-  - *Immersive Azure Mesh Hero*, **4 Quick Action Tiles tanpa duplikasi `Media`** (`Forum`, `Bagikan`, `Tambah`, `Memori`), **Bento 2-Kolom** (`Grup Berbayar` + `Undangan & Akses`), kartu Pengaturan & Izin Grup, serta segmented tab `Anggota` / `Media` / `Forum`.
-- **Tahap 5 — Layar Lainnya (Bertahap):**
+- [x] **Tahap 1 — Fondasi Token & Primitif Kaca (`mobile/src/theme/` & `components/ui/`):** *(Selesai 29 Des 2026 — 15 token Light+Dark, tes WCAG AA, `ProfileHeroBackdrop` `azureMesh`, `BentoHighlightCard`, `ChatCanvasBackdrop`, polish `GroupedList` & `DateSeparator`)*
+- [x] **Tahap 2 — Ruang Chat Grup & Chat DM (`ChatScreen.tsx`, `MessageBubble.tsx`, `ChatInputBar.tsx`, `VoiceBanner`, `VoiceCardBubble`, `GroupHeaderFanMenu`, `LiveBanner`):** *(Selesai 29 Des 2026 — floating header di luar KAV, composer kaca + fix `statusBarTranslucent`, grouped bubbles, frosted reactions & banners)*
+- [x] **Tahap 3 — Halaman Profil (`UserProfileScreen.tsx`, `FollowProfileActions.tsx`, `AppNavigator.tsx`):** *(Selesai 29 Des 2026 — scrolling `azureMesh` hero, floating top buttons kontras tinggi, Bento Star/PRO fail-soft + cooldown refresh, bio + inline chips, fix bug `onOpenVerification`)*
+- [x] **Tahap 4 — Halaman Info Grup (`GroupInfoScreen.tsx`):** *(Selesai 29 Des 2026 — scrolling `azureMesh` hero, 4 Quick Action Tiles tanpa duplikasi `Media`, Bento Grup Berbayar & Permohonan, segmented glass tabs, `errorBanner` tajam)*
+- [ ] **Tahap 5 — Layar Lainnya (Bertahap / Backlog):**
   - `RecentChatsScreen` (Home/Daftar Chat), `FeedScreen`, `SettingsScreen`, `StarsScreen`, `VoiceRoomScreen`, dan Web (`frontend/`) bila diperlukan.
 
 ## 3. Referensi Mockup Resmi (`mockup/`)

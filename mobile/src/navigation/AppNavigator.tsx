@@ -246,6 +246,8 @@ export const AppNavigator: React.FC = () => {
             onStartChat={(conv) => {
               navigation.navigate('Chat', { conversation: conv });
             }}
+            onOpenVerification={() => navigation.navigate('Verification')}
+            onOpenStarsWallet={() => navigation.navigate('Stars')}
           />
         )}
       </Stack.Screen>

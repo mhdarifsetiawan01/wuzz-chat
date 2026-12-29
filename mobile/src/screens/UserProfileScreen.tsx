@@ -38,6 +38,8 @@ import { connectionsApi } from '../api/connections';
 import { generateSafetyNumber, isContactSafetyVerified } from '../services/e2eeService';
 import { useAuth } from '../context/AuthContext';
 import { verificationApi, VerificationMeResponse } from '../api/verification';
+import { starsApi } from '../api/stars';
+import { proApi, ProOffer } from '../api/pro';
 import {
   getProfileVerificationDisplay,
   shouldPrefetchVerificationOnProfile,
@@ -48,10 +50,12 @@ import { useCall } from '../context/CallContext';
 import { useConnection } from '../context/ConnectionContext';
 import { useContactStatus } from '../hooks/useFollowResource';
 import { websocketClient } from '../services/websocket';
-import { radius, shadows, spacing, useTheme, useThemedStyles, ColorTokens, makeTypography } from '../theme';
+import { radius, shadows, spacing, useTheme, useThemedStyles, ColorTokens, ResolvedScheme, makeTypography } from '../theme';
 import { Icon } from '../components/Icon';
 import { GroupedRow, GroupedSection, QuickActionBar, QuickActionTile } from '../components/ui/GroupedList';
 import { ProfileHeroBackdrop } from '../components/ui/ProfileHeroBackdrop';
+import { BentoHighlightCard } from '../components/ui/BentoHighlightCard';
+import { ProPlanModal } from '../components/pro/ProPlanModal';
 import * as Clipboard from 'expo-clipboard';
 
 export interface UserProfileScreenProps {
@@ -61,6 +65,8 @@ export interface UserProfileScreenProps {
   initialUser?: User;
   onBack: () => void;
   onStartChat: (conversation: ConversationItem) => void;
+  onOpenVerification?: () => void;
+  onOpenStarsWallet?: () => void;
 }
 
 export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
@@ -70,6 +76,8 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   onOpenFollowList,
   onBack,
   onStartChat,
+  onOpenVerification,
+  onOpenStarsWallet,
 }) => {
   const followEnabled = useFollowContactEnabled();
   const { colors } = useTheme();
@@ -125,6 +133,55 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
 
   const isSelf = Boolean(currentUser && user && currentUser.id === user.id);
   const [verifStatus, setVerifStatus] = useState<VerificationMeResponse | null>(null);
+  const [starBalance, setStarBalance] = useState<number | null>(null);
+  const [proOffer, setProOffer] = useState<ProOffer | null>(null);
+  const [showProModal, setShowProModal] = useState<boolean>(false);
+  const highlightsCtrlRef = useRef<AbortController | null>(null);
+  const lastHighlightsFetchRef = useRef<number>(0);
+  const pendingHighlightsRefreshRef = useRef<boolean>(false);
+
+  const refreshSelfHighlights = useCallback((force = false) => {
+    if (!isSelf) {
+      highlightsCtrlRef.current?.abort();
+      lastHighlightsFetchRef.current = 0;
+      setStarBalance(null);
+      setProOffer(null);
+      return;
+    }
+    const now = Date.now();
+    if (!force && lastHighlightsFetchRef.current > 0 && now - lastHighlightsFetchRef.current < 15000) {
+      return;
+    }
+    highlightsCtrlRef.current?.abort();
+    const ctrl = new AbortController();
+    highlightsCtrlRef.current = ctrl;
+    lastHighlightsFetchRef.current = now;
+    Promise.allSettled([
+      starsApi.getWallet(ctrl.signal),
+      proApi.getOffer(ctrl.signal),
+    ]).then(([walletRes, proRes]) => {
+      if (ctrl.signal.aborted) return;
+      setStarBalance(walletRes.status === 'fulfilled' ? walletRes.value.balance : null);
+      setProOffer(proRes.status === 'fulfilled' ? proRes.value : null);
+    });
+  }, [isSelf]);
+
+  useEffect(() => {
+    refreshSelfHighlights(true);
+    return () => {
+      highlightsCtrlRef.current?.abort();
+    };
+  }, [refreshSelfHighlights]);
+
+  // Refresh Bento Star/PRO saat kembali dari layar Stars atau saat layar kembali fokus (dengan cooldown 15 dtk)
+  useFocusEffect(
+    useCallback(() => {
+      if (!isSelf) return;
+      const shouldForce = pendingHighlightsRefreshRef.current;
+      pendingHighlightsRefreshRef.current = false;
+      refreshSelfHighlights(shouldForce);
+    }, [isSelf, refreshSelfHighlights]),
+  );
 
   useEffect(() => {
     if (!isSelf) {
@@ -586,22 +643,41 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     setShowEditModal(true);
   };
 
-  return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      {/* Latar atmosfer halus ala Telegram modern */}
-      <ProfileHeroBackdrop height={300} />
+  const showStarBento = isSelf && starBalance !== null && Boolean(onOpenStarsWallet);
+  const showProBento = isSelf && Boolean(proOffer?.enabled);
+  const proBentoValue = (() => {
+    if (!proOffer) return '';
+    if (proOffer.current_plan === 'pro') {
+      const validMs = proOffer.valid_until ? new Date(proOffer.valid_until).getTime() : Number.NaN;
+      const daysLeft = Number.isFinite(validMs)
+        ? Math.max(0, Math.ceil((validMs - Date.now()) / 86400000))
+        : null;
+      return daysLeft !== null && daysLeft > 0 ? `Aktif • ${daysLeft} hr` : 'Aktif';
+    }
+    return 'Upgrade PRO';
+  })();
 
-      {/* Top Bar transparan ala Telegram modern */}
-      <View style={styles.topBar}>
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
+      {/* Hero Mesh hanya statis di layar loading/error (tanpa ScrollView); saat profil termuat, Hero ikut tergulung di dalam ScrollView */}
+      {isLoading || (errorMessage && !user) ? (
+        <ProfileHeroBackdrop variant="azureMesh" height={225 + insets.top} />
+      ) : null}
+
+      {/* Top Bar kaca mengambang di atas layar */}
+      <View
+        pointerEvents="box-none"
+        style={[styles.topBar, { paddingTop: insets.top + 6, height: insets.top + 54 }]}
+      >
         <TouchableOpacity
           onPress={onBack}
           style={styles.topIconBtn}
-          activeOpacity={0.7}
+          activeOpacity={0.75}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           accessibilityRole="button"
           accessibilityLabel="Kembali"
         >
-          <Icon name="back" size={24} color={colors.textPrimary} />
+          <Icon name="back" size={22} color={colors.textOnAccent} />
         </TouchableOpacity>
         <View style={styles.topBarSpacer} />
         <View style={styles.topRightSlot}>
@@ -610,20 +686,23 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
               <TouchableOpacity
                 onPress={handleShareProfile}
                 style={styles.topIconBtn}
+                activeOpacity={0.75}
                 accessibilityRole="button"
                 accessibilityLabel={t('common.share')}
               >
-                <Icon name="qr" size={20} color={colors.textPrimary} />
+                <Icon name="qr" size={19} color={colors.textOnAccent} />
               </TouchableOpacity>
               {isSelf ? (
                 <TouchableOpacity onPress={() => openEditor('main')} style={styles.topTextBtn}
+                  activeOpacity={0.75}
                   accessibilityRole="button" accessibilityLabel={t('settings.editProfileA11y')}>
                   <Text style={styles.topEditText}>{t('common.edit')}</Text>
                 </TouchableOpacity>
               ) : (
                 <TouchableOpacity onPress={() => setProfileMenuScope(profileScope)} style={styles.topIconBtn}
+                  activeOpacity={0.75}
                   accessibilityRole="button" accessibilityLabel={t('follow.profileActions')}>
-                  <Icon name="more" size={21} color={colors.textPrimary} />
+                  <Icon name="more" size={20} color={colors.textOnAccent} />
                 </TouchableOpacity>
               )}
             </>
@@ -634,7 +713,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                 setShowEditModal(true);
               }}
               style={styles.topTextBtn}
-              activeOpacity={0.7}
+              activeOpacity={0.75}
               accessibilityRole="button"
               accessibilityLabel="Edit Profil"
             >
@@ -644,14 +723,14 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
             <TouchableOpacity
               onPress={handleShareProfile}
               style={styles.topIconBtn}
-              activeOpacity={0.7}
+              activeOpacity={0.75}
               accessibilityRole="button"
               accessibilityLabel="Bagikan Profil"
             >
-              <Icon name="qr" size={20} color={colors.textPrimary} />
+              <Icon name="qr" size={19} color={colors.textOnAccent} />
             </TouchableOpacity>
           ) : (
-            <View style={styles.topIconBtn} />
+            <View style={styles.topSpacerBtn} />
           )}
         </View>
       </View>
@@ -679,24 +758,35 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           style={styles.scrollView}
           contentContainerStyle={[
             styles.modernScrollContent,
-            { paddingBottom: Math.max(insets.bottom + 28, 36) },
+            {
+              paddingTop: insets.top + 82,
+              paddingBottom: Math.max(insets.bottom + 28, 36),
+            },
           ]}
           refreshControl={
             <RefreshControl
               refreshing={isRefreshing}
-              onRefresh={() => { void fetchProfile(true); void contact.refresh(); }}
+              progressViewOffset={insets.top + 54}
+              onRefresh={() => {
+                void fetchProfile(true);
+                void contact.refresh();
+                refreshSelfHighlights(true);
+              }}
               tintColor={colors.accentPrimary}
             />
           }
           showsVerticalScrollIndicator={false}
         >
-          {/* Hero Identity Header (tanpa kotak border berat) */}
+          {/* Immersive Azure Mesh Hero ikut tergulung bersama konten agar tidak menabrak teks saat scroll */}
+          <ProfileHeroBackdrop variant="azureMesh" height={225 + insets.top} />
+
+          {/* Hero Identity Header (avatar elevated di tepi bawah Azure Mesh) */}
           <View style={[styles.modernHero, followEnabled && styles.compactHero]}>
             <View style={[styles.modernAvatarRing, followEnabled && styles.compactAvatarRing]}>
               <Avatar
                 name={user.display_name || user.username}
                 avatarUrl={user.avatar_url}
-                size={followEnabled ? 88 : 96}
+                size={92}
                 shape="circle"
                 isOnline={isSelf}
               />
@@ -716,7 +806,18 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
             {followEnabled ? (
               <>
                 <View style={styles.compactIdentityMeta}>
-                  {user.username ? <Text style={styles.compactUsername}>@{user.username}</Text> : null}
+                  {user.username ? (
+                    <TouchableOpacity
+                      onPress={handleCopyUsername}
+                      activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('follow.copyUsername')}
+                    >
+                      <Text style={styles.compactUsername}>
+                        @{user.username}{copiedUsername ? ` · ${t('follow.copied')}` : ''}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
                   {isPrivate ? <View style={styles.compactPrivate}>
                     <Icon name="lock" size={12} color={colors.textSecondary} />
                     <Text style={styles.compactUsername}>{t('follow.private')}</Text>
@@ -729,7 +830,11 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                 {role}
               </Text>
             ) : !isPrivate || isSelf ? (
-              <Text style={styles.modernSubtitleMuted}>@{user.username}</Text>
+              <TouchableOpacity onPress={handleCopyUsername} activeOpacity={0.7}>
+                <Text style={styles.modernSubtitleMuted}>
+                  @{user.username}{copiedUsername ? ' · Disalin' : ''}
+                </Text>
+              </TouchableOpacity>
             ) : null}
 
             {!followEnabled && isPrivate && !isSelf ? (
@@ -831,6 +936,35 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
             </View>
           )}
 
+          {/* 2-Column Bento Highlights (khusus isSelf — fail-soft saat fitur mati) */}
+          {showStarBento || showProBento ? (
+            <View style={styles.bentoRow}>
+              {showStarBento ? (
+                <BentoHighlightCard
+                  tone="amber"
+                  icon="star"
+                  label="Saldo Star"
+                  value={`${starBalance!.toLocaleString()} ★`}
+                  subtext="Top up & Riwayat →"
+                  onPress={() => {
+                    pendingHighlightsRefreshRef.current = true;
+                    onOpenStarsWallet?.();
+                  }}
+                />
+              ) : null}
+              {showProBento ? (
+                <BentoHighlightCard
+                  tone="violet"
+                  icon="sparkle"
+                  label="Paket PRO"
+                  value={proBentoValue}
+                  subtext="Voice 24 Jam →"
+                  onPress={() => setShowProModal(true)}
+                />
+              ) : null}
+            </View>
+          ) : null}
+
           {/* Baris Kontekstual Verifikasi Akun (Khusus isSelf) */}
           {(() => {
             if (!shouldShowProfileVerificationRow(verifStatus, isSelf) || !verifStatus) return null;
@@ -844,16 +978,16 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                   iconBg={isWarn ? colors.tintWarning10 : colors.tintAccent10}
                   title={display.title}
                   subtitle={display.subtitle}
-                  onPress={() => navigation.navigate('Verification')}
+                  onPress={() => onOpenVerification?.()}
                   isLast
                 />
               </GroupedSection>
             );
           })()}
 
-          {/* Kartu Info Akun (Inset Grouped ala Telegram, nilai di atas & label halus di bawah) */}
+          {/* Kartu Info Profil (Bio + Compact Horizontal Info Chips Lokasi & Tautan) */}
           {infoItemsCount > 0 ? (
-            <GroupedSection>
+            <GroupedSection title="INFO PROFIL">
               {!followEnabled && user.username ? (
                 <GroupedRow
                   title={`@${user.username}`}
@@ -882,22 +1016,31 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                 />
               ) : null}
 
-              {location ? (
-                <GroupedRow
-                  title={location}
-                  subtitle="Lokasi"
-                  showChevron={false}
-                  isLast={!website}
-                />
-              ) : null}
-
-              {website ? (
-                <GroupedRow
-                  title={website}
-                  subtitle="Website"
-                  onPress={() => handleOpenLink(website)}
-                  isLast
-                />
+              {hasExtraInfo ? (
+                <View style={styles.infoChipsRow}>
+                  {location ? (
+                    <View style={styles.infoChip}>
+                      <Icon name="globe" size={14} color={colors.accentPrimary} />
+                      <Text style={styles.infoChipText} numberOfLines={1}>
+                        {location}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {website ? (
+                    <TouchableOpacity
+                      style={[styles.infoChip, styles.infoChipInteractive]}
+                      onPress={() => handleOpenLink(website)}
+                      activeOpacity={0.75}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Buka ${website}`}
+                    >
+                      <Icon name="link" size={14} color={colors.accentPrimary} />
+                      <Text style={[styles.infoChipText, styles.infoChipLinkText]} numberOfLines={1}>
+                        {website}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
               ) : null}
             </GroupedSection>
           ) : null}
@@ -1126,11 +1269,20 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
         icon="👤❌"
         iconBgVariant="danger"
       />
+
+      {isSelf ? (
+        <ProPlanModal
+          visible={showProModal}
+          onClose={() => setShowProModal(false)}
+          onUpgraded={() => refreshSelfHighlights(true)}
+        />
+      ) : null}
     </SafeAreaView>
   );
 };
 
-const makeStyles = (colors: ColorTokens) => {
+const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
+  const isDark = scheme === 'dark';
   const typography = makeTypography(colors);
   return StyleSheet.create({
   safeArea: {
@@ -1598,33 +1750,49 @@ const makeStyles = (colors: ColorTokens) => {
     color: colors.textOnAccent,
   },
   topBar: {
-    height: 48,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 54,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.md,
     backgroundColor: 'transparent',
+    zIndex: 20,
   },
   topBarSpacer: {
     flex: 1,
   },
   topIconBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.glassOverlayBtnBg,
+    borderWidth: 1,
+    borderColor: colors.glassOverlayBtnBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  topSpacerBtn: {
+    width: 40,
+    height: 40,
+  },
   topTextBtn: {
-    minWidth: 52,
-    height: 44,
-    paddingHorizontal: spacing.sm,
+    minWidth: 58,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: colors.glassOverlayBtnBg,
+    borderWidth: 1,
+    borderColor: colors.glassOverlayBtnBorder,
+    paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   topEditText: {
-    fontSize: 15.5,
+    fontSize: 14.5,
     fontWeight: '700',
-    color: colors.accentPrimary,
+    color: colors.textOnAccent,
   },
   topBarTitle: {
     flex: 1,
@@ -1636,17 +1804,18 @@ const makeStyles = (colors: ColorTokens) => {
   topRightSlot: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
   },
   modernScrollContent: {
-    paddingTop: 2,
+    position: 'relative',
   },
   modernHero: {
     alignItems: 'center',
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.xs,
-    paddingBottom: spacing.lg,
+    paddingBottom: spacing.md,
   },
-  compactHero: { paddingBottom: spacing.xs },
+  compactHero: { paddingBottom: spacing.sm },
   compactAvatarRing: { marginBottom: spacing.sm },
   compactIdentityMeta: {
     flexDirection: 'row',
@@ -1659,10 +1828,54 @@ const makeStyles = (colors: ColorTokens) => {
   compactUsername: { color: colors.textSecondary, fontSize: 13, flexShrink: 1, textAlign: 'center' },
   compactPrivate: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 1 },
   modernAvatarRing: {
-    padding: 3,
+    padding: 4,
     borderRadius: radius.full,
     backgroundColor: colors.bgSurface,
-    marginBottom: 14,
+    marginBottom: 12,
+    shadowColor: colors.accentPrimary,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: isDark ? 0.34 : 0.22,
+    shadowRadius: 14,
+    elevation: 6,
+  },
+  bentoRow: {
+    flexDirection: 'row',
+    paddingHorizontal: spacing.lg,
+    gap: 10,
+    marginTop: spacing.xs,
+    marginBottom: spacing.xs,
+  },
+  infoChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  infoChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: colors.bgInput,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    maxWidth: '100%',
+  },
+  infoChipInteractive: {
+    backgroundColor: colors.tintAccent10,
+    borderColor: colors.bentoAzureBorder,
+  },
+  infoChipText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: colors.textPrimary,
+    flexShrink: 1,
+  },
+  infoChipLinkText: {
+    color: colors.colorInfoText,
   },
   modernDisplayName: {
     fontSize: 23,

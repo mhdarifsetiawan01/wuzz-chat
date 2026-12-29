@@ -69,6 +69,23 @@ export const lightColors = {
   // Unread badge on avatar (Vibrant Soft-Blue / Violet badge)
   unreadBadgeBg: '#30AFFF',
   unreadBadgeText: '#ffffff',
+
+  // Tinted Glass & Soft Depth (DESIGN.md Bagian 10)
+  glassSurface: 'rgba(255, 255, 255, 0.90)',
+  glassSurfaceStrong: 'rgba(255, 255, 255, 0.95)',
+  glassBorder: 'rgba(255, 255, 255, 0.72)',
+  glassPillBg: 'rgba(255, 255, 255, 0.88)',
+  glassOverlayBtnBg: 'rgba(15, 23, 42, 0.58)',
+  glassOverlayBtnBorder: 'rgba(255, 255, 255, 0.28)',
+  heroMeshStart: '#38bdf8',
+  heroMeshMid: '#30AFFF',
+  heroMeshEnd: '#1677ff',
+  bentoAmberBg: 'rgba(255, 251, 235, 0.96)',
+  bentoAmberBorder: 'rgba(245, 158, 11, 0.30)',
+  bentoVioletBg: 'rgba(251, 249, 255, 0.96)',
+  bentoVioletBorder: 'rgba(124, 58, 237, 0.24)',
+  bentoAzureBg: 'rgba(244, 250, 255, 0.96)',
+  bentoAzureBorder: 'rgba(48, 175, 255, 0.28)',
 } as const;
 
 /** Bentuk token yang wajib dipenuhi setiap palet (terang/gelap); nilainya string biasa, bukan literal. */

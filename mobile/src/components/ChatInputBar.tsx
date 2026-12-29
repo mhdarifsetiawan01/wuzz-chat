@@ -19,6 +19,7 @@ import {
   ScrollView,
   ActivityIndicator,
   Keyboard,
+  KeyboardAvoidingView,
   Animated,
   Easing,
 } from 'react-native';
@@ -39,7 +40,7 @@ import {
 } from '../utils/mentionUtils';
 import { EmojiPicker } from './EmojiPicker';
 import { audioManager } from '../services';
-import { useTheme, useThemedStyles, ColorTokens } from '../theme';
+import { useTheme, useThemedStyles, ColorTokens, ResolvedScheme } from '../theme';
 import { useI18n } from '../i18n';
 import { IconText } from './IconText';
 import { Icon } from './Icon';
@@ -739,7 +740,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
               activeOpacity={0.7}
               accessibilityLabel={t('chat.input.recordVoiceA11y')}
             >
-              <Icon name="mic" size={22} color={colors.textSecondary} />
+              <Icon name="mic" size={22} color={colors.textOnAccent} />
             </TouchableOpacity>
           )}
         </View>
@@ -758,11 +759,19 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
       <Modal
         visible={showAttachModal}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setShowAttachModal(false)}
       >
-        <Pressable style={styles.modalBackdrop} onPress={() => setShowAttachModal(false)}>
-          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowAttachModal(false)} />
+          <Pressable
+            style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}
+            onPress={(e) => e.stopPropagation()}
+          >
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>{t('chat.input.attachModalTitle')}</Text>
               <TouchableOpacity
@@ -808,27 +817,32 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
               </TouchableOpacity>
             </View>
           </Pressable>
-        </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
 };
 
-const makeStyles = (colors: ColorTokens) => StyleSheet.create({
+const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
+  const isDark = scheme === 'dark';
+  return StyleSheet.create({
   wrapper: {
-    backgroundColor: colors.bgBase,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderSubtle,
-    paddingTop: 8,
-    paddingHorizontal: spacing.sm,
+    backgroundColor: 'transparent',
+    paddingTop: 6,
   },
   mentionList: {
     maxHeight: 220,
-    backgroundColor: colors.bgCardSolid,
-    borderRadius: 12,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.glassBorder,
+    marginHorizontal: 10,
     marginBottom: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: isDark ? 0.24 : 0.06,
+    shadowRadius: 10,
+    elevation: 3,
   },
   mentionRow: {
     flexDirection: 'row',
@@ -852,25 +866,37 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
   stagedBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.bgCardSolid,
-    borderRadius: 12,
-    padding: 8,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderRadius: 18,
+    padding: 10,
+    marginHorizontal: 10,
     marginBottom: 8,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.glassBorder,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: isDark ? 0.24 : 0.06,
+    shadowRadius: 10,
+    elevation: 3,
   },
   editBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.bgCardSolid,
-    borderRadius: 10,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderRadius: 18,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    marginHorizontal: 10,
     marginBottom: 8,
     borderWidth: 1,
     borderColor: colors.colorCyanNeon,
     overflow: 'hidden',
     position: 'relative',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: isDark ? 0.24 : 0.06,
+    shadowRadius: 10,
+    elevation: 3,
   },
   editAccentBar: {
     position: 'absolute',
@@ -879,8 +905,8 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     bottom: 0,
     width: 4,
     backgroundColor: colors.colorCyanNeon,
-    borderTopLeftRadius: 10,
-    borderBottomLeftRadius: 10,
+    borderTopLeftRadius: 18,
+    borderBottomLeftRadius: 18,
   },
   editInfo: {
     flex: 1,
@@ -900,15 +926,21 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
   replyBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.bgCardSolid,
-    borderRadius: 10,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderRadius: 18,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    marginHorizontal: 10,
     marginBottom: 8,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.glassBorder,
     overflow: 'hidden',
     position: 'relative',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: isDark ? 0.24 : 0.06,
+    shadowRadius: 10,
+    elevation: 3,
   },
   replyAccentBar: {
     position: 'absolute',
@@ -917,8 +949,8 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     bottom: 0,
     width: 4,
     backgroundColor: colors.accentFill,
-    borderTopLeftRadius: 10,
-    borderBottomLeftRadius: 10,
+    borderTopLeftRadius: 18,
+    borderBottomLeftRadius: 18,
   },
   replyInfo: {
     flex: 1,
@@ -1003,15 +1035,25 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'flex-end',
+    marginHorizontal: 10,
+    borderRadius: 26,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    paddingHorizontal: 6,
+    paddingVertical: 5,
     gap: spacing.xs,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: isDark ? 0.26 : 0.08,
+    shadowRadius: 12,
+    elevation: 4,
   },
   emojiToggleBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.bgCardSolid,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: colors.bgInput,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 1,
@@ -1020,29 +1062,25 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     fontSize: 18,
   },
   attachButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.bgCardSolid,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: colors.bgInput,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 1,
   },
   input: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 38,
     maxHeight: 120,
-    backgroundColor: colors.bgInput,
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'ios' ? 10 : 8,
-    paddingBottom: Platform.OS === 'ios' ? 10 : 8,
+    backgroundColor: 'transparent',
+    borderRadius: 18,
+    paddingHorizontal: 10,
+    paddingTop: Platform.OS === 'ios' ? 9 : 7,
+    paddingBottom: Platform.OS === 'ios' ? 9 : 7,
     fontSize: 15,
     color: colors.textPrimary,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
   },
   sendButton: {
     width: 40,
@@ -1054,6 +1092,11 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
   },
   sendButtonActive: {
     backgroundColor: colors.accentFill,
+    shadowColor: colors.accentPrimary,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: isDark ? 0.34 : 0.24,
+    shadowRadius: 8,
+    elevation: 3,
   },
   sendButtonDisabled: {
     backgroundColor: colors.bgCardSolid,
@@ -1063,17 +1106,18 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    backgroundColor: colors.bgOverlay,
     justifyContent: 'flex-end',
   },
   modalSheet: {
-    backgroundColor: colors.bgCardSolid,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: spacing.md,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingTop: spacing.md,
+    paddingHorizontal: spacing.lg,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    paddingBottom: spacing.xl,
+    borderBottomWidth: 0,
+    borderColor: colors.glassBorder,
   },
   modalHeader: {
     flexDirection: 'row',
@@ -1125,6 +1169,11 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 1,
+    shadowColor: colors.accentPrimary,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: isDark ? 0.34 : 0.24,
+    shadowRadius: 8,
+    elevation: 3,
   },
   micButtonDisabled: {
     opacity: 0.5,
@@ -1133,12 +1182,18 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: colors.bgCardSolid,
-    borderRadius: 24,
+    marginHorizontal: 10,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderRadius: 26,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.glassBorder,
     paddingHorizontal: 12,
-    height: 44,
+    height: 50,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: isDark ? 0.26 : 0.08,
+    shadowRadius: 12,
+    elevation: 4,
   },
   cancelRecordButton: {
     flexDirection: 'row',
@@ -1175,11 +1230,12 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   sendRecordButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: colors.accentFill,
     justifyContent: 'center',
     alignItems: 'center',
   },
 });
+};

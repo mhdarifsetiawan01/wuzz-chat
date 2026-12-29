@@ -17,7 +17,7 @@ import {
 } from 'react-native';
 import { Icon } from '../Icon';
 import type { IconName } from '../icons/registry';
-import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../../theme';
+import { ColorTokens, ResolvedScheme, radius, spacing, useTheme, useThemedStyles } from '../../theme';
 
 export interface GroupedSectionProps {
   title?: string;
@@ -256,8 +256,9 @@ export const QuickActionBar: React.FC<QuickActionBarProps> = ({ children, style 
   return <View style={[styles.tileRow, style]}>{children}</View>;
 };
 
-const makeStyles = (colors: ColorTokens) =>
-  StyleSheet.create({
+const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
+  const isDark = scheme === 'dark';
+  return StyleSheet.create({
     sectionWrap: {
       paddingHorizontal: spacing.lg,
       marginTop: spacing.lg,
@@ -272,8 +273,15 @@ const makeStyles = (colors: ColorTokens) =>
       marginBottom: 8,
     },
     sectionCard: {
-      backgroundColor: colors.bgSurface,
-      borderRadius: radius.lg,
+      backgroundColor: colors.glassSurfaceStrong,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: isDark ? 0.24 : 0.06,
+      shadowRadius: 12,
+      elevation: 2,
       overflow: 'hidden',
     },
     sectionFooter: {
@@ -365,12 +373,19 @@ const makeStyles = (colors: ColorTokens) =>
     },
     tile: {
       flex: 1,
-      borderRadius: 14,
-      backgroundColor: colors.bgSurface,
+      borderRadius: 18,
+      backgroundColor: colors.glassSurfaceStrong,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
       alignItems: 'center',
       justifyContent: 'center',
       paddingHorizontal: 6,
       gap: 6,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: isDark ? 0.22 : 0.06,
+      shadowRadius: 8,
+      elevation: 2,
     },
     tileRegular: { height: 68 },
     tileCompact: {
@@ -383,9 +398,13 @@ const makeStyles = (colors: ColorTokens) =>
     },
     tilePrimary: {
       backgroundColor: colors.accentFill,
+      borderColor: colors.accentFill,
+      shadowColor: colors.accentPrimary,
+      shadowOpacity: isDark ? 0.3 : 0.22,
     },
     tileDanger: {
       backgroundColor: colors.tintError10,
+      borderColor: colors.tintError20,
     },
     tileDisabled: {
       opacity: 0.45,
@@ -434,3 +453,4 @@ const makeStyles = (colors: ColorTokens) =>
       color: colors.colorErrorText,
     },
   });
+};

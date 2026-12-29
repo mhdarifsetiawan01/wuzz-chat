@@ -49,6 +49,8 @@ import { MemoryArchiveModal } from '../components/memory/MemoryArchiveModal';
 import { PaidGroupSection } from '../components/PaidGroupSection';
 import { SubGroupListModal } from '../components/SubGroupListModal';
 import { GroupedRow, GroupedSection, QuickActionBar, QuickActionTile } from '../components/ui/GroupedList';
+import { ProfileHeroBackdrop } from '../components/ui/ProfileHeroBackdrop';
+import { BentoHighlightCard } from '../components/ui/BentoHighlightCard';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { useAuth } from '../context/AuthContext';
 import { useConversations } from '../context/ConversationContext';
@@ -60,7 +62,7 @@ import { getGroupRoleDisplayName } from '../utils/groupBubble';
 import { formatOwnershipDate, isGroupPendingDeletion } from '../utils/groupOwnership';
 import { DeleteGroupModal, GroupAvatarPickerSheet, TransferOwnershipModal } from '../components/group';
 import { MediaViewerModal } from '../components/MediaViewerModal';
-import { ColorTokens, makeTypography, radius, spacing, useTheme, useThemedStyles } from '../theme';
+import { ColorTokens, ResolvedScheme, makeTypography, radius, spacing, useTheme, useThemedStyles } from '../theme';
 
 export interface GroupInfoScreenProps {
   groupId: string;
@@ -676,10 +678,11 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
 
   if (isLoading) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-        <View style={styles.topBar}>
-          <TouchableOpacity style={styles.iconBtn} onPress={onBack}>
-            <Icon name="back" size={24} color={colors.textPrimary} />
+      <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
+        <ProfileHeroBackdrop variant="azureMesh" height={215 + insets.top} />
+        <View style={[styles.topBar, { paddingTop: insets.top + 6, height: insets.top + 54 }]}>
+          <TouchableOpacity style={styles.heroIconBtn} onPress={onBack}>
+            <Icon name="back" size={22} color={colors.textOnAccent} />
           </TouchableOpacity>
         </View>
         <View style={styles.centerContainer}>
@@ -698,43 +701,57 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
   const showManagementSection = Boolean(isAdmin && isMainGroup && group);
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      {/* Top Bar transparan ala Telegram/WhatsApp */}
-      <View style={styles.topBar}>
+    <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
+      {/* Top Bar kaca mengambang di atas layar */}
+      <View
+        pointerEvents="box-none"
+        style={[styles.topBar, { paddingTop: insets.top + 6, height: insets.top + 54 }]}
+      >
         <TouchableOpacity
-          style={styles.iconBtn}
+          style={styles.heroIconBtn}
           onPress={onBack}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           accessibilityRole="button"
           accessibilityLabel="Kembali"
         >
-          <Icon name="back" size={24} color={colors.textPrimary} />
+          <Icon name="back" size={22} color={colors.textOnAccent} />
         </TouchableOpacity>
         <View style={styles.topBarSpacer} />
         {canEditInfo ? (
           <TouchableOpacity
-            style={styles.iconBtn}
+            style={styles.heroEditPill}
             onPress={() => setShowEditModal(true)}
+            activeOpacity={0.75}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             accessibilityRole="button"
             accessibilityLabel="Edit Info Grup"
           >
-            <Icon name="edit" size={21} color={colors.textPrimary} />
+            <Icon name="edit" size={16} color={colors.textOnAccent} />
+            <Text style={styles.heroEditText}>Edit</Text>
           </TouchableOpacity>
         ) : null}
       </View>
 
-      {errorMessage ? (
-        <View style={styles.errorBanner}>
-          <Text style={styles.errorBannerText}>{errorMessage}</Text>
-        </View>
-      ) : null}
-
       <ScrollView
         style={styles.contentScroll}
-        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 28, 36) }}
+        contentContainerStyle={[
+          styles.heroScrollContent,
+          {
+            paddingTop: insets.top + 76,
+            paddingBottom: Math.max(insets.bottom + 28, 36),
+          },
+        ]}
         showsVerticalScrollIndicator={false}
       >
+        {/* Immersive Azure Mesh Hero ikut tergulung bersama konten agar tidak menabrak teks saat scroll */}
+        <ProfileHeroBackdrop variant="azureMesh" height={215 + insets.top} />
+
+        {errorMessage ? (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorBannerText}>{errorMessage}</Text>
+          </View>
+        ) : null}
+
         {/* Hero Header */}
         <View style={styles.heroSection}>
           <TouchableOpacity
@@ -749,7 +766,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
               <Avatar
                 name={group?.title || 'Grup'}
                 avatarUrl={group?.avatar_url}
-                size={88}
+                size={92}
                 isGroup={true}
               />
               {isUpdatingAvatar ? (
@@ -770,12 +787,14 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
           </Text>
 
           <View style={styles.heroMetaRow}>
-            <Text style={styles.heroMetaText}>
-              {group?.is_public ? 'Grup Publik' : 'Grup Privat'} · {members.length} anggota
-            </Text>
+            <View style={styles.heroMetaPill}>
+              <Text style={styles.heroMetaText}>
+                {group?.is_public ? 'Grup Publik' : 'Grup Privat'} · {members.length} anggota
+              </Text>
+            </View>
             {isPaidActive && activePrice > 0 ? (
               <View style={styles.heroStarPill}>
-                <Icon name="star" size={12} color={colors.colorWarning} active />
+                <Icon name="star" size={12} color={colors.colorWarningText} active />
                 <Text style={styles.heroStarText}>{formatStars(activePrice)}</Text>
               </View>
             ) : null}
@@ -794,7 +813,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
           ) : null}
         </View>
 
-        {/* 4 Quick Action Tiles */}
+        {/* 4 Quick Action Tiles (Media hanya di tab bawah, tanpa duplikasi) */}
         <QuickActionBar style={styles.actionBar}>
           <QuickActionTile icon="forum" label="Forum" onPress={openForumAction} />
           {canShareGroup ? (
@@ -809,13 +828,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
               label="Memori"
               onPress={() => setShowMemoryArchive(true)}
             />
-          ) : (
-            <QuickActionTile
-              icon="image"
-              label="Media"
-              onPress={() => setShowMediaGallery(true)}
-            />
-          )}
+          ) : null}
         </QuickActionBar>
 
         {/* Banner Jadwal Hapus Grup (7 Hari Masa Pemulihan) */}
@@ -848,58 +861,62 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
           </GroupedSection>
         ) : null}
 
-        {/* Seksi PENGELOLAAN GRUP (Inset Grouped, tanpa form inline berantakan) */}
+        {/* Seksi PENGELOLAAN GRUP (Bento Sorotan + Inset Grouped) */}
         {showManagementSection ? (
-          <GroupedSection title="PENGELOLAAN GRUP">
-            <GroupedRow
-              icon="settings"
-              title="Pengaturan & Izin Grup"
-              value={group?.require_approval ? 'Perlu Persetujuan' : 'Terbuka'}
-              onPress={() => {
-                if (onOpenGroupSettings) {
-                  onOpenGroupSettings(groupId);
-                } else {
-                  setShowEditModal(true);
-                }
-              }}
-              isLast={!showPaidManageRow && !showInviteManageRow && !showRequestsManageRow}
-            />
-
-            {showPaidManageRow ? (
-              <GroupedRow
-                icon="star"
-                iconColor={colors.colorWarning}
-                iconBg={colors.tintWarning10}
-                title="Grup Berbayar"
-                value={isPaidActive && activePrice > 0 ? formatStars(activePrice) : 'Nonaktif'}
-                valueColor={isPaidActive ? colors.colorWarningText : colors.textSecondary}
-                onPress={() => setShowPaidSheet(true)}
-                isLast={!showInviteManageRow && !showRequestsManageRow}
-              />
+          <>
+            {showPaidManageRow || showRequestsManageRow ? (
+              <View style={styles.bentoRow}>
+                {showPaidManageRow ? (
+                  <BentoHighlightCard
+                    tone="amber"
+                    icon="star"
+                    label="Grup Berbayar"
+                    value={isPaidActive && activePrice > 0 ? formatStars(activePrice) : 'Nonaktif'}
+                    subtext="Kelola akses →"
+                    onPress={() => setShowPaidSheet(true)}
+                  />
+                ) : null}
+                {showRequestsManageRow ? (
+                  <BentoHighlightCard
+                    tone="violet"
+                    icon="users"
+                    label="Permohonan"
+                    value={pendingCount > 0 ? `${pendingCount} Menunggu` : '0 Menunggu'}
+                    badge={pendingCount > 0 ? pendingCount : undefined}
+                    subtext="Tinjau anggota →"
+                    onPress={() => setShowJoinRequests(true)}
+                  />
+                ) : null}
+              </View>
             ) : null}
 
-            {showInviteManageRow ? (
+            <GroupedSection title="PENGELOLAAN GRUP">
               <GroupedRow
-                icon="link"
-                title="Tautan Undangan"
-                value={inviteLink ? 'Aktif' : 'Belum dibuat'}
-                valueColor={inviteLink ? colors.accentPrimary : colors.textSecondary}
-                onPress={() => setShowInviteSheet(true)}
-                isLast={!showRequestsManageRow}
+                icon="settings"
+                title="Pengaturan & Izin Grup"
+                value={group?.require_approval ? 'Perlu Persetujuan' : 'Terbuka'}
+                onPress={() => {
+                  if (onOpenGroupSettings) {
+                    onOpenGroupSettings(groupId);
+                  } else {
+                    setShowEditModal(true);
+                  }
+                }}
+                isLast={!showInviteManageRow}
               />
-            ) : null}
 
-            {showRequestsManageRow ? (
-              <GroupedRow
-                icon="users"
-                title="Permohonan Bergabung"
-                badge={pendingCount > 0 ? pendingCount : undefined}
-                value={pendingCount === 0 ? '0' : undefined}
-                onPress={() => setShowJoinRequests(true)}
-                isLast
-              />
-            ) : null}
-          </GroupedSection>
+              {showInviteManageRow ? (
+                <GroupedRow
+                  icon="link"
+                  title="Tautan Undangan"
+                  value={inviteLink ? 'Aktif' : 'Belum dibuat'}
+                  valueColor={inviteLink ? colors.accentPrimary : colors.textSecondary}
+                  onPress={() => setShowInviteSheet(true)}
+                  isLast
+                />
+              ) : null}
+            </GroupedSection>
+          </>
         ) : null}
 
         {/* Tab Konten bergaya Telegram: Anggota | Media | Forum */}
@@ -1638,7 +1655,8 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
   );
 };
 
-const makeStyles = (colors: ColorTokens) => {
+const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
+  const isDark = scheme === 'dark';
   const typography = makeTypography(colors);
   return StyleSheet.create({
     safeArea: {
@@ -1646,14 +1664,45 @@ const makeStyles = (colors: ColorTokens) => {
       backgroundColor: colors.bgBase,
     },
     topBar: {
-      height: 52,
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      height: 54,
       flexDirection: 'row',
       alignItems: 'center',
-      paddingHorizontal: spacing.sm,
-      backgroundColor: colors.bgBase,
+      paddingHorizontal: spacing.md,
+      backgroundColor: 'transparent',
+      zIndex: 20,
     },
     topBarSpacer: {
       flex: 1,
+    },
+    heroIconBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: colors.glassOverlayBtnBg,
+      borderWidth: 1,
+      borderColor: colors.glassOverlayBtnBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    heroEditPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      height: 38,
+      paddingHorizontal: 14,
+      borderRadius: 19,
+      backgroundColor: colors.glassOverlayBtnBg,
+      borderWidth: 1,
+      borderColor: colors.glassOverlayBtnBorder,
+    },
+    heroEditText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.textOnAccent,
     },
     iconBtn: {
       width: 44,
@@ -1673,28 +1722,47 @@ const makeStyles = (colors: ColorTokens) => {
       marginTop: spacing.sm,
     },
     errorBanner: {
-      backgroundColor: colors.tintError10,
-      paddingHorizontal: spacing.lg,
+      marginHorizontal: spacing.lg,
+      marginBottom: spacing.sm,
+      borderRadius: 14,
+      backgroundColor: colors.glassSurfaceStrong,
+      borderWidth: 1,
+      borderColor: colors.colorError,
+      paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: isDark ? 0.24 : 0.06,
+      shadowRadius: 8,
+      elevation: 2,
     },
     errorBannerText: {
       fontSize: 13,
+      fontWeight: '600',
       color: colors.colorErrorText,
     },
     contentScroll: {
       flex: 1,
     },
+    heroScrollContent: {
+      position: 'relative',
+    },
     heroSection: {
       alignItems: 'center',
       paddingHorizontal: spacing.xl,
       paddingTop: spacing.xs,
-      paddingBottom: spacing.lg,
+      paddingBottom: spacing.md,
     },
     avatarHalo: {
-      padding: 6,
+      padding: 4,
       borderRadius: 56,
-      backgroundColor: colors.tintAccent10,
-      marginBottom: 14,
+      backgroundColor: colors.bgSurface,
+      marginBottom: 12,
+      shadowColor: colors.accentPrimary,
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: isDark ? 0.34 : 0.22,
+      shadowRadius: 14,
+      elevation: 6,
     },
     heroAvatarBtn: {
       position: 'relative',
@@ -1705,7 +1773,7 @@ const makeStyles = (colors: ColorTokens) => {
       left: 0,
       right: 0,
       bottom: 0,
-      borderRadius: 44,
+      borderRadius: 46,
       backgroundColor: colors.bgOverlay,
       alignItems: 'center',
       justifyContent: 'center',
@@ -1719,7 +1787,7 @@ const makeStyles = (colors: ColorTokens) => {
       borderRadius: 14,
       backgroundColor: colors.accentPrimary,
       borderWidth: 2,
-      borderColor: colors.bgBase,
+      borderColor: colors.bgSurface,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -1736,20 +1804,31 @@ const makeStyles = (colors: ColorTokens) => {
       justifyContent: 'center',
       flexWrap: 'wrap',
       gap: 8,
-      marginTop: 6,
+      marginTop: 8,
+    },
+    heroMetaPill: {
+      paddingHorizontal: 11,
+      paddingVertical: 4,
+      borderRadius: 999,
+      backgroundColor: colors.glassPillBg,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
     },
     heroMetaText: {
-      fontSize: 13.5,
+      fontSize: 12.5,
+      fontWeight: '600',
       color: colors.textSecondary,
     },
     heroStarPill: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 4,
-      paddingHorizontal: 8,
-      paddingVertical: 2,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
       borderRadius: radius.full,
-      backgroundColor: colors.tintWarning10,
+      backgroundColor: colors.bentoAmberBg,
+      borderWidth: 1,
+      borderColor: colors.bentoAmberBorder,
     },
     heroStarText: {
       fontSize: 12,
@@ -1760,7 +1839,7 @@ const makeStyles = (colors: ColorTokens) => {
       fontSize: 13.5,
       fontWeight: '600',
       color: colors.accentPrimary,
-      marginTop: 4,
+      marginTop: 6,
     },
     heroDesc: {
       fontSize: 14,
@@ -1777,30 +1856,46 @@ const makeStyles = (colors: ColorTokens) => {
     actionBar: {
       marginBottom: spacing.xs,
     },
+    bentoRow: {
+      flexDirection: 'row',
+      paddingHorizontal: spacing.lg,
+      gap: 10,
+      marginTop: spacing.lg,
+    },
     tabBar: {
       flexDirection: 'row',
       marginTop: spacing.xl,
       marginHorizontal: spacing.lg,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.borderDefault,
+      padding: 4,
+      borderRadius: 16,
+      backgroundColor: colors.bgInput,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+      gap: 4,
     },
     tabItem: {
       flex: 1,
       alignItems: 'center',
-      paddingVertical: 11,
-      borderBottomWidth: 2,
-      borderBottomColor: 'transparent',
+      justifyContent: 'center',
+      paddingVertical: 9,
+      borderRadius: 12,
     },
     tabItemActive: {
-      borderBottomColor: colors.accentPrimary,
+      backgroundColor: colors.glassSurfaceStrong,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: isDark ? 0.24 : 0.08,
+      shadowRadius: 6,
+      elevation: 2,
     },
     tabLabel: {
-      fontSize: 14,
+      fontSize: 13.5,
       fontWeight: '600',
       color: colors.textSecondary,
     },
     tabLabelActive: {
-      color: colors.accentPrimary,
+      color: colors.textPrimary,
+      fontWeight: '700',
     },
     tabContent: {
       paddingHorizontal: spacing.lg,
@@ -1812,10 +1907,12 @@ const makeStyles = (colors: ColorTokens) => {
     memberSearchWrap: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: colors.bgSurface,
-      borderRadius: radius.md,
+      backgroundColor: colors.glassSurfaceStrong,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+      borderRadius: 14,
       paddingHorizontal: 12,
-      height: 40,
+      height: 42,
       gap: 8,
       marginBottom: spacing.sm,
     },
@@ -1826,9 +1923,16 @@ const makeStyles = (colors: ColorTokens) => {
       paddingVertical: 0,
     },
     memberCard: {
-      backgroundColor: colors.bgSurface,
-      borderRadius: radius.lg,
+      backgroundColor: colors.glassSurfaceStrong,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+      borderRadius: 20,
       overflow: 'hidden',
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: isDark ? 0.24 : 0.06,
+      shadowRadius: 12,
+      elevation: 2,
     },
     memberRow: {
       flexDirection: 'row',

@@ -94,7 +94,8 @@ import type { VoiceCardMetadata, VoiceMode } from '../utils/voiceSession';
 import { ChatMediaGalleryModal } from '../components/ChatMediaGalleryModal';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { PrivateAccountNoticeModal } from '../components/PrivateAccountNoticeModal';
-import { useTheme, useThemedStyles, ColorTokens } from '../theme';
+import { useTheme, useThemedStyles, ColorTokens, ResolvedScheme } from '../theme';
+import { ChatCanvasBackdrop } from '../components/ui/ChatCanvasBackdrop';
 import { IconText } from '../components/IconText';
 import { Icon } from '../components/Icon';
 import { radius, spacing } from '../theme/spacing';
@@ -2770,6 +2771,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
+      <ChatCanvasBackdrop />
       {/* Sticky Header — OUTSIDE KeyboardAvoidingView agar tidak terdorong naik oleh keyboard */}
       {isSearching ? (
         <View style={styles.searchHeaderBar}>
@@ -3065,12 +3067,16 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         )}
 
         {/* Milestone 8.3: Pinned Messages Banner */}
-        <PinnedMessagesBanner
-          pinnedMessages={enrichedPinnedMessages}
-          onJumpToMessage={handleJumpToMessage}
-          onUnpinMessage={handleUnpinMessage}
-          canUnpin={true}
-        />
+        {enrichedPinnedMessages.length > 0 ? (
+          <View style={styles.pinnedBannerWrap}>
+            <PinnedMessagesBanner
+              pinnedMessages={enrichedPinnedMessages}
+              onJumpToMessage={handleJumpToMessage}
+              onUnpinMessage={handleUnpinMessage}
+              canUnpin={true}
+            />
+          </View>
+        ) : null}
 
         {/* Private Account Connection Banner in Direct Chat */}
         {(followEnabled ? isDirect && contact.data?.can_call === false : isCallRestricted) && (
@@ -3149,7 +3155,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
 
         {/* Message Timeline */}
         {sourceMessageId && !sourceDismissed ? (
-          <View style={styles.loadingOlderContainer}>
+          <View style={[styles.loadingOlderContainer, styles.sourceContextBanner]}>
             <Text style={styles.loadingText}>{sourceError || (sourceLoading ? t('chat.screen.loadingSource') : t('chat.screen.sourceContext'))}</Text>
             {sourceError && sourceError !== SOURCE_UNAVAILABLE ? <Button title={t('common.retry')} variant="ghost" onPress={() => setSourceAttempt(n => n + 1)} /> : null}
             <Button title={t('chat.screen.backToLatest')} variant="ghost" onPress={() => setSourceDismissed(true)} />
@@ -3239,13 +3245,17 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           </TouchableOpacity>
         )}
 
-        {dmRestricted ? <>
-          {contact.data?.can_send_dm === false ? <>
-            <Text style={{ color: colors.textSecondary, padding: spacing.sm }}>{t('follow.dmUnavailable')}</Text>
-            <Button title={t('follow.retry')} variant="secondary" onPress={contact.refresh} />
-          </> : null}
-          <FollowFeedback error={contact.error} retry={contact.refresh} />
-        </> : null}
+        {dmRestricted ? (
+          <View style={styles.dmRestrictedBanner}>
+            {contact.data?.can_send_dm === false ? (
+              <>
+                <Text style={styles.dmRestrictedText}>{t('follow.dmUnavailable')}</Text>
+                <Button title={t('follow.retry')} variant="secondary" onPress={contact.refresh} />
+              </>
+            ) : null}
+            <FollowFeedback error={contact.error} retry={contact.refresh} />
+          </View>
+        ) : null}
         {/* Chat Input Bar — disabled when pending deletion, forum expired, muted, admin-only, or slow mode active */}
         <ChatInputBar
           onSend={handleSendMessage}
@@ -3480,7 +3490,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   );
 };
 
-const makeStyles = (colors: ColorTokens) => StyleSheet.create({
+const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
+  const isDark = scheme === 'dark';
+  return StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: colors.bgBase,
@@ -3489,21 +3501,32 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     flex: 1,
   },
   header: {
-    height: 56,
+    height: 58,
     flexDirection: 'row',
     alignItems: 'center',
+    marginHorizontal: 10,
+    marginTop: 6,
+    marginBottom: 2,
     paddingHorizontal: spacing.sm,
-    backgroundColor: colors.bgCardSolid,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderSubtle,
+    borderRadius: 22,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: isDark ? 0.26 : 0.08,
+    shadowRadius: 12,
+    elevation: 4,
     zIndex: 50,
   },
   // M-Mobile-8.2C: taller header to accommodate 2-line breadcrumb
   headerTall: {
-    height: 64,
+    height: 66,
   },
   backButton: {
-    padding: 8,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     marginRight: 4,
     justifyContent: 'center',
     alignItems: 'center',
@@ -3520,23 +3543,29 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     flex: 1,
   },
   groupInfoButton: {
-    padding: 8,
-    marginLeft: 4,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.tintAccent10,
+    marginLeft: 2,
     justifyContent: 'center',
     alignItems: 'center',
   },
   groupInfoIcon: {
-    fontSize: 20,
+    fontSize: 17,
   },
   // M-Mobile-8.2C: 🏛️ Forum quick-access button in parent group header
   forumButton: {
-    padding: 8,
-    marginLeft: 4,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.tintAccent10,
+    marginLeft: 2,
     justifyContent: 'center',
     alignItems: 'center',
   },
   forumButtonText: {
-    fontSize: 20,
+    fontSize: 17,
   },
   headerTitleContainer: {
     flexDirection: 'row',
@@ -3573,25 +3602,38 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
   headerRightActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: 3,
   },
   headerIconButton: {
-    padding: 8,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     justifyContent: 'center',
     alignItems: 'center',
   },
   searchHeaderBar: {
-    height: 56,
+    height: 58,
     flexDirection: 'row',
     alignItems: 'center',
+    marginHorizontal: 10,
+    marginTop: 6,
+    marginBottom: 2,
     paddingHorizontal: spacing.sm,
-    backgroundColor: colors.bgCardSolid,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderSubtle,
+    borderRadius: 22,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: isDark ? 0.26 : 0.08,
+    shadowRadius: 12,
+    elevation: 4,
     zIndex: 50,
   },
   searchHeaderBackBtn: {
-    padding: 8,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     marginRight: 4,
     justifyContent: 'center',
     alignItems: 'center',
@@ -3600,12 +3642,12 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.bgBase,
-    borderRadius: 8,
-    paddingHorizontal: 10,
+    backgroundColor: colors.bgInput,
+    borderRadius: 16,
+    paddingHorizontal: 12,
     height: 38,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.glassBorder,
   },
   searchHeaderInput: {
     flex: 1,
@@ -3638,7 +3680,9 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: colors.bgInput,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -3652,17 +3696,57 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
   searchNavIconDisabled: {
     color: colors.textMuted,
   },
+  pinnedBannerWrap: {
+    marginHorizontal: 10,
+    marginTop: 6,
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: isDark ? 0.22 : 0.06,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  sourceContextBanner: {
+    marginHorizontal: 10,
+    marginTop: 6,
+    borderRadius: 14,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    paddingHorizontal: spacing.md,
+  },
+  dmRestrictedBanner: {
+    marginHorizontal: 10,
+    marginBottom: 4,
+    borderRadius: 16,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    gap: spacing.xs,
+  },
+  dmRestrictedText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+  },
   // M-Mobile-8.2B: Fail-Closed expired banner
   expiredBanner: {
+    marginHorizontal: 10,
+    marginTop: 6,
+    borderRadius: 14,
     backgroundColor: colors.tintError10,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.colorError,
-    paddingHorizontal: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.colorError,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
   expiredBannerText: {
     fontSize: 12,
-    color: colors.colorError,
+    color: colors.colorErrorText,
     fontWeight: '600',
     textAlign: 'center',
   },
@@ -3684,10 +3768,10 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
-    borderRadius: 14,
-    backgroundColor: colors.bgElevated,
+    borderRadius: 999,
+    backgroundColor: colors.glassPillBg,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.glassBorder,
     marginVertical: spacing.sm,
   },
   loadOlderButtonText: {
@@ -3730,19 +3814,19 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
   scrollToBottomFab: {
     position: 'absolute',
     right: 16,
-    bottom: 74,
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: colors.bgCard,
+    bottom: 82,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.glassSurfaceStrong,
     borderWidth: 1,
-    borderColor: colors.borderDefault,
+    borderColor: colors.glassBorder,
     justifyContent: 'center',
     alignItems: 'center',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 5,
+    shadowOpacity: isDark ? 0.28 : 0.14,
+    shadowRadius: 10,
     elevation: 6,
     zIndex: 30,
   },
@@ -3790,12 +3874,20 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
   privatePeerBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.tintAccent10,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.tintAccent20,
+    marginHorizontal: 10,
+    marginTop: 6,
+    borderRadius: 14,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: colors.bentoAzureBorder,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     gap: spacing.sm,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: isDark ? 0.22 : 0.05,
+    shadowRadius: 8,
+    elevation: 2,
   },
   privatePeerBannerText: {
     flex: 1,
@@ -3807,7 +3899,7 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     backgroundColor: colors.accentFill,
     paddingHorizontal: spacing.sm + 2,
     paddingVertical: 4,
-    borderRadius: radius.md,
+    borderRadius: 999,
     justifyContent: 'center',
     alignItems: 'center',
     minHeight: 28,
@@ -3818,3 +3910,4 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     fontWeight: '700',
   },
 });
+};

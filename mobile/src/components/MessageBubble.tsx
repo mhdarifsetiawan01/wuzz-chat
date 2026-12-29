@@ -109,17 +109,17 @@ const isLocalMediaUri = (uri?: string | null): boolean => Boolean(uri && /^(file
 function getGroupBubbleRadii(isSelf: boolean, isFirst: boolean, isLast: boolean) {
   if (isSelf) {
     return {
-      borderTopLeftRadius: 16,
-      borderBottomLeftRadius: 16,
-      borderTopRightRadius: isFirst ? 4 : 8,
-      borderBottomRightRadius: isLast ? 16 : 8,
+      borderTopLeftRadius: 19,
+      borderBottomLeftRadius: 19,
+      borderTopRightRadius: isFirst ? 6 : 8,
+      borderBottomRightRadius: isLast ? 19 : 8,
     };
   }
   return {
-    borderTopRightRadius: 16,
-    borderBottomRightRadius: 16,
-    borderTopLeftRadius: isFirst ? 4 : 8,
-    borderBottomLeftRadius: isLast ? 16 : 8,
+    borderTopRightRadius: 19,
+    borderBottomRightRadius: 19,
+    borderTopLeftRadius: isFirst ? 6 : 8,
+    borderBottomLeftRadius: isLast ? 19 : 8,
   };
 }
 
@@ -600,8 +600,8 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   const roleBadge = isGroupIncoming ? getGroupRoleBadge(senderRole, roleLabelsMap, language) : null;
   const groupSpacingStyle = isGroupChat
     ? {
-        marginTop: isFirstInCluster ? 8 : 2,
-        marginBottom: isLastInCluster ? 3 : 1,
+        marginTop: isFirstInCluster ? 6 : 1,
+        marginBottom: isLastInCluster ? 8 : 2,
       }
     : null;
   const groupRadiiStyle = isGroupChat
@@ -1048,9 +1048,9 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: colors.bgCardSolid,
+    backgroundColor: colors.glassSurfaceStrong,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.glassBorder,
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 10,
@@ -1060,10 +1060,10 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
   },
   bubble: {
     maxWidth: '100%',
-    paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingBottom: 6,
-    borderRadius: 14,
+    paddingHorizontal: 13,
+    paddingTop: 9,
+    paddingBottom: 7,
+    borderRadius: 19,
   },
   // Margin negatif = lebar border, jadi isi bubble tidak bergeser saat disorot (hasil pencarian / lompat ke kutipan)
   // (bubble sudah punya border 1, jadi tebal 2 dengan margin -1)
@@ -1080,9 +1080,9 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
   },
   quoteBox: {
     backgroundColor: bubblePalette.other.quoteBox,
-    borderRadius: 8,
-    paddingVertical: 4,
-    paddingHorizontal: 8,
+    borderRadius: 12,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
     marginBottom: 6,
     flexDirection: 'row',
     overflow: 'hidden',
@@ -1108,8 +1108,8 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     bottom: 0,
     width: 3.5,
     backgroundColor: bubblePalette.other.accent,
-    borderTopLeftRadius: 8,
-    borderBottomLeftRadius: 8,
+    borderTopLeftRadius: 12,
+    borderBottomLeftRadius: 12,
   },
   // Tanpa flex:1: lebar alami isi kutipan ikut menentukan lebar bubble (maks 85%),
   // sehingga bubble balasan pendek tidak memotong kutipan menjadi "An…".
@@ -1154,9 +1154,9 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
   reactionsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 4,
+    gap: 5,
     // Chip menimpa tepi bawah bubble (pola WhatsApp); marginBottom menjaga jarak ke bubble berikutnya
-    marginTop: -4,
+    marginTop: -6,
     marginBottom: 6,
   },
   selfReactions: {
@@ -1170,17 +1170,22 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
   reactionPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.bgCardSolid,
-    borderRadius: 12,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    backgroundColor: colors.glassPillBg,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderWidth: 1,
-    borderColor: colors.borderDefault,
+    borderColor: colors.glassBorder,
     gap: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: scheme === 'dark' ? 0.24 : 0.08,
+    shadowRadius: 4,
+    elevation: 1,
   },
   reactionPillActive: {
     borderColor: colors.accentPrimary,
-    backgroundColor: 'rgba(56, 189, 248, 0.15)',
+    backgroundColor: colors.tintAccent20,
   },
   reactionEmoji: {
     fontSize: 13,
@@ -1203,14 +1208,24 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
   selfBubble: {
     backgroundColor: bubblePalette.self.background,
     borderWidth: 1,
-    borderColor: bubblePalette.self.border,
-    borderBottomRightRadius: 3,
+    borderColor: colors.glassOverlayBtnBorder,
+    borderBottomRightRadius: 5,
+    shadowColor: colors.accentPrimary,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: scheme === 'dark' ? 0.26 : 0.18,
+    shadowRadius: 8,
+    elevation: 2,
   },
   otherBubble: {
     backgroundColor: bubblePalette.other.background,
     borderWidth: 1,
-    borderColor: bubblePalette.other.border,
-    borderBottomLeftRadius: 3,
+    borderColor: colors.glassBorder,
+    borderBottomLeftRadius: 5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: scheme === 'dark' ? 0.22 : 0.06,
+    shadowRadius: 8,
+    elevation: 1,
   },
   senderName: {
     fontSize: 12,
@@ -1432,16 +1447,22 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     marginVertical: spacing.sm,
   },
   systemBubble: {
-    backgroundColor: 'rgba(15, 23, 42, 0.7)',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 10,
+    backgroundColor: colors.glassPillBg,
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.glassBorder,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: scheme === 'dark' ? 0.2 : 0.06,
+    shadowRadius: 4,
+    elevation: 1,
   },
   systemText: {
-    fontSize: 11,
-    color: colors.textMuted,
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: colors.textSecondary,
     textAlign: 'center',
   },
   fullscreenBackdrop: {
@@ -1500,10 +1521,10 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     alignSelf: 'flex-end',
     gap: 4,
     marginTop: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 10,
-    backgroundColor: colors.bgSurface,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+    backgroundColor: colors.glassSurfaceStrong,
     borderWidth: 1,
     borderColor: colors.colorErrorText,
   },

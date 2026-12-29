@@ -71,4 +71,21 @@ export const darkColors: ColorTokens = {
   // Unread badge on avatar
   unreadBadgeBg: '#1479cc',
   unreadBadgeText: '#ffffff',
+
+  // Tinted Glass & Soft Depth (DESIGN.md Bagian 10)
+  glassSurface: 'rgba(17, 26, 43, 0.84)',
+  glassSurfaceStrong: 'rgba(22, 32, 51, 0.92)',
+  glassBorder: 'rgba(255, 255, 255, 0.09)',
+  glassPillBg: 'rgba(24, 36, 58, 0.88)',
+  glassOverlayBtnBg: 'rgba(15, 23, 42, 0.64)',
+  glassOverlayBtnBorder: 'rgba(255, 255, 255, 0.20)',
+  heroMeshStart: '#0c4a6e',
+  heroMeshMid: '#0a6cb8',
+  heroMeshEnd: '#172554',
+  bentoAmberBg: 'rgba(245, 158, 11, 0.16)',
+  bentoAmberBorder: 'rgba(251, 191, 36, 0.28)',
+  bentoVioletBg: 'rgba(167, 139, 250, 0.16)',
+  bentoVioletBorder: 'rgba(192, 132, 252, 0.28)',
+  bentoAzureBg: 'rgba(48, 175, 255, 0.16)',
+  bentoAzureBorder: 'rgba(56, 189, 248, 0.28)',
 };

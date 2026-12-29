@@ -1,5 +1,19 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Redesain Mobile UI/UX *Tinted Glass & Soft Depth* Tahap 1–4 (29 Des 2026 — di branch `dev`)
+
+Migrasi bertahap layar inti Mobile Android/iOS ke standar desain baru [`mobile/DESIGN.md`](../mobile/DESIGN.md) Bagian 10 (**Tinted Glass & Soft Depth** berbasis `#30AFFF`, dukungan penuh **Light & Dark Mode**, **0 dependensi native baru**, **0 perubahan backend/web**, **0 fitur hilang**). Arsip rencana: [`docs/plans/archived/29-12-2026-mobile-tinted-glass-redesign/HANDOVER.md`](plans/archived/29-12-2026-mobile-tinted-glass-redesign/HANDOVER.md).
+- **Tema & Primitif UI (`mobile/src/theme/{colors,darkColors}.ts`, `mobile/scripts/test/theme-palettes.test.js`, `mobile/src/components/ui/{ProfileHeroBackdrop,BentoHighlightCard,ChatCanvasBackdrop,GroupedList}.tsx`, `DateSeparator.tsx`):**
+  - Menambah 15 token simetris Kaca, *Azure Mesh Hero*, dan *Bento* (Amber/Violet/Azure) di `lightColors` & `darkColors` dengan verifikasi kontras WCAG AA (`>= 7:1` teks primer, `>= 4.5:1` teks sekunder, aksen bento, dan `textOnAccent` di atas `glassOverlayBtnBg` baik di atas hero maupun kanvas saat di-scroll).
+  - Menambah `ProfileHeroBackdrop` `variant="azureMesh"`, `BentoHighlightCard` (Amber/Violet/Azure), dan `ChatCanvasBackdrop` (`React.memo`, pure `react-native-svg`, 0 `BlurView` di `FlatList`).
+- **Ruang Chat Grup & DM (`ChatScreen.tsx`, `MessageBubble.tsx`, `ChatInputBar.tsx`, `VoiceBanner.tsx`, `VoiceCardBubble.tsx`, `GroupHeaderFanMenu.tsx`, `LiveBanner.tsx`):**
+  - Kanvas berpola halus + floating frosted-glass header (**tetap di luar `KeyboardAvoidingView`**), floating glass composer, perbaikan Attachment Modal (`statusBarTranslucent` + *flush-bottom* KAV), gelembung grup organik + frosted reaction pills, serta penyeragaman `VoiceBanner`, `VoiceCardBubble`, `GroupHeaderFanMenu`, dan `LiveBanner`.
+- **Profil & Info Grup (`AppNavigator.tsx`, `FollowProfileActions.tsx`, `UserProfileScreen.tsx`, `GroupInfoScreen.tsx`):**
+  - *Azure Mesh Hero* yang ikut tergulung di dalam `<ScrollView>` + `topBar` melayang kontras tinggi (`>= 4.62:1` Light / `>= 14.78:1` Dark).
+  - `UserProfileScreen`: perbaikan bug laten `navigation.navigate('Verification')` via `onOpenVerification`, Bento 2-kolom **Saldo Star** & **Paket PRO** *fail-soft* dengan refresh pada *pull-to-refresh* / kembali fokus (cooldown 15 dtk), serta Bio + chip horizontal Lokasi (`globe`) & Tautan (`link`).
+  - `GroupInfoScreen`: **hapus duplikasi tile `Media` di baris *Quick Action* atas** (maks 4 tile lega: `Forum`, `Bagikan`, `Tambah`, `Memori`), Bento **Grup Berbayar** & **Permohonan** + baris Pengaturan & Tautan Undangan, segmented glass tab bar, dan `errorBanner` kaca kontras tinggi.
+- **Bukti Verifikasi:** `cd mobile && npx tsc --noEmit && npm run test:unit` **PASS (0 error, 78/78 berkas uji lulus)**, `bash .agents/skills/wuzz-chat-security/scripts/security-scan.sh` **`PASS=10 WARN=1 FAIL=0`**.
+
 ## Backlog Baru (Sticker, AI Bot Grup, Redesain UI) & Standar Desain *Tinted Glass & Soft Depth* (29 Des 2026 — di branch `dev`)
 
 Pencatatan 3 item backlog baru dan penetapan standar desain resmi generasi berikutnya untuk migrasi UI/UX WuzzChat secara bertahap:
