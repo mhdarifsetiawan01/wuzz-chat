@@ -1,5 +1,12 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Perbaikan Force Close Android `connectAnimatedNodes` saat Join Meeting/Podcast (29 Des 2026 — di branch `dev`)
+
+Menyelesaikan crash produksi Crashlytics `JSApplicationIllegalArgumentException: connectAnimatedNodes: Animated node with tag (child) [N] does not exist` di React Native 0.86 Fabric Android (terlaporkan pada perangkat Vivo di versi Play Store `1.55.0 (90)` saat peserta grup bergabung ke Meeting/Podcast):
+- **Root Cause (`mobile/src/components/voice/VoiceParticipantTile.tsx`):** `transform: [{ scale: isSpeaking ? pulse : 1 }]` menukar `Animated.Value` (`useNativeDriver: true`) secara kondisional dengan angka primitif setiap kali `ActiveSpeakersChanged` mengubah `isSpeaking`, memicu race `dropAnimatedNode`/`connectAnimatedNodes` di `NativeAnimatedModule$ConcurrentOperationQueue`. Diperbaiki dengan mengikat `transform: [{ scale: pulse }]` secara permanen, mengganti ke `useNativeDriver: false`, dan membersihkan animasi via `stopAnimation` + reset `1`.
+- **Preventive Hardening Pola Serupa (`mobile/src/`):** menstabilkan seluruh `.interpolate(...)` / `Animated.multiply(...)` dengan `useRef`/`useMemo` agar tidak membuat node native baru di tiap render pada `GroupHeaderFanMenu.tsx` (plus conditional mount `<Modal>` saat `open`), `MessageBubble.tsx`, `MainTabNavigator.tsx`, dan `CameraQRScannerModal.tsx`.
+- **Regression Guard & Bukti Verifikasi:** menambah `mobile/scripts/test/animated-fabric-safety.test.js` (RED → GREEN); `cd mobile && npx tsc --noEmit` **PASS (0 error)**, `cd mobile && npm run test:unit` **PASS (79/79 berkas uji lulus)**.
+
 ## Redesain Mobile UI/UX *Tinted Glass & Soft Depth* Tahap 1–4 (29 Des 2026 — di branch `dev`)
 
 Migrasi bertahap layar inti Mobile Android/iOS ke standar desain baru [`mobile/DESIGN.md`](../mobile/DESIGN.md) Bagian 10 (**Tinted Glass & Soft Depth** berbasis `#30AFFF`, dukungan penuh **Light & Dark Mode**, **0 dependensi native baru**, **0 perubahan backend/web**, **0 fitur hilang**). Arsip rencana: [`docs/plans/archived/29-12-2026-mobile-tinted-glass-redesign/HANDOVER.md`](plans/archived/29-12-2026-mobile-tinted-glass-redesign/HANDOVER.md).

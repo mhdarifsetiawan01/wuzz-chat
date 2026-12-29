@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Dimensions,
@@ -64,17 +64,45 @@ export const GroupHeaderFanMenu: React.FC<GroupHeaderFanMenuProps> = ({
   });
 
   useEffect(() => {
-    if (reduceMotion) {
-      anim.setValue(open ? 1 : 0);
+    if (!open) {
+      anim.stopAnimation(() => {
+        anim.setValue(0);
+      });
       return;
     }
-    Animated.spring(anim, {
-      toValue: open ? 1 : 0,
+    if (reduceMotion) {
+      anim.setValue(1);
+      return;
+    }
+    anim.setValue(0);
+    const spring = Animated.spring(anim, {
+      toValue: 1,
       friction: 7,
       tension: 85,
       useNativeDriver: true,
-    }).start();
+    });
+    spring.start();
+    return () => {
+      spring.stop();
+    };
   }, [open, reduceMotion, anim]);
+
+  const itemCount = visibleKeys.length;
+  const itemTransforms = useMemo(() => {
+    const startDeg = 154;
+    const endDeg = 88;
+    const radiusPx = itemCount === 3 ? 122 : 100;
+    return Array.from({ length: itemCount }, (_, idx) => {
+      const deg = itemCount <= 1 ? 120 : startDeg - ((startDeg - endDeg) * idx) / (itemCount - 1);
+      const rad = (deg * Math.PI) / 180;
+      const dx = Math.cos(rad) * radiusPx;
+      const dy = Math.sin(rad) * radiusPx;
+      return {
+        translateX: anim.interpolate({ inputRange: [0, 1], outputRange: [0, dx] }),
+        translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [0, dy] }),
+      };
+    });
+  }, [anim, itemCount]);
 
   if (visibleKeys.length === 0) return null;
 
@@ -119,19 +147,6 @@ export const GroupHeaderFanMenu: React.FC<GroupHeaderFanMenuProps> = ({
     }
   };
 
-  // Sebaran kipas kuadran kiri-bawah rapi di bawah garis header (Live kiri-atas -> Meeting diagonal -> Podcast bawah)
-  const getOffset = (idx: number, total: number) => {
-    const startDeg = 154;
-    const endDeg = 88;
-    const deg = total === 1 ? 120 : startDeg - ((startDeg - endDeg) * idx) / (total - 1);
-    const rad = (deg * Math.PI) / 180;
-    const radiusPx = total === 3 ? 122 : 100;
-    return {
-      dx: Math.cos(rad) * radiusPx, // ke kiri / bawah tombol pemicu
-      dy: Math.sin(rad) * radiusPx, // turun bersih di bawah header
-    };
-  };
-
   return (
     <>
       <View ref={triggerRef} collapsable={false}>
@@ -153,62 +168,66 @@ export const GroupHeaderFanMenu: React.FC<GroupHeaderFanMenuProps> = ({
         </TouchableOpacity>
       </View>
 
-      <Modal visible={open} transparent statusBarTranslucent animationType="none" onRequestClose={() => setOpen(false)}>
-        <View style={styles.overlay}>
-          <Pressable style={[StyleSheet.absoluteFill, styles.scrim]} onPress={() => setOpen(false)} />
-          <View style={[styles.anchorWrap, { top: anchor.top, right: anchor.right }]}>
-            {items.map((item, idx) => {
-              const { dx, dy } = getOffset(idx, items.length);
-              const translateX = anim.interpolate({ inputRange: [0, 1], outputRange: [0, dx] });
-              const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [0, dy] });
-              return (
-                <Animated.View
-                  key={item.key}
-                  style={[
-                    styles.fanItemWrap,
-                    {
-                      opacity: anim,
-                      transform: [{ translateX }, { translateY }, { scale: anim }],
-                    },
-                  ]}
-                >
-                  <TouchableOpacity
-                    style={[styles.fanCircle, { backgroundColor: item.color }]}
-                    activeOpacity={0.85}
-                    onPress={() => {
-                      setOpen(false);
-                      item.onPress();
-                    }}
-                  >
-                    <Icon name={item.icon} size={20} color="#FFFFFF" />
-                  </TouchableOpacity>
-                  <View
+      {open ? (
+        <Modal visible transparent statusBarTranslucent animationType="none" onRequestClose={() => setOpen(false)}>
+          <View style={styles.overlay}>
+            <Pressable style={[StyleSheet.absoluteFill, styles.scrim]} onPress={() => setOpen(false)} />
+            <View style={[styles.anchorWrap, { top: anchor.top, right: anchor.right }]}>
+              {items.map((item, idx) => {
+                const transform = itemTransforms[idx];
+                return (
+                  <Animated.View
+                    key={item.key}
                     style={[
-                      styles.fanLabelPill,
+                      styles.fanItemWrap,
                       {
-                        backgroundColor: colors.glassSurfaceStrong,
-                        borderColor: colors.glassBorder,
+                        opacity: anim,
+                        transform: [
+                          { translateX: transform.translateX },
+                          { translateY: transform.translateY },
+                          { scale: anim },
+                        ],
                       },
                     ]}
                   >
-                    <Text style={[styles.fanLabelText, { color: colors.textPrimary }]} numberOfLines={1}>
-                      {item.label}
-                    </Text>
-                  </View>
-                </Animated.View>
-              );
-            })}
+                    <TouchableOpacity
+                      style={[styles.fanCircle, { backgroundColor: item.color }]}
+                      activeOpacity={0.85}
+                      onPress={() => {
+                        setOpen(false);
+                        item.onPress();
+                      }}
+                    >
+                      <Icon name={item.icon} size={20} color="#FFFFFF" />
+                    </TouchableOpacity>
+                    <View
+                      style={[
+                        styles.fanLabelPill,
+                        {
+                          backgroundColor: colors.glassSurfaceStrong,
+                          borderColor: colors.glassBorder,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.fanLabelText, { color: colors.textPrimary }]} numberOfLines={1}>
+                        {item.label}
+                      </Text>
+                    </View>
+                  </Animated.View>
+                );
+              })}
 
-            <TouchableOpacity
-              style={[styles.closeCircle, { backgroundColor: colors.accentFill }]}
-              activeOpacity={0.85}
-              onPress={() => setOpen(false)}
-            >
-              <Icon name="close" size={20} color="#FFFFFF" />
-            </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.closeCircle, { backgroundColor: colors.accentFill }]}
+                activeOpacity={0.85}
+                onPress={() => setOpen(false)}
+              >
+                <Icon name="close" size={20} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
           </View>
-        </View>
-      </Modal>
+        </Modal>
+      ) : null}
     </>
   );
 };

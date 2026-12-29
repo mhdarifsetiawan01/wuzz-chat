@@ -353,17 +353,21 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     })
   ).current;
 
-  const replyIconOpacity = panX.interpolate({
-    inputRange: [0, 35],
-    outputRange: [0, 1],
-    extrapolate: 'clamp',
-  });
+  const replyIconOpacity = useRef(
+    panX.interpolate({
+      inputRange: [0, 35],
+      outputRange: [0, 1],
+      extrapolate: 'clamp',
+    })
+  ).current;
 
-  const replyIconScale = panX.interpolate({
-    inputRange: [0, 35, 60],
-    outputRange: [0.5, 1, 1.15],
-    extrapolate: 'clamp',
-  });
+  const replyIconScale = useRef(
+    panX.interpolate({
+      inputRange: [0, 35, 60],
+      outputRange: [0.5, 1, 1.15],
+      extrapolate: 'clamp',
+    })
+  ).current;
 
   // Warna sekunder (jam, ikon, label) mengikuti sisi bubble: putih kebiruan di bubble Anda, slate di bubble lawan
   const subColor = isSelf ? bubblePalette.self.textSecondary : bubblePalette.other.textSecondary;

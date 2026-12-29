@@ -28,17 +28,22 @@ export const VoiceParticipantTile: React.FC<VoiceParticipantTileProps> = ({
 
   useEffect(() => {
     if (!isSpeaking || reduceMotion) {
-      pulse.setValue(1);
+      pulse.stopAnimation(() => {
+        pulse.setValue(1);
+      });
       return;
     }
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1.08, duration: 450, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 1, duration: 450, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1.08, duration: 450, useNativeDriver: false }),
+        Animated.timing(pulse, { toValue: 1, duration: 450, useNativeDriver: false }),
       ])
     );
     loop.start();
-    return () => loop.stop();
+    return () => {
+      loop.stop();
+      pulse.setValue(1);
+    };
   }, [isSpeaking, reduceMotion, pulse]);
 
   const isHost = participant.role === 'host' || participant.role === 'co_host';
@@ -89,7 +94,7 @@ export const VoiceParticipantTile: React.FC<VoiceParticipantTileProps> = ({
           styles.avatar,
           {
             borderColor: isSpeaking ? ringColor : 'rgba(148, 163, 184, 0.25)',
-            transform: [{ scale: isSpeaking ? pulse : 1 }],
+            transform: [{ scale: pulse }],
           },
         ]}
       >

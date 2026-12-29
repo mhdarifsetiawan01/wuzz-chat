@@ -94,10 +94,12 @@ export const CameraQRScannerModal: React.FC<CameraQRScannerModalProps> = ({
     onScan(result.data.trim());
   };
 
-  const laserTranslateY = scanAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, VIEWFINDER_SIZE - 4],
-  });
+  const laserTranslateY = useRef(
+    scanAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0, VIEWFINDER_SIZE - 4],
+    })
+  ).current;
 
   if (!visible) return null;
 

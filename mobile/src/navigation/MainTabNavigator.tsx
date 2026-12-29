@@ -8,7 +8,7 @@
  *  - Chats tab integrates with ConversationContext for live unread badge count
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -105,12 +105,18 @@ const TabItem: React.FC<TabItemProps> = ({
       tension: 200,
     }).start();
 
-  const iconScale = Animated.multiply(
-    press,
-    focus.interpolate({ inputRange: [0, 1], outputRange: [1, 1.18] })
-  );
-  const iconLift = focus.interpolate({ inputRange: [0, 1], outputRange: [0, -2] });
-  const iconOpacity = focus.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] });
+  const iconScale = useRef(
+    Animated.multiply(
+      press,
+      focus.interpolate({ inputRange: [0, 1], outputRange: [1, 1.18] })
+    )
+  ).current;
+  const iconLift = useRef(
+    focus.interpolate({ inputRange: [0, 1], outputRange: [0, -2] })
+  ).current;
+  const iconOpacity = useRef(
+    focus.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] })
+  ).current;
 
   return (
     <Pressable
@@ -177,10 +183,14 @@ function AuroraTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
     }).start();
   }, [state.index, slide]);
 
-  const translateX = slide.interpolate({
-    inputRange: state.routes.map((_, i) => i),
-    outputRange: state.routes.map((_, i) => i * itemWidth),
-  });
+  const routeCount = state.routes.length;
+  const translateX = useMemo(() => {
+    const count = Math.max(routeCount, 2);
+    return slide.interpolate({
+      inputRange: Array.from({ length: count }, (_, i) => i),
+      outputRange: Array.from({ length: count }, (_, i) => i * itemWidth),
+    });
+  }, [slide, routeCount, itemWidth]);
 
   return (
     <View
