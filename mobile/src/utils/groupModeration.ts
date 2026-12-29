@@ -21,6 +21,7 @@ export const DEFAULT_ADMIN_PERMISSIONS: AdminPermissions = {
   delete_messages: true,
   sell_paid_media: false,
   start_live: false,
+  start_voice_room: true,
 };
 
 export const MUTE_DURATION_OPTIONS: Array<{ code: MuteDurationCode; label: string; subtitle: string }> = [

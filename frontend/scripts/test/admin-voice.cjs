@@ -44,6 +44,8 @@ const {
 const defaults = {
   voice_enabled: false,
   paid_voice_enabled: false,
+  voice_default_member_start_voice_room: true,
+  voice_default_admin_start_voice_room: true,
   voice_extend_enabled: false,
   voice_extend_allow_participants: false,
   voice_free_base_duration_minutes: 60,
@@ -74,6 +76,8 @@ const defaults = {
 }
 
 const form = voiceSettingsToForm(defaults)
+assert.equal(form.voice_default_member_start_voice_room, true)
+assert.equal(form.voice_default_admin_start_voice_room, true)
 assert.equal(form.voice_free_base_duration_minutes, '60')
 assert.equal(form.voice_pro_base_duration_minutes, '1440')
 assert.equal(form.voice_free_meeting_max_participants, '8')
@@ -82,10 +86,14 @@ assert.equal(form.voice_pro_podcast_max_speakers, '8')
 const parsed = parseVoiceSettingsForm({
   ...form,
   voice_enabled: true,
+  voice_default_member_start_voice_room: false,
+  voice_default_admin_start_voice_room: false,
   voice_pro_base_duration_minutes: '1440',
   voice_free_group_daily_limit_enabled: true,
 })
 assert.equal(parsed.voice_enabled, true)
+assert.equal(parsed.voice_default_member_start_voice_room, false)
+assert.equal(parsed.voice_default_admin_start_voice_room, false)
 assert.equal(parsed.voice_pro_base_duration_minutes, 1440)
 assert.equal(parsed.voice_free_group_daily_limit_enabled, true)
 

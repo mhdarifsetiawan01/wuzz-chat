@@ -274,6 +274,34 @@ export default function AdminVoicePage() {
                 </span>
               </span>
             </label>
+
+            <label className="vadm-switch-card">
+              <input
+                type="checkbox"
+                checked={form.voice_default_member_start_voice_room}
+                onChange={(e) => setForm({ ...form, voice_default_member_start_voice_room: e.target.checked })}
+              />
+              <span className="vadm-switch-body">
+                <span className="vadm-switch-title">Default Grup Baru: Member Mulai Obrolan Suara</span>
+                <span className="vadm-switch-hint">
+                  ON = grup baru otomatis mengizinkan anggota biasa memulai Meeting/Podcast gratis (bisa diubah per grup).
+                </span>
+              </span>
+            </label>
+
+            <label className="vadm-switch-card">
+              <input
+                type="checkbox"
+                checked={form.voice_default_admin_start_voice_room}
+                onChange={(e) => setForm({ ...form, voice_default_admin_start_voice_room: e.target.checked })}
+              />
+              <span className="vadm-switch-body">
+                <span className="vadm-switch-title">Default Grup Baru: Admin Mulai Obrolan Suara</span>
+                <span className="vadm-switch-hint">
+                  ON = grup baru otomatis mengizinkan Admin grup memulai Meeting/Podcast (bisa diubah per grup).
+                </span>
+              </span>
+            </label>
           </div>
         </section>
 

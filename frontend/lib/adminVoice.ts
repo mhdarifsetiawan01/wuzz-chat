@@ -3,6 +3,8 @@ import { adminFetch, type AdminResult } from './admin-api'
 export interface AdminVoiceSettings {
   voice_enabled: boolean
   paid_voice_enabled: boolean
+  voice_default_member_start_voice_room: boolean
+  voice_default_admin_start_voice_room: boolean
   voice_extend_enabled: boolean
   voice_extend_allow_participants: boolean
   voice_free_base_duration_minutes: number
@@ -58,6 +60,8 @@ export interface AdminVoiceRoomItem {
 export interface AdminVoiceSettingsForm {
   voice_enabled: boolean
   paid_voice_enabled: boolean
+  voice_default_member_start_voice_room: boolean
+  voice_default_admin_start_voice_room: boolean
   voice_extend_enabled: boolean
   voice_extend_allow_participants: boolean
   voice_free_base_duration_minutes: string
@@ -91,6 +95,8 @@ export function voiceSettingsToForm(s: AdminVoiceSettings): AdminVoiceSettingsFo
   return {
     voice_enabled: Boolean(s.voice_enabled),
     paid_voice_enabled: Boolean(s.paid_voice_enabled),
+    voice_default_member_start_voice_room: s.voice_default_member_start_voice_room ?? true,
+    voice_default_admin_start_voice_room: s.voice_default_admin_start_voice_room ?? true,
     voice_extend_enabled: Boolean(s.voice_extend_enabled),
     voice_extend_allow_participants: Boolean(s.voice_extend_allow_participants),
     voice_free_base_duration_minutes: String(s.voice_free_base_duration_minutes ?? 60),
@@ -157,6 +163,8 @@ export function parseVoiceSettingsForm(form: AdminVoiceSettingsForm): AdminVoice
   return {
     voice_enabled: form.voice_enabled,
     paid_voice_enabled: form.paid_voice_enabled,
+    voice_default_member_start_voice_room: form.voice_default_member_start_voice_room,
+    voice_default_admin_start_voice_room: form.voice_default_admin_start_voice_room,
     voice_extend_enabled: form.voice_extend_enabled,
     voice_extend_allow_participants: form.voice_extend_allow_participants,
     voice_free_base_duration_minutes: freeDur,
@@ -219,6 +227,8 @@ export function formatSecondsHuman(raw: string): string {
 export function buildRecommendedV2VoiceForm(current: AdminVoiceSettingsForm): AdminVoiceSettingsForm {
   return {
     ...current,
+    voice_default_member_start_voice_room: true,
+    voice_default_admin_start_voice_room: true,
     voice_free_base_duration_minutes: '60',
     voice_pro_base_duration_minutes: '1440',
     voice_free_daily_quota_minutes: '60',

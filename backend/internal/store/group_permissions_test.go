@@ -274,8 +274,8 @@ func TestGroupPermissions_StartVoiceRoomDefaultOnAndToggle(t *testing.T) {
 	}
 
 	p0, err := ps.Get(ctx, grp.ID)
-	if err != nil || !p0.Member.StartVoiceRoom {
-		t.Fatalf("member_permissions.start_voice_room harus default true, got=%+v err=%v", p0, err)
+	if err != nil || !p0.Member.StartVoiceRoom || !p0.DefaultAdmin.StartVoiceRoom {
+		t.Fatalf("member_permissions & default_admin_permissions.start_voice_room harus default true, got=%+v err=%v", p0, err)
 	}
 
 	memPatch := p0.Member
@@ -283,5 +283,23 @@ func TestGroupPermissions_StartVoiceRoomDefaultOnAndToggle(t *testing.T) {
 	p1, err := ps.Update(ctx, grp.ID, creator.ID, store.GroupPermissionsPatch{Member: &memPatch})
 	if err != nil || p1.Member.StartVoiceRoom {
 		t.Fatalf("gagal menonaktifkan member_permissions.start_voice_room: %+v err=%v", p1, err)
+	}
+
+	// Sakelar dinamis dari voice_room_settings harus memengaruhi grup baru yang belum punya override.
+	vs := store.NewVoiceStore(ms.DB(), ms.DriverName(), nil)
+	cfg := store.DefaultVoiceSettings()
+	cfg.DefaultMemberStartVoiceRoom = false
+	cfg.DefaultAdminStartVoiceRoom = false
+	if err := vs.UpdateSettings(ctx, cfg); err != nil {
+		t.Fatalf("update voice settings: %v", err)
+	}
+
+	grp2, err := gs.CreateGroup("Grup Voice Dynamic Off", "", "", creator.ID, "gv2", true, nil)
+	if err != nil {
+		t.Fatalf("create group 2: %v", err)
+	}
+	p2, err := ps.Get(ctx, grp2.ID)
+	if err != nil || p2.Member.StartVoiceRoom || p2.DefaultAdmin.StartVoiceRoom {
+		t.Fatalf("grup baru harus mengikuti sakelar dinamis OFF dari voice_room_settings, got=%+v err=%v", p2, err)
 	}
 }

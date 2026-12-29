@@ -118,7 +118,7 @@ func DefaultAdminPermissions() AdminPermissions {
 		DeleteMessages:      true,
 		SellPaidMedia:       false,
 		StartLive:           false,
-		StartVoiceRoom:      false,
+		StartVoiceRoom:      true,
 	}
 }
 
@@ -140,7 +140,12 @@ func AllAdminPermissions() AdminPermissions {
 }
 
 func decodeMemberPerms(raw string) MemberPermissions {
+	return decodeMemberPermsWithDefault(raw, DefaultMemberPermissions().StartVoiceRoom)
+}
+
+func decodeMemberPermsWithDefault(raw string, startVoiceDefault bool) MemberPermissions {
 	p := DefaultMemberPermissions()
+	p.StartVoiceRoom = startVoiceDefault
 	if strings.TrimSpace(raw) == "" || raw == "{}" {
 		return p
 	}
@@ -149,7 +154,12 @@ func decodeMemberPerms(raw string) MemberPermissions {
 }
 
 func decodeAdminPerms(raw string) AdminPermissions {
+	return decodeAdminPermsWithDefault(raw, DefaultAdminPermissions().StartVoiceRoom)
+}
+
+func decodeAdminPermsWithDefault(raw string, startVoiceDefault bool) AdminPermissions {
 	p := DefaultAdminPermissions()
+	p.StartVoiceRoom = startVoiceDefault
 	if strings.TrimSpace(raw) == "" || raw == "{}" {
 		return p
 	}
@@ -173,6 +183,32 @@ func NewGroupPermissionStore(db *sql.DB, driverName string) *GroupPermissionStor
 }
 
 func (s *GroupPermissionStore) q(query string) string { return rebindQuery(s.driverName, query) }
+
+func (s *GroupPermissionStore) voiceStartDefaults(ctx context.Context) (memberDefault, adminDefault bool) {
+	memberDefault = DefaultMemberPermissions().StartVoiceRoom
+	adminDefault = DefaultAdminPermissions().StartVoiceRoom
+	rows, err := s.db.QueryContext(ctx, s.q(`
+		SELECT key, value FROM voice_room_settings
+		WHERE key IN ('voice_default_member_start_voice_room', 'voice_default_admin_start_voice_room')`))
+	if err != nil {
+		return memberDefault, adminDefault
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k, v string
+		if scanErr := rows.Scan(&k, &v); scanErr != nil {
+			continue
+		}
+		b := strings.TrimSpace(v) == "true" || strings.TrimSpace(v) == "1"
+		switch k {
+		case "voice_default_member_start_voice_room":
+			memberDefault = b
+		case "voice_default_admin_start_voice_room":
+			adminDefault = b
+		}
+	}
+	return memberDefault, adminDefault
+}
 
 // Get mengembalikan kebijakan izin efektif untuk grup induk. Bila belum pernah disimpan,
 // default require_approval: grup berbayar aktif = false (langsung masuk, selaras dengan
@@ -205,11 +241,12 @@ func (s *GroupPermissionStore) Get(ctx context.Context, groupID string) (*GroupP
 	} else if paidEnabled.Valid && paidEnabled.Bool {
 		effectiveReqApproval = false
 	}
+	memDef, admDef := s.voiceStartDefaults(ctx)
 	out := &GroupPermissions{
 		GroupID:         groupID,
 		RequireApproval: effectiveReqApproval,
-		Member:          decodeMemberPerms(memRaw.String),
-		DefaultAdmin:    decodeAdminPerms(admRaw.String),
+		Member:          decodeMemberPermsWithDefault(memRaw.String, memDef),
+		DefaultAdmin:    decodeAdminPermsWithDefault(admRaw.String, admDef),
 		UpdatedBy:       updBy.String,
 	}
 	if updAt.Valid {

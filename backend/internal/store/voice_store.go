@@ -61,6 +61,8 @@ var (
 type VoiceSettings struct {
 	VoiceEnabled                 bool `json:"voice_enabled"`
 	PaidVoiceEnabled             bool `json:"paid_voice_enabled"`
+	DefaultMemberStartVoiceRoom  bool `json:"voice_default_member_start_voice_room"`
+	DefaultAdminStartVoiceRoom   bool `json:"voice_default_admin_start_voice_room"`
 	VoiceExtendEnabled           bool `json:"voice_extend_enabled"`
 	VoiceExtendAllowParticipants bool `json:"voice_extend_allow_participants"`
 	FreeBaseDurationMinutes      int  `json:"voice_free_base_duration_minutes"`
@@ -95,6 +97,8 @@ func DefaultVoiceSettings() VoiceSettings {
 	return VoiceSettings{
 		VoiceEnabled:                 false,
 		PaidVoiceEnabled:             false,
+		DefaultMemberStartVoiceRoom:  true,
+		DefaultAdminStartVoiceRoom:   true,
 		VoiceExtendEnabled:           false,
 		VoiceExtendAllowParticipants: false,
 		FreeBaseDurationMinutes:      60,
@@ -340,6 +344,10 @@ func applyVoiceSettingKV(cfg *VoiceSettings, k, v string) {
 		cfg.VoiceEnabled = v == "true" || v == "1"
 	case "paid_voice_enabled":
 		cfg.PaidVoiceEnabled = v == "true" || v == "1"
+	case "voice_default_member_start_voice_room":
+		cfg.DefaultMemberStartVoiceRoom = v == "true" || v == "1"
+	case "voice_default_admin_start_voice_room":
+		cfg.DefaultAdminStartVoiceRoom = v == "true" || v == "1"
 	case "voice_extend_enabled":
 		cfg.VoiceExtendEnabled = v == "true" || v == "1"
 	case "voice_extend_allow_participants":
@@ -448,9 +456,11 @@ func (s *VoiceStore) UpdateSettings(ctx context.Context, cfg VoiceSettings) erro
 		return err
 	}
 	pairs := map[string]string{
-		"voice_enabled":                    strconv.FormatBool(cfg.VoiceEnabled),
-		"paid_voice_enabled":               strconv.FormatBool(cfg.PaidVoiceEnabled),
-		"voice_extend_enabled":             strconv.FormatBool(cfg.VoiceExtendEnabled),
+		"voice_enabled":                         strconv.FormatBool(cfg.VoiceEnabled),
+		"paid_voice_enabled":                    strconv.FormatBool(cfg.PaidVoiceEnabled),
+		"voice_default_member_start_voice_room": strconv.FormatBool(cfg.DefaultMemberStartVoiceRoom),
+		"voice_default_admin_start_voice_room":  strconv.FormatBool(cfg.DefaultAdminStartVoiceRoom),
+		"voice_extend_enabled":                  strconv.FormatBool(cfg.VoiceExtendEnabled),
 		"voice_extend_allow_participants":  strconv.FormatBool(cfg.VoiceExtendAllowParticipants),
 		"voice_free_base_duration_minutes":     strconv.Itoa(cfg.FreeBaseDurationMinutes),
 		"voice_pro_base_duration_minutes":      strconv.Itoa(cfg.ProBaseDurationMinutes),

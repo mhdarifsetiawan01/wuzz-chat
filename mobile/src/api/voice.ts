@@ -7,6 +7,8 @@ export type { VoiceCardMetadata, VoiceMode };
 export interface VoicePublicConfig {
   voice_enabled: boolean;
   paid_voice_enabled: boolean;
+  voice_default_member_start_voice_room?: boolean;
+  voice_default_admin_start_voice_room?: boolean;
   voice_extend_enabled: boolean;
   voice_extend_allow_participants: boolean;
   voice_free_base_duration_minutes: number;

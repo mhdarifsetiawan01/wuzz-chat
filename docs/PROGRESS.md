@@ -1,5 +1,17 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Default Izin Mulai Obrolan Suara Admin & Member Dinamis dari Dashboard Admin (29 Des 2026 — di branch `dev`)
+
+Perbaikan ketidaksinkronan default izin `start_voice_room` untuk Admin grup baru (sebelumnya `false` di `DefaultAdminPermissions` sementara Member `true`) sekaligus penambahan sakelar dinamis di Dashboard Admin `/admin/voice`:
+- **Backend (`backend/internal/store/{voice_store.go,group_permissions.go,group_permissions_test.go}`):**
+  - Menambahkan `voice_default_member_start_voice_room` dan `voice_default_admin_start_voice_room` (default `true`) ke `VoiceSettings` & `voice_room_settings`.
+  - Mengubah `DefaultAdminPermissions().StartVoiceRoom` menjadi `true` dan memperbarui `GroupPermissionStore.Get` agar membaca sakelar dinamis `voice_room_settings` untuk grup baru tanpa menimpa grup yang sudah memiliki pengaturan eksplisit.
+- **Web Admin (`frontend/app/admin/voice/page.tsx`, `frontend/lib/adminVoice.ts`, `frontend/scripts/test/admin-voice.cjs`):**
+  - Menambahkan 2 kartu sakelar *Default Grup Baru: Member / Admin Mulai Obrolan Suara* di Bagian 1 `/admin/voice`.
+- **Mobile (`mobile/src/utils/groupModeration.ts`, `mobile/src/api/voice.ts`):**
+  - Menambahkan `start_voice_room: true` di `DEFAULT_ADMIN_PERMISSIONS` dan tipe opsional kedua sakelar baru pada `VoicePublicConfig`.
+- **Bukti Verifikasi:** `cd backend && go test -v ./internal/store -run TestGroupPermissions && go test ./...` **PASS**, `cd frontend && node scripts/test/admin-voice.cjs && npm run build` **PASS**, `cd mobile && npx tsc --noEmit && npm run test:unit` **PASS (78/78 berkas uji)**.
+
 ## Voice Room V2 (Hybrid Self-Host LiveKit, Standby/Anti-Zombie, Free 1h vs PRO 24h) & Paket PRO Dual-Payment (29 Des 2026 — di branch `dev`, lulus audit 12 temuan + guard APK lama, belum deploy VPS/Vercel)
 
 Transformasi Obrolan Suara grup ke arsitektur **Hybrid LiveKit** (Voice Room siap Self-Host di VPS Jakarta via `VOICE_LIVEKIT_*`, Live Video tetap di LiveKit Cloud), mekanisme hemat **Standby Mode + Anti-Zombie + Opus Speech DTX**, kuota terikat akun pembuat (**Free 60 menit/hari WIB vs PRO 24 jam**), izin bawaan anggota memulai Meeting & Podcast gratis, serta pembelian mandiri **Paket PRO 30 hari (300 Star / Rp 30.000, SKU Play `star_pro_30d`)** dengan upgrade sesi aktif tanpa putus. Arsip rencana: [`docs/plans/archived/29-12-2026-voice-v2-pro-plan/HANDOVER.md`](plans/archived/29-12-2026-voice-v2-pro-plan/HANDOVER.md).
