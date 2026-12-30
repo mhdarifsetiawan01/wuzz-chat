@@ -191,3 +191,40 @@ export function pickVoiceAudioOutput(
   }
   return null;
 }
+
+export interface ResolveInitialVoiceAudioRoleInput {
+  mode: VoiceMode;
+  isHost: boolean;
+  canSpeak: boolean;
+  isMutedByHost: boolean;
+}
+
+/**
+ * Opsi B (Hybrid):
+ * - Mode Meeting: selalu 'speaker' (MODE_IN_COMMUNICATION / USAGE_VOICE_COMMUNICATION) agar Hardware AEC aktif untuk semua peserta sejak connect().
+ * - Mode Podcast: 'speaker' untuk Host atau Speaker yang sudah memiliki izin bicara (canSpeak && !isMutedByHost);
+ *   'listener' (MODE_NORMAL / USAGE_MEDIA Hi-Fi) untuk pendengar murni.
+ */
+export function resolveInitialVoiceAudioRole(
+  opts: ResolveInitialVoiceAudioRoleInput
+): VoiceAudioRole {
+  if (opts.mode === 'meeting') {
+    return 'speaker';
+  }
+  if (opts.isHost || (opts.canSpeak && !opts.isMutedByHost)) {
+    return 'speaker';
+  }
+  return 'listener';
+}
+
+/**
+ * Menentukan apakah sesi perlu upgrade AudioSession (reconnect singkat LiveKit) dari Media -> Communication
+ * agar Android membuat ulang AudioTrack pada USAGE_VOICE_COMMUNICATION sehingga Hardware AEC aktif.
+ */
+export function needsAudioRoleUpgradeToSpeaker(opts: {
+  currentAudioRole: VoiceAudioRole | null;
+  canSpeakNow: boolean;
+  isMutedByHost: boolean;
+}): boolean {
+  return opts.currentAudioRole === 'listener' && opts.canSpeakNow && !opts.isMutedByHost;
+}

@@ -159,3 +159,70 @@ export function resolveHostMuteAllAction(opts: {
   }
   return 'mute_all';
 }
+
+/**
+ * Menentukan apakah VoicePlaybackService (Android FGS mediaPlayback + PARTIAL_WAKE_LOCK)
+ * perlu aktif untuk menjaga audio Podcast/Meeting tetap jalan saat layar mati atau aplikasi di-minimize.
+ * Tidak memerlukan izin RECORD_AUDIO.
+ */
+export function shouldStartVoicePlaybackFgs(opts: {
+  isConnected: boolean;
+  mediaState?: 'standby' | 'live';
+  isMicFgsActive: boolean;
+}): boolean {
+  if (opts.mediaState && opts.mediaState !== 'live') return false;
+  if (!opts.isConnected) return false;
+  return !opts.isMicFgsActive;
+}
+
+/**
+ * Menentukan apakah tombol kiri dock berfungsi sebagai Mute Audio (khusus pendengar murni Podcast di Media Mode)
+ * atau Toggle Speaker/Earpiece (Host, Speaker Podcast, dan semua peserta Meeting di Communication Mode).
+ */
+export function resolveVoiceLeftDockControl(opts: {
+  mode: VoiceMode;
+  dockMode: 'host' | 'speaker' | 'listener';
+}): 'audio_mute' | 'speaker_route' {
+  if (opts.mode === 'podcast' && opts.dockMode === 'listener') {
+    return 'audio_mute';
+  }
+  return 'speaker_route';
+}
+
+/**
+ * Menghitung status ikon mic (muted/unmuted) akurat untuk kartu peserta dengan menggabungkan
+ * status otorisasi server (can_speak, is_muted_by_host) + status self-mute live dari LiveKit.
+ */
+export function isParticipantMicLiveMuted(opts: {
+  userId: string;
+  canSpeak: boolean;
+  isMutedByHost: boolean;
+  localUserId?: string | null;
+  isLocalMuted: boolean;
+  liveMicEnabledByUserId: Record<string, boolean>;
+}): boolean {
+  if (opts.isMutedByHost || !opts.canSpeak) return true;
+  if (opts.localUserId && opts.userId === opts.localUserId) {
+    return opts.isLocalMuted;
+  }
+  const liveEnabled = opts.liveMicEnabledByUserId[opts.userId];
+  if (typeof liveEnabled === 'boolean') {
+    return !liveEnabled;
+  }
+  return true;
+}
+
+/**
+ * Badge ✋ hanya boleh tampil bila peserta mengangkat tangan DAN belum menjadi pembicara aktif di panggung.
+ */
+export function shouldShowRaiseHandBadge(opts: {
+  handRaised: boolean;
+  role: 'host' | 'co_host' | 'speaker' | 'listener';
+  canSpeak: boolean;
+  isMutedByHost: boolean;
+}): boolean {
+  if (!opts.handRaised) return false;
+  if (opts.role === 'host' || opts.role === 'co_host') return false;
+  if (opts.role === 'speaker' && opts.canSpeak && !opts.isMutedByHost) return false;
+  return true;
+}

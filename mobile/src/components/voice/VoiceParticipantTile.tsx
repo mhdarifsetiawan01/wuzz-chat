@@ -3,6 +3,7 @@ import { Animated, StyleSheet, Text, TouchableOpacity, View } from 'react-native
 import { VoiceParticipant } from '../../api/voice';
 import { useReduceMotion } from '../../hooks/useReduceMotion';
 import { radius, spacing } from '../../theme';
+import { shouldShowRaiseHandBadge } from '../../utils/voiceSession';
 import { Avatar } from '../Avatar';
 import { Icon } from '../Icon';
 
@@ -10,6 +11,7 @@ export interface VoiceParticipantTileProps {
   participant: VoiceParticipant;
   displayName: string;
   isSpeaking: boolean;
+  isMicMuted?: boolean;
   compact?: boolean;
   canModerate: boolean;
   onPressModerate?: (p: VoiceParticipant) => void;
@@ -19,6 +21,7 @@ export const VoiceParticipantTile: React.FC<VoiceParticipantTileProps> = ({
   participant,
   displayName,
   isSpeaking,
+  isMicMuted,
   compact = false,
   canModerate,
   onPressModerate,
@@ -48,6 +51,16 @@ export const VoiceParticipantTile: React.FC<VoiceParticipantTileProps> = ({
 
   const isHost = participant.role === 'host' || participant.role === 'co_host';
   const ringColor = isHost ? '#10B981' : '#30AFFF';
+  const micMuted =
+    typeof isMicMuted === 'boolean'
+      ? isMicMuted
+      : participant.is_muted_by_host || !participant.can_speak;
+  const showHandBadge = shouldShowRaiseHandBadge({
+    handRaised: Boolean(participant.hand_raised),
+    role: participant.role,
+    canSpeak: Boolean(participant.can_speak),
+    isMutedByHost: Boolean(participant.is_muted_by_host),
+  });
 
   if (compact) {
     return (
@@ -69,7 +82,7 @@ export const VoiceParticipantTile: React.FC<VoiceParticipantTileProps> = ({
             size={40}
             shape="circle"
           />
-          {participant.hand_raised ? (
+          {showHandBadge ? (
             <View style={styles.handBadge}>
               <Text style={styles.handBadgeText}>✋</Text>
             </View>
@@ -104,7 +117,7 @@ export const VoiceParticipantTile: React.FC<VoiceParticipantTileProps> = ({
           size={50}
           shape="circle"
         />
-        {participant.hand_raised ? (
+        {showHandBadge ? (
           <View style={styles.handBadge}>
             <Text style={styles.handBadgeText}>✋</Text>
           </View>
@@ -122,9 +135,9 @@ export const VoiceParticipantTile: React.FC<VoiceParticipantTileProps> = ({
           </View>
         ) : null}
         <Icon
-          name={participant.is_muted_by_host || !participant.can_speak ? 'mute' : 'mic'}
+          name={micMuted ? 'mute' : 'mic'}
           size={13}
-          color={participant.is_muted_by_host || !participant.can_speak ? '#EF4444' : '#10B981'}
+          color={micMuted ? '#EF4444' : '#10B981'}
         />
       </View>
     </TouchableOpacity>

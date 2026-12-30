@@ -32,7 +32,7 @@ This workspace skill defines **project-specific** crash prevention guardrails an
 - **Keep `AndroidManifest.xml` hardened**:
   - `android:windowSoftInputMode="adjustResize"` (never `adjustPan`).
   - Legacy `BLUETOOTH` and `BLUETOOTH_ADMIN` capped with `android:maxSdkVersion="30"`.
-  - No unauthorized `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `FOREGROUND_SERVICE_MEDIA_PROJECTION`, or `SYSTEM_ALERT_WINDOW`.
+  - `FOREGROUND_SERVICE_MEDIA_PLAYBACK` is authorized strictly for `VoicePlaybackService` (Podcast/Voice Room background playback); `expo.modules.audio.service.AudioControlsService`, `FOREGROUND_SERVICE_MEDIA_PROJECTION`, and `SYSTEM_ALERT_WINDOW` remain strictly prohibited.
   - `android:allowBackup="false"` on `<application>`.
 - **Wrap all native bridges (`NativeModules.*`, `AudioSession.*`, `Linking.*`) in `try/catch`** with safe no-op fallbacks for Expo Go and Node unit tests.
 

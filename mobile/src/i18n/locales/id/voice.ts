@@ -40,6 +40,9 @@ export const voice = {
   'voice.room.extendStrip': '{{time}} tersisa',
   'voice.room.extendBtn': '+{{minutes}} mnt ({{price}} ★)',
   'voice.room.speaker': 'Speaker',
+  'voice.room.audioOn': 'Suara',
+  'voice.room.audioMuted': 'Dibisukan',
+  'voice.room.preparingMic': 'Menyiapkan...',
   'voice.room.mic': 'Mikrofon',
   'voice.room.micSoft': 'Suara Lembut',
   'voice.room.micBalanced': 'Suara Standar',
@@ -85,4 +88,6 @@ export const voice = {
   'voice.idle.title': 'Masih di obrolan?',
   'voice.idle.subtitle': 'Tidak ada aktivitas suara terdeteksi. Sesi akan masuk mode hemat dalam {{seconds}} detik.',
   'voice.idle.confirm': 'Ya, Lanjut',
+  'voice.playback.podcastStatus': 'Podcast berlangsung',
+  'voice.playback.meetingStatus': 'Obrolan suara berlangsung',
 } as const;

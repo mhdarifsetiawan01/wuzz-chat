@@ -76,6 +76,16 @@ func (s *Service) RaiseHand(ctx context.Context, tenantID, roomID, userID string
 	if existing == nil || !existing.IsConnected {
 		return store.ErrVoiceForbidden
 	}
+	// Pembicara aktif (host/co_host, atau speaker podcast yang sudah memiliki can_speak tanpa di-mute host)
+	// tidak boleh menyalakan hand_raised agar tidak memunculkan badge ✋ usang di kartu pembicara.
+	if raised {
+		isActiveSpeaker := existing.Role == store.VoiceRoleHost ||
+			existing.Role == store.VoiceRoleCoHost ||
+			(room.Mode == store.VoiceModePodcast && existing.CanSpeak && !existing.IsMutedByHost)
+		if isActiveSpeaker {
+			return nil
+		}
+	}
 	if err := s.voiceStore.SetHandRaised(ctx, roomID, userID, raised); err != nil {
 		return err
 	}

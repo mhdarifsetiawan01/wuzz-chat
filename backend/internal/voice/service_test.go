@@ -861,3 +861,70 @@ func TestVoiceService_SingleActiveRoomPerUser(t *testing.T) {
 		t.Fatalf("Member JoinRoom r2 setelah LeaveRoom r1 harus sukses, got %v", err)
 	}
 }
+
+func TestVoiceService_RaiseHandIgnoredForActivePodcastSpeakerAndHost(t *testing.T) {
+	ctx := context.Background()
+	env := newVoiceTestEnv(t)
+
+	res, err := env.svc.StartRoom(ctx, voice.StartVoiceInput{
+		GroupID: env.groupID, ActorID: env.creatorID, Title: "Podcast RaiseHand Guard", Mode: store.VoiceModePodcast,
+	})
+	if err != nil {
+		t.Fatalf("StartRoom podcast: %v", err)
+	}
+	roomID := res.Room.ID
+
+	// 1. Host memanggil RaiseHand(true) -> no-op, HandRaised tetap false
+	if err := env.svc.RaiseHand(ctx, "", roomID, env.creatorID, true); err != nil {
+		t.Fatalf("Host RaiseHand(true) seharusnya no-op nil, got %v", err)
+	}
+	hostPart, err := env.vs.GetParticipant(ctx, roomID, env.creatorID)
+	if err != nil || hostPart == nil {
+		t.Fatalf("GetParticipant host: %+v err=%v", hostPart, err)
+	}
+	if hostPart.HandRaised {
+		t.Fatalf("Host tidak boleh memiliki HandRaised=true")
+	}
+
+	// 2. Listener bergabung dan RaiseHand(true) -> HandRaised menjadi true
+	if _, err := env.svc.JoinRoom(ctx, "", roomID, env.memberID); err != nil {
+		t.Fatalf("JoinRoom member: %v", err)
+	}
+	if err := env.svc.RaiseHand(ctx, "", roomID, env.memberID, true); err != nil {
+		t.Fatalf("Listener RaiseHand(true): %v", err)
+	}
+	memPart, err := env.vs.GetParticipant(ctx, roomID, env.memberID)
+	if err != nil || memPart == nil || !memPart.HandRaised {
+		t.Fatalf("Listener seharusnya memiliki HandRaised=true, got %+v err=%v", memPart, err)
+	}
+
+	// 3. Host mempromosikan Listener menjadi Speaker -> HandRaised otomatis dibersihkan (false)
+	if err := env.svc.SetParticipantSpeak(ctx, "", roomID, env.creatorID, env.memberID, true); err != nil {
+		t.Fatalf("SetParticipantSpeak(true): %v", err)
+	}
+	memPart, err = env.vs.GetParticipant(ctx, roomID, env.memberID)
+	if err != nil || memPart == nil || memPart.HandRaised {
+		t.Fatalf("HandRaised seharusnya false setelah dipromosikan jadi speaker, got %+v err=%v", memPart, err)
+	}
+
+	// 4. Speaker aktif memanggil RaiseHand(true) -> no-op, HandRaised tetap false
+	if err := env.svc.RaiseHand(ctx, "", roomID, env.memberID, true); err != nil {
+		t.Fatalf("Active speaker RaiseHand(true) seharusnya no-op nil, got %v", err)
+	}
+	memPart, err = env.vs.GetParticipant(ctx, roomID, env.memberID)
+	if err != nil || memPart == nil || memPart.HandRaised {
+		t.Fatalf("Active speaker tidak boleh memiliki HandRaised=true, got %+v err=%v", memPart, err)
+	}
+
+	// 5. Jika Host membisukan speaker tersebut (MuteParticipant), RaiseHand(true) kembali diizinkan
+	if err := env.svc.MuteParticipant(ctx, "", roomID, env.creatorID, env.memberID); err != nil {
+		t.Fatalf("MuteParticipant: %v", err)
+	}
+	if err := env.svc.RaiseHand(ctx, "", roomID, env.memberID, true); err != nil {
+		t.Fatalf("Muted speaker RaiseHand(true) seharusnya diizinkan, got %v", err)
+	}
+	memPart, err = env.vs.GetParticipant(ctx, roomID, env.memberID)
+	if err != nil || memPart == nil || !memPart.HandRaised {
+		t.Fatalf("Muted speaker seharusnya bisa RaiseHand=true, got %+v err=%v", memPart, err)
+	}
+}

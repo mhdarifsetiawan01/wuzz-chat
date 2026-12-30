@@ -22,8 +22,10 @@ import { showAlert } from '../services/dialog';
 import { radius, spacing } from '../theme';
 import {
   formatVoiceCountdown,
+  isParticipantMicLiveMuted,
   isVoiceExtendWarning,
   resolveHostMuteAllAction,
+  resolveVoiceLeftDockControl,
   resolveVoiceRoomDockMode,
 } from '../utils/voiceSession';
 
@@ -42,6 +44,9 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
     activeSpeakerIds,
     isMuted,
     isSpeaker,
+    isAudioMuted,
+    isSwitchingAudioRole,
+    liveMicEnabledByUserId,
     micProfile,
     remainingSeconds,
     isExtending,
@@ -53,6 +58,7 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
     confirmStillHere,
     toggleMute,
     toggleSpeaker,
+    toggleAudioMute,
     toggleMicProfile,
     extendDuration,
     toggleRaiseHand,
@@ -76,6 +82,10 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
     mode: currentRoom.mode,
     canSpeak: Boolean(me?.can_speak),
     isMutedByHost: Boolean(me?.is_muted_by_host),
+  });
+  const leftDockControl = resolveVoiceLeftDockControl({
+    mode: currentRoom.mode,
+    dockMode,
   });
   const isPodcast = currentRoom.mode === 'podcast';
   const raisedCount = participants.filter((p) => p.hand_raised).length;
@@ -254,6 +264,14 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
               participant={item}
               displayName={resolveName(item.user_id)}
               isSpeaking={activeSpeakerIds.includes(item.user_id)}
+              isMicMuted={isParticipantMicLiveMuted({
+                userId: item.user_id,
+                canSpeak: Boolean(item.can_speak),
+                isMutedByHost: Boolean(item.is_muted_by_host),
+                localUserId: user?.id,
+                isLocalMuted: isMuted,
+                liveMicEnabledByUserId,
+              })}
               canModerate={isHost && item.user_id !== user?.id}
               onPressModerate={handleModerateParticipant}
             />
@@ -269,6 +287,14 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
                   participant={p}
                   displayName={resolveName(p.user_id)}
                   isSpeaking={activeSpeakerIds.includes(p.user_id)}
+                  isMicMuted={isParticipantMicLiveMuted({
+                    userId: p.user_id,
+                    canSpeak: Boolean(p.can_speak),
+                    isMutedByHost: Boolean(p.is_muted_by_host),
+                    localUserId: user?.id,
+                    isLocalMuted: isMuted,
+                    liveMicEnabledByUserId,
+                  })}
                   canModerate={isHost && p.user_id !== user?.id}
                   onPressModerate={handleModerateParticipant}
                 />
@@ -306,15 +332,37 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
 
       {/* Bottom Dock */}
       <View style={[styles.dock, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
-        <TouchableOpacity
-          style={[styles.dockBtn, isSpeaker && styles.dockBtnActive]}
-          onPress={toggleSpeaker}
-        >
-          <Icon name={isSpeaker ? 'volume' : 'volumeLow'} size={20} color="#F8FAFC" />
-          <Text style={styles.dockLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
-            {t('voice.room.speaker')}
-          </Text>
-        </TouchableOpacity>
+        {leftDockControl === 'audio_mute' ? (
+          <TouchableOpacity
+            style={[styles.dockBtn, isAudioMuted && styles.dockBtnAudioMuted]}
+            onPress={toggleAudioMute}
+            activeOpacity={0.8}
+          >
+            <Icon
+              name={isAudioMuted ? 'volumeOff' : 'volume'}
+              size={20}
+              color={isAudioMuted ? '#FCA5A5' : '#F8FAFC'}
+            />
+            <Text
+              style={[styles.dockLabel, isAudioMuted && styles.dockLabelMuted]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+            >
+              {isAudioMuted ? t('voice.room.audioMuted') : t('voice.room.audioOn')}
+            </Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            style={[styles.dockBtn, isSpeaker && styles.dockBtnActive]}
+            onPress={toggleSpeaker}
+          >
+            <Icon name={isSpeaker ? 'volume' : 'volumeLow'} size={20} color="#F8FAFC" />
+            <Text style={styles.dockLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+              {t('voice.room.speaker')}
+            </Text>
+          </TouchableOpacity>
+        )}
 
         {dockMode === 'listener' ? (
           <TouchableOpacity
@@ -328,11 +376,16 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
         ) : (
           <TouchableOpacity
             style={[styles.dockBtnMain, isMuted ? styles.dockBtnMuted : styles.dockBtnLiveMic]}
+            disabled={isSwitchingAudioRole}
             onPress={() => void toggleMute()}
           >
-            <Icon name={isMuted ? 'mute' : 'mic'} size={20} color="#FFFFFF" />
+            {isSwitchingAudioRole ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Icon name={isMuted ? 'mute' : 'mic'} size={20} color="#FFFFFF" />
+            )}
             <Text style={styles.dockMainLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
-              {t('voice.room.mic')}
+              {isSwitchingAudioRole ? t('voice.room.preparingMic') : t('voice.room.mic')}
             </Text>
           </TouchableOpacity>
         )}
@@ -612,6 +665,11 @@ const styles = StyleSheet.create({
   dockBtnActive: {
     backgroundColor: '#30AFFF',
   },
+  dockBtnAudioMuted: {
+    backgroundColor: '#7F1D1D',
+    borderWidth: 1,
+    borderColor: '#EF4444',
+  },
   dockBtnUnmuteAll: {
     backgroundColor: '#065F46',
     borderWidth: 1,
@@ -650,6 +708,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginTop: 3,
     textAlign: 'center',
+  },
+  dockLabelMuted: {
+    color: '#FECACA',
   },
   dockMainLabel: {
     color: '#FFFFFF',

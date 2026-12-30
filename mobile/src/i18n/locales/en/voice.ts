@@ -40,6 +40,9 @@ export const voice = {
   'voice.room.extendStrip': '{{time}} left',
   'voice.room.extendBtn': '+{{minutes}} min ({{price}} ★)',
   'voice.room.speaker': 'Speaker',
+  'voice.room.audioOn': 'Audio',
+  'voice.room.audioMuted': 'Muted',
+  'voice.room.preparingMic': 'Preparing...',
   'voice.room.mic': 'Mic',
   'voice.room.micSoft': 'Soft Voice',
   'voice.room.micBalanced': 'Standard',
@@ -85,4 +88,6 @@ export const voice = {
   'voice.idle.title': 'Still there?',
   'voice.idle.subtitle': 'No audio activity detected. Entering eco standby in {{seconds}}s.',
   'voice.idle.confirm': 'Yes, Keep Going',
+  'voice.playback.podcastStatus': 'Podcast live',
+  'voice.playback.meetingStatus': 'Voice room live',
 } as const;

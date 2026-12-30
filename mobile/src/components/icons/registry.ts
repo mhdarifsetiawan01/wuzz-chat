@@ -220,6 +220,7 @@ export const ICONS = {
   mute: { outline: [...MIC, 'M4 4l16 16'] },
   volume: { outline: [...SPEAKER, 'M16 9a4 4 0 0 1 0 6', 'M18.5 6.5a8 8 0 0 1 0 11'] },
   volumeLow: { outline: [...SPEAKER, 'M16 9.5a3.5 3.5 0 0 1 0 5'] },
+  volumeOff: { outline: [...SPEAKER, 'M16 9l5 6', 'M21 9l-5 6'] },
   bellOff: { outline: [...BELL, 'M4 4l16 16'] },
   phoneOff: { outline: [CALL, 'M3 3l18 18'] },
   laptop: {

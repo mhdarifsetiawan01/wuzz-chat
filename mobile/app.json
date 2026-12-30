@@ -11,7 +11,10 @@
       "supportsTablet": true,
       "buildNumber": "94",
       "infoPlist": {
-        "NSMicrophoneUsageDescription": "WuzzChat memerlukan izin akses mikrofon untuk melakukan panggilan suara dan mengirim pesan audio."
+        "NSMicrophoneUsageDescription": "WuzzChat memerlukan izin akses mikrofon untuk melakukan panggilan suara dan mengirim pesan audio.",
+        "UIBackgroundModes": [
+          "audio"
+        ]
       }
     },
     "android": {
@@ -37,7 +40,8 @@
         "android.permission.VIBRATE",
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_CAMERA",
-        "android.permission.FOREGROUND_SERVICE_MICROPHONE"
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ],
       "intentFilters": [
         {
@@ -119,6 +123,7 @@
       "./plugins/withAndroidReleaseSigning",
       "./plugins/withAndroidPermissionCleanup",
       "./plugins/withAndroidCallForegroundService",
+      "./plugins/withAndroidVoicePlaybackService",
       "./plugins/withAndroidLiveForegroundService",
       [
         "expo-splash-screen",

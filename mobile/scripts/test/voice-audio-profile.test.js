@@ -11,6 +11,8 @@ const {
   resolveVoiceAndroidAudioConfig,
   resolveVoiceAppleAudioConfig,
   pickVoiceAudioOutput,
+  resolveInitialVoiceAudioRole,
+  needsAudioRoleUpgradeToSpeaker,
 } = loadFresh(['utils/voiceAudioProfile.ts']).voiceAudioProfile;
 
 // 1. Headroom volume remote track anti-clipping
@@ -98,5 +100,19 @@ assert.ok(voiceCtxSrc.includes('voiceAudioSession.resetSession('), 'disconnect w
 assert.ok(voiceCtxSrc.includes('manageAudioRouting: false'), 'Voice Room FGS wajib menonaktifkan manageAudioRouting agar tidak bentrok AudioSwitchManager');
 assert.ok(!voiceCtxSrc.includes('AudioSession.startAudioSession'), 'VoiceRoomContext tidak boleh memanggil AudioSession.startAudioSession secara mentah');
 assert.ok(!voiceCtxSrc.includes('callForegroundService.setNativeSpeakerphone'), 'toggleSpeaker VoiceRoom tidak boleh memanggil setNativeSpeakerphone langsung');
+
+// 8. Opsi B Hybrid: resolveInitialVoiceAudioRole & needsAudioRoleUpgradeToSpeaker
+assert.equal(resolveInitialVoiceAudioRole({ mode: 'meeting', isHost: false, canSpeak: false, isMutedByHost: true }), 'speaker');
+assert.equal(resolveInitialVoiceAudioRole({ mode: 'meeting', isHost: true, canSpeak: true, isMutedByHost: false }), 'speaker');
+assert.equal(resolveInitialVoiceAudioRole({ mode: 'podcast', isHost: true, canSpeak: false, isMutedByHost: false }), 'speaker');
+assert.equal(resolveInitialVoiceAudioRole({ mode: 'podcast', isHost: false, canSpeak: true, isMutedByHost: false }), 'speaker');
+assert.equal(resolveInitialVoiceAudioRole({ mode: 'podcast', isHost: false, canSpeak: true, isMutedByHost: true }), 'listener');
+assert.equal(resolveInitialVoiceAudioRole({ mode: 'podcast', isHost: false, canSpeak: false, isMutedByHost: false }), 'listener');
+
+assert.equal(needsAudioRoleUpgradeToSpeaker({ currentAudioRole: 'listener', canSpeakNow: true, isMutedByHost: false }), true);
+assert.equal(needsAudioRoleUpgradeToSpeaker({ currentAudioRole: 'listener', canSpeakNow: true, isMutedByHost: true }), false);
+assert.equal(needsAudioRoleUpgradeToSpeaker({ currentAudioRole: 'listener', canSpeakNow: false, isMutedByHost: false }), false);
+assert.equal(needsAudioRoleUpgradeToSpeaker({ currentAudioRole: 'speaker', canSpeakNow: true, isMutedByHost: false }), false);
+assert.equal(needsAudioRoleUpgradeToSpeaker({ currentAudioRole: null, canSpeakNow: true, isMutedByHost: false }), false);
 
 console.log('voice-audio-profile.test.js PASS');

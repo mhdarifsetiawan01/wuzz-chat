@@ -3183,7 +3183,7 @@ Ruang obrolan audio (*audio-only*) di grup induk (`grp_*`) berbasis LiveKit Clou
 - `POST /api/voice-rooms/{id}/leave` & `POST /api/voice-rooms/{id}/end`: keluar peserta / tutup sesi permanen (Host/Creator).
 - `POST /api/voice-rooms/{id}/tickets` (`Idempotency-Key` wajib): pembelian tiket Star atomik (`item_type = 'voice_ticket'`, 100% bagian kreator ke `creator_id`, menolak user `is_kicked` & `star_debts > 0`).
 - `POST /api/voice-rooms/{id}/extend` (`Idempotency-Key` wajib): tambah durasi live dengan Star (`item_type = 'voice_duration_extend'`, **100% pendapatan platform / 0 `creator_earnings`**, *hard cap* total durasi, tanpa memutus audio LiveKit; V1 khusus Host/Owner, V2 siap patungan peserta via `voice_extend_allow_participants`).
-- `POST /api/voice-rooms/{id}/raise-hand` (`{ raised: boolean }`, rate limit 10/mnt, wajib anggota grup aktif & terhubung).
+- `POST /api/voice-rooms/{id}/raise-hand` (`{ raised: boolean }`, rate limit 10/mnt, wajib anggota grup aktif & terhubung; idempoten no-op bila `raised: true` dipanggil oleh Host/Co-Host atau speaker Podcast aktif yang tidak sedang di-mute host).
 - `POST /api/voice-rooms/{id}/participants/{userId}/speak` (`{ allow: boolean }`), `/mute`, `/kick`, `POST /api/voice-rooms/{id}/mute-all`, `POST /api/voice-rooms/{id}/unmute-all` (memulihkan `is_muted_by_host = FALSE` & izin `canPublish` LiveKit sesuai mode), dan `GET /api/voice-rooms/{id}/participants`.
 
 ### Endpoint Admin (`/api/admin/voice/*`, `wuzz_admin` + tenant `'default'`)
