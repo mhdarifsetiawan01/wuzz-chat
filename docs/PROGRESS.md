@@ -1,5 +1,11 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Perbedaan Warna Centang Dibaca (`read`) vs Terkirim (`delivered`) di Bubble Chat Mobile (30 Des 2026 — di branch `dev`)
+
+Memperjelas perbedaan visual indikator status pesan di atas bubble biru `#126ee3` (Light & Dark Mode) agar status **Sudah Dibaca (`read`)** langsung terbaca sekilas — **`mobile/` only, 0 perubahan backend/web**. Arsip rencana: [`docs/plans/archived/30-12-2026-read-receipt-color/HANDOVER.md`](plans/archived/30-12-2026-read-receipt-color/HANDOVER.md).
+- **Warna & Ketebalan Ikon (`mobile/src/components/MessageStatusIcon.tsx`):** mengubah centang 2 `read` dari `#ffffff` menjadi **Hijau Mint Terang (`#6ee7b7`)** dengan `active={status === 'read'}` (`strokeWidth: 2.1`), serta `sending`/`sent`/`delivered` dari `#bae6fd` menjadi **Putih Redup (`rgba(255, 255, 255, 0.68)`)** (`strokeWidth: 1.75`).
+- **Regression Guard & Bukti Verifikasi:** menambah `mobile/scripts/test/message-status-icon.test.js` (memverifikasi pemetaan ikon, warna, `active` stroke, dan kontras WCAG 2.1 AA non-text `>= 3.0:1` di atas bubble Light/Dark/Highlight); `cd mobile && npx tsc --noEmit` **PASS (0 error)**, `cd mobile && npm run test:unit` **PASS (`85/85` berkas uji lulus)**, `stability-scan.sh` **`PASS=6 WARN=1 FAIL=0`**.
+
 ## Perbaikan Keyboard Terminimize & Gelembung Kosong di Chat DM 1-on-1 (30 Des 2026 — di branch `dev`)
 
 Menyelesaikan dua bug yang saling terkait pada layar DM 1-on-1 Mobile (keyboard Android tiba-tiba terminimize saat pesan masuk/`ack`/reconnect singkat, serta munculnya gelembung kosong sekilas di atas `ChatInputBar` saat membuka DM atau saat status kontak dimuat ulang) — **`mobile/` only, 0 perubahan backend/web, 100% mempertahankan invariant fail-closed Follow/Contact Privacy**. Arsip rencana: [`docs/plans/archived/30-12-2026-dm-keyboard-banner-fix/HANDOVER.md`](plans/archived/30-12-2026-dm-keyboard-banner-fix/HANDOVER.md).

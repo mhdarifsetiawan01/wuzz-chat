@@ -15,8 +15,8 @@ export function getStatusIconName(
 
 export function getStatusIconColor(status?: Message['status']): string {
   if (status === 'failed') return '#fecaca';
-  if (status === 'read') return '#ffffff';
-  return '#bae6fd';
+  if (status === 'read') return '#6ee7b7';
+  return 'rgba(255, 255, 255, 0.68)';
 }
 
 export interface MessageStatusIconProps {
@@ -75,6 +75,7 @@ const MessageStatusIconComponent: React.FC<MessageStatusIconProps> = ({
         name={getStatusIconName(status)}
         size={14}
         color={getStatusIconColor(status)}
+        active={status === 'read'}
       />
     </Animated.View>
   );
