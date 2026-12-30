@@ -15,6 +15,7 @@ import { Button } from './Button';
 import { Input } from './Input';
 import { IconText } from './IconText';
 import type { OwnershipProof } from '../api/types';
+import { resolveOwnershipProofPolicy } from '../services/e2eeLifecyclePolicy';
 import { signInWithGoogle } from '../services/googleAuth';
 import { googleErrorMessage } from '../utils/googleErrors';
 
@@ -39,17 +40,15 @@ export const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({ visible,
   const [starsAck, setStarsAck] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  // Akun dengan dua metode: pengguna memilih password atau Google. Akun Google-only selalu Google.
-  const [preferGoogle, setPreferGoogle] = useState(false);
-  const canChoose = hasPassword && googleLinked;
-  const usePassword = hasPassword && !(canChoose && preferGoogle);
+  // Selaras dengan backend verifyOwnership (HIGH-04): akun ber-password wajib memakai password;
+  // akun Google-only (hasPassword === false) memakai verifikasi Google.
+  const { usePassword } = resolveOwnershipProofPolicy(hasPassword, googleLinked);
 
   useEffect(() => {
     if (!visible) {
       setPassword('');
       setError(null);
       setIsDeleting(false);
-      setPreferGoogle(false);
       setStarBalance(null);
       setStarsAck(false);
       return;
@@ -169,7 +168,7 @@ export const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({ visible,
               />
             ) : (
               <Text style={styles.googleNote}>
-                {canChoose ? 'Anda memilih konfirmasi dengan Google. ' : 'Akun ini masuk dengan Google. '}Untuk konfirmasi, Anda akan diminta memilih akun Google yang sama.
+                Akun ini masuk dengan Google. Untuk konfirmasi, Anda akan diminta memilih akun Google yang sama.
               </Text>
             )}
             {!usePassword && error ? <Text style={styles.errorText}>{error}</Text> : null}
@@ -182,18 +181,6 @@ export const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({ visible,
                 onPress={handleConfirm}
                 style={styles.btn}
               />
-              {canChoose ? (
-                <Button
-                  title={usePassword ? 'Lupa kata sandi? Gunakan Google' : 'Gunakan kata sandi'}
-                  variant="secondary"
-                  disabled={isDeleting}
-                  onPress={() => {
-                    setError(null);
-                    setPreferGoogle(usePassword);
-                  }}
-                  style={styles.btn}
-                />
-              ) : null}
               <Button title="Batal" variant="secondary" disabled={isDeleting} onPress={onClose} style={styles.btn} />
             </View>
           </ScrollView>

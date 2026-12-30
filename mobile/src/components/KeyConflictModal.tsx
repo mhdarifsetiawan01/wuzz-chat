@@ -23,6 +23,7 @@ import { Icon } from './Icon';
 import { Button } from './Button';
 import { Input } from './Input';
 import type { OwnershipProof } from '../api/types';
+import { resolveOwnershipProofPolicy } from '../services/e2eeLifecyclePolicy';
 import { signInWithGoogle } from '../services/googleAuth';
 import { googleErrorMessage } from '../utils/googleErrors';
 import { getUserErrorMessage } from '../utils/errorNormalizer';
@@ -49,16 +50,14 @@ export const KeyConflictModal: React.FC<KeyConflictModalProps> = ({
 }) => {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
-  if (!visible) return null;
 
   const [isPromptingPassword, setIsPromptingPassword] = useState<boolean>(false);
   const [password, setPassword] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  // Akun dengan dua metode: pengguna memilih password atau Google. Akun Google-only selalu Google.
-  const [preferGoogle, setPreferGoogle] = useState<boolean>(false);
-  const canChoose = hasPassword && googleLinked;
-  const usePassword = hasPassword && !(canChoose && preferGoogle);
+  // Selaras dengan backend verifyOwnership (HIGH-04): akun ber-password wajib memakai password;
+  // akun Google-only (hasPassword === false) memakai verifikasi Google.
+  const { usePassword } = resolveOwnershipProofPolicy(hasPassword, googleLinked);
 
   // Auto-dismiss software keyboard when modal appears so modal buttons are never obscured
   useEffect(() => {
@@ -67,10 +66,11 @@ export const KeyConflictModal: React.FC<KeyConflictModalProps> = ({
     }
   }, [visible]);
 
+  if (!visible) return null;
+
   const handleStartReset = () => {
     setErrorMessage(null);
     setPassword('');
-    setPreferGoogle(false);
     setIsPromptingPassword(true);
   };
 
@@ -125,9 +125,31 @@ export const KeyConflictModal: React.FC<KeyConflictModalProps> = ({
     await onCancel();
   };
 
+  let modalTitle: string;
+  if (!isPromptingPassword) {
+    modalTitle = 'Kunci Keamanan Terdaftar';
+  } else if (usePassword) {
+    modalTitle = 'Konfirmasi Kata Sandi';
+  } else {
+    modalTitle = 'Konfirmasi Akun Google';
+  }
+
+  let modalDescription: string;
+  if (isPromptingPassword) {
+    modalDescription =
+      'Mereset kunci keamanan akan mengaktifkan enkripsi E2EE baru pada perangkat ini dan menonaktifkan sesi pada perangkat lain.';
+  } else if (usePassword) {
+    modalDescription =
+      'Akun Anda telah memiliki kunci enkripsi aktif di perangkat lain. Anda dapat memindai kode QR dari perangkat lama untuk menyinkronkan kunci tanpa reset, atau mereset kunci menggunakan kata sandi Anda.';
+  } else {
+    modalDescription =
+      'Akun Anda telah memiliki kunci enkripsi aktif di perangkat lain. Anda dapat memindai kode QR dari perangkat lama untuk menyinkronkan kunci tanpa reset, atau mereset kunci dengan verifikasi akun Google Anda.';
+  }
+
   return (
     <Modal
       transparent
+      statusBarTranslucent
       animationType="fade"
       visible={visible}
       onRequestClose={handleCancel}
@@ -149,15 +171,9 @@ export const KeyConflictModal: React.FC<KeyConflictModalProps> = ({
               <IconText style={styles.icon}>🔐</IconText>
             </View>
 
-            <Text style={styles.title}>
-              {isPromptingPassword ? 'Konfirmasi Kata Sandi' : 'Kunci Keamanan Terdaftar'}
-            </Text>
+            <Text style={styles.title}>{modalTitle}</Text>
 
-            <Text style={styles.description}>
-              {isPromptingPassword
-                ? 'Mereset kunci keamanan akan mengaktifkan enkripsi E2EE baru pada perangkat ini dan menonaktifkan sesi pada perangkat lain.'
-                : 'Akun Anda telah memiliki kunci enkripsi aktif di perangkat lain. Anda dapat memindai kode QR dari perangkat lama untuk menyinkronkan kunci tanpa reset, atau mereset kunci menggunakan kata sandi Anda.'}
-            </Text>
+            <Text style={styles.description}>{modalDescription}</Text>
 
             {/* Peringatan konsekuensi reset: pesan lama (termasuk yang dikirim sendiri) permanen tak terbaca */}
             <View style={styles.warningBox} accessibilityRole="alert">
@@ -209,19 +225,6 @@ export const KeyConflictModal: React.FC<KeyConflictModalProps> = ({
                   style={styles.actionButton}
                   onPress={handleSubmitReset}
                 />
-
-                {canChoose && (
-                  <Button
-                    title={usePassword ? 'Lupa kata sandi? Gunakan Google' : 'Gunakan kata sandi'}
-                    variant="secondary"
-                    disabled={isLoading}
-                    style={styles.actionButton}
-                    onPress={() => {
-                      setErrorMessage(null);
-                      setPreferGoogle(usePassword);
-                    }}
-                  />
-                )}
 
                 <Button
                   title="Kembali"

@@ -35,8 +35,13 @@ import { shouldRefreshToken } from '../utils/jwt';
 import { useDevice } from './DeviceContext';
 import { consumeAndDecryptTransfer } from '../services/keyTransfer';
 import { createTransferImporter, TransferState } from '../services/keyTransferPolicy';
+import {
+  createE2EEInitController,
+  createE2EEResetRunner,
+  E2EEStatus,
+} from '../services/e2eeLifecyclePolicy';
 
-export type E2EEStatus = 'uninitialized' | 'loading' | 'ready' | 'conflict' | 'error';
+export type { E2EEStatus };
 
 /** Hasil login Google: sesi terbentuk, atau akun Google belum tertaut sehingga pengguna harus memilih daftar/tautkan. */
 export type GoogleSignInOutcome =
@@ -188,6 +193,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const transferDeviceId = useRef(deviceId);
   transferDeviceId.current = deviceId;
   const transferImporter = useRef<ReturnType<typeof createTransferImporter<E2EEKeyPair>> | null>(null);
+  const e2eeInitController = useRef<ReturnType<typeof createE2EEInitController<E2EEKeyPair>> | null>(null);
+  const e2eeResetRunner = useRef<ReturnType<typeof createE2EEResetRunner<E2EEKeyPair, ProofInput>> | null>(null);
+
   if (!transferImporter.current) {
     transferImporter.current = createTransferImporter<E2EEKeyPair>({
       getState: () => transferState.current,
@@ -199,6 +207,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       persist: (id, pair, assertCurrent) => secureStorage.setE2EEKeyPair(id, pair, undefined, assertCurrent),
       discard: (id, pair) => secureStorage.deleteE2EEKeyPair(id, pair.privateKeyHex),
       activate: (pair) => {
+        e2eeInitController.current?.invalidate();
         transferState.current = { ...transferState.current, status: 'ready', hasKey: true };
         setE2eeKeyPair(pair);
         setE2eeStatus('ready');
@@ -207,114 +216,96 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       },
     });
   }
-  useEffect(() => () => transferImporter.current?.invalidate(), []);
+
+  if (!e2eeInitController.current) {
+    e2eeInitController.current = createE2EEInitController<E2EEKeyPair>({
+      getSession: () => ({
+        userId: transferState.current.userId,
+        session: transferState.current.session,
+      }),
+      getKeyPair: (uid) => secureStorage.getE2EEKeyPair(uid),
+      generateKeyPair: generateE2EEKeyPair,
+      updatePublicKey,
+      saveKeyPair: (uid, pair, assertCurrent) =>
+        secureStorage.setE2EEKeyPair(uid, pair, undefined, assertCurrent),
+      deleteKeyPair: (uid, expectedPriv) => secureStorage.deleteE2EEKeyPair(uid, expectedPriv),
+      setKeyPair: (pair) => {
+        transferState.current = { ...transferState.current, hasKey: !!pair };
+        setE2eeKeyPair(pair);
+      },
+      setStatus: (status) => {
+        transferState.current = { ...transferState.current, status };
+        setE2eeStatus(status);
+      },
+      onGoogleLinkFrozen: () => setGoogleLinkFrozen(true),
+      onAccountSuspended: () => setAccountSuspended(true),
+      isGoogleLinkRequiredError,
+      isAccountSuspendedError,
+    });
+  }
+
+  if (!e2eeResetRunner.current) {
+    e2eeResetRunner.current = createE2EEResetRunner<E2EEKeyPair, ProofInput>({
+      getSession: () => ({
+        userId: transferState.current.userId,
+        session: transferState.current.session,
+      }),
+      getDeviceId: async () => transferDeviceId.current || (await deviceIdService.getOrCreateDeviceId()),
+      generateKeyPair: generateE2EEKeyPair,
+      onStart: () => {
+        transferImporter.current?.invalidate();
+        e2eeInitController.current?.invalidate();
+      },
+      resetOnServer: (pair, currentDeviceId, proof) =>
+        resetPublicKey(
+          pair.publicKeyJWK,
+          currentDeviceId,
+          proof === undefined ? undefined : normalizeProof(proof)
+        ),
+      saveKeyPair: (uid, pair, assertCurrent) =>
+        secureStorage.setE2EEKeyPair(uid, pair, undefined, assertCurrent),
+      deleteKeyPair: (uid, expectedPriv) => secureStorage.deleteE2EEKeyPair(uid, expectedPriv),
+      clearCaches: clearCryptoMemoryCaches,
+      activate: (pair) => {
+        transferState.current = { ...transferState.current, status: 'ready', hasKey: true };
+        setE2eeKeyPair(pair);
+        setE2eeStatus('ready');
+      },
+    });
+  }
+
+  const invalidateE2EEOperations = useCallback(() => {
+    transferImporter.current?.invalidate();
+    e2eeInitController.current?.invalidate();
+    e2eeResetRunner.current?.invalidate();
+  }, []);
+
+  useEffect(() => () => invalidateE2EEOperations(), [invalidateE2EEOperations]);
 
   // Sinyal global: HTTP 403 ACCOUNT_SUSPENDED dari mana pun, atau penutupan WebSocket 4004.
   useEffect(
     () =>
       onAccountSuspended(() => {
-        transferImporter.current?.invalidate();
+        invalidateE2EEOperations();
         setAccountSuspended(true);
         websocketClient.disconnect();
       }),
-    []
+    [invalidateE2EEOperations]
   );
 
   // Sinyal global: HTTP 403 GOOGLE_LINK_REQUIRED dari mana pun, atau penutupan WebSocket 4003.
   useEffect(
     () =>
       onGoogleLinkRequired(() => {
-        transferImporter.current?.invalidate();
+        invalidateE2EEOperations();
         setGoogleLinkFrozen(true);
         websocketClient.disconnect();
       }),
-    []
+    [invalidateE2EEOperations]
   );
 
   const initE2EEForUser = useCallback(async (targetUserId: string, targetDeviceId: string) => {
-    console.log('[AuthContext] initE2EEForUser starting for user:', targetUserId);
-    setE2eeStatus('loading');
-    try {
-      const savedPair = await secureStorage.getE2EEKeyPair(targetUserId);
-      if (savedPair) {
-        console.log('[AuthContext] Found existing local keypair, syncing with server...');
-        setE2eeKeyPair(savedPair);
-        try {
-          await updatePublicKey(savedPair.publicKeyJWK, targetDeviceId);
-          setE2eeStatus('ready');
-          console.log('[AuthContext] Local keypair synced successfully with server.');
-        } catch (err: any) {
-          if (isGoogleLinkRequiredError(err)) {
-            // Akun beku: server menolak. Jangan tandai siap dan jangan sentuh kunci; sinkronisasi diulang setelah Google tertaut.
-            setGoogleLinkFrozen(true);
-            setE2eeStatus('uninitialized');
-            return;
-          }
-          if (isAccountSuspendedError(err)) {
-            // Akun ditangguhkan: sama seperti beku, jangan sentuh kunci lokal; layar penangguhan menggantikan aplikasi.
-            setAccountSuspended(true);
-            setE2eeStatus('uninitialized');
-            return;
-          }
-          if (
-            err?.status === 409 ||
-            err?.code === 'KEY_ALREADY_REGISTERED' ||
-            err?.data?.error === 'KEY_ALREADY_REGISTERED'
-          ) {
-            console.warn('[AuthContext] E2EE key conflict: Local key does not match server key. Clearing stale key.');
-            await secureStorage.deleteE2EEKeyPair(targetUserId);
-            setE2eeKeyPair(null);
-            setE2eeStatus('conflict');
-          } else {
-            console.log('[AuthContext] Server sync skipped or offline, using local key.');
-            setE2eeStatus('ready');
-          }
-        }
-        return;
-      }
-
-      // No local keypair: generate new keypair
-      console.log('[AuthContext] No local keypair found. Generating fresh E2EE keypair...');
-      const newPair = generateE2EEKeyPair();
-      try {
-        await updatePublicKey(newPair.publicKeyJWK, targetDeviceId);
-        await secureStorage.setE2EEKeyPair(targetUserId, newPair);
-        setE2eeKeyPair(newPair);
-        setE2eeStatus('ready');
-        console.log('[AuthContext] New E2EE keypair registered and saved locally.');
-      } catch (err: any) {
-        if (isGoogleLinkRequiredError(err)) {
-          // JANGAN simpan kunci baru ke penyimpanan lokal: kunci itu belum pernah terdaftar di server (jalur "offline fallback"
-          // di bawah akan menyimpannya dan membuat kunci tak cocok setelah akun dibuka kembali).
-          setGoogleLinkFrozen(true);
-          setE2eeStatus('uninitialized');
-          return;
-        }
-        if (isAccountSuspendedError(err)) {
-          // Alasan sama: kunci baru belum terdaftar di server, jangan disimpan lokal selagi ditangguhkan.
-          setAccountSuspended(true);
-          setE2eeStatus('uninitialized');
-          return;
-        }
-        if (
-          err?.status === 409 ||
-          err?.code === 'KEY_ALREADY_REGISTERED' ||
-          err?.data?.error === 'KEY_ALREADY_REGISTERED'
-        ) {
-          console.warn('[AuthContext] Device conflict during key registration. Account already registered.');
-          setE2eeStatus('conflict');
-        } else {
-          // Fallback save locally
-          await secureStorage.setE2EEKeyPair(targetUserId, newPair);
-          setE2eeKeyPair(newPair);
-          setE2eeStatus('ready');
-          console.log('[AuthContext] Saved locally as offline fallback.');
-        }
-      }
-    } catch (err) {
-      console.error('[AuthContext] initE2EEForUser failed:', err);
-      setE2eeStatus('error');
-    }
+    await e2eeInitController.current!.run(targetUserId, targetDeviceId);
   }, []);
 
   // Auto-init E2EE keys whenever user is authenticated but e2eeKeyPair is not yet loaded and status is uninitialized
@@ -333,23 +324,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [user?.id, deviceId, initE2EEForUser]);
 
   const resetE2EEKeys = useCallback(async (proof?: ProofInput) => {
-    transferImporter.current?.invalidate();
-    if (!user?.id) throw new Error('User tidak terotentikasi');
-    setE2eeStatus('loading');
     try {
-      const currentDeviceId = deviceId || (await deviceIdService.getOrCreateDeviceId());
-      const freshPair = generateE2EEKeyPair();
-      await resetPublicKey(freshPair.publicKeyJWK, currentDeviceId, proof === undefined ? undefined : normalizeProof(proof));
-      await secureStorage.setE2EEKeyPair(user.id, freshPair);
-      clearCryptoMemoryCaches();
-      setE2eeKeyPair(freshPair);
-      setE2eeStatus('ready');
+      await e2eeResetRunner.current!.run(proof);
     } catch (err) {
       console.error('[AuthContext] resetE2EEKeys failed:', err);
-      setE2eeStatus('error');
       throw err;
     }
-  }, [user?.id, deviceId]);
+  }, []);
 
   const importTransferredKeyPair = useCallback((code: string, signal?: AbortSignal) => {
     return transferImporter.current!.run(code, signal);
@@ -392,13 +373,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Setup WebSocket session replaced handler
   useEffect(() => {
     websocketClient.onSessionReplaced((reason) => {
-      transferImporter.current?.invalidate();
+      invalidateE2EEOperations();
       console.warn('[AuthContext] Session replacement triggered:', reason);
       // Unsubscribe push token from backend
       notificationService.unsubscribeDevice().catch(() => {});
       // Purge local credentials and wipe derived E2EE keys from RAM
       clearCryptoMemoryCaches();
       secureStorage.clearSession();
+      transferState.current = {
+        ...transferState.current,
+        userId: null,
+        session: null,
+        status: 'conflict',
+        hasKey: false,
+      };
       setUser((prev) => {
         if (prev?.id) {
           secureStorage.deleteE2EEKeyPair(prev.id).catch(() => {});
@@ -413,7 +401,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setE2eeStatus('conflict');
       setSessionReplacedMessage(reason || 'Akun Anda sedang aktif di perangkat lain. Sesi pada perangkat ini telah dihentikan.');
     });
-  }, []);
+  }, [invalidateE2EEOperations]);
 
   // Check saved session once device is ready
   useEffect(() => {
@@ -429,6 +417,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (savedToken && savedUser) {
           // Optimistically restore session instantly (0ms splash screen release)
           if (mounted) {
+            transferState.current = {
+              ...transferState.current,
+              userId: savedUser.id,
+              session: savedToken,
+            };
             setToken(savedToken);
             setUser(savedUser);
             setIsLoading(false);
@@ -437,7 +430,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           await secureStorage.setCurrentUserId(savedUser.id);
 
           const currentDeviceId = deviceId || (await deviceIdService.getOrCreateDeviceId());
-          // Init E2EE asynchronously
+          // Init E2EE asynchronously (single-flight deduplicated terhadap auto-init effect)
           initE2EEForUser(savedUser.id, currentDeviceId);
 
           // Register Push Notifications asynchronously
@@ -466,6 +459,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             // If token expired or unauthorized (401), clean up
             if (err?.status === 401) {
               console.warn('[AuthContext] Stored token expired, clearing session.');
+              invalidateE2EEOperations();
               clearCryptoMemoryCaches();
               await notificationService.unsubscribeDevice().catch(() => {});
               await secureStorage.clearSession();
@@ -474,8 +468,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               // purgeStaleAccountData() bila yang login berikutnya akun berbeda.
               await secureStorage.setExpiredUserId(savedUser.id);
               if (mounted) {
+                transferState.current = {
+                  ...transferState.current,
+                  userId: null,
+                  session: null,
+                  status: 'uninitialized',
+                  hasKey: false,
+                };
                 setToken(null);
                 setUser(null);
+                setE2eeKeyPair(null);
+                setE2eeStatus('uninitialized');
               }
             } else {
               // Network error or offline - keep cached session and attempt connect
@@ -498,7 +501,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       mounted = false;
     };
-  }, [isDeviceReady, deviceId, initE2EEForUser]);
+  }, [isDeviceReady, deviceId, initE2EEForUser, invalidateE2EEOperations]);
 
   /**
    * Langkah bersama setelah server menerbitkan sesi (password maupun Google): simpan token, isolasi data akun lama,
@@ -506,7 +509,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    */
   const startSession = useCallback(
     async (response: AuthTokenResponse, currentDeviceId: string, source: string) => {
-      transferImporter.current?.invalidate();
+      invalidateE2EEOperations();
       // Metode login dari server (akun Google-only atau berpassword) ikut disimpan di profil lokal.
       const sessionUser: User = {
         ...response.user,
@@ -522,6 +525,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await secureStorage.setCurrentUserId(sessionUser.id);
       await purgeStaleAccountData(sessionUser.id);
 
+      transferState.current = {
+        ...transferState.current,
+        userId: sessionUser.id,
+        session: response.token,
+        status: 'uninitialized',
+        hasKey: false,
+      };
       setToken(response.token);
       setUser(sessionUser);
       setSessionReplacedMessage(null);
@@ -546,7 +556,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       websocketClient.reset();
       websocketClient.connect(response.token, currentDeviceId);
     },
-    [initE2EEForUser]
+    [initE2EEForUser, invalidateE2EEOperations]
   );
 
   const login = useCallback(
@@ -660,6 +670,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // Akun yang tadinya beku kini bebas: mulai seperti login baru. Kunci E2EE di-reset di state (bukan di penyimpanan) dan
     // status dikembalikan ke 'uninitialized' supaya efek inisialisasi memuat kunci tersimpan atau membuat kunci baru TEPAT SEKALI.
     if (googleLinkFrozenRef.current) {
+      invalidateE2EEOperations();
+      transferState.current = { ...transferState.current, status: 'uninitialized', hasKey: false };
       setE2eeKeyPair(null);
       setE2eeStatus('uninitialized');
       setGoogleLinkFrozen(false);
@@ -678,7 +690,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
     return true;
-  }, [deviceId]);
+  }, [deviceId, invalidateE2EEOperations]);
 
   const replaceGoogleOnCurrentAccount = useCallback(async () => {
     const oldIdentity = await signInWithGoogle();
@@ -707,6 +719,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // Mulai seperti login baru: kunci E2EE di-reset di state (bukan di penyimpanan) dan status dikembalikan ke
     // 'uninitialized' supaya efek inisialisasi memuat kunci tersimpan TEPAT SEKALI.
     const frozen = fresh.google_link_frozen === true;
+    invalidateE2EEOperations();
+    transferState.current = { ...transferState.current, status: 'uninitialized', hasKey: false };
     setE2eeKeyPair(null);
     setE2eeStatus('uninitialized');
     setGoogleLinkFrozen(frozen);
@@ -727,10 +741,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
     return true;
-  }, [deviceId]);
+  }, [deviceId, invalidateE2EEOperations]);
 
   const logout = useCallback(async () => {
-    transferImporter.current?.invalidate();
+    invalidateE2EEOperations();
     setIsLoading(true);
     try {
       const currentDeviceId = deviceId || (await deviceIdService.getOrCreateDeviceId());
@@ -759,6 +773,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       clearCryptoMemoryCaches();
       signOutGoogleLocal().catch(() => {});
       const loggedOutUserId = user?.id;
+      transferState.current = { ...transferState.current, userId: null, session: null, status: 'uninitialized', hasKey: false };
       setUser(null);
       setToken(null);
       setE2eeKeyPair(null);
@@ -774,7 +789,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsLoading(false);
     }
-  }, [deviceId, user?.id]);
+  }, [deviceId, user?.id, invalidateE2EEOperations]);
 
   /**
    * Hapus akun permanen: server menghapus data dulu (error 401 = password salah, dilempar ke pemanggil dan tidak ada
@@ -783,7 +798,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const deleteAccount = useCallback(
     async (proof: ProofInput) => {
       await authApi.deleteAccount(normalizeProof(proof));
-      transferImporter.current?.invalidate();
+      invalidateE2EEOperations();
 
       const deletedUserId = user?.id;
       websocketClient.disconnect();
@@ -800,6 +815,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       clearCryptoMemoryCaches();
       await secureStorage.clearSession();
       signOutGoogleLocal().catch(() => {});
+      transferState.current = { ...transferState.current, userId: null, session: null, status: 'uninitialized', hasKey: false };
       setUser(null);
       setToken(null);
       setE2eeKeyPair(null);
@@ -811,7 +827,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await clearLocalAccountData(deletedUserId);
       await mediaCache.clearAll();
     },
-    [user?.id]
+    [user?.id, invalidateE2EEOperations]
   );
 
   const dismissSessionAlert = useCallback(async () => {
@@ -825,7 +841,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const cancelKeyConflict = useCallback(async () => {
-    transferImporter.current?.invalidate();
+    invalidateE2EEOperations();
     setIsLoading(true);
     try {
       // Disconnect socket locally
@@ -845,6 +861,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await secureStorage.clearSession();
 
       const cancelledUserId = user?.id;
+      transferState.current = { ...transferState.current, userId: null, session: null, status: 'uninitialized', hasKey: false };
       setUser(null);
       setToken(null);
       setE2eeKeyPair(null);
@@ -856,7 +873,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsLoading(false);
     }
-  }, [user?.id]);
+  }, [user?.id, invalidateE2EEOperations]);
 
   const updateCurrentUser = useCallback(async (updatedUser: User) => {
     setUser(updatedUser);

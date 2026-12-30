@@ -31,6 +31,7 @@ export interface E2EEKeyModalProps {
   username: string;
   displayName: string;
   e2eeStatus: string;
+  onRetryInit?: () => Promise<void>;
 }
 
 /**
@@ -53,12 +54,14 @@ export const E2EEKeyModal: React.FC<E2EEKeyModalProps> = ({
   onClose,
   userId,
   e2eeStatus,
+  onRetryInit,
 }) => {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const [fingerprint, setFingerprint] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isRetrying, setIsRetrying] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
 
   useEffect(() => {
@@ -88,7 +91,26 @@ export const E2EEKeyModal: React.FC<E2EEKeyModalProps> = ({
     return () => {
       mounted = false;
     };
-  }, [visible, userId]);
+  }, [visible, userId, e2eeStatus]);
+
+  useEffect(() => {
+    // Jangan biarkan E2EEKeyModal bertumpuk di atas KeyConflictModal bila retry menghasilkan konflik 409.
+    if (visible && e2eeStatus === 'conflict') {
+      onClose();
+    }
+  }, [visible, e2eeStatus, onClose]);
+
+  const handleRetryInit = async () => {
+    if (!onRetryInit || isRetrying) return;
+    setIsRetrying(true);
+    try {
+      await onRetryInit();
+    } catch {
+      showAlert('Gagal', 'Tidak dapat menyinkronkan kunci keamanan. Periksa koneksi Anda lalu coba lagi.');
+    } finally {
+      setIsRetrying(false);
+    }
+  };
 
   const handleCopyFingerprint = async () => {
     if (!fingerprint) return;
@@ -106,6 +128,7 @@ export const E2EEKeyModal: React.FC<E2EEKeyModalProps> = ({
       visible={visible}
       animationType="slide"
       transparent
+      statusBarTranslucent
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>
@@ -209,9 +232,20 @@ export const E2EEKeyModal: React.FC<E2EEKeyModalProps> = ({
 
           {/* Footer */}
           <View style={styles.footer}>
+            {e2eeStatus === 'error' && onRetryInit ? (
+              <Button
+                title="Sinkronkan Ulang Kunci"
+                variant="primary"
+                isLoading={isRetrying}
+                disabled={isRetrying}
+                onPress={handleRetryInit}
+                style={{ marginBottom: spacing.sm }}
+              />
+            ) : null}
             <Button
               title="Tutup"
               variant="secondary"
+              disabled={isRetrying}
               onPress={onClose}
             />
           </View>

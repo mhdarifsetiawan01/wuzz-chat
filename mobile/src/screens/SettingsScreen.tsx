@@ -91,7 +91,7 @@ export const SettingsScreen: React.FC = () => {
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { user, token, logout, deleteAccount, e2eeStatus, updateCurrentUser } = useAuth();
+  const { user, token, logout, deleteAccount, e2eeStatus, initE2EEKeys, updateCurrentUser } = useAuth();
   const { deviceId } = useDevice();
   const googleAvailable = isGoogleSignInAvailable();
   const { link: linkGoogle, isLinking: isLinkingGoogle } = useLinkGoogle();
@@ -693,6 +693,7 @@ export const SettingsScreen: React.FC = () => {
         username={username}
         displayName={displayName}
         e2eeStatus={e2eeStatus}
+        onRetryInit={initE2EEKeys}
       />
 
       <StorageSettingsModal
