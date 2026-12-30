@@ -109,6 +109,7 @@ import { isSystemMessage } from '../utils/systemMessage';
 import { getClusterPosition } from '../utils/groupBubble';
 import { useGroupRoleLabels } from '../services/appConfigStore';
 import { showAlert } from '../services/dialog';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 import { showLivePermissionFailure } from '../services/liveMediaPermissions';
 
 export interface ChatScreenProps {
@@ -1195,9 +1196,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           setSourceError([403, 404].includes(err?.status) ? SOURCE_UNAVAILABLE : 'Konteks pesan gagal dimuat. Periksa koneksi lalu coba lagi.');
         } else if (isForbidden) {
           setIsAccessDenied(true);
-          setAccessDeniedError(err?.detail || err?.message || 'Akses ditolak: Anda bukan anggota grup ini');
+          setAccessDeniedError(getUserErrorMessage(err, 'Akses ditolak: Anda bukan anggota grup ini'));
         } else if (!isKnownGroupMemberRef.current) {
-          showAlert('Gagal Memuat Grup', err?.detail || err?.message || 'Grup tidak dapat diakses.');
+          showAlert('Gagal Memuat Grup', getUserErrorMessage(err, 'Grup tidak dapat diakses.'));
           onBackRef.current();
         } else {
           // Resilient SWR: if network failed on an already known group, keep viewing cached messages
@@ -1788,7 +1789,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           console.error('[ChatScreen] Media upload failed:', err);
           showAlert(
             media.mediaType === 'video' ? 'Gagal Mengunggah Video' : 'Gagal Mengunggah Gambar',
-            err.detail || err.message || 'Terjadi kesalahan saat mengunggah ke server. Coba lagi.'
+            getUserErrorMessage(err, 'Terjadi kesalahan saat mengunggah ke server. Coba lagi.')
           );
           setIsUploadingMedia(false);
           return;
@@ -2021,7 +2022,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         );
         showAlert(
           'Gagal Mengunggah Pesan Suara',
-          err.detail || err.message || 'Terjadi kesalahan saat mengunggah rekaman suara ke server.'
+          getUserErrorMessage(err, 'Terjadi kesalahan saat mengunggah rekaman suara ke server.')
         );
       }
     },
@@ -2163,7 +2164,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         // Rollback state on error
         setRoomMessages(roomId, previousLatestMessages);
         setSourceWindow(prev => prev ? previousMessages : null);
-        showAlert('Gagal Menghapus', err.detail || err.message || 'Tidak dapat menghapus pesan.');
+        showAlert('Gagal Menghapus', getUserErrorMessage(err, 'Tidak dapat menghapus pesan.'));
       }
     },
     [roomId, messages, replyingTo?.id, editingMessage?.id, removeMessage, updateMessage, setMessages]
@@ -2531,7 +2532,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         setMessages((prev) =>
           prev.map((m) => (m.id === targetId ? { ...m, is_pinned: isPinned } : m))
         );
-        showAlert('Gagal', err?.detail || err?.message || 'Gagal mengubah status sematan pesan.');
+        showAlert('Gagal', getUserErrorMessage(err, 'Gagal mengubah status sematan pesan.'));
       }
     },
     [roomId]
@@ -2553,7 +2554,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         await messagesApi.unpinMessage(targetId, roomId);
       } catch (err: any) {
         console.error('[ChatScreen] Unpin message failed:', err);
-        showAlert('Gagal', err?.detail || err?.message || 'Gagal melepas sematan pesan.');
+        showAlert('Gagal', getUserErrorMessage(err, 'Gagal melepas sematan pesan.'));
       }
     },
     [roomId]

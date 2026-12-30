@@ -1,6 +1,8 @@
 'use client'
 
-import { useState, useEffect, Suspense } from 'react'
+import { getWebErrorMessage } from '@/lib/errorNormalizer'
+
+import { useState, useEffect, useRef, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { useAuth } from '@/lib/auth-context'
@@ -46,6 +48,15 @@ function TransferContent() {
     }
   }, [urlToken])
 
+  const autoSubmittedCodeRef = useRef<string | null>(null)
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current)
+    }
+  }, [])
+
   useEffect(() => {
     if (isAuthLoading) return
 
@@ -57,11 +68,12 @@ function TransferContent() {
       return
     }
 
-    // Jika user sudah login dan ada kode transfer di URL, jalankan auto-transfer
-    if (user && resolvedCode && status === 'idle') {
-      executeTransfer(resolvedCode)
+    // Jika user sudah login dan ada kode transfer di URL, jalankan auto-transfer satu kali per kode
+    if (user && resolvedCode && autoSubmittedCodeRef.current !== resolvedCode) {
+      autoSubmittedCodeRef.current = resolvedCode
+      void executeTransfer(resolvedCode)
     }
-  }, [user, isAuthLoading, resolvedCode, urlToken])
+  }, [user, isAuthLoading, resolvedCode, urlToken, router])
 
   const executeTransfer = async (sessionToken: string) => {
     if (!user) return
@@ -77,12 +89,13 @@ function TransferContent() {
       setStatusText('Kunci keamanan berhasil disinkronkan! Mengalihkan ke obrolan...')
       sessionStorage.removeItem('wuzz_pending_transfer_token')
 
-      setTimeout(() => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current)
+      redirectTimerRef.current = setTimeout(() => {
         window.location.href = '/chat'
       }, 1500)
     } catch (err: any) {
       setStatus('error')
-      setErrorMessage(err.message || 'Gagal memproses transfer kunci keamanan')
+      setErrorMessage(getWebErrorMessage(err, 'Gagal memproses transfer kunci keamanan'))
     }
   }
 

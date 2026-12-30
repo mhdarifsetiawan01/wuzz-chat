@@ -42,6 +42,6 @@ export function extractOwnershipErrorCode(err: any): {
       : typeof err?.earliest_clear_at === 'string'
       ? err.earliest_clear_at
       : undefined;
-  const message = String(err?.message || '').trim();
+  const message = String(err?.detail || err?.message || '').trim();
   return { code, earliestClearAt, message };
 }

@@ -3,6 +3,7 @@
 // sebenarnya ada di backend; peran dari JWT di sini hanya untuk menyembunyikan UI.
 
 import type { AdminEntitlementRow, AdminEntitlementStatus, GrandfatherPreview } from './adminPlans'
+import { mapHttpErrorMessage } from './errorNormalizer'
 import type {
   LiveAdminSession,
   LiveAdminSessionsData,
@@ -218,7 +219,7 @@ export async function adminFetch<T>(path: string, init: RequestInit = {}): Promi
     })
     const body = await res.json().catch(() => ({}))
     if (!res.ok) {
-      return { status: res.status, error: body.error || body.message || `Permintaan gagal (${res.status})`, code: body.code }
+      return { status: res.status, error: mapHttpErrorMessage(res.status, body), code: body.code }
     }
     return { status: res.status, data: body as T }
   } catch (err: unknown) {

@@ -269,7 +269,7 @@ func (h *MemoryHandler) handleListDrafts(w http.ResponseWriter, r *http.Request,
 			writeMemoryJSONError(w, http.StatusForbidden, "Hanya admin atau creator grup yang dapat melihat antrean review memory")
 			return
 		}
-		writeMemoryJSONError(w, http.StatusInternalServerError, "Gagal mengambil daftar memory drafts: "+err.Error())
+		writeMemoryJSONError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal mengambil daftar draf memori. Silakan coba lagi."))
 		return
 	}
 
@@ -289,7 +289,7 @@ func (h *MemoryHandler) handleGetDraftDetail(w http.ResponseWriter, r *http.Requ
 			writeMemoryJSONError(w, http.StatusForbidden, "Hanya admin atau creator grup yang dapat melihat detail draft")
 			return
 		}
-		writeMemoryJSONError(w, http.StatusInternalServerError, "Gagal mengambil detail memory draft: "+err.Error())
+		writeMemoryJSONError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal mengambil detail draf memori. Silakan coba lagi."))
 		return
 	}
 
@@ -316,7 +316,7 @@ func (h *MemoryHandler) handleApproveDraft(w http.ResponseWriter, r *http.Reques
 			writeMemoryJSONError(w, http.StatusForbidden, "Hanya admin atau creator grup yang dapat menyetujui draft")
 			return
 		}
-		writeMemoryJSONError(w, http.StatusInternalServerError, "Gagal menyetujui draft memori: "+err.Error())
+		writeMemoryJSONError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal menyetujui draf memori. Silakan coba lagi."))
 		return
 	}
 
@@ -351,7 +351,7 @@ func (h *MemoryHandler) handleRejectDraft(w http.ResponseWriter, r *http.Request
 			writeMemoryJSONError(w, http.StatusForbidden, "Hanya admin atau creator grup yang dapat menolak draft")
 			return
 		}
-		writeMemoryJSONError(w, http.StatusInternalServerError, "Gagal menolak draft memori: "+err.Error())
+		writeMemoryJSONError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal menolak draf memori. Silakan coba lagi."))
 		return
 	}
 
@@ -390,7 +390,7 @@ func (h *MemoryHandler) handleUpdateArtifact(w http.ResponseWriter, r *http.Requ
 			writeMemoryJSONError(w, http.StatusForbidden, "Hanya admin atau creator grup yang dapat mengedit artefak")
 			return
 		}
-		writeMemoryJSONError(w, http.StatusBadRequest, err.Error())
+		writeMemoryJSONError(w, http.StatusBadRequest, safePublicError(err, "Permintaan tidak dapat diproses. Silakan coba lagi."))
 		return
 	}
 
@@ -418,7 +418,7 @@ func (h *MemoryHandler) handleRemoveJourney(w http.ResponseWriter, r *http.Reque
 			writeMemoryJSONError(w, http.StatusForbidden, "Hanya admin atau creator grup yang dapat menghapus journey lite")
 			return
 		}
-		writeMemoryJSONError(w, http.StatusInternalServerError, "Gagal menghapus journey lite: "+err.Error())
+		writeMemoryJSONError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal menghapus memori. Silakan coba lagi."))
 		return
 	}
 
@@ -450,7 +450,7 @@ func (h *MemoryHandler) HandleGetGroupMemories(w http.ResponseWriter, r *http.Re
 			writeMemoryJSONError(w, http.StatusForbidden, "Hanya anggota grup yang dapat melihat arsip memori")
 			return
 		}
-		writeMemoryJSONError(w, http.StatusInternalServerError, "Gagal mengambil daftar memori grup: "+err.Error())
+		writeMemoryJSONError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal mengambil daftar memori grup. Silakan coba lagi."))
 		return
 	}
 
@@ -470,7 +470,7 @@ func (h *MemoryHandler) handleGetApprovedMemoryDetail(w http.ResponseWriter, r *
 			writeMemoryJSONError(w, http.StatusForbidden, "Hanya anggota grup yang berhak membaca memori ini")
 			return
 		}
-		writeMemoryJSONError(w, http.StatusInternalServerError, "Gagal mengambil detail memori: "+err.Error())
+		writeMemoryJSONError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal mengambil detail memori. Silakan coba lagi."))
 		return
 	}
 

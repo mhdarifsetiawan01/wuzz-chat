@@ -7,6 +7,12 @@ import {
   ApprovedMemoryListItem,
   ApprovedMemoryDetail,
 } from './types'
+import {
+  getWebErrorMessage,
+  mapHttpErrorMessage,
+  WEB_ERROR_OFFLINE,
+  WEB_ERROR_TIMEOUT,
+} from './errorNormalizer'
 
 // API client helper untuk berkomunikasi dengan Go REST API
 const API_BASE = typeof window !== 'undefined' ? '' : (process.env.BACKEND_API_URL || process.env.BACKEND_URL || 'http://localhost:8080')
@@ -27,16 +33,29 @@ export async function apiRequest<T>(
       headers['Authorization'] = `Bearer ${token}`
     }
 
-    // Safeguard jaringan slow/medium: batas waktu 15 detik untuk REST normal
+    // Safeguard jaringan slow/medium: batas waktu 15 detik untuk REST normal (tetap aktif walau caller memberi options.signal)
+    const callerSignal = options.signal
+    if (callerSignal?.aborted) {
+      return { error: '', status: 0 }
+    }
     const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), 15000)
-    const signal = options.signal || controller.signal
+    let timedOut = false
+    let callerAborted = false
+    const onCallerAbort = () => {
+      callerAborted = true
+      controller.abort()
+    }
+    callerSignal?.addEventListener('abort', onCallerAbort, { once: true })
+    const timeoutId = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, 15000)
 
     try {
       const res = await fetch(`${API_BASE}${endpoint}`, {
         ...options,
         headers,
-        signal,
+        signal: controller.signal,
       })
 
       const result = await res.json().catch(() => ({}))
@@ -62,18 +81,24 @@ export async function apiRequest<T>(
             }
           }
         }
-        return { error: result.error || `Request gagal dengan status ${res.status}`, status: res.status, data: result }
+        return { error: mapHttpErrorMessage(res.status, result), status: res.status, data: result }
       }
 
       return { data: result, status: res.status }
+    } catch (err: any) {
+      if (callerAborted && !timedOut) {
+        return { error: '', status: 0 }
+      }
+      if (timedOut || err?.name === 'AbortError' || err?.name === 'TimeoutError') {
+        return { error: WEB_ERROR_TIMEOUT, status: 408 }
+      }
+      return { error: getWebErrorMessage(err, WEB_ERROR_OFFLINE), status: 0 }
     } finally {
       clearTimeout(timeoutId)
+      callerSignal?.removeEventListener('abort', onCallerAbort)
     }
   } catch (err: any) {
-    if (err.name === 'AbortError') {
-      return { error: 'Koneksi ke server timeout (server lambat/jaringan tidak stabil)', status: 408 }
-    }
-    return { error: err.message || 'Gagal terhubung ke server', status: 500 }
+    return { error: getWebErrorMessage(err, WEB_ERROR_OFFLINE), status: 0 }
   }
 }
 
@@ -129,17 +154,17 @@ async function fetchUploadTicket(
     })
     const body = await res.json().catch(() => ({}))
     if (!res.ok) {
-      return { error: body.error || `Gagal menyiapkan unggahan (status ${res.status}). Coba lagi.` }
+      return { error: mapHttpErrorMessage(res.status, body, 'Gagal menyiapkan unggahan. Silakan coba lagi.') }
     }
     if (!body.signed_url || !body.public_url) {
       return { error: 'Server tidak menerbitkan tiket unggah. Coba lagi sebentar lagi.' }
     }
     return { ticket: body as UploadTicket }
   } catch (err: any) {
-    if (err?.name === 'AbortError') {
-      return { error: 'Koneksi ke server timeout. Periksa jaringan lalu coba lagi.' }
+    if (err?.name === 'AbortError' || err?.name === 'TimeoutError') {
+      return { error: WEB_ERROR_TIMEOUT }
     }
-    return { error: err?.message || 'Gagal terhubung ke server' }
+    return { error: getWebErrorMessage(err, WEB_ERROR_OFFLINE) }
   } finally {
     clearTimeout(timeoutId)
   }
@@ -192,7 +217,7 @@ export async function uploadMedia(file: File): Promise<{ data?: MediaUploadRespo
       signal: controller.signal,
     })
     if (!res.ok) {
-      return { error: `Unggah ke penyimpanan gagal (status ${res.status}). Coba lagi.` }
+      return { error: 'Gagal mengunggah berkas ke penyimpanan. Periksa koneksi lalu coba lagi.' }
     }
     return {
       data: {
@@ -204,10 +229,10 @@ export async function uploadMedia(file: File): Promise<{ data?: MediaUploadRespo
       },
     }
   } catch (err: any) {
-    if (err?.name === 'AbortError') {
-      return { error: 'Upload timeout: server lambat atau ukuran berkas terlalu besar untuk kecepatan jaringan saat ini' }
+    if (err?.name === 'AbortError' || err?.name === 'TimeoutError') {
+      return { error: 'Unggah terlalu lama. Periksa koneksi internet Anda lalu coba lagi.' }
     }
-    return { error: err?.message || 'Gagal mengunggah file ke penyimpanan' }
+    return { error: getWebErrorMessage(err, 'Gagal mengunggah berkas. Periksa koneksi lalu coba lagi.') }
   } finally {
     clearTimeout(timeoutId)
   }
@@ -232,12 +257,12 @@ export async function uploadVideo(
   try {
     // Thumbnail dulu (kecil): bila gagal, video besar tidak sempat terunggah sia-sia.
     const thumbRes = await putWithProgress(ticket.thumb_signed_url, thumb, 'image/jpeg', undefined, 60000)
-    if (!thumbRes.ok) return { error: `Unggah pratinjau video gagal (status ${thumbRes.status}). Coba lagi.` }
+    if (!thumbRes.ok) return { error: 'Gagal mengunggah pratinjau video. Periksa koneksi lalu coba lagi.' }
 
     const videoRes = await putWithProgress(ticket.signed_url!, file, mimeType, onProgress)
-    if (!videoRes.ok) return { error: `Unggah video gagal (status ${videoRes.status}). Coba lagi.` }
+    if (!videoRes.ok) return { error: 'Gagal mengunggah video. Periksa koneksi lalu coba lagi.' }
   } catch (err: any) {
-    return { error: err?.message || 'Gagal mengunggah video' }
+    return { error: getWebErrorMessage(err, 'Gagal mengunggah video. Periksa koneksi lalu coba lagi.') }
   }
   onProgress?.(1)
 
@@ -261,7 +286,7 @@ export async function acknowledgeMediaDownload(
   messageId: string,
   roomId?: string
 ): Promise<{ data?: { status: string; media_status: string }; error?: string }> {
-  if (!messageId) return { error: 'messageId required' }
+  if (!messageId) return { error: 'Permintaan tidak valid.' }
   return apiRequest<{ status: string; media_status: string }>('/api/media/ack', {
     method: 'POST',
     body: JSON.stringify({ message_id: messageId, room_id: roomId }),

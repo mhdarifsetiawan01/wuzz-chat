@@ -1,5 +1,7 @@
 'use client'
 
+import { getWebErrorMessage } from '@/lib/errorNormalizer'
+
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { uploadMedia, uploadVideo, getAppConfig } from '@/lib/api'
 import { inspectVideo, isVideoFile, formatDuration, VideoPrepError, VIDEO_DEFAULT_MAX_BYTES, VIDEO_DEFAULT_MAX_DURATION_SEC } from '@/lib/videoPrep'
@@ -402,7 +404,7 @@ export function MessageInput({
 
       if (textareaRef.current) textareaRef.current.style.height = 'auto'
     } catch (error) {
-      setSendError(error instanceof Error ? error.message : 'Pesan belum dikirim. Coba lagi.')
+      setSendError(getWebErrorMessage(error, 'Pesan belum dikirim. Coba lagi.'))
     } finally {
       setIsSending(false)
     }
@@ -416,7 +418,7 @@ export function MessageInput({
     try {
       const uploadRes = await uploadMedia(audioFile)
       if (uploadRes.error || !uploadRes.data) {
-        alert('Gagal mengunggah pesan suara: ' + (uploadRes.error || 'Terjadi kesalahan jaringan'))
+        setSendError(uploadRes.error || 'Gagal mengunggah pesan suara. Periksa koneksi lalu coba lagi.')
         setIsSending(false)
         return
       }
@@ -433,7 +435,7 @@ export function MessageInput({
 
       setIsRecordingVoice(false)
     } catch (error) {
-      setSendError(error instanceof Error ? error.message : 'Pesan belum dikirim. Coba lagi.')
+      setSendError(getWebErrorMessage(error, 'Pesan belum dikirim. Coba lagi.'))
     } finally {
       setIsSending(false)
     }

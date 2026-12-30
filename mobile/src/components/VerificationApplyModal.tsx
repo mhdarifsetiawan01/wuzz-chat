@@ -34,6 +34,7 @@ import { Icon } from './Icon';
 import { GroupedRow, GroupedSection } from './ui/GroupedList';
 import { useI18n } from '../i18n';
 import { showAlert } from '../services/dialog';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 import {
   buyStars,
   isStarBillingSupported,
@@ -216,7 +217,7 @@ export const VerificationApplyModal: React.FC<VerificationApplyModalProps> = ({
     } catch (err: unknown) {
       pendingAutoApplyRef.current = false;
       setIsBuyingPlay(false);
-      const msg = (err as { message?: string } | null)?.message || t('verification.errGeneric');
+      const msg = getUserErrorMessage(err, t('verification.errGeneric'));
       showAlert(t('verification.title'), msg);
     }
   }, [onOpenStars, playAccountId, playProductId, t, validateAndBuildLinks]);

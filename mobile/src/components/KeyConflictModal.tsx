@@ -25,6 +25,7 @@ import { Input } from './Input';
 import type { OwnershipProof } from '../api/types';
 import { signInWithGoogle } from '../services/googleAuth';
 import { googleErrorMessage } from '../utils/googleErrors';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 
 interface KeyConflictModalProps {
   visible: boolean;
@@ -108,7 +109,7 @@ export const KeyConflictModal: React.FC<KeyConflictModalProps> = ({
     } catch (err: any) {
       setErrorMessage(
         usePassword
-          ? err?.detail || err?.message || 'Password salah atau gagal mereset kunci keamanan. Periksa password Anda.'
+          ? getUserErrorMessage(err, 'Password salah atau gagal mereset kunci keamanan. Periksa password Anda.')
           : googleErrorMessage(err, 'Gagal mereset kunci keamanan. Silakan coba lagi.')
       );
     } finally {

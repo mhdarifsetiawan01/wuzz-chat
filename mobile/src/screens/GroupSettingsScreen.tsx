@@ -7,6 +7,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -91,6 +92,7 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
   const [memberPerms, setMemberPerms] = useState<MemberPermissions>(DEFAULT_MEMBER_PERMISSIONS);
   const [adminPerms, setAdminPerms] = useState<AdminPermissions>(DEFAULT_ADMIN_PERMISSIONS);
   const [savingPerm, setSavingPerm] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -99,6 +101,7 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
     const controller = new AbortController();
     abortRef.current = controller;
     if (showSpinner) setIsLoading(true);
+    setLoadError(null);
     try {
       const [detRes, memRes, paidRes, invRes, permRes] = await Promise.allSettled([
         groupsApi.getGroupDetails(groupId, controller.signal),
@@ -108,6 +111,9 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
         groupsApi.getGroupPermissions(groupId, controller.signal),
       ]);
       if (controller.signal.aborted) return;
+      if (detRes.status === 'rejected') {
+        setLoadError(getUserErrorMessage(detRes.reason, t('common.error.network')));
+      }
       if (permRes.status === 'fulfilled' && permRes.value?.permissions) {
         const p = permRes.value.permissions;
         setMemberPerms({ ...DEFAULT_MEMBER_PERMISSIONS, ...(p.member_permissions || {}) });
@@ -139,7 +145,7 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
     } finally {
       if (!controller.signal.aborted) setIsLoading(false);
     }
-  }, [groupId]);
+  }, [groupId, t]);
 
   useEffect(() => {
     loadData(true);
@@ -184,7 +190,7 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
       await loadData(false);
       setInviteRefreshKey((k) => k + 1);
     } catch (err: any) {
-      showAlert(t('groups.settings.saveErrorTitle'), err?.detail || err?.message || t('groups.settings.saveErrorBody'));
+      showAlert(t('groups.settings.saveErrorTitle'), getUserErrorMessage(err, t('groups.settings.saveErrorBody')));
     } finally {
       setIsSaving(false);
     }
@@ -233,6 +239,26 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color={colors.accentPrimary} />
         </View>
+      ) : !group && loadError ? (
+        <View style={[styles.centerBox, styles.errorStateWrap]}>
+          <Icon name="alert" size={32} color={colors.colorError} />
+          <Text style={styles.errorStateTitle}>
+            {t('common.error')}
+          </Text>
+          <Text style={styles.errorStateBody}>
+            {loadError}
+          </Text>
+          <TouchableOpacity
+            onPress={() => { void loadData(true); }}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            style={styles.errorRetryBtn}
+          >
+            <Text style={styles.errorRetryText}>
+              {t('common.retry')}
+            </Text>
+          </TouchableOpacity>
+        </View>
       ) : (
         <KeyboardAvoidingView
           style={styles.flex}
@@ -246,6 +272,19 @@ export const GroupSettingsScreen: React.FC<GroupSettingsScreenProps> = ({
             ]}
             showsVerticalScrollIndicator={false}
           >
+            {loadError ? (
+              <View style={styles.errorBanner}>
+                <Text style={styles.errorBannerText}>{loadError}</Text>
+                <TouchableOpacity
+                  onPress={() => { void loadData(false); }}
+                  activeOpacity={0.75}
+                  accessibilityRole="button"
+                  style={styles.errorBannerRetry}
+                >
+                  <Text style={styles.errorBannerRetryText}>{t('common.retry')}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
             {/* Seksi 1: AKSES & MONETISASI */}
             <GroupedSection
               title={t('groups.settings.sectionAccess')}
@@ -1208,5 +1247,63 @@ const makeStyles = (colors: ColorTokens) =>
     },
     sheetScroll: {
       flexShrink: 1,
+    },
+    errorStateWrap: {
+      paddingHorizontal: spacing.xxl,
+      gap: spacing.sm,
+    },
+    errorStateTitle: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: colors.textPrimary,
+      textAlign: 'center',
+    },
+    errorStateBody: {
+      fontSize: 14,
+      color: colors.textSecondary,
+      textAlign: 'center',
+      lineHeight: 20,
+    },
+    errorRetryBtn: {
+      marginTop: spacing.xs,
+      paddingHorizontal: spacing.xl,
+      paddingVertical: spacing.sm + 2,
+      borderRadius: radius.full,
+      backgroundColor: colors.accentFill,
+    },
+    errorRetryText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.textOnAccent,
+    },
+    errorBanner: {
+      marginBottom: spacing.md,
+      borderRadius: 12,
+      backgroundColor: colors.bgSurface,
+      borderWidth: 1,
+      borderColor: colors.colorError,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+    },
+    errorBannerText: {
+      flex: 1,
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.colorErrorText,
+    },
+    errorBannerRetry: {
+      paddingHorizontal: spacing.sm + 2,
+      paddingVertical: spacing.xs,
+      borderRadius: radius.full,
+      backgroundColor: colors.tintError10,
+    },
+    errorBannerRetryText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.colorErrorText,
     },
   });

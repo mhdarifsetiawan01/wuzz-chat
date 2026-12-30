@@ -12,6 +12,7 @@ import {
   VoiceTicketPurchaseResult,
 } from '../api/voice';
 import { tStatic } from '../i18n/translate';
+import { getNativeSdkErrorMessage } from '../utils/errorNormalizer';
 import { callForegroundService } from '../services/callForegroundService';
 import { showAlert } from '../services/dialog';
 import {
@@ -257,7 +258,11 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       });
 
-      await lkRoom.connect(wsUrl, token);
+      try {
+        await lkRoom.connect(wsUrl, token);
+      } catch (connectErr) {
+        throw new Error(getNativeSdkErrorMessage(connectErr, tStatic('common.error.voiceConnect')));
+      }
       if (lkRoomRef.current !== lkRoom) return;
       setConnectionState('connected');
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { tStatic } from '../i18n/translate';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 import { liveForegroundService } from '../services/liveForegroundService';
 import {
   requireLiveMediaPermissions,
@@ -52,7 +53,7 @@ export function useLiveBroadcast(sessionId: string | undefined, title: string, i
         }
         setFailure({
           sessionId,
-          message: error instanceof Error ? error.message : tStatic('live.broadcast.unavailable'),
+          message: getUserErrorMessage(error, tStatic('live.broadcast.unavailable')),
         });
       } finally {
         checking = false;

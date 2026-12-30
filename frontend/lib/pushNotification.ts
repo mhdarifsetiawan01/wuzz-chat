@@ -1,4 +1,5 @@
 import { apiRequest } from './api'
+import { getWebErrorMessage } from './errorNormalizer'
 
 // Konversi Base64 URL-safe string ke Uint8Array untuk VAPID applicationServerKey
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
@@ -139,7 +140,13 @@ export async function subscribeToPushNotifications(): Promise<{ success: boolean
     return { success: true }
   } catch (err: any) {
     console.error('[Push] Error subscribing to push:', err)
-    return { success: false, error: err.message || 'Gagal mengaktifkan notifikasi' }
+    if (err?.name === 'NotAllowedError') {
+      return { success: false, error: 'Izin notifikasi ditolak oleh browser.' }
+    }
+    if (err?.name === 'AbortError') {
+      return { success: false, error: 'Layanan notifikasi browser sedang tidak tersedia. Coba lagi nanti.' }
+    }
+    return { success: false, error: getWebErrorMessage(err, 'Gagal mengaktifkan notifikasi') }
   }
 }
 
@@ -172,7 +179,7 @@ export async function unsubscribeFromPushNotifications(): Promise<{ success: boo
     return { success: true }
   } catch (err: any) {
     console.error('[Push] Error unsubscribing from push:', err)
-    return { success: false, error: err.message || 'Gagal menonaktifkan notifikasi' }
+    return { success: false, error: getWebErrorMessage(err, 'Gagal menonaktifkan notifikasi') }
   }
 }
 

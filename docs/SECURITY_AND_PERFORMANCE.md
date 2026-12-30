@@ -1,5 +1,11 @@
 # Dokumentasi Keamanan & Performa Backend — Wuzz Chat
 
+## Sanitasi Error & Anti-Info-Disclosure Client/Backend (30 Desember 2026)
+
+Untuk mencegah kebocoran informasi internal (error SQL/SQLite/PostgreSQL, stack trace, IP/signed URL R2, halaman HTML proxy 5xx, jargon WebRTC/LiveKit/Play Billing) serta potensi log forging di VPS:
+- **Backend HTTP 500 Always-Fallback & CRLF-Safe Logging (`backend/internal/api/error_sanitize.go`)**: seluruh handler catch-all 500 (`memory_handler.go`, `connection_handler.go`, `chat_handler.go`) memakai `logAndFallback500` (0% refleksi `err.Error()` ke respons HTTP) dan catch-all 400 memakai `safePublicError`/`safePublicErrorNoLog` dengan filter marker SQLite/Postgres/Go/TLS; seluruh log error disanitasi via `sanitizeLogLine` (hapus `\r`/`\n`/`\t`, batas 512 byte) untuk mencegah CRLF log injection & disk bloat VPS.
+- **Client Error Normalizer & Strict SDK Allowlist (`mobile/src/utils/errorNormalizer.ts`, `frontend/lib/errorNormalizer.ts`)**: memblokir HTML 5xx, `Network request failed`/`Failed to fetch`, kode HTTP mentah, dan IPv4/signed URL di gerbang `apiClient`/`apiRequest`; jalur SDK native (`media.ts`, LiveKit, Play Billing, `expo-audio`, WebRTC) menggunakan `getNativeSdkErrorMessage` agar pesan native mentah tidak pernah bocor ke UI, dan `media.ts` mencegah *double-upload* / pembacaan file penuh ke RAM saat offline.
+
 ## Optimasi Latensi Hot-Path WebSocket & DM Contact Policy (30 Desember 2026)
 
 Untuk menjaga responsivitas kirim pesan di atas database PostgreSQL lintas-region dan Redis cloud tanpa melemahkan enforcement Follow/Contact Policy (P0–P7):

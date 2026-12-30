@@ -10,6 +10,7 @@ import { useEvent } from 'expo';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from './Icon';
 import { spacing } from '../theme/spacing';
+import { useI18n } from '../i18n';
 
 export interface VideoPlayerModalProps {
   visible: boolean;
@@ -24,11 +25,12 @@ const PlayerBody: React.FC<{ videoUrl: string; senderName?: string; onClose: () 
   onClose,
 }) => {
   const insets = useSafeAreaInsets();
+  const { t } = useI18n();
   const player = useVideoPlayer({ uri: videoUrl }, (p) => {
     p.loop = false;
     p.play();
   });
-  const { status, error } = useEvent(player, 'statusChange', { status: player.status, error: undefined });
+  const { status } = useEvent(player, 'statusChange', { status: player.status, error: undefined });
 
   return (
     <View style={styles.root}>
@@ -46,9 +48,7 @@ const PlayerBody: React.FC<{ videoUrl: string; senderName?: string; onClose: () 
       {status === 'error' ? (
         <View style={styles.center}>
           <Icon name="alert" size={28} color="#ffffff" />
-          <Text style={styles.errorText}>
-            Video tidak dapat diputar{error?.message ? `: ${error.message}` : ''}. Periksa koneksi atau video sudah kedaluwarsa.
-          </Text>
+          <Text style={styles.errorText}>{t('common.error.mediaPlayback')}</Text>
         </View>
       ) : null}
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]} pointerEvents="box-none">

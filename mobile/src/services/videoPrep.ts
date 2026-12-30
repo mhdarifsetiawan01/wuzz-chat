@@ -28,17 +28,26 @@ export interface PreparedVideo {
 export class VideoPrepError extends Error {}
 
 async function fileSizeOf(uri: string): Promise<number> {
-  const info = await FileSystem.getInfoAsync(uri);
-  return info.exists && typeof info.size === 'number' ? info.size : 0;
+  try {
+    const info = await FileSystem.getInfoAsync(uri);
+    return info.exists && typeof info.size === 'number' ? info.size : 0;
+  } catch (err) {
+    console.warn('[videoPrep] Gagal membaca info berkas video:', err);
+    return 0;
+  }
 }
 
 async function makeThumbnail(videoUri: string): Promise<{ uri: string; size: number; width: number; height: number }> {
   // Kualitas diturunkan bertahap sampai muat di batas thumbnail.
   for (const quality of [0.6, 0.4, 0.25]) {
-    const thumb = await VideoThumbnails.getThumbnailAsync(videoUri, { time: 0, quality });
-    const size = await fileSizeOf(thumb.uri);
-    if (size > 0 && size <= VIDEO_THUMB_MAX_BYTES) {
-      return { uri: thumb.uri, size, width: thumb.width, height: thumb.height };
+    try {
+      const thumb = await VideoThumbnails.getThumbnailAsync(videoUri, { time: 0, quality });
+      const size = await fileSizeOf(thumb.uri);
+      if (size > 0 && size <= VIDEO_THUMB_MAX_BYTES) {
+        return { uri: thumb.uri, size, width: thumb.width, height: thumb.height };
+      }
+    } catch (err) {
+      console.warn('[videoPrep] Gagal membuat thumbnail pada kualitas', quality, err);
     }
   }
   throw new VideoPrepError('Gagal membuat pratinjau video. Coba video lain.');

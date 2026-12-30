@@ -17,6 +17,7 @@ import { groupsApi } from '../../api/groups';
 import { SoftDeleteGroupResponse } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { showAlert } from '../../services/dialog';
+import { getUserErrorMessage } from '../../utils/errorNormalizer';
 import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../../theme';
 import {
   doesConfirmTitleMatch,
@@ -77,7 +78,7 @@ export const DeleteGroupModal: React.FC<DeleteGroupModalProps> = ({
           : t('groups.ownership.errPendingEarningsNoDate');
         showAlert(t('common.error'), msg);
       } else {
-        showAlert(t('common.error'), parsed.message || t('common.error'));
+        showAlert(t('common.error'), getUserErrorMessage(err, t('common.error')));
       }
     } finally {
       setSubmitting(false);

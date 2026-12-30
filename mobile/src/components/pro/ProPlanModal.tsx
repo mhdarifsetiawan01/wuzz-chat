@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { getUserErrorMessage } from '../../utils/errorNormalizer';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -59,7 +60,7 @@ export const ProPlanModal: React.FC<ProPlanModalProps> = ({ visible, onClose, on
         setAccountId(pkg.account_id);
       }
     } catch (err: any) {
-      setError(err?.message || 'Gagal memuat penawaran Paket PRO.');
+      setError(getUserErrorMessage(err, 'Gagal memuat penawaran Paket PRO.'));
     } finally {
       setLoading(false);
     }
@@ -105,7 +106,7 @@ export const ProPlanModal: React.FC<ProPlanModalProps> = ({ visible, onClose, on
           return;
         }
         void completeProPurchase('play_purchase')
-          .catch((err: any) => setError(err?.message || 'Gagal mengaktifkan Paket PRO setelah pembayaran.'))
+          .catch((err: any) => setError(getUserErrorMessage(err, 'Gagal mengaktifkan Paket PRO setelah pembayaran.')))
           .finally(() => setBusyMode(null));
       } else if (ev.type === 'pending') {
         waitingPlayRef.current = false;
@@ -130,7 +131,7 @@ export const ProPlanModal: React.FC<ProPlanModalProps> = ({ visible, onClose, on
     try {
       await completeProPurchase('star_purchase');
     } catch (err: any) {
-      setError(err?.message || 'Gagal mengaktifkan Paket PRO dengan Star.');
+      setError(getUserErrorMessage(err, 'Gagal mengaktifkan Paket PRO dengan Star.'));
     } finally {
       setBusyMode(null);
     }
@@ -150,7 +151,7 @@ export const ProPlanModal: React.FC<ProPlanModalProps> = ({ visible, onClose, on
     } catch (err: any) {
       waitingPlayRef.current = false;
       setBusyMode(null);
-      setError(err?.message || 'Gagal memulai pembayaran Google Play.');
+      setError(getUserErrorMessage(err, 'Gagal memulai pembayaran Google Play.'));
     }
   };
 

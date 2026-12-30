@@ -10,6 +10,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 import {
   ActivityIndicator,
   FlatList,
@@ -72,14 +73,20 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
   const isLoadingMoreRef = useRef(false);
 
   // Reset & load pertama kali saat modal dibuka
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const loadGenRef = useRef(0);
+
   useEffect(() => {
+    loadGenRef.current += 1;
     if (visible && post?.id) {
       setComments([]);
+      setLoadError(null);
       setHasMore(false);
       nextCursorRef.current = undefined;
-      loadFirstPage(post.id);
+      void loadFirstPage(post.id);
     } else {
       setComments([]);
+      setLoadError(null);
       setCommentText('');
       setHasMore(false);
       nextCursorRef.current = undefined;
@@ -87,16 +94,21 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
   }, [visible, post?.id]);
 
   const loadFirstPage = async (postId: string) => {
+    const gen = ++loadGenRef.current;
     setIsLoading(true);
+    setLoadError(null);
     try {
       const res = await feedApi.getComments(postId, { limit: 20 });
+      if (gen !== loadGenRef.current) return;
       setComments(res.comments || []);
       setHasMore(res.has_more ?? false);
       nextCursorRef.current = res.next_cursor;
     } catch (err) {
+      if (gen !== loadGenRef.current) return;
       console.warn('[PostCommentsModal] Error loading comments:', err);
+      setLoadError(getUserErrorMessage(err, t('common.error.network')));
     } finally {
-      setIsLoading(false);
+      if (gen === loadGenRef.current) setIsLoading(false);
     }
   };
 
@@ -151,7 +163,7 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
       updatePostCommentsCount(post.id, newTotal);
     } catch (err: any) {
       console.warn('[PostCommentsModal] Error creating comment:', err);
-      showAlert(t('feed.report.failedTitle'), err?.message || t('feed.comments.sendFailedBody'));
+      showAlert(t('feed.report.failedTitle'), getUserErrorMessage(err, t('feed.comments.sendFailedBody')));
     } finally {
       setIsSubmitting(false);
     }
@@ -223,6 +235,23 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
             <View style={styles.loadingContainer}>
               <ActivityIndicator size="small" color={colors.accentPrimary} />
               <Text style={styles.loadingText}>{t('feed.comments.loading')}</Text>
+            </View>
+          ) : loadError && comments.length === 0 ? (
+            <View style={styles.emptyContainer}>
+              <IconText style={styles.emptyIcon}>⚠️</IconText>
+              <Text style={styles.emptyTitle}>{t('common.error')}</Text>
+              <Text style={styles.emptySubtitle}>{loadError}</Text>
+              <TouchableOpacity
+                onPress={() => { if (post?.id && !isLoading) void loadFirstPage(post.id); }}
+                disabled={isLoading}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                style={styles.retryBtn}
+              >
+                <Text style={styles.retryBtnText}>
+                  {t('common.retry')}
+                </Text>
+              </TouchableOpacity>
             </View>
           ) : comments.length === 0 ? (
             <View style={styles.emptyContainer}>
@@ -538,5 +567,17 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     color: colors.textMuted,
     paddingVertical: 16,
     fontStyle: 'italic',
+  },
+  retryBtn: {
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.full,
+    backgroundColor: colors.accentFill,
+  },
+  retryBtnText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: colors.textOnAccent,
   },
 });

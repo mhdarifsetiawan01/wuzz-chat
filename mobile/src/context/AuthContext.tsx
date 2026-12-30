@@ -258,8 +258,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
           if (
             err?.status === 409 ||
-            err?.title === 'KEY_ALREADY_REGISTERED' ||
-            err?.detail?.includes('KEY_ALREADY_REGISTERED')
+            err?.code === 'KEY_ALREADY_REGISTERED' ||
+            err?.data?.error === 'KEY_ALREADY_REGISTERED'
           ) {
             console.warn('[AuthContext] E2EE key conflict: Local key does not match server key. Clearing stale key.');
             await secureStorage.deleteE2EEKeyPair(targetUserId);
@@ -298,8 +298,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         if (
           err?.status === 409 ||
-          err?.title === 'KEY_ALREADY_REGISTERED' ||
-          err?.detail?.includes('KEY_ALREADY_REGISTERED')
+          err?.code === 'KEY_ALREADY_REGISTERED' ||
+          err?.data?.error === 'KEY_ALREADY_REGISTERED'
         ) {
           console.warn('[AuthContext] Device conflict during key registration. Account already registered.');
           setE2eeStatus('conflict');

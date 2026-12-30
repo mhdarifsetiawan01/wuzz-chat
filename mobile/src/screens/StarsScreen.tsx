@@ -49,6 +49,7 @@ import {
 import { groupsApi } from '../api/groups';
 import { Icon } from '../components/Icon';
 import { showAlert } from '../services/dialog';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 import { formatShortDateTime, type ResolvedLanguage } from '../i18n';
 import { useTheme, useThemedStyles, ColorTokens } from '../theme';
 
@@ -200,7 +201,7 @@ export const StarsScreen: React.FC<StarsScreenProps> = ({ onBack }) => {
       // Hasil datang lewat subscribeStarBilling; tombol tetap terkunci sampai ada peristiwa.
     } catch (err: any) {
       setBuyingId(null);
-      setNotice({ kind: 'error', text: err?.message || 'Google Play tidak bisa dibuka. Coba lagi.' });
+      setNotice({ kind: 'error', text: getUserErrorMessage(err, 'Google Play tidak bisa dibuka. Coba lagi.') });
     }
   };
 
@@ -330,7 +331,7 @@ export const StarsScreen: React.FC<StarsScreenProps> = ({ onBack }) => {
               await groupsApi.cancelPublicJoinRequest(groupId);
               await load('refresh');
             } catch (err: any) {
-              showAlert('Gagal membatalkan', err?.detail || 'Periksa koneksi lalu coba lagi.');
+              showAlert('Gagal membatalkan', getUserErrorMessage(err, 'Periksa koneksi lalu coba lagi.'));
             } finally {
               setCancellingEscrowGroupId(null);
             }

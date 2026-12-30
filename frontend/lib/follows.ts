@@ -1,4 +1,5 @@
 import type { User } from './types'
+import { getWebErrorMessage } from './errorNormalizer'
 
 // Cutover P7 must coordinate this gate with backend follow/DM/call readiness.
 export const FOLLOW_CONTACT_ENABLED: boolean = false
@@ -30,8 +31,11 @@ export class ContactError extends Error {
   }
 }
 export function contactErrorText(error: unknown): string {
-  if (typeof error === 'string' && error) return error
-  return error instanceof Error && error.name !== 'AbortError' ? error.message : 'Koneksi berubah. Coba lagi.'
+  if (error instanceof ContactError) return error.message
+  if (error && typeof error === 'object' && (error as { name?: unknown }).name === 'AbortError') {
+    return 'Koneksi berubah. Coba lagi.'
+  }
+  return getWebErrorMessage(error, 'Koneksi berubah. Coba lagi.')
 }
 export interface ContactOptions { token: string; signal?: AbortSignal }
 // Captured session credentials: requests cannot silently switch to the next account.

@@ -20,6 +20,8 @@ import { ConnectionState, RoomOptions, Track } from 'livekit-client';
 import { LiveStageParticipant, LiveVideoProfile } from '../../api/live';
 import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../../theme';
 import { resolveLiveVideoDimensions } from '../../utils/liveSession';
+import { getNativeSdkErrorMessage } from '../../utils/errorNormalizer';
+import { tStatic } from '../../i18n/translate';
 import { Icon } from '../Icon';
 
 export interface LiveMediaViewportProps {
@@ -269,7 +271,7 @@ export const LiveMediaViewport: React.FC<LiveMediaViewportProps> = React.memo((p
       video={canPublish && !isCameraOff}
       options={roomOptions}
       onConnected={() => setMediaError(null)}
-      onError={(err) => setMediaError(err?.message || 'Gangguan koneksi media Live')}
+      onError={(err) => setMediaError(getNativeSdkErrorMessage(err, tStatic('common.error.liveConnect')))}
     >
       <LiveKitStageRenderer {...props} mediaError={mediaError} />
     </LiveKitRoom>

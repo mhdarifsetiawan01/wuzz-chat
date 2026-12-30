@@ -497,7 +497,7 @@ func (h *ChatHandler) DeleteMessage(w http.ResponseWriter, r *http.Request) {
 			writeChatError(w, http.StatusBadRequest, errMsg)
 			return
 		}
-		writeChatError(w, http.StatusInternalServerError, "Gagal menghapus pesan: "+errMsg)
+		writeChatError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal menghapus pesan. Silakan coba lagi."))
 		return
 	}
 
@@ -573,7 +573,7 @@ func (h *ChatHandler) EditMessage(w http.ResponseWriter, r *http.Request) {
 			writeChatError(w, http.StatusBadRequest, errMsg)
 			return
 		}
-		writeChatError(w, http.StatusInternalServerError, "Gagal mengedit pesan: "+errMsg)
+		writeChatError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal mengedit pesan. Silakan coba lagi."))
 		return
 	}
 
@@ -703,7 +703,7 @@ func (h *ChatHandler) PinConversation(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.service.PinConversation(r.Context(), convID, claims.UserID); err != nil {
-		writeChatError(w, http.StatusBadRequest, err.Error())
+		writeChatError(w, http.StatusBadRequest, safePublicError(err, "Permintaan tidak dapat diproses. Silakan coba lagi."))
 		return
 	}
 
@@ -749,7 +749,7 @@ func (h *ChatHandler) UnpinConversation(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if err := h.service.UnpinConversation(r.Context(), convID, claims.UserID); err != nil {
-		writeChatError(w, http.StatusBadRequest, err.Error())
+		writeChatError(w, http.StatusBadRequest, safePublicError(err, "Permintaan tidak dapat diproses. Silakan coba lagi."))
 		return
 	}
 
@@ -806,7 +806,7 @@ func (h *ChatHandler) PinMessage(w http.ResponseWriter, r *http.Request) {
 			writeChatError(w, http.StatusForbidden, err.Error())
 			return
 		}
-		writeChatError(w, http.StatusBadRequest, err.Error())
+		writeChatError(w, http.StatusBadRequest, safePublicError(err, "Permintaan tidak dapat diproses. Silakan coba lagi."))
 		return
 	}
 
@@ -873,7 +873,7 @@ func (h *ChatHandler) UnpinMessage(w http.ResponseWriter, r *http.Request) {
 			writeChatError(w, http.StatusForbidden, err.Error())
 			return
 		}
-		writeChatError(w, http.StatusBadRequest, err.Error())
+		writeChatError(w, http.StatusBadRequest, safePublicError(err, "Permintaan tidak dapat diproses. Silakan coba lagi."))
 		return
 	}
 
@@ -907,7 +907,7 @@ func (h *ChatHandler) GetPinnedMessages(w http.ResponseWriter, r *http.Request) 
 			writeChatError(w, http.StatusForbidden, err.Error())
 			return
 		}
-		writeChatError(w, http.StatusInternalServerError, err.Error())
+		writeChatError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal memuat data percakapan. Silakan coba lagi."))
 		return
 	}
 
@@ -957,7 +957,7 @@ func (h *ChatHandler) SearchMessages(w http.ResponseWriter, r *http.Request) {
 			writeChatError(w, http.StatusForbidden, err.Error())
 			return
 		}
-		writeChatError(w, http.StatusInternalServerError, err.Error())
+		writeChatError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal memuat data percakapan. Silakan coba lagi."))
 		return
 	}
 
@@ -1008,7 +1008,7 @@ func (h *ChatHandler) UpdateReceipt(w http.ResponseWriter, r *http.Request) {
 			writeChatError(w, http.StatusForbidden, err.Error())
 			return
 		}
-		writeChatError(w, http.StatusBadRequest, err.Error())
+		writeChatError(w, http.StatusBadRequest, safePublicError(err, "Permintaan tidak dapat diproses. Silakan coba lagi."))
 		return
 	}
 
@@ -1093,7 +1093,7 @@ func (h *ChatHandler) GetMessages(w http.ResponseWriter, r *http.Request) {
 			writeChatError(w, http.StatusForbidden, err.Error())
 			return
 		}
-		writeChatError(w, http.StatusInternalServerError, err.Error())
+		writeChatError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal memuat data percakapan. Silakan coba lagi."))
 		return
 	}
 

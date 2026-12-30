@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, GameSubmitResult, GameToday, gameApi } from '../api';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 import { gameReminder } from '../services/gameReminder';
 import { gameStorage } from '../services/gameStorage';
 
@@ -94,7 +95,7 @@ export function useGameToday(userId: string | undefined): UseGameToday {
       } catch (err) {
         if (!alive.current) return;
         // Data terakhir tetap ditampilkan; hanya tandai galat bila belum ada apa pun.
-        setError((err as ApiError)?.detail || 'Tidak dapat memuat game hari ini.');
+        setError(getUserErrorMessage(err, 'Tidak dapat memuat game hari ini.'));
         setStatus((prev) => (prev === 'loading' ? 'error' : prev));
       }
     })();
@@ -112,7 +113,7 @@ export function useGameToday(userId: string | undefined): UseGameToday {
       apply(next);
       return next;
     } catch (err) {
-      if (alive.current) setError((err as ApiError)?.detail || 'Tidak dapat memulai game.');
+      if (alive.current) setError(getUserErrorMessage(err, 'Tidak dapat memulai game.'));
       return null;
     }
   }, [apply]);

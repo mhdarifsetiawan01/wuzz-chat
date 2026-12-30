@@ -36,7 +36,8 @@ assert.strictEqual(g.googleErrorMessage({ code: 'VALIDATION_ERROR' }, 'F'), 'F')
 // Jaringan, batas laju, dan fallback bertingkat.
 assert.ok(/koneksi/i.test(g.googleErrorMessage({ status: 0 }, 'F')));
 assert.ok(/terlalu banyak/i.test(g.googleErrorMessage({ status: 429 }, 'F')));
-assert.strictEqual(g.googleErrorMessage({ status: 500, detail: 'detail server' }, 'F'), 'detail server');
+assert.ok(/gangguan sementara/i.test(g.googleErrorMessage({ status: 500, detail: '<html>502 Bad Gateway</html>' }, 'F')));
+assert.strictEqual(g.googleErrorMessage({ status: 400, detail: 'detail server' }, 'F'), 'detail server');
 assert.strictEqual(g.googleErrorMessage({ message: 'pesan galat' }, 'F'), 'pesan galat');
 assert.strictEqual(g.googleErrorMessage(null, 'F'), 'F');
 assert.strictEqual(g.googleErrorMessage(undefined, 'F'), 'F');

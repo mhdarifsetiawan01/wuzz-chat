@@ -55,6 +55,7 @@ import { VerifiedBadge } from '../components/VerifiedBadge';
 import { useAuth } from '../context/AuthContext';
 import { useConversations } from '../context/ConversationContext';
 import { showAlert } from '../services/dialog';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 import { uploadGroupAvatarImage } from '../services/groupAvatarUpload';
 import { useGroupRoleLabels } from '../services/appConfigStore';
 import { hasGroupAvatar, isRemoteGroupPhotoUrl } from '../utils/groupAvatar';
@@ -237,7 +238,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
         setErrorMessage(
           err?.status === 403 || err?.status === 404
             ? memoryDraftTargetError(err)
-            : err?.detail || err?.message || 'Gagal memuat informasi grup',
+            : getUserErrorMessage(err, 'Gagal memuat informasi grup'),
         );
       } finally {
         if (!controller.signal.aborted) setIsLoading(false);
@@ -346,7 +347,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
         await loadGroupData(false);
         void refreshConversations(true);
       } catch (err: any) {
-        showAlert(t('groups.avatar.sheetTitle'), err?.detail || err?.message || t('groups.avatar.uploadFailed'));
+        showAlert(t('groups.avatar.sheetTitle'), getUserErrorMessage(err, t('groups.avatar.uploadFailed')));
       } finally {
         setIsUpdatingAvatar(false);
       }
@@ -369,7 +370,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
               await loadGroupData(false);
               void refreshConversations(true);
             } catch (err: any) {
-              showAlert(t('groups.avatar.sheetTitle'), err?.detail || err?.message || t('groups.avatar.removeFailed'));
+              showAlert(t('groups.avatar.sheetTitle'), getUserErrorMessage(err, t('groups.avatar.removeFailed')));
             } finally {
               setIsUpdatingAvatar(false);
             }
@@ -408,7 +409,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
         console.warn('[GroupInfoScreen] Failed to share invite link:', err);
         showAlert(
           'Gagal membagikan',
-          err?.detail || 'Tautan undangan belum bisa dibuat. Periksa koneksi lalu coba lagi.',
+          getUserErrorMessage(err, 'Tautan undangan belum bisa dibuat. Periksa koneksi lalu coba lagi.'),
         );
       }
       return;
@@ -487,7 +488,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
       showAlert('Sukses', 'Anggota berhasil ditambahkan ke grup');
     } catch (err: any) {
       console.warn('[GroupInfoScreen] Add members failed:', err);
-      showAlert('Gagal', err?.message || 'Gagal menambahkan anggota');
+      showAlert('Gagal', getUserErrorMessage(err, 'Gagal menambahkan anggota'));
     } finally {
       setIsAddingMembers(false);
     }
@@ -517,7 +518,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
         }`,
       );
     } catch (err: any) {
-      showAlert('Gagal', err?.message || 'Gagal mengubah peran anggota');
+      showAlert('Gagal', getUserErrorMessage(err, 'Gagal mengubah peran anggota'));
     } finally {
       setIsActionLoading(false);
     }
@@ -532,7 +533,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
       await loadGroupData(false);
       showAlert(t('common.success'), t('groups.info.unmutedSuccess', { name: member.display_name || member.username }));
     } catch (err: any) {
-      showAlert(t('chats.recent.pinFailedTitle'), err?.message || t('groups.info.unmuteFailed'));
+      showAlert(t('chats.recent.pinFailedTitle'), getUserErrorMessage(err, t('groups.info.unmuteFailed')));
     } finally {
       setIsActionLoading(false);
     }
@@ -549,7 +550,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
       await loadGroupData(false);
       showAlert(t('groups.info.mutedTitle'), t('groups.info.mutedSuccess', { name }));
     } catch (err: any) {
-      showAlert(t('groups.info.muteFailedTitle'), err?.message || t('groups.info.muteFailed'));
+      showAlert(t('groups.info.muteFailedTitle'), getUserErrorMessage(err, t('groups.info.muteFailed')));
     } finally {
       setIsMuting(false);
     }
@@ -574,7 +575,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
               await loadGroupData(false);
               showAlert('Sukses', `${targetName} telah dikeluarkan dari grup`);
             } catch (err: any) {
-              showAlert('Gagal', err?.message || 'Gagal mengeluarkan anggota');
+              showAlert('Gagal', getUserErrorMessage(err, 'Gagal mengeluarkan anggota'));
             } finally {
               setIsActionLoading(false);
             }
@@ -594,7 +595,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
         onBack();
       }
     } catch (err: any) {
-      showAlert('Gagal', err?.message || 'Gagal keluar dari grup');
+      showAlert('Gagal', getUserErrorMessage(err, 'Gagal keluar dari grup'));
     }
   };
 
@@ -658,7 +659,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
               );
               loadGroupData(false);
             } catch (err: any) {
-              showAlert(t('common.error'), err?.message || t('common.error'));
+              showAlert(t('common.error'), getUserErrorMessage(err, t('common.error')));
             } finally {
               setRestoringGroup(false);
             }
@@ -703,7 +704,8 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
     isAdmin && isMainGroup && group && (!group.is_public || group.require_approval),
   );
   const showManagementSection = Boolean(isAdmin && isMainGroup && group);
-  const topIconColor = isHeroScrolled ? colors.textPrimary : colors.textOnAccent;
+  const showInitialLoadError = !group && Boolean(errorMessage);
+  const topIconColor = isHeroScrolled || showInitialLoadError ? colors.textPrimary : colors.textOnAccent;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
@@ -713,7 +715,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
         style={[styles.topBar, { paddingTop: insets.top + 6, height: insets.top + 54 }]}
       >
         <TouchableOpacity
-          style={[styles.heroIconBtn, isHeroScrolled && styles.heroBtnScrolled]}
+          style={[styles.heroIconBtn, (isHeroScrolled || showInitialLoadError) && styles.heroBtnScrolled]}
           onPress={onBack}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           accessibilityRole="button"
@@ -722,7 +724,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
           <Icon name="back" size={21} color={topIconColor} />
         </TouchableOpacity>
         <View style={styles.topBarSpacer} />
-        {canEditInfo ? (
+        {canEditInfo && !showInitialLoadError ? (
           <TouchableOpacity
             style={[styles.heroEditPill, isHeroScrolled && styles.heroBtnScrolled]}
             onPress={() => setShowEditModal(true)}
@@ -737,6 +739,26 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
         ) : null}
       </View>
 
+      {showInitialLoadError ? (
+        <View style={[styles.offlineStateWrap, { paddingTop: insets.top + 72 }]}>
+          <View style={styles.offlineIconCircle}>
+            <Icon name="alert" size={28} color={colors.colorError} />
+          </View>
+          <Text style={styles.offlineStateTitle}>{t('common.error')}</Text>
+          <Text style={styles.offlineStateMessage}>{errorMessage}</Text>
+          <TouchableOpacity
+            style={styles.offlineRetryBtn}
+            activeOpacity={0.8}
+            onPress={() => {
+              void loadGroupData(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.retry')}
+          >
+            <Text style={styles.offlineRetryText}>{t('common.retry')}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
       <ScrollView
         style={styles.contentScroll}
         contentContainerStyle={[
@@ -759,6 +781,16 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
         {errorMessage ? (
           <View style={styles.errorBanner}>
             <Text style={styles.errorBannerText}>{errorMessage}</Text>
+            <TouchableOpacity
+              style={styles.errorBannerRetry}
+              activeOpacity={0.75}
+              onPress={() => {
+                void loadGroupData(false);
+              }}
+              accessibilityRole="button"
+            >
+              <Text style={styles.errorBannerRetryText}>{t('common.retry')}</Text>
+            </TouchableOpacity>
           </View>
         ) : null}
 
@@ -1117,6 +1149,7 @@ export const GroupInfoScreen: React.FC<GroupInfoScreenProps> = ({
           </GroupedSection>
         ) : null}
       </ScrollView>
+      )}
 
       {group && currentUser?.id ? (
         <>
@@ -1749,12 +1782,67 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
       borderColor: colors.colorError,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
       elevation: 0,
     },
     errorBannerText: {
+      flex: 1,
       fontSize: 13,
       fontWeight: '600',
       color: colors.colorErrorText,
+    },
+    errorBannerRetry: {
+      paddingHorizontal: spacing.sm + 2,
+      paddingVertical: spacing.xs,
+      borderRadius: radius.full,
+      backgroundColor: colors.tintError10,
+    },
+    errorBannerRetryText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.colorErrorText,
+    },
+    offlineStateWrap: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.xxl,
+      gap: spacing.sm,
+    },
+    offlineIconCircle: {
+      width: 56,
+      height: 56,
+      borderRadius: 28,
+      backgroundColor: colors.tintError10,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: spacing.xs,
+    },
+    offlineStateTitle: {
+      ...typography.h3,
+      color: colors.textPrimary,
+      textAlign: 'center',
+    },
+    offlineStateMessage: {
+      ...typography.bodySecondary,
+      color: colors.textSecondary,
+      textAlign: 'center',
+      lineHeight: 20,
+      marginBottom: spacing.sm,
+    },
+    offlineRetryBtn: {
+      paddingHorizontal: spacing.xl,
+      paddingVertical: spacing.sm + 2,
+      borderRadius: radius.full,
+      backgroundColor: colors.accentFill,
+    },
+    offlineRetryText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.textOnAccent,
     },
     contentScroll: {
       flex: 1,

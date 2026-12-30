@@ -31,6 +31,7 @@ import { IconText } from './IconText';
 import { Icon } from './Icon';
 import { spacing, radius, shadows } from '../theme/spacing';
 import { showAlert } from '../services/dialog';
+import { getUserErrorMessage, isAbortedByCaller } from '../utils/errorNormalizer';
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -69,7 +70,6 @@ export const JoinRequestsModal: React.FC<JoinRequestsModalProps> = ({
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    const timer = setTimeout(() => controller.abort(), 15_000);
 
     setIsLoading(true);
     try {
@@ -78,11 +78,10 @@ export const JoinRequestsModal: React.FC<JoinRequestsModalProps> = ({
       const pending = list.filter((r: JoinRequest) => r.status === 'pending');
       setRequests(pending);
     } catch (err: any) {
-      if (err?.name !== 'AbortError') {
-        showAlert(t('groups.requests.loadFailed'), t('common.retry'));
+      if (!isAbortedByCaller(err) && err?.name !== 'AbortError') {
+        showAlert(t('groups.requests.loadFailed'), getUserErrorMessage(err, t('common.retry')));
       }
     } finally {
-      clearTimeout(timer);
       setIsLoading(false);
     }
   }, [visible, subGroupId]);
@@ -100,7 +99,6 @@ export const JoinRequestsModal: React.FC<JoinRequestsModalProps> = ({
     async (requestId: string, approve: boolean) => {
       setActioningId(requestId);
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15_000);
 
       try {
         await subgroupsApi.reviewJoinRequest(subGroupId, requestId, approve, controller.signal);
@@ -114,14 +112,13 @@ export const JoinRequestsModal: React.FC<JoinRequestsModalProps> = ({
           // Sudah diputuskan admin lain atau pemohon membatalkan: buang dari daftar, tidak perlu dicoba lagi.
           setRequests((prev) => prev.filter((r) => r.id !== requestId));
           showAlert(t('groups.requests.alreadyProcessedTitle'), t('groups.requests.alreadyProcessedBody'));
-        } else if (err?.name !== 'AbortError') {
+        } else if (!isAbortedByCaller(err) && err?.name !== 'AbortError') {
           showAlert(
             approve ? t('groups.requests.approveFailed') : t('groups.requests.rejectFailed'),
-            t('common.retry')
+            getUserErrorMessage(err, t('common.retry'))
           );
         }
       } finally {
-        clearTimeout(timer);
         setActioningId(null);
       }
     },

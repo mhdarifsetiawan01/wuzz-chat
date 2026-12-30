@@ -479,6 +479,7 @@ export interface ApiError {
   status: number;
   title: string;
   detail: string;
+  message?: string;
   code?: string;
   data?: any;
   active_devices?: ActiveDeviceItem[];

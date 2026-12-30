@@ -229,7 +229,7 @@ export async function initUserE2EE(
       }
     )
 
-    if (res.status === 409 || res.error?.includes('KEY_ALREADY_REGISTERED')) {
+    if (res.status === 409 || (res.data as { error?: string } | undefined)?.error === 'KEY_ALREADY_REGISTERED') {
       // Perangkat lain sedang aktif! JANGAN simpan key ini ke IndexedDB.
       throw new E2EEDeviceConflictError(
         'Akun ini sudah aktif di perangkat lain. Kunci keamanan tidak dapat ditimpa otomatis.',
@@ -262,7 +262,7 @@ export async function initUserE2EE(
       }
     )
 
-    if (res.status === 409 || res.error?.includes('KEY_ALREADY_REGISTERED')) {
+    if (res.status === 409 || (res.data as { error?: string } | undefined)?.error === 'KEY_ALREADY_REGISTERED') {
       // Kunci lokal perangkat ini tidak cocok dengan sesi aktif di server.
       // Hapus kunci lokal yang usang agar siap untuk menerima transfer QR atau fresh reset.
       await clearLocalKeyPair(userId)

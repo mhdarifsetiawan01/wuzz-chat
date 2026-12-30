@@ -142,6 +142,7 @@ const context = () => {
       AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     },
     '../i18n/translate': { tStatic: key => key },
+    '../utils/errorNormalizer': { getUserErrorMessage: (err, fallback) => (err instanceof Error ? err.message : fallback) },
     '../services/liveForegroundService': {
       liveForegroundService: {
         startLiveBroadcast: async () => { events.push('native'); return nativeStarted; },

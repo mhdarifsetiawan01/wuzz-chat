@@ -4,7 +4,8 @@
  * tab Riwayat, dan tab Laporan per Host/Admin.
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -73,18 +74,39 @@ export const LiveManagementScreen: React.FC<LiveManagementScreenProps> = ({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const loadGenRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadGenRef.current += 1;
+    };
+  }, []);
 
   const loadDashboard = useCallback(async (isRefresh = false) => {
+    const gen = ++loadGenRef.current;
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
+    setLoadError(null);
     try {
       const res = await liveApi.getDashboard({ limit: 80 });
+      if (!mountedRef.current || gen !== loadGenRef.current) return;
       setData(res);
     } catch (err: any) {
-      showAlert('Gagal Memuat Dashboard', err?.message || 'Tidak dapat memuat data manajemen Live.');
+      if (!mountedRef.current || gen !== loadGenRef.current) return;
+      const msg = getUserErrorMessage(err, 'Tidak dapat memuat data manajemen Live.');
+      setLoadError(msg);
+      if (isRefresh) {
+        showAlert('Gagal Memuat Dashboard', msg);
+      }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (mountedRef.current && gen === loadGenRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
@@ -122,7 +144,7 @@ export const LiveManagementScreen: React.FC<LiveManagementScreenProps> = ({
         });
         if (goTopup) onOpenStarsWallet();
       } else {
-        showAlert('Gagal Membeli Slot', err?.message || 'Tidak dapat membeli slot tambahan.');
+        showAlert('Gagal Membeli Slot', getUserErrorMessage(err, 'Tidak dapat membeli slot tambahan.'));
       }
     } finally {
       setBusyId(null);
@@ -141,7 +163,7 @@ export const LiveManagementScreen: React.FC<LiveManagementScreenProps> = ({
       onOpenLiveRoom();
     } catch (err: any) {
       if (showLivePermissionFailure(err)) return;
-      showAlert('Gagal Masuk Live', err?.message || 'Tidak dapat melanjutkan sesi Live.');
+      showAlert('Gagal Masuk Live', getUserErrorMessage(err, 'Tidak dapat melanjutkan sesi Live.'));
     } finally {
       setBusyId(null);
     }
@@ -162,7 +184,7 @@ export const LiveManagementScreen: React.FC<LiveManagementScreenProps> = ({
       await liveApi.endLive(sess.id);
       await loadDashboard(true);
     } catch (err: any) {
-      showAlert('Gagal Mengakhiri', err?.message || 'Tidak dapat mengakhiri sesi.');
+      showAlert('Gagal Mengakhiri', getUserErrorMessage(err, 'Tidak dapat mengakhiri sesi.'));
     } finally {
       setBusyId(null);
     }
@@ -185,6 +207,26 @@ export const LiveManagementScreen: React.FC<LiveManagementScreenProps> = ({
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={colors.accentPrimary} />
+        </View>
+      ) : !data && loadError ? (
+        <View style={[styles.center, styles.errorStateWrap]}>
+          <Icon name="alert" size={32} color={colors.colorError} />
+          <Text style={styles.errorStateTitle}>
+            Gagal Memuat Dashboard
+          </Text>
+          <Text style={styles.errorStateBody}>
+            {loadError}
+          </Text>
+          <TouchableOpacity
+            onPress={() => { void loadDashboard(false); }}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            style={styles.errorRetryBtn}
+          >
+            <Text style={styles.errorRetryText}>
+              Coba lagi
+            </Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <ScrollView
@@ -558,5 +600,33 @@ const makeStyles = (colors: ColorTokens) =>
       fontSize: 13.5,
       fontWeight: '700',
       color: colors.colorErrorText,
+    },
+    errorStateWrap: {
+      paddingHorizontal: spacing.xxl,
+      gap: spacing.sm,
+    },
+    errorStateTitle: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: colors.textPrimary,
+      textAlign: 'center',
+    },
+    errorStateBody: {
+      fontSize: 14,
+      color: colors.textSecondary,
+      textAlign: 'center',
+      lineHeight: 20,
+    },
+    errorRetryBtn: {
+      marginTop: spacing.xs,
+      paddingHorizontal: spacing.xl,
+      paddingVertical: spacing.sm + 2,
+      borderRadius: radius.full,
+      backgroundColor: colors.accentFill,
+    },
+    errorRetryText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.textOnAccent,
     },
   });

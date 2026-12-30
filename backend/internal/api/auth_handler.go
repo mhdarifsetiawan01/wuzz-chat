@@ -322,7 +322,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": safePublicErrorNoLog(err, "Permintaan tidak dapat diproses. Silakan coba lagi.")})
 		return
 	}
 	user, _ := h.userStore.GetUserByID(res.UserID)
@@ -623,7 +623,7 @@ func (h *AuthHandler) UpdatePublicKey(w http.ResponseWriter, r *http.Request) {
 	if err := validateP256PublicKey(req.PublicKey); err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": safePublicErrorNoLog(err, "Permintaan tidak dapat diproses. Silakan coba lagi.")})
 		return
 	}
 	if strings.TrimSpace(req.DeviceID) == "" && strings.TrimSpace(claims.DeviceID) != "" {
@@ -694,7 +694,7 @@ func (h *AuthHandler) ResetPublicKey(w http.ResponseWriter, r *http.Request) {
 	if err := validateP256PublicKey(req.PublicKey); err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": safePublicErrorNoLog(err, "Permintaan tidak dapat diproses. Silakan coba lagi.")})
 		return
 	}
 	if strings.TrimSpace(req.DeviceID) == "" && strings.TrimSpace(claims.DeviceID) != "" {
@@ -942,7 +942,7 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{
-			"error": err.Error(),
+			"error": safePublicError(err, "Gagal mengubah password. Silakan coba lagi."),
 		})
 		return
 	}

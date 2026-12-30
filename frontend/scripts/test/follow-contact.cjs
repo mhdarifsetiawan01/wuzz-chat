@@ -3,10 +3,25 @@ const fs = require('node:fs')
 const path = require('node:path')
 const Module = require('node:module')
 const ts = require('typescript')
+const cache = new Map()
 function load(file) {
   const filename = path.resolve(__dirname, '../../lib', file)
+  if (cache.has(filename)) return cache.get(filename)
   const output = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
-  const m = new Module(filename, module); m.filename = filename; m.paths = module.paths; m._compile(output, filename); return m.exports
+  const m = new Module(filename, module)
+  m.filename = filename
+  m.paths = module.paths
+  const origRequire = m.require.bind(m)
+  m.require = (req) => {
+    if (req.startsWith('./') || req.startsWith('../')) {
+      const siblingTs = path.resolve(path.dirname(filename), `${req}.ts`)
+      if (fs.existsSync(siblingTs)) return load(path.relative(path.resolve(__dirname, '../../lib'), siblingTs))
+    }
+    return origRequire(req)
+  }
+  m._compile(output, filename)
+  cache.set(filename, m.exports)
+  return m.exports
 }
 const api = load('follows.ts')
 const { FollowSnapshot } = load('followSnapshot.ts')

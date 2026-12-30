@@ -13,6 +13,11 @@ import { GOOGLE_LINK_REQUIRED, notifyGoogleLinkRequired } from '../utils/linkFro
 import { ACCOUNT_SUSPENDED, notifyAccountSuspended } from '../utils/accountSuspended';
 import { maintenanceStore, MAINTENANCE_MODE } from '../services/maintenanceStore';
 import { appConfigStore } from '../services/appConfigStore';
+import { tStatic } from '../i18n/translate';
+import {
+  mapHttpResponseError,
+  REQUEST_ABORTED_CODE,
+} from '../utils/errorNormalizer';
 
 export interface RequestOptions extends RequestInit {
   timeoutMs?: number;
@@ -29,15 +34,34 @@ export async function apiClient<T>(
     cleanEndpoint === '/api/auth/login' || cleanEndpoint === '/api/auth/google' || cleanEndpoint === '/api/auth/logout'
   );
   if (maintenance && !authDuringFeature) {
-    throw { status: 503, title: MAINTENANCE_MODE, detail: 'Wuzz Chat sedang dalam pemeliharaan.', code: MAINTENANCE_MODE } satisfies ApiError;
+    const maintenanceMsg = tStatic('global.maintenance.body');
+    throw {
+      status: 503,
+      title: tStatic('global.maintenance.title'),
+      detail: maintenanceMsg,
+      message: maintenanceMsg,
+      code: MAINTENANCE_MODE,
+    } satisfies ApiError;
   }
   const { timeoutMs = API_CONFIG.TIMEOUT_MS, skipAuth = false, headers = {}, signal, ...restOptions } = options;
+
+  if (signal?.aborted) {
+    const abortedMsg = tStatic('common.error.cancelled');
+    throw {
+      status: 0,
+      title: tStatic('common.notice'),
+      detail: abortedMsg,
+      message: abortedMsg,
+      code: REQUEST_ABORTED_CODE,
+    } satisfies ApiError;
+  }
+
   const request = maintenanceStore.beginRequest();
 
   const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, timeoutMs);
+  let timedOut = false;
+  let callerAborted = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
 
   const baseUrl = getBaseApiUrl();
   const fullUrl = `${baseUrl}${cleanEndpoint}`;
@@ -65,33 +89,52 @@ export async function apiClient<T>(
     requestHeaders['Content-Type'] = 'application/json';
   }
 
-  if (!skipAuth) {
-    const token = await secureStorage.getAuthToken();
-    if (token) {
-      requestHeaders['Authorization'] = `Bearer ${token}`;
-    }
-  }
-
   try {
-    // Keep the timeout while also allowing a closed screen/session to cancel its request.
-    if (signal?.aborted) controller.abort();
+    if (!skipAuth) {
+      const token = await secureStorage.getAuthToken();
+      if (token) {
+        requestHeaders['Authorization'] = `Bearer ${token}`;
+      }
+    }
+
+    // Re-check caller abort setelah async getAuthToken() agar tidak salah diklasifikasi sebagai timeout 408
+    if (signal?.aborted) {
+      callerAborted = true;
+      const abortedMsg = tStatic('common.error.cancelled');
+      throw {
+        status: 0,
+        title: tStatic('common.notice'),
+        detail: abortedMsg,
+        message: abortedMsg,
+        code: REQUEST_ABORTED_CODE,
+      } satisfies ApiError;
+    }
+
     signal?.addEventListener('abort', abortRequest);
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
     const response = await fetch(fullUrl, {
       ...restOptions,
       headers: requestHeaders,
       signal: controller.signal,
     });
 
-    clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
 
-    // Parse JSON safely
+    // Parse JSON safely — jangan pernah masukkan HTML/plain-text mentah ke data.message
     const responseText = await response.text();
     let data: any = null;
     if (responseText) {
       try {
         data = JSON.parse(responseText);
       } catch {
-        data = { message: responseText };
+        data = null;
       }
     }
 
@@ -120,11 +163,16 @@ export async function apiClient<T>(
         notifyAccountSuspended();
       }
 
+      const safeDetail = mapHttpResponseError(response.status, data);
+      const inferredCode =
+        data?.code ||
+        (typeof data?.error === 'string' && /^[A-Z][A-Z0-9_]{2,}$/.test(data.error) ? data.error : undefined);
       const error: ApiError = {
         status: response.status,
-        title: data?.title || data?.error || 'Request Error',
-        detail: data?.detail || data?.message || data?.error || `Server merespons dengan status ${response.status}`,
-        code: data?.code,
+        title: tStatic('common.error'),
+        detail: safeDetail,
+        message: safeDetail,
+        code: inferredCode,
         data,
         active_devices: data?.active_devices,
       };
@@ -133,31 +181,54 @@ export async function apiClient<T>(
 
     return data as T;
   } catch (err: any) {
-    clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
 
-    if (err.name === 'AbortError') {
+    // Jika error sudah berupa ApiError terstruktur (termasuk HTTP 4xx/5xx atau pre-abort),
+    // teruskan langsung agar race timedOut tidak pernah menimpa respons HTTP server yang sah.
+    if (typeof err?.status === 'number' && typeof err?.detail === 'string') {
+      throw err;
+    }
+
+    if (err?.name === 'AbortError' || callerAborted || timedOut) {
+      if (callerAborted && !timedOut) {
+        const abortedMsg = tStatic('common.error.cancelled');
+        const abortedError: ApiError = {
+          status: 0,
+          title: tStatic('common.notice'),
+          detail: abortedMsg,
+          message: abortedMsg,
+          code: REQUEST_ABORTED_CODE,
+        };
+        throw abortedError;
+      }
+      const timeoutMsg = tStatic('common.error.timeout');
       const timeoutError: ApiError = {
         status: 408,
-        title: 'Request Timeout',
-        detail: `Koneksi ke server terputus karena batas waktu (${timeoutMs / 1000} detik) terlampaui. Periksa jaringan Anda.`,
+        title: tStatic('common.error'),
+        detail: timeoutMsg,
+        message: timeoutMsg,
       };
       throw timeoutError;
     }
 
-    if (err.status && err.detail) {
-      throw err;
-    }
-
+    const offlineMsg = tStatic('common.error.offline');
     const networkError: ApiError = {
       status: 0,
-      title: 'Koneksi Gagal',
-      detail: err.message || 'Tidak dapat terhubung ke server WuzzChat.',
+      title: tStatic('common.error'),
+      detail: offlineMsg,
+      message: offlineMsg,
     };
     throw networkError;
   } finally {
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
     signal?.removeEventListener('abort', abortRequest);
   }
 
-  function abortRequest() { controller.abort(); }
+  function abortRequest() {
+    callerAborted = true;
+    controller.abort();
+  }
 }

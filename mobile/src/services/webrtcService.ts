@@ -294,11 +294,11 @@ export class WebRTCAudioSession {
         return offer.sdp || (typeof offer === 'string' ? offer : JSON.stringify(offer));
       } catch (err) {
         console.warn('[WebRTC] createOffer error:', err);
-        throw err;
+        throw new Error('Tidak dapat menyiapkan panggilan suara. Periksa koneksi internet Anda lalu coba lagi.');
       }
     }
 
-    throw new Error('Modul audio WebRTC tidak tersedia di perangkat ini');
+    throw new Error('Layanan panggilan suara belum tersedia di perangkat ini.');
   }
 
   /**
@@ -313,7 +313,7 @@ export class WebRTCAudioSession {
     const cleanOfferSDP = extractRawSDP(offerSdpInput);
 
     if (!cleanOfferSDP) {
-      throw new Error('SDP panggilan masuk tidak tersedia atau tidak valid');
+      throw new Error('Panggilan masuk tidak dapat disambungkan. Coba hubungi kembali.');
     }
 
     if (pc && typeof pc.setRemoteDescription === 'function') {
@@ -363,11 +363,11 @@ export class WebRTCAudioSession {
         return answer.sdp || (typeof answer === 'string' ? answer : JSON.stringify(answer));
       } catch (err) {
         console.warn('[WebRTC] createAnswer error:', err);
-        throw err;
+        throw new Error('Tidak dapat menyambungkan panggilan suara. Periksa koneksi internet Anda lalu coba lagi.');
       }
     }
 
-    throw new Error('Modul audio WebRTC tidak tersedia di perangkat ini');
+    throw new Error('Layanan panggilan suara belum tersedia di perangkat ini.');
   }
 
   /**

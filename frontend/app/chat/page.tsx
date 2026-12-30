@@ -2,6 +2,7 @@
 
 import { useEffect, useReducer, useState, useCallback, useRef, useMemo, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { getWebErrorMessage } from '@/lib/errorNormalizer'
 import { FOLLOW_CONTACT_ENABLED, followsApi, invalidateContacts, matchesCallRejection } from '@/lib/follows'
 import { useContactResource, setContactSocketConnected, isContactSocketConnected } from '@/lib/useContactResource'
 import { ContactProfileModal } from './ContactProfileModal'
@@ -782,15 +783,11 @@ function ChatPageContent() {
       return
     }
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('wuzz_auth_token') || '' : ''
-      const res = await fetch(`/api/messages/pinned?room_id=${encodeURIComponent(currentRoomId)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (res.ok) {
-        const data = await res.json()
-        if (data.pinned) {
-          setPinnedMessages(data.pinned)
-        }
+      const { data } = await apiRequest<{ pinned?: PinnedMessage[] }>(
+        `/api/messages/pinned?room_id=${encodeURIComponent(currentRoomId)}`
+      )
+      if (data?.pinned) {
+        setPinnedMessages(data.pinned)
       }
     } catch {}
   }, [])
@@ -798,52 +795,40 @@ function ChatPageContent() {
   const handlePinMessage = useCallback(async (message: Message) => {
     if (!roomId || !message.id) return
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('wuzz_auth_token') || '' : ''
-      const res = await fetch('/api/messages/pin', {
+      const { data, error } = await apiRequest<{ pinned?: PinnedMessage }>('/api/messages/pin', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
         body: JSON.stringify({
           conversation_id: roomId,
           message_id: message.id,
           duration_hours: 0,
         }),
       })
-      if (res.ok) {
-        const data = await res.json()
-        if (data.pinned) {
+      if (!error) {
+        if (data?.pinned) {
           setPinnedMessages((prev) => {
             const filtered = prev.filter((p) => p.message_id !== message.id)
             return [data.pinned as PinnedMessage, ...filtered].slice(0, 3)
           })
         }
       } else {
-        const err = await res.json().catch(() => ({}))
-        alert(err.error || 'Gagal menyematkan pesan')
+        alert(error)
       }
-    } catch {
-      alert('Terjadi kesalahan saat menyematkan pesan')
+    } catch (err) {
+      alert(getWebErrorMessage(err, 'Gagal menyematkan pesan'))
     }
   }, [roomId])
 
   const handleUnpinMessage = useCallback(async (messageId: string) => {
     if (!roomId || !messageId) return
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('wuzz_auth_token') || '' : ''
-      const res = await fetch('/api/messages/unpin', {
+      const { error } = await apiRequest('/api/messages/unpin', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
         body: JSON.stringify({
           conversation_id: roomId,
           message_id: messageId,
         }),
       })
-      if (res.ok) {
+      if (!error) {
         setPinnedMessages((prev) => prev.filter((p) => p.message_id !== messageId && p.id !== messageId))
       }
     } catch {}
@@ -1890,7 +1875,7 @@ function ChatPageContent() {
         updateCachedMessageStatus(messageId, 'deleted').catch(() => {})
       }
     } catch (err: any) {
-      alert(err.message || 'Gagal menghapus pesan')
+      alert(getWebErrorMessage(err, 'Gagal menghapus pesan'))
     }
   }, [])
 
@@ -1911,21 +1896,13 @@ function ChatPageContent() {
         wireContent = await encryptText(key, newContent)
       }
 
-      const token = typeof window !== 'undefined' ? localStorage.getItem('wuzz_auth_token') : null
-      const res = await fetch('/api/messages/edit', {
+      const { data, error } = await apiRequest<{ new_content?: string; edited_at?: string }>('/api/messages/edit', {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
         body: JSON.stringify({ message_id: messageId, new_content: wireContent }),
-        signal: AbortSignal.timeout(15000),
       })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || 'Gagal mengedit pesan')
+      if (error || !data) {
+        throw new Error(error || 'Gagal mengedit pesan')
       }
-      const data = await res.json()
       // Selalu render & cache teks plaintext di UI lokal (server mengembalikan ciphertext e2ee:v1: untuk DM)
       const displayContent = !isGroupChat ? newContent : (data.new_content || newContent)
       dispatch({
@@ -1935,7 +1912,7 @@ function ChatPageContent() {
       updateMessageContentInCache(messageId, displayContent, data.edited_at).catch(() => {})
       setEditingMessage(null)
     } catch (err: any) {
-      alert(err.message || 'Gagal mengedit pesan')
+      alert(getWebErrorMessage(err, 'Gagal mengedit pesan'))
       throw err
     }
   }, [roomId, user?.id])
@@ -2323,7 +2300,7 @@ function ChatPageContent() {
       const isMicError = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError' || err?.name === 'NotFoundError'
       const errorMsg = isMicError
         ? 'Gagal mengakses mikrofon untuk menerima panggilan. Pastikan izin mikrofon telah diberikan pada browser.'
-        : `Gagal menerima panggilan: ${err?.message || 'Koneksi WebRTC gagal'}`
+        : getWebErrorMessage(err, 'Tidak dapat menyambungkan panggilan. Periksa koneksi internet Anda lalu coba lagi.')
       alert(errorMsg)
     }
   }, [user?.display_name, user?.username, handleEndCall])

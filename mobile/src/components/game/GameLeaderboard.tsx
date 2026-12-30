@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { ApiError, GameBoardEntry, GameBoardPeriod, GameBoardScope, GameLeaderboard as Board, GameSettings, gameApi } from '../../api';
+import { getUserErrorMessage } from '../../utils/errorNormalizer';
 import { Avatar } from '../Avatar';
 import { Icon } from '../Icon';
 import { ReportModal, ReportTarget } from '../ReportModal';
@@ -57,7 +58,7 @@ export const GameLeaderboard: React.FC<GameLeaderboardProps> = ({ refreshKey }) 
       const res = await gameApi.getLeaderboard({ scope, period, groupId: scope === 'group' ? activeGroupId ?? undefined : undefined });
       if (mine === requestId.current) setBoard(res);
     } catch (err) {
-      if (mine === requestId.current) setError((err as ApiError)?.detail || 'Tidak dapat memuat papan skor.');
+      if (mine === requestId.current) setError(getUserErrorMessage(err, 'Tidak dapat memuat papan skor.'));
     } finally {
       if (mine === requestId.current) setLoading(false);
     }
@@ -90,7 +91,7 @@ export const GameLeaderboard: React.FC<GameLeaderboardProps> = ({ refreshKey }) 
         setSettings(await gameApi.updateSettings(patch));
         await load();
       } catch (err) {
-        setSettingsError((err as ApiError)?.detail || 'Tidak dapat menyimpan pengaturan.');
+        setSettingsError(getUserErrorMessage(err, 'Tidak dapat menyimpan pengaturan.'));
       } finally {
         setSettingsBusy(false);
       }

@@ -1,4 +1,5 @@
 import { adminFetch, getAdminToken } from './admin-api'
+import { mapHttpErrorMessage, WEB_ERROR_OFFLINE, WEB_ERROR_TIMEOUT } from './errorNormalizer'
 
 export type OfficialCategory = 'release' | 'event' | 'maintenance' | 'info'
 export type OfficialMediaKind = 'none' | 'images' | 'video' | 'youtube'
@@ -307,7 +308,7 @@ export async function uploadAnnouncementMedia(
           body: file,
         })
         if (!putRes.ok) {
-          return { error: `Gagal mengunggah berkas ke storage (${putRes.status}).` }
+          return { error: 'Gagal mengunggah berkas ke penyimpanan. Periksa koneksi lalu coba lagi.' }
         }
         let thumbUrl = ''
         if (thumbBlob && ticket.thumb_signed_url && ticket.thumb_public_url) {
@@ -325,7 +326,7 @@ export async function uploadAnnouncementMedia(
       }
     } else if (signRes.status !== 501) {
       const errJson = await signRes.json().catch(() => ({}))
-      return { error: errJson.error || `Gagal meminta tiket unggah (${signRes.status}).` }
+      return { error: mapHttpErrorMessage(signRes.status, errJson, 'Gagal meminta tiket unggah. Silakan coba lagi.') }
     }
 
     // 2. Fallback multipart ke /api/media/upload HANYA jika driver storage tidak mendukung signed URL (HTTP 501)
@@ -339,12 +340,12 @@ export async function uploadAnnouncementMedia(
     })
     const upJson = await upRes.json().catch(() => ({}))
     if (!upRes.ok || !upJson.url) {
-      return { error: upJson.error || `Gagal mengunggah media (${upRes.status}).` }
+      return { error: mapHttpErrorMessage(upRes.status, upJson, 'Gagal mengunggah media. Silakan coba lagi.') }
     }
     return { url: upJson.url as string }
   } catch (err: unknown) {
     const aborted = err instanceof Error && err.name === 'AbortError'
-    return { error: aborted ? 'Waktu unggah habis (timeout 90 detik).' : 'Gagal terhubung ke server saat mengunggah.' }
+    return { error: aborted ? WEB_ERROR_TIMEOUT : WEB_ERROR_OFFLINE }
   } finally {
     clearTimeout(timer)
   }

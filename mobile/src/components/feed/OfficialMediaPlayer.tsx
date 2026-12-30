@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -65,6 +65,12 @@ export const OfficialMediaPlayer: React.FC<Props> = React.memo(
   }) => {
     const { t } = useI18n();
     const styles = useThemedStyles(makeStyles);
+    const [webViewKey, setWebViewKey] = useState(0);
+    const [webViewFailed, setWebViewFailed] = useState(false);
+
+    useEffect(() => {
+      setWebViewFailed(false);
+    }, [postId, youtubeId, isActivePlayer]);
 
     if (mediaKind === 'images') {
       return <PostMedia urls={mediaUrls} onPressImage={onPressImage} />;
@@ -128,35 +134,60 @@ export const OfficialMediaPlayer: React.FC<Props> = React.memo(
         );
       }
 
+      const renderWebViewError = () => (
+        <View style={styles.webViewErrorBox}>
+          <Text style={styles.webViewErrorText}>{t('common.error.mediaPlayback')}</Text>
+          <TouchableOpacity
+            style={styles.webViewRetryBtn}
+            activeOpacity={0.8}
+            onPress={() => {
+              setWebViewFailed(false);
+              setWebViewKey((k) => k + 1);
+            }}
+          >
+            <Text style={styles.webViewRetryText}>{t('common.retry')}</Text>
+          </TouchableOpacity>
+        </View>
+      );
+
       return (
         <View style={styles.youtubeActiveWrap}>
           <View style={styles.playerBox}>
-            {/* Hardened YouTube-only sandbox: tanpa bridge onMessage, incognito, originWhitelist & Referer resmi */}
-            <WebView
-              source={{
-                uri: embedUrl,
-                headers: { Referer: `${OFFICIAL_WEBVIEW_ORIGIN}/` },
-              }}
-              originWhitelist={['https://www.youtube-nocookie.com', 'https://youtube-nocookie.com']}
-              style={styles.fill}
-              incognito
-              sharedCookiesEnabled={false}
-              thirdPartyCookiesEnabled={false}
-              allowsInlineMediaPlayback
-              allowsFullscreenVideo
-              allowsBackForwardNavigationGestures={false}
-              mediaPlaybackRequiresUserAction={false}
-              javaScriptEnabled
-              domStorageEnabled={false}
-              geolocationEnabled={false}
-              allowFileAccess={false}
-              allowFileAccessFromFileURLs={false}
-              allowUniversalAccessFromFileURLs={false}
-              javaScriptCanOpenWindowsAutomatically={false}
-              mixedContentMode="never"
-              setSupportMultipleWindows={false}
-              onShouldStartLoadWithRequest={(req) => isAllowedYouTubeWebViewUrl(req.url, youtubeId)}
-            />
+            {webViewFailed ? (
+              renderWebViewError()
+            ) : (
+              /* Hardened YouTube-only sandbox: tanpa bridge onMessage, incognito, originWhitelist & Referer resmi */
+              <WebView
+                key={webViewKey}
+                source={{
+                  uri: embedUrl,
+                  headers: { Referer: `${OFFICIAL_WEBVIEW_ORIGIN}/` },
+                }}
+                originWhitelist={['https://www.youtube-nocookie.com', 'https://youtube-nocookie.com']}
+                style={styles.fill}
+                incognito
+                sharedCookiesEnabled={false}
+                thirdPartyCookiesEnabled={false}
+                allowsInlineMediaPlayback
+                allowsFullscreenVideo
+                allowsBackForwardNavigationGestures={false}
+                mediaPlaybackRequiresUserAction={false}
+                javaScriptEnabled
+                domStorageEnabled={false}
+                geolocationEnabled={false}
+                allowFileAccess={false}
+                allowFileAccessFromFileURLs={false}
+                allowUniversalAccessFromFileURLs={false}
+                javaScriptCanOpenWindowsAutomatically={false}
+                mixedContentMode="never"
+                setSupportMultipleWindows={false}
+                onError={() => setWebViewFailed(true)}
+                onHttpError={() => setWebViewFailed(true)}
+                onRenderProcessGone={() => setWebViewFailed(true)}
+                renderError={renderWebViewError}
+                onShouldStartLoadWithRequest={(req) => isAllowedYouTubeWebViewUrl(req.url, youtubeId)}
+              />
+            )}
           </View>
           <TouchableOpacity
             style={styles.youtubeFallbackLink}
@@ -267,5 +298,30 @@ const makeStyles = (colors: ColorTokens) =>
       color: '#ffffff',
       fontSize: 11,
       fontWeight: '700',
+    },
+    webViewErrorBox: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.lg,
+      gap: spacing.sm,
+      backgroundColor: '#09111e',
+    },
+    webViewErrorText: {
+      color: '#e2e8f0',
+      fontSize: 13,
+      textAlign: 'center',
+      lineHeight: 18,
+    },
+    webViewRetryBtn: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs + 2,
+      borderRadius: radius.full,
+      backgroundColor: colors.accentPrimary,
+    },
+    webViewRetryText: {
+      color: colors.textOnAccent,
+      fontSize: 12.5,
+      fontWeight: '600',
     },
   });

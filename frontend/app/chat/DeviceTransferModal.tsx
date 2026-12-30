@@ -1,5 +1,7 @@
 'use client'
 
+import { getWebErrorMessage } from '@/lib/errorNormalizer'
+
 import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import QRCode from 'qrcode'
@@ -162,7 +164,7 @@ export function DeviceTransferModal({
       } else if (permName === 'NotFoundError' || permName === 'DevicesNotFoundError') {
         setCameraError('Kamera tidak ditemukan pada perangkat ini. Silakan gunakan unggah foto atau kode manual.')
       } else {
-        setCameraError(`Kamera tidak dapat diakses (${permErr?.message || 'Device busy'}). Silakan gunakan unggah foto atau kode manual.`)
+        setCameraError('Kamera tidak dapat diakses saat ini. Silakan gunakan unggah foto atau kode manual.')
       }
       return
     }
@@ -240,7 +242,7 @@ export function DeviceTransferModal({
       } else if (err?.name === 'NotFoundError' || msg.includes('NotFoundError') || msg.includes('Requested device not found')) {
         setCameraError('Kamera tidak ditemukan pada perangkat ini. Silakan gunakan unggah foto atau kode manual.')
       } else {
-        setCameraError(`Kamera tidak dapat diakses (${msg || 'Device busy'}). Silakan coba tombol "Buka Kamera Sekarang", unggah foto QR, atau masukkan kode manual.`)
+        setCameraError('Kamera tidak dapat diakses saat ini. Silakan coba tombol "Buka Kamera Sekarang", unggah foto QR, atau masukkan kode manual.')
       }
     }
   }
@@ -373,7 +375,7 @@ export function DeviceTransferModal({
       if (errStr.includes('No MultiFormat Readers') || errStr.includes('No barcode') || errStr.includes('not found')) {
         setErrorMsg('QR Code tidak terdeteksi pada gambar. Pastikan gambar QR Code jelas, fokus, dan tidak terpotong.')
       } else {
-        setErrorMsg(errStr)
+        setErrorMsg(getWebErrorMessage(err, 'Gagal membaca gambar QR Code. Pastikan gambar jelas lalu coba lagi.'))
       }
     } finally {
       setIsLoading(false)
@@ -501,7 +503,7 @@ export function DeviceTransferModal({
       }, 1000)
     } catch (err: any) {
       console.error('[DeviceTransferModal] Error generate QR:', err)
-      setErrorMsg(err.message || 'Gagal menyiapkan sesi transfer')
+      setErrorMsg(getWebErrorMessage(err, 'Gagal menyiapkan sesi transfer'))
     } finally {
       setIsLoading(false)
     }
@@ -526,7 +528,7 @@ export function DeviceTransferModal({
         }
       }, 1200)
     } catch (err: any) {
-      setErrorMsg(err.message || 'Gagal memproses kode transfer')
+      setErrorMsg(getWebErrorMessage(err, 'Gagal memproses kode transfer'))
     } finally {
       setIsSubmitting(false)
     }

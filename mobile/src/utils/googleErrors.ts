@@ -4,6 +4,7 @@
  */
 
 import { ACCOUNT_SUSPENDED_LOGIN_MESSAGE } from './accountSuspended';
+import { getUserErrorMessage, isAbortedByCaller, sanitizeUserMessage } from './errorNormalizer';
 
 export interface GoogleFlowError {
   status?: number;
@@ -72,8 +73,10 @@ const MESSAGES: Record<string, string> = {
  */
 export function googleErrorMessage(err: GoogleFlowError | null | undefined, fallback: string): string {
   if (err?.code && MESSAGES[err.code]) return MESSAGES[err.code];
-  if (err?.code === 'VALIDATION_ERROR' && err.detail) return err.detail;
-  if (err?.status === 0) return 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
+  if (err?.code === 'VALIDATION_ERROR' && err.detail) {
+    return sanitizeUserMessage(err.detail) || fallback;
+  }
+  if (err?.status === 0 && !isAbortedByCaller(err)) return 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
   if (err?.status === 429) return 'Terlalu banyak percobaan. Coba lagi beberapa saat lagi.';
-  return err?.detail || err?.message || fallback;
+  return getUserErrorMessage(err, fallback);
 }

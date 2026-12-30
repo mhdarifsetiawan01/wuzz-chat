@@ -4,6 +4,7 @@
  */
 
 import React, { useRef, useState } from 'react';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 import {
   Image,
   KeyboardAvoidingView,
@@ -90,7 +91,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToRegister, 
         return;
       }
 
-      setErrorMessage(err?.detail || err?.message || t('auth.login.errorFailed'));
+      setErrorMessage(getUserErrorMessage(err, t('auth.login.errorFailed')));
     } finally {
       setIsLoading(false);
     }
@@ -153,9 +154,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToRegister, 
       setIsDeviceLimitModalOpen(false);
     } catch (overrideErr: any) {
       setDeviceLimitError(
-        overrideErr?.detail ||
-          overrideErr?.message ||
-          t('auth.login.errorKickFailed')
+        getUserErrorMessage(overrideErr, t('auth.login.errorKickFailed'))
       );
     } finally {
       setIsOverriding(false);

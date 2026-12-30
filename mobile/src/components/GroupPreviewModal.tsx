@@ -32,6 +32,7 @@ import { CollapsibleText } from './CollapsibleText';
 import { spacing, radius, shadows } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { showAlert } from '../services/dialog';
+import { getUserErrorMessage, isAbortedByCaller } from '../utils/errorNormalizer';
 
 export interface GroupPreviewModalProps {
   visible: boolean;
@@ -102,11 +103,9 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
     payIntentRef.current = intent;
     const controller = new AbortController();
     abortControllerRef.current = controller;
-    const timeoutId = setTimeout(() => controller.abort(), 15000);
 
     try {
       const res = await starsApi.purchasePublicGroup(activeGroup.id, priceStars, intent.key, controller.signal);
-      clearTimeout(timeoutId);
       payIntentRef.current = null;
       if (res.status === 'member') {
         onJoined({ ...activeGroup, my_role: 'member', my_join_status: 'member', member_count: memberCount + 1 });
@@ -119,7 +118,7 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
         });
       }
     } catch (err: any) {
-      clearTimeout(timeoutId);
+      if (isAbortedByCaller(err)) return;
       const definitive = err?.status >= 400 && err?.status < 500 && err?.status !== 408 && err?.status !== 429;
       if (definitive) payIntentRef.current = null;
       if (err?.name === 'AbortError' || err?.status === 408) {
@@ -131,7 +130,7 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
       } else if (err?.code === 'price_changed') {
         setErrorMessage('Harga grup baru saja berubah. Tutup lalu buka ulang pratinjau.');
       } else {
-        setErrorMessage(err?.detail || err?.message || 'Gagal membayar akses grup.');
+        setErrorMessage(getUserErrorMessage(err, 'Gagal membayar akses grup.'));
       }
     } finally {
       setIsLoading(false);
@@ -205,14 +204,10 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
-    const timeoutId = setTimeout(() => {
-      controller.abort();
-    }, 15000);
 
     try {
       if (requireApproval) {
         const res = await groupsApi.requestPublicJoin(activeGroup.id, controller.signal);
-        clearTimeout(timeoutId);
         if (res.status === 'member') {
           onJoined({ ...activeGroup, my_role: 'member', my_join_status: 'member', member_count: memberCount + 1 });
         } else {
@@ -220,7 +215,6 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
         }
       } else {
         await groupsApi.joinPublicGroup(activeGroup.id, controller.signal);
-        clearTimeout(timeoutId);
         onJoined({
           ...activeGroup,
           my_role: 'member',
@@ -229,12 +223,12 @@ export const GroupPreviewModal: React.FC<GroupPreviewModalProps> = ({
         });
       }
     } catch (err: any) {
-      clearTimeout(timeoutId);
+      if (isAbortedByCaller(err)) return;
       console.warn('[GroupPreviewModal] Failed to join group:', err);
       if (err?.name === 'AbortError' || err?.status === 408) {
         setErrorMessage(t('groups.preview.timeout'));
       } else {
-        setErrorMessage(err?.detail || err?.message || t('groups.preview.joinFailed'));
+        setErrorMessage(getUserErrorMessage(err, t('groups.preview.joinFailed')));
       }
     } finally {
       setIsLoading(false);

@@ -13,6 +13,7 @@ import React, {
   useState,
 } from 'react';
 import { useAuth } from './AuthContext';
+import { getUserErrorMessage, isNetworkOrServerError } from '../utils/errorNormalizer';
 import {
   CallSession,
   CallStatus,
@@ -464,8 +465,17 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const prepared = await followsApi.prepareCall(effectivePeerId, { skipAuth: true, headers: { Authorization: `Bearer ${session}` } });
           if (tokenRef.current !== session || opGen !== callOpGenRef.current) return false;
           targetRoomId = prepared.room_id;
-        } catch {
-          if (tokenRef.current === session) showAlert(tStatic('follow.phone'), tStatic('follow.restricted'));
+        } catch (prepErr: any) {
+          if (tokenRef.current === session) {
+            const isRestriction =
+              prepErr?.status === 403 ||
+              prepErr?.status === 404 ||
+              prepErr?.code === 'CONTACT_RESTRICTED';
+            const msg = isRestriction
+              ? tStatic('follow.restricted')
+              : getUserErrorMessage(prepErr, tStatic('common.error.callConnect'));
+            showAlert(tStatic('follow.phone'), msg);
+          }
           invalidateContacts();
           return false;
         }
@@ -570,8 +580,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         console.error('[CallContext] Failed to start call:', err);
         recordCallLog(newCall, 'failed', 0);
         void cleanupCallSession();
-        setActiveCall({ ...newCall, status: 'ended', endReason: err?.message || 'Gagal Memulai Panggilan' });
-        showAlert('Gagal Memulai Panggilan', err?.message || 'Tidak dapat menyiapkan audio panggilan.');
+        const friendlyErr = getUserErrorMessage(err, tStatic('common.error.callConnect'));
+        setActiveCall({ ...newCall, status: 'ended', endReason: friendlyErr });
+        showAlert('Gagal Memulai Panggilan', friendlyErr);
         scheduleClearEndedCall(1500);
         return false;
       }
@@ -722,7 +733,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (!wsConnected) {
-        throw new Error('WebSocket gagal tersambung saat menjawab panggilan');
+        throw new Error(tStatic('common.error.callConnect'));
       }
 
       // Kandidat penelepon yang tiba sebelum sesi ada (mis. saat mengambil ICE servers) harus diberikan ke sesi, bukan dibuang.
@@ -761,8 +772,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       console.error('[CallContext] Failed to accept call:', err);
       recordCallLog(current, 'failed', 0);
       void cleanupCallSession();
-      setActiveCall((prev) => (prev ? { ...prev, status: 'ended', endReason: err?.message || 'Gagal Menyambungkan' } : null));
-      showAlert('Gagal Menjawab Panggilan', err?.message || 'Tidak dapat menyambungkan audio panggilan.');
+      const friendlyErr = getUserErrorMessage(err, tStatic('common.error.callConnect'));
+      setActiveCall((prev) => (prev ? { ...prev, status: 'ended', endReason: friendlyErr } : null));
+      showAlert('Gagal Menjawab Panggilan', friendlyErr);
       scheduleClearEndedCall(1500);
     }
   }, [cancelEndedClearTimer, clearRingTimeout, cleanupCallSession, isSpeaker, recordCallLog, handlePeerConnectionState, armMediaTimeout, scheduleClearEndedCall, startForegroundCallGuarded]);

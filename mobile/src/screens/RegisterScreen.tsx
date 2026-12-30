@@ -4,6 +4,7 @@
  */
 
 import React, { useState } from 'react';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -78,9 +79,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onNavigateToLogi
         password,
       });
     } catch (err: any) {
-      setErrorMessage(
-        err?.detail || err?.message || t('auth.register.errorFailed')
-      );
+      setErrorMessage(getUserErrorMessage(err, t('auth.register.errorFailed')));
     } finally {
       setIsLoading(false);
     }

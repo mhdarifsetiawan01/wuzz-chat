@@ -155,7 +155,7 @@ func (h *ConnectionHandler) handleRequestConnection(w http.ResponseWriter, r *ht
 		case errors.Is(err, connection.ErrDailyLimitExceeded):
 			writeConnectionError(w, http.StatusTooManyRequests, err.Error())
 		default:
-			writeConnectionError(w, http.StatusInternalServerError, err.Error())
+			writeConnectionError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal memproses permintaan koneksi. Silakan coba lagi."))
 		}
 		return
 	}
@@ -193,7 +193,7 @@ func (h *ConnectionHandler) handleRespondConnection(w http.ResponseWriter, r *ht
 		case errors.Is(err, connection.ErrConnectionNotFound):
 			writeConnectionError(w, http.StatusNotFound, err.Error())
 		default:
-			writeConnectionError(w, http.StatusBadRequest, err.Error())
+			writeConnectionError(w, http.StatusBadRequest, safePublicError(err, "Permintaan tidak dapat diproses. Silakan coba lagi."))
 		}
 		return
 	}
@@ -214,7 +214,7 @@ func (h *ConnectionHandler) handleListFriends(w http.ResponseWriter, r *http.Req
 		if writeConnectionUpgrade(w, err) {
 			return
 		}
-		writeConnectionError(w, http.StatusBadRequest, err.Error())
+		writeConnectionError(w, http.StatusBadRequest, safePublicError(err, "Gagal memuat daftar teman. Silakan coba lagi."))
 		return
 	}
 
@@ -228,7 +228,7 @@ func (h *ConnectionHandler) handleListPending(w http.ResponseWriter, r *http.Req
 		if writeConnectionUpgrade(w, err) {
 			return
 		}
-		writeConnectionError(w, http.StatusInternalServerError, err.Error())
+		writeConnectionError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal memproses permintaan koneksi. Silakan coba lagi."))
 		return
 	}
 
@@ -250,7 +250,7 @@ func (h *ConnectionHandler) handleGetStatus(w http.ResponseWriter, r *http.Reque
 		if writeConnectionUpgrade(w, err) {
 			return
 		}
-		writeConnectionError(w, http.StatusInternalServerError, err.Error())
+		writeConnectionError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal memproses permintaan koneksi. Silakan coba lagi."))
 		return
 	}
 
@@ -268,7 +268,7 @@ func (h *ConnectionHandler) handleUnfriend(w http.ResponseWriter, r *http.Reques
 		if writeConnectionUpgrade(w, err) {
 			return
 		}
-		writeConnectionError(w, http.StatusInternalServerError, err.Error())
+		writeConnectionError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal memproses permintaan koneksi. Silakan coba lagi."))
 		return
 	}
 
@@ -288,7 +288,7 @@ func (h *ConnectionHandler) handleBlock(w http.ResponseWriter, r *http.Request, 
 			followError(w, err)
 			return
 		}
-		writeConnectionError(w, http.StatusBadRequest, err.Error())
+		writeConnectionError(w, http.StatusBadRequest, safePublicError(err, "Gagal memblokir pengguna. Silakan coba lagi."))
 		return
 	}
 	writeConnectionJSON(w, http.StatusOK, map[string]string{"message": "Pengguna diblokir"})
@@ -309,7 +309,7 @@ func (h *ConnectionHandler) handleUnblock(w http.ResponseWriter, r *http.Request
 			writeConnectionError(w, http.StatusNotFound, "Pengguna ini tidak sedang Anda blokir")
 			return
 		}
-		writeConnectionError(w, http.StatusInternalServerError, err.Error())
+		writeConnectionError(w, http.StatusInternalServerError, logAndFallback500(err, "Gagal memproses permintaan koneksi. Silakan coba lagi."))
 		return
 	}
 	writeConnectionJSON(w, http.StatusOK, map[string]string{"message": "Blokir dibuka"})

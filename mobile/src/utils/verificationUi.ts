@@ -5,6 +5,7 @@
 
 import type { VerificationMeResponse } from '../api/verification';
 import type { TranslateFn } from '../i18n/translate';
+import { getUserErrorMessage } from './errorNormalizer';
 
 /**
  * Menentukan apakah baris "Verifikasi Akun" harus tampil di SettingsScreen.
@@ -266,8 +267,7 @@ export function verificationErrorMessage(err: unknown, t: TranslateFn): string {
     case 'renewal_not_allowed':
       return t('verification.errRenewalNotAllowed');
     default: {
-      const detail = (err as { detail?: string; message?: string; error?: string } | null);
-      return detail?.detail || detail?.error || detail?.message || t('verification.errGeneric');
+      return getUserErrorMessage(err, t('verification.errGeneric'));
     }
   }
 }

@@ -17,6 +17,7 @@ import { groupsApi } from '../../api/groups';
 import { GroupMember, TransferOwnershipResponse } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { showAlert } from '../../services/dialog';
+import { getUserErrorMessage } from '../../utils/errorNormalizer';
 import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../../theme';
 import { extractOwnershipErrorCode } from '../../utils/groupOwnership';
 import { Avatar } from '../Avatar';
@@ -100,7 +101,7 @@ export const TransferOwnershipModal: React.FC<TransferOwnershipModalProps> = ({
               if (parsed.code === 'active_live_session') {
                 showAlert(t('common.error'), t('groups.ownership.errActiveLive'));
               } else {
-                showAlert(t('common.error'), parsed.message || t('common.error'));
+                showAlert(t('common.error'), getUserErrorMessage(err, t('common.error')));
               }
             } finally {
               setSubmitting(false);

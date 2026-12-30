@@ -1,6 +1,7 @@
 import { useFollowContactEnabled } from '../services/appConfigStore';
 import { followsApi } from '../api/follows';
 import { contactError } from '../components/follow/FollowFeedback';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 /**
  * WuzzChat Mobile UI - NewChatScreen
  * Contact Search & Direct Conversation Initiation Screen
@@ -131,6 +132,12 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
         ]);
 
         if (generation !== searchGeneration.current) return;
+        if (usersRes.status === 'rejected' && groupsRes.status === 'rejected') {
+          setErrorMessage(getUserErrorMessage(usersRes.reason, t('chats.new.searchError')));
+          setUserResults([]);
+          setPublicGroupResults([]);
+          return;
+        }
         const users = usersRes.status === 'fulfilled' ? usersRes.value || [] : [];
         const groups = groupsRes.status === 'fulfilled' ? groupsRes.value || [] : [];
 
@@ -139,7 +146,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
       } catch (err: any) {
         if (generation !== searchGeneration.current) return;
         console.warn('[NewChatScreen] Search failed:', err);
-        setErrorMessage(err?.message || t('chats.new.searchError'));
+        setErrorMessage(getUserErrorMessage(err, t('chats.new.searchError')));
         setUserResults([]);
         setPublicGroupResults([]);
       } finally {
@@ -184,7 +191,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
                 await sendFriendRequest(targetUser.id);
                 showAlert(t('chats.new.requestSentTitle'), t('chats.new.requestSentBody'));
               } catch (err: any) {
-                showAlert(t('chats.recent.pinFailedTitle'), err?.message || t('chats.new.requestFailed'));
+                showAlert(t('chats.recent.pinFailedTitle'), getUserErrorMessage(err, t('chats.new.requestFailed')));
               }
             },
           },
@@ -242,14 +249,14 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
                   await sendFriendRequest(targetUser.id);
                   showAlert(t('chats.new.requestSentTitle'), t('chats.new.requestSentBody'));
                 } catch (reqErr: any) {
-                  showAlert(t('chats.recent.pinFailedTitle'), reqErr?.message || t('chats.new.requestFailed'));
+                  showAlert(t('chats.recent.pinFailedTitle'), getUserErrorMessage(reqErr, t('chats.new.requestFailed')));
                 }
               },
             },
           ]
         );
       } else {
-        setErrorMessage(err?.message || t('chats.new.startFailed'));
+        setErrorMessage(getUserErrorMessage(err, t('chats.new.startFailed')));
       }
     } finally {
       if (sessionRef.current === session) setStartingUserId(null);
@@ -526,7 +533,7 @@ export const NewChatScreen: React.FC<NewChatScreenProps> = ({
           ) : null
         }
         ListEmptyComponent={
-          !isSearching ? (
+          !isSearching && !errorMessage ? (
             <View style={styles.emptyContainer}>
               <IconText style={styles.emptyIcon}>
                 {isSearchActive ? '🔍❓' : '💬'}

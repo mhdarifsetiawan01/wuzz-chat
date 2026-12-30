@@ -1,5 +1,7 @@
 'use client'
 
+import { getWebErrorMessage } from '@/lib/errorNormalizer'
+
 import React, { useState, useEffect, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
@@ -219,7 +221,7 @@ export function ProfileModal({ isOpen, onClose, onCall }: ProfileModalProps) {
         }
       }, 1500)
     } catch (err: any) {
-      setChangePassError(err.message || 'Gagal mengubah password')
+      setChangePassError(getWebErrorMessage(err, 'Gagal mengubah password'))
       setIsChangingPassword(false)
     }
   }

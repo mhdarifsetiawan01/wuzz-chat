@@ -166,15 +166,15 @@ func (h *GroupHandler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, group.ErrDescriptionTooLong) {
-			writeGroupJSONError(w, http.StatusBadRequest, err.Error())
+			writeGroupJSONError(w, http.StatusBadRequest, safePublicError(err, "Permintaan grup tidak dapat diproses. Silakan coba lagi."))
 			return
 		}
 		if errors.Is(err, group.ErrInvalidGroupUsername) {
-			writeGroupJSONError(w, http.StatusBadRequest, err.Error())
+			writeGroupJSONError(w, http.StatusBadRequest, safePublicError(err, "Permintaan grup tidak dapat diproses. Silakan coba lagi."))
 			return
 		}
 		if errors.Is(err, group.ErrInvalidGroupAvatar) {
-			writeGroupJSONError(w, http.StatusBadRequest, err.Error())
+			writeGroupJSONError(w, http.StatusBadRequest, safePublicError(err, "Permintaan grup tidak dapat diproses. Silakan coba lagi."))
 			return
 		}
 		if errors.Is(err, store.ErrGroupUsernameTaken) {
@@ -516,7 +516,7 @@ func (h *GroupHandler) handleJoinGroup(w http.ResponseWriter, r *http.Request, c
 				writeGroupJSONError(w, http.StatusConflict, "Anda sudah menjadi anggota subgrup ini")
 				return
 			}
-			writeGroupJSONError(w, http.StatusBadRequest, err.Error())
+			writeGroupJSONError(w, http.StatusBadRequest, safePublicError(err, "Permintaan grup tidak dapat diproses. Silakan coba lagi."))
 			return
 		}
 
@@ -644,7 +644,7 @@ func (h *GroupHandler) handleRemoveMember(w http.ResponseWriter, r *http.Request
 			writeGroupJSONError(w, http.StatusNotFound, "Grup tidak ditemukan")
 			return
 		}
-		writeGroupJSONError(w, http.StatusBadRequest, "Gagal mengeluarkan anggota: "+err.Error())
+		writeGroupJSONError(w, http.StatusBadRequest, safePublicError(err, "Gagal mengeluarkan anggota."))
 		return
 	}
 
@@ -679,7 +679,7 @@ func (h *GroupHandler) handleUpdateRole(w http.ResponseWriter, r *http.Request, 
 			writeGroupJSONError(w, http.StatusForbidden, "Role pembuat grup tidak dapat diubah")
 			return
 		}
-		writeGroupJSONError(w, http.StatusBadRequest, err.Error())
+		writeGroupJSONError(w, http.StatusBadRequest, safePublicError(err, "Permintaan grup tidak dapat diproses. Silakan coba lagi."))
 		return
 	}
 
@@ -758,7 +758,7 @@ func (h *GroupHandler) handleUpdateGroup(w http.ResponseWriter, r *http.Request,
 			writeInviteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "invalid_group_avatar"})
 			return
 		}
-		writeGroupJSONError(w, http.StatusBadRequest, err.Error())
+		writeGroupJSONError(w, http.StatusBadRequest, safePublicError(err, "Permintaan grup tidak dapat diproses. Silakan coba lagi."))
 		return
 	}
 	if req.RequireApproval != nil && h.permStore != nil && strings.HasPrefix(groupID, "grp_") {
@@ -925,7 +925,7 @@ func (h *GroupHandler) handleCreateSubGroup(w http.ResponseWriter, r *http.Reque
 			})
 			return
 		}
-		writeGroupJSONError(w, http.StatusBadRequest, "Gagal membuat subgrup: "+err.Error())
+		writeGroupJSONError(w, http.StatusBadRequest, safePublicError(err, "Gagal membuat subgrup."))
 		return
 	}
 
@@ -958,7 +958,7 @@ func (h *GroupHandler) handleRequestToJoinSubGroup(w http.ResponseWriter, r *htt
 			writeGroupJSONError(w, http.StatusConflict, "Anda sudah menjadi anggota subgrup ini")
 			return
 		}
-		writeGroupJSONError(w, http.StatusBadRequest, err.Error())
+		writeGroupJSONError(w, http.StatusBadRequest, safePublicError(err, "Permintaan grup tidak dapat diproses. Silakan coba lagi."))
 		return
 	}
 
@@ -1024,7 +1024,7 @@ func (h *GroupHandler) handleRespondJoinRequest(w http.ResponseWriter, r *http.R
 			writeGroupJSONError(w, http.StatusForbidden, "Akses ditolak: Hanya admin subgrup yang dapat merespon permohonan")
 			return
 		}
-		writeGroupJSONError(w, http.StatusBadRequest, "Gagal memproses permohonan: "+err.Error())
+		writeGroupJSONError(w, http.StatusBadRequest, safePublicError(err, "Gagal memproses permohonan."))
 		return
 	}
 

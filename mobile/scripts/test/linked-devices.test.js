@@ -34,7 +34,7 @@ const deferred = () => {
   await removing;
   assert.equal(state.devices.length, 2);
   assert.equal(state.notice, '');
-  assert.match(state.error, /Timeout.*Muat ulang/);
+  assert.match(state.error, /habis waktu.*Muat ulang/);
   pending = deferred();
   const retry = controller.remove('other');
   pending.resolve({});

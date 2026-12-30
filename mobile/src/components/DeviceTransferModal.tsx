@@ -46,6 +46,7 @@ import { Button } from './Button';
 import { QRCodeView } from './QRCodeView';
 import { CameraQRScannerModal } from './CameraQRScannerModal';
 import { showAlert } from '../services/dialog';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 
 export type DeviceTransferMode = 'scan' | 'input';
 
@@ -147,7 +148,9 @@ export const DeviceTransferModal: React.FC<DeviceTransferModalProps> = ({
           }
         }, 1000);
       } catch (err: any) {
-        if (!controller.signal.aborted) setErrorMsg(err?.detail || err?.message || 'Gagal membuat sesi transfer kunci.');
+        if (!controller.signal.aborted) {
+          setErrorMsg(getUserErrorMessage(err, 'Gagal membuat sesi transfer kunci.'));
+        }
       } finally {
         if (!controller.signal.aborted) setIsLoading(false);
       }
@@ -237,12 +240,11 @@ export const DeviceTransferModal: React.FC<DeviceTransferModalProps> = ({
       }
     } catch (err: any) {
       if (controller.signal.aborted) return;
-      const msg =
-        err?.detail ||
-        err?.message ||
-        'Gagal menyinkronkan kunci keamanan. Pastikan kode QR masih aktif dan belum kedaluwarsa.';
+      const msg = getUserErrorMessage(
+        err,
+        'Gagal menyinkronkan kunci keamanan. Pastikan kode QR masih aktif dan belum kedaluwarsa.'
+      );
       setErrorMsg(`${msg} Jika kode sudah digunakan, buat kode baru di perangkat sumber.`);
-      showAlert('Transfer Kunci Gagal', msg);
     } finally {
       importBusy.current = false;
       if (!controller.signal.aborted) setIsLoading(false);

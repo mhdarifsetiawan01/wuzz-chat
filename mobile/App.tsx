@@ -7,6 +7,7 @@
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getUserErrorMessage, isNetworkOrServerError } from './src/utils/errorNormalizer';
 import { enableScreens } from 'react-native-screens';
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import './src/services/notificationBackgroundTask';
@@ -268,9 +269,10 @@ function AppContent() {
         }
       } catch (err: any) {
         console.warn('[App] Failed to resolve user profile from deep link:', err);
+        const title = isNetworkOrServerError(err) ? 'Koneksi Gagal' : 'Profil Tidak Ditemukan';
         showAlert(
-          'Profil Tidak Ditemukan',
-          err?.detail || err?.message || `Tidak dapat menemukan pengguna @${username}.`
+          title,
+          getUserErrorMessage(err, `Tidak dapat menemukan pengguna @${username}.`)
         );
       }
     };
@@ -320,7 +322,11 @@ function AppContent() {
             roomId = (await linksApi.resolveShortCode(roomId)).room_id;
           } catch (linkErr: any) {
             console.warn('[App] Failed to resolve short link:', linkErr);
-            showAlert('Tautan Tidak Ditemukan', linkErr?.detail || linkErr?.message || 'Tautan grup ini tidak valid atau sudah tidak berlaku.');
+            const title = isNetworkOrServerError(linkErr) ? 'Koneksi Gagal' : 'Tautan Tidak Ditemukan';
+            showAlert(
+              title,
+              getUserErrorMessage(linkErr, 'Tautan grup ini tidak valid atau sudah tidak berlaku.')
+            );
             return;
           }
         }

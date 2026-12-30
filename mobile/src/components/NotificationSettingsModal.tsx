@@ -22,6 +22,8 @@ import { IconText } from './IconText';
 import { Icon } from './Icon';
 import { Button } from './Button';
 import { showAlert } from '../services/dialog';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
+import { tStatic } from '../i18n/translate';
 
 interface NotificationSettingsModalProps {
   visible: boolean;
@@ -92,7 +94,7 @@ export const NotificationSettingsModal: React.FC<NotificationSettingsModalProps>
       }
     } catch (err: any) {
       console.error('[NotificationSettingsModal] Failed to update toggle:', err);
-      showAlert('Gagal', err?.message || 'Gagal memperbarui preferensi notifikasi.');
+      showAlert('Gagal', getUserErrorMessage(err, tStatic('common.error.notificationSetup')));
     } finally {
       setIsUpdating(false);
     }
@@ -116,7 +118,7 @@ export const NotificationSettingsModal: React.FC<NotificationSettingsModalProps>
       }
     } catch (err: any) {
       console.error('[NotificationSettingsModal] Test notification failed:', err);
-      showAlert('Gagal', err?.message || 'Gagal mengirim notifikasi uji coba.');
+      showAlert('Gagal', getUserErrorMessage(err, 'Gagal mengirim notifikasi uji coba.'));
     } finally {
       setIsTesting(false);
     }
@@ -127,7 +129,7 @@ export const NotificationSettingsModal: React.FC<NotificationSettingsModalProps>
       await notificationService.clearBadge();
       showAlert('Sukses', 'Lencana (badge) notifikasi pada ikon aplikasi telah di-reset ke 0.');
     } catch (err: any) {
-      showAlert('Gagal', err?.message || 'Gagal mereset badge.');
+      showAlert('Gagal', getUserErrorMessage(err, 'Gagal mereset badge.'));
     }
   };
 

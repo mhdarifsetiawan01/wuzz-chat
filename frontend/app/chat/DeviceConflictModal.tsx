@@ -1,6 +1,8 @@
 'use client'
 
-import { useState, useRef } from 'react'
+import { getWebErrorMessage } from '@/lib/errorNormalizer'
+
+import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useModalBackHandler } from '@/lib/useModalBackHandler'
 import { DeviceTransferModal } from './DeviceTransferModal'
@@ -35,6 +37,14 @@ export function DeviceConflictModal({
   const isTransferOpenRef = useRef(isTransferOpen)
   isTransferOpenRef.current = isTransferOpen
 
+  useEffect(() => {
+    if (isOpen) {
+      setIsResetting(false)
+      setIsLoggingOut(false)
+      setErrorMsg('')
+    }
+  }, [isOpen])
+
   const handleLogoutAction = async () => {
     if (isLoggingOut || isResetting) return
     setIsLoggingOut(true)
@@ -42,7 +52,8 @@ export function DeviceConflictModal({
     try {
       await onLogout()
     } catch (err: any) {
-      setErrorMsg(err.message || 'Gagal memproses logout')
+      setErrorMsg(getWebErrorMessage(err, 'Gagal memproses logout'))
+    } finally {
       setIsLoggingOut(false)
     }
   }
@@ -74,7 +85,8 @@ export function DeviceConflictModal({
       setPasswordInput('')
       onClose()
     } catch (err: any) {
-      setErrorMsg(err.message || 'Gagal mereset kunci keamanan')
+      setErrorMsg(getWebErrorMessage(err, 'Gagal mereset kunci keamanan'))
+    } finally {
       setIsResetting(false)
     }
   }

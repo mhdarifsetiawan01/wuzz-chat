@@ -41,6 +41,7 @@ import { IconText } from './IconText';
 import { Icon } from './Icon';
 import { spacing, radius, shadows } from '../theme/spacing';
 import { showAlert } from '../services/dialog';
+import { getUserErrorMessage, isAbortedByCaller } from '../utils/errorNormalizer';
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -143,7 +144,6 @@ export const CreateSubGroupModal: React.FC<CreateSubGroupModalProps> = ({
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    const timer = setTimeout(() => controller.abort(), 15_000);
 
     setIsSubmitting(true);
     try {
@@ -157,15 +157,14 @@ export const CreateSubGroupModal: React.FC<CreateSubGroupModalProps> = ({
       handleClose();
       onCreated(res.group);
     } catch (err: any) {
-      if (err?.name === 'AbortError') return;
-      const msg = (err as any)?.detail || t('groups.forum.createFailedTitle');
+      if (isAbortedByCaller(err) || err?.name === 'AbortError') return;
+      const msg = getUserErrorMessage(err, t('groups.forum.createFailedTitle'));
       const code = (err as any)?.code;
       showAlert(code === 'forum_limit_reached' ? t('groups.forum.limitReachedTitle') : t('groups.forum.createFailedTitle'), msg);
       if (code === 'forum_limit_reached' || code === 'duration_not_in_plan') {
         void loadEntitlement(); // sinkronkan jatah yang ditampilkan dengan keputusan server
       }
     } finally {
-      clearTimeout(timer);
       setIsSubmitting(false);
     }
   }, [title, description, ttl, isPublic, isSubmitting, atLimit, limitNotice, parentGroupId, handleClose, onCreated]);

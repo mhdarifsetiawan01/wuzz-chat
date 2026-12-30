@@ -1,4 +1,5 @@
 import type { LinkedDevice } from '../api/devices';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 
 export interface LinkedDevicesState {
   devices: LinkedDevice[];
@@ -35,7 +36,7 @@ export function createLinkedDevicesController(options: {
   const update = (patch: Partial<LinkedDevicesState>) => {
     if (!disposed) { state = { ...state, ...patch }; options.onChange(state); }
   };
-  const message = (error: unknown) => (error as { detail?: string })?.detail || 'Tidak dapat menghubungi server. Coba lagi.';
+  const message = (error: unknown) => getUserErrorMessage(error, 'Tidak dapat menghubungi server. Coba lagi.');
   return {
     dispose() { disposed = true; request?.abort(); },
     async refresh() {

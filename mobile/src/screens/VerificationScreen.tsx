@@ -36,6 +36,7 @@ import { VerifiedBadge } from '../components/VerifiedBadge';
 import { useAuth } from '../context/AuthContext';
 import { formatCalendarDate, useI18n } from '../i18n';
 import { showAlert } from '../services/dialog';
+import { isAbortedByCaller } from '../utils/errorNormalizer';
 import { ColorTokens, radius, spacing, useTheme, useThemedStyles } from '../theme';
 import {
   formatRemainingCooldown,
@@ -80,7 +81,7 @@ export const VerificationScreen: React.FC<VerificationScreenProps> = ({
         setData(res);
         setLoadError(null);
       } catch (err: unknown) {
-        if ((err as { name?: string } | null)?.name === 'AbortError') return;
+        if (isAbortedByCaller(err) || (err as { name?: string } | null)?.name === 'AbortError') return;
         setLoadError(verificationErrorMessage(err, t));
       } finally {
         setIsLoading(false);

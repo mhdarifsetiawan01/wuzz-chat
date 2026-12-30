@@ -7,6 +7,7 @@ import { appConfigStore, useFollowContactEnabled } from '../services/appConfigSt
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   ActivityIndicator,
@@ -337,7 +338,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
       await sendFriendRequest(user.id);
       setConnStatus(await checkConnectionStatus(user.id));
     } catch (err: any) {
-      const msg = err?.detail || err?.title || err?.message || 'Terjadi kesalahan sistem saat mengirim permintaan.';
+      const msg = getUserErrorMessage(err, 'Terjadi kesalahan sistem saat mengirim permintaan.');
       setNoticeModal({
         visible: true,
         mode: 'general',
@@ -357,7 +358,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
       await respondFriendRequest(connStatus.connection_id, 'accept');
       if (user) setConnStatus(await checkConnectionStatus(user.id));
     } catch (err: any) {
-      const msg = err?.detail || err?.title || err?.message || 'Gagal menerima permintaan.';
+      const msg = getUserErrorMessage(err, 'Gagal menerima permintaan.');
       setNoticeModal({
         visible: true,
         mode: 'general',
@@ -377,7 +378,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
       await respondFriendRequest(connStatus.connection_id, 'decline');
       if (user) setConnStatus(await checkConnectionStatus(user.id));
     } catch (err: any) {
-      const msg = err?.detail || err?.title || err?.message || 'Gagal menolak permintaan.';
+      const msg = getUserErrorMessage(err, 'Gagal menolak permintaan.');
       setNoticeModal({
         visible: true,
         mode: 'general',
@@ -406,7 +407,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
         visible: true,
         mode: 'general',
         title: isBlockedByMe ? 'Gagal Membuka Blokir' : 'Gagal Memblokir',
-        description: err?.detail || err?.title || err?.message || 'Coba lagi beberapa saat.',
+        description: getUserErrorMessage(err, 'Coba lagi beberapa saat.'),
         connectionStatus: connStatus?.status || 'none',
       });
     } finally {
@@ -427,7 +428,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
       setShowUnfriendConfirm(false);
       setConnStatus(await checkConnectionStatus(user.id));
     } catch (err: any) {
-      const msg = err?.detail || err?.title || err?.message || 'Gagal menghapus pertemanan.';
+      const msg = getUserErrorMessage(err, 'Gagal menghapus pertemanan.');
       setNoticeModal({
         visible: true,
         mode: 'general',
@@ -518,7 +519,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     } catch (err: any) {
       console.warn('[UserProfileScreen] Failed to start direct chat:', err);
       const isForbidden = err?.status === 403;
-      const errorMsg = err?.detail || err?.title || err?.message || 'Tidak dapat memulai percakapan saat ini.';
+      const errorMsg = getUserErrorMessage(err, 'Tidak dapat memulai percakapan saat ini.');
 
       if (isForbidden || errorMsg.toLowerCase().includes('privat') || errorMsg.toLowerCase().includes('berteman')) {
         setNoticeModal({
@@ -577,7 +578,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     } catch (err: any) {
       console.warn('[UserProfileScreen] Failed to initiate call:', err);
       const isForbidden = err?.status === 403;
-      const errorMsg = err?.detail || err?.title || err?.message || 'Tidak dapat menghubungi pengguna saat ini.';
+      const errorMsg = getUserErrorMessage(err, 'Tidak dapat menghubungi pengguna saat ini.');
 
       if (isForbidden || errorMsg.toLowerCase().includes('privat') || errorMsg.toLowerCase().includes('berteman')) {
         setNoticeModal({

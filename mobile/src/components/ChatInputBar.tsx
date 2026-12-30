@@ -6,6 +6,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import { getNativeSdkErrorMessage } from '../utils/errorNormalizer';
 import {
   View,
   TextInput,
@@ -380,7 +381,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
       }, 1000);
     } catch (err: any) {
       console.error('[ChatInputBar] Error starting recording:', err);
-      showAlert(t('chat.input.recordStartFailedTitle'), err.message || t('chat.input.recordStartFailedBody'));
+      showAlert(t('chat.input.recordStartFailedTitle'), getNativeSdkErrorMessage(err, t('chat.input.recordStartFailedBody')));
     }
   };
 
@@ -431,7 +432,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
       onSendAudio?.(uri, finalDuration);
     } catch (err: any) {
       console.error('[ChatInputBar] Error stopping and sending recording:', err);
-      showAlert(t('chat.input.recordSendFailedTitle'), err.message || t('chat.input.recordSendFailedBody'));
+      showAlert(t('chat.input.recordSendFailedTitle'), getNativeSdkErrorMessage(err, t('chat.input.recordSendFailedBody')));
     }
   };
 

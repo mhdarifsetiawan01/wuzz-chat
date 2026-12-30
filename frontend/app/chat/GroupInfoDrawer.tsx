@@ -51,28 +51,37 @@ export function GroupInfoDrawer({
   // Leave / Kick Confirmation
   const [confirmAction, setConfirmAction] = useState<{ type: 'leave' | 'kick'; targetUser?: GroupMember } | null>(null)
   const [actionLoading, setActionLoading] = useState(false)
+  const loadAbortRef = useRef<AbortController | null>(null)
 
   const loadGroupData = async () => {
     if (!groupId) return
+    loadAbortRef.current?.abort()
+    const controller = new AbortController()
+    loadAbortRef.current = controller
     setIsLoading(true)
     setError('')
 
-    const { data: groupData, error: groupErr } = await apiRequest<GroupDetails>(`/api/groups/${groupId}`)
-    if (groupErr || !groupData) {
-      setError(groupErr || 'Gagal memuat detail grup')
+    const [groupRes, membersRes] = await Promise.all([
+      apiRequest<GroupDetails>(`/api/groups/${groupId}`, { signal: controller.signal }),
+      apiRequest<GroupMember[]>(`/api/groups/${groupId}/members`, { signal: controller.signal }),
+    ])
+    if (controller.signal.aborted) return
+
+    if (groupRes.error || !groupRes.data) {
+      setError(groupRes.error || 'Gagal memuat detail grup')
       setIsLoading(false)
       return
     }
 
+    const groupData = groupRes.data
     setGroup(groupData)
     setEditTitle(groupData.title)
     setEditDesc(groupData.description || '')
     setEditPublic(!!groupData.is_public)
     setEditUsername(groupData.group_username || '')
 
-    const { data: membersData } = await apiRequest<GroupMember[]>(`/api/groups/${groupId}/members`)
-    if (membersData && Array.isArray(membersData)) {
-      setMembers(membersData)
+    if (membersRes.data && Array.isArray(membersRes.data)) {
+      setMembers(membersRes.data)
     }
 
     setIsLoading(false)
@@ -80,9 +89,12 @@ export function GroupInfoDrawer({
 
   useEffect(() => {
     if (isOpen && groupId) {
-      loadGroupData()
+      void loadGroupData()
       setIsEditing(false)
       setConfirmAction(null)
+    }
+    return () => {
+      loadAbortRef.current?.abort()
     }
   }, [isOpen, groupId])
 
@@ -123,9 +135,6 @@ export function GroupInfoDrawer({
     setEditError('')
     setIsSaving(true)
 
-    const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), 15000)
-
     try {
       const { error: err } = await apiRequest(`/api/groups/${groupId}`, {
         method: 'PATCH',
@@ -136,20 +145,16 @@ export function GroupInfoDrawer({
           is_public: editPublic,
           group_username: cleanUsername,
         }),
-        signal: controller.signal,
       })
 
       if (!err) {
         setIsEditing(false)
-        loadGroupData()
+        void loadGroupData()
         if (onGroupUpdated) onGroupUpdated()
       } else {
         setEditError(err)
       }
-    } catch (e: any) {
-      setEditError(e?.name === 'AbortError' ? 'Koneksi server lambat (timeout 15 detik). Coba lagi.' : 'Terjadi kesalahan jaringan.')
     } finally {
-      clearTimeout(timeoutId)
       setIsSaving(false)
     }
   }
@@ -225,8 +230,16 @@ export function GroupInfoDrawer({
               Memuat data grup...
             </div>
           ) : error ? (
-            <div className="alert-box error" style={{ padding: 12 }}>
-              ⚠️ {error}
+            <div className="alert-box error" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-start' }}>
+              <div>⚠️ {error}</div>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ fontSize: '0.82rem', padding: '6px 12px' }}
+                onClick={() => { void loadGroupData() }}
+              >
+                Coba lagi
+              </button>
             </div>
           ) : group ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>

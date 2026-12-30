@@ -133,10 +133,33 @@ function compile(file, { tapEcdh = false } = {}) {
  * Muat modul dalam keadaan "baru dibuka" (cache modul dibuang), meniru cold start aplikasi.
  * `files` adalah daftar berkas TS relatif terhadap `src/`; hasilnya dipetakan menurut nama dasar (tanpa ekstensi).
  */
+function compileI18nBundle() {
+  for (const lang of ['id', 'en']) {
+    const dir = path.join(SRC_ROOT, 'i18n', 'locales', lang);
+    for (const file of fs.readdirSync(dir)) {
+      if (file.endsWith('.ts')) compile(`i18n/locales/${lang}/${file}`);
+    }
+  }
+  compile('i18n/types.ts');
+  compile('i18n/translate.ts');
+}
+
+let errorNormalizerCompiled = false;
+function ensureErrorNormalizerCompiled() {
+  if (errorNormalizerCompiled) return;
+  errorNormalizerCompiled = true;
+  compileI18nBundle();
+  compile('services/maintenanceStore.ts');
+  compile('utils/errorNormalizer.ts');
+}
+
 function loadFresh(files, options = {}) {
   installNativeStubs();
   const result = {};
   if (files.includes('services/mediaCache.ts')) compile('services/mediaDownloadPolicy.ts');
+  if (files.length > 0) {
+    ensureErrorNormalizerCompiled();
+  }
   const outs = files.map((f) => compile(f, options[f] || {}));
   for (const out of outs) delete require.cache[out];
   files.forEach((f, i) => {

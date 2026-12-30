@@ -75,12 +75,13 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
           setTimerSeconds((prev) => prev + 1)
         }, 1000)
       } catch (err: any) {
+        if (!active) return
         console.error('Mikrofon error:', err)
         setHasPermission(false)
         setErrorMessage(
-          err.name === 'NotAllowedError'
+          err?.name === 'NotAllowedError'
             ? 'Akses mikrofon tidak diizinkan oleh peramban.'
-            : 'Gagal mengakses mikrofon: ' + err.message
+            : 'Gagal mengakses mikrofon. Pastikan perangkat memiliki mikrofon yang aktif dan diizinkan.'
         )
       }
     }

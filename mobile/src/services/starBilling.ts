@@ -15,6 +15,8 @@
  */
 
 import { Platform } from 'react-native';
+import { tStatic } from '../i18n/translate';
+import { getNativeSdkErrorMessage } from '../utils/errorNormalizer';
 import {
   finishTransaction,
   fetchProducts,
@@ -76,7 +78,7 @@ async function ensureBilling(): Promise<void> {
       await initConnection();
     })().catch((err) => {
       connectPromise = null; // izinkan mencoba lagi
-      throw err;
+      throw new Error(getNativeSdkErrorMessage(err, tStatic('common.error.billingUnavailable')));
     });
   }
   return connectPromise;
@@ -85,23 +87,35 @@ async function ensureBilling(): Promise<void> {
 /** Harga lokal dari Google Play per ID produk (mis. "Rp 10.000"). Produk yang tidak dikenal Play tidak ada di hasil. */
 export async function loadStarPrices(productIds: string[]): Promise<Record<string, string>> {
   if (productIds.length === 0) return {};
-  await ensureBilling();
-  const products = await fetchProducts({ skus: productIds, type: 'in-app' });
-  const out: Record<string, string> = {};
-  for (const p of (products ?? []) as Array<{ id: string; displayPrice?: string }>) {
-    if (p?.id && p.displayPrice) out[p.id] = p.displayPrice;
+  try {
+    await ensureBilling();
+    const products = await fetchProducts({ skus: productIds, type: 'in-app' });
+    const out: Record<string, string> = {};
+    for (const p of (products ?? []) as Array<{ id: string; displayPrice?: string }>) {
+      if (p?.id && p.displayPrice) out[p.id] = p.displayPrice;
+    }
+    return out;
+  } catch (err) {
+    throw new Error(getNativeSdkErrorMessage(err, tStatic('common.error.billingUnavailable')));
   }
-  return out;
 }
 
 /** Memulai alur pembelian Google Play. Hasilnya datang sebagai peristiwa (subscribeStarBilling). */
 export async function buyStars(productId: string, accountId: string): Promise<void> {
   if (!accountId) throw new Error('Akun belum siap untuk pembelian. Coba buka ulang layar ini.');
   await ensureBilling();
-  await requestPurchase({
-    request: { google: { skus: [productId], obfuscatedAccountId: accountId } },
-    type: 'in-app',
-  });
+  try {
+    await requestPurchase({
+      request: { google: { skus: [productId], obfuscatedAccountId: accountId } },
+      type: 'in-app',
+    });
+  } catch (err) {
+    if (isUserCancelledError(err)) {
+      emit({ type: 'cancelled' });
+      return;
+    }
+    throw new Error(getNativeSdkErrorMessage(err, tStatic('common.error.billingUnavailable')));
+  }
 }
 
 const isStarPurchase = (p: Purchase): boolean => typeof p?.productId === 'string' && p.productId.startsWith(STAR_PRODUCT_PREFIX);

@@ -44,6 +44,7 @@ import { IconText } from './IconText';
 import { Icon } from './Icon';
 import { spacing, radius, shadows } from '../theme/spacing';
 import { showAlert } from '../services/dialog';
+import { getUserErrorMessage, isAbortedByCaller } from '../utils/errorNormalizer';
 import { formatTtlRemaining } from '../utils/ttlCountdown';
 import { expireOutcomeMessage, extendChoices, extendSuccessMessage } from '../utils/entitlement';
 
@@ -110,7 +111,6 @@ export const SubGroupListModal: React.FC<SubGroupListModalProps> = ({
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    const timer = setTimeout(() => controller.abort(), 15_000);
 
     if (!silent) setIsLoading(true);
     try {
@@ -118,11 +118,10 @@ export const SubGroupListModal: React.FC<SubGroupListModalProps> = ({
       const list = Array.isArray(data) ? data : ((data as any)?.subgroups || []);
       setSubGroups(list);
     } catch (err: any) {
-      if (err?.name !== 'AbortError') {
-        showAlert('Gagal memuat topik', 'Silakan tarik ke bawah untuk mencoba lagi.');
+      if (!isAbortedByCaller(err) && err?.name !== 'AbortError') {
+        showAlert('Gagal memuat topik', getUserErrorMessage(err, 'Silakan tarik ke bawah untuk mencoba lagi.'));
       }
     } finally {
-      clearTimeout(timer);
       setIsLoading(false);
       setIsRefreshing(false);
     }
@@ -160,8 +159,8 @@ export const SubGroupListModal: React.FC<SubGroupListModalProps> = ({
                 await loadSubGroups(true);
                 showAlert('Topik diakhiri', expireOutcomeMessage(outcome.memory, !!memoryEnabled));
               } catch (err: any) {
-                if (err?.name !== 'AbortError') {
-                  showAlert('Gagal mengakhiri topik', err?.detail || 'Silakan coba lagi.');
+                if (!isAbortedByCaller(err) && err?.name !== 'AbortError') {
+                  showAlert('Gagal mengakhiri topik', getUserErrorMessage(err, 'Silakan coba lagi.'));
                 }
               } finally {
                 clearTimeout(timer);
@@ -187,8 +186,8 @@ export const SubGroupListModal: React.FC<SubGroupListModalProps> = ({
         await loadSubGroups(true);
         showAlert('Topik diperpanjang', extendSuccessMessage(res.added_days, res.extend_remaining_days));
       } catch (err: any) {
-        if (err?.name !== 'AbortError') {
-          showAlert('Gagal memperpanjang topik', err?.detail || 'Silakan coba lagi.');
+        if (!isAbortedByCaller(err) && err?.name !== 'AbortError') {
+          showAlert('Gagal memperpanjang topik', getUserErrorMessage(err, 'Silakan coba lagi.'));
         }
       } finally {
         clearTimeout(timer);
@@ -241,8 +240,8 @@ export const SubGroupListModal: React.FC<SubGroupListModalProps> = ({
       onClose();
       onEnterSubGroup(conv);
     } catch (err: any) {
-      if (err?.name !== 'AbortError') {
-        showAlert('Gagal bergabung', (err as any)?.detail || 'Silakan coba lagi.');
+      if (!isAbortedByCaller(err) && err?.name !== 'AbortError') {
+        showAlert('Gagal bergabung', getUserErrorMessage(err, 'Silakan coba lagi.'));
       }
     } finally {
       clearTimeout(timer);
@@ -283,8 +282,8 @@ export const SubGroupListModal: React.FC<SubGroupListModalProps> = ({
         )
       );
     } catch (err: any) {
-      if (err?.name !== 'AbortError') {
-        showAlert('Gagal mengajukan izin', (err as any)?.detail || 'Silakan coba lagi.');
+      if (!isAbortedByCaller(err) && err?.name !== 'AbortError') {
+        showAlert('Gagal mengajukan izin', getUserErrorMessage(err, 'Silakan coba lagi.'));
       }
     } finally {
       clearTimeout(timer);
