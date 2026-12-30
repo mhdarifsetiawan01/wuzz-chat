@@ -807,6 +807,7 @@ Pelacakan mention presisi per user (`@username` & `@all`, khusus grup reguler; s
 - **Perluasan `GET /api/conversations`**: Menambahkan field aditif `unread_mention_count` dan `is_notify_muted`.
 - **Perluasan `GET /api/messages`**: Query opsional `around_message_id=<msg_id>` memuat jendela 41 pesan (20 sebelum + anchor + 20 sesudah) untuk melompat ke mention lama di grup/DM (tanpa mengubah kontrak `message_id` milik forum `sub_*`).
 - **WebSocket `@all` Cooldown**: Token `"all"` pada `msg.mentions` hanya valid di grup (`grp_*`), dibatasi cooldown 30 detik per `(room_id, sender_id)` (`TypeSystem` dengan `code: "MENTION_ALL_COOLDOWN"`), dan batas maks 25 direct mention per pesan.
+- **WebSocket Per-Room Leave (`type: "leave"`)**: Mengirim `{ "type": "leave", "room": "<room_id>" }` mengeluarkan koneksi dari `h.rooms[room_id]` tanpa memutus WebSocket global (agar push FCM & `@mention` personal segera aktif saat user keluar chat atau masuk background). Jika `room` kosong, perilaku lama (`conn.Close()`) tetap dipertahankan.
 
 ---
 

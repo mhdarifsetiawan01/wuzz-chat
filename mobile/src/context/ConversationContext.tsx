@@ -667,11 +667,28 @@ export const ConversationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setConversations((previous) => applyGroupInfoUpdatedToConversations(previous, ev));
     });
 
+    // Saat WS tersambung ulang (mis. kembali dari background idle >5 dtk), segarkan daftar chat secara senyap
+    // agar pesan & badge @mention yang masuk lewat FCM saat background langsung sinkron di layar Daftar Chat.
+    let firstStateCall = true;
+    let prevWsState: string | null = null;
+    const unsubscribeWsState = websocketClient.onStateChange((state) => {
+      if (firstStateCall) {
+        firstStateCall = false;
+        prevWsState = state;
+        return;
+      }
+      if (state === 'connected' && prevWsState !== 'connected') {
+        refreshConversations(true);
+      }
+      prevWsState = state;
+    });
+
     return () => {
       unsubscribeMsg();
       unsubscribeClear();
       unsubscribeReceipt();
       unsubscribeGroupInfo();
+      unsubscribeWsState();
     };
   }, [isAuthenticated, user?.id, refreshConversations, markConversationAsRead]);
 

@@ -327,6 +327,10 @@ func (c *Client) handleMessageWithMode(msg Message, asyncTyping bool) {
 	case TypeLiveChatMessage:
 		c.onLiveChatMessage(msg)
 	case TypeLeave:
+		if targetRoom := strings.TrimSpace(msg.Room); targetRoom != "" {
+			c.hub.LeaveRoom(c, targetRoom)
+			return
+		}
 		c.conn.Close()
 	default:
 		log.Printf("[Client %s] unknown message type: %s", c.ID, msg.Type)

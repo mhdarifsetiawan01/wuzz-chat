@@ -34,6 +34,7 @@ import {
   ActivityIndicator,
   TextInput,
   BackHandler,
+  AppState,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
@@ -93,6 +94,7 @@ import { useVoiceRoom } from '../context/VoiceRoomContext';
 import { useUnreadMentions } from '../hooks/useUnreadMentions';
 import { MentionJumpButton } from '../components/MentionJumpButton';
 import { getMessageMentionTier } from '../utils/mentionUtils';
+import { isAnyMediaSessionActive } from '../utils/wsBackgroundPolicy';
 import type { VoiceCardMetadata, VoiceMode } from '../utils/voiceSession';
 import { ChatMediaGalleryModal } from '../components/ChatMediaGalleryModal';
 import { VerifiedBadge } from '../components/VerifiedBadge';
@@ -1483,10 +1485,34 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       websocketClient.sendReceipt(roomId, 'read');
     });
 
+    let leftRoomInBg = false;
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'background') {
+        if (!isAnyMediaSessionActive()) {
+          leftRoomInBg = true;
+          websocketClient.leaveRoom(roomId);
+        }
+        return;
+      }
+      if (nextState === 'active' && leftRoomInBg) {
+        leftRoomInBg = false;
+        // Bila kembali sebelum 5 dtk (WS masih connected), rejoin room langsung;
+        // bila >5 dtk (WS sempat idle-disconnected), unsubscribeWsState otomatis rejoin saat 'connected'.
+        if (websocketClient.getState() === 'connected') {
+          websocketClient.joinRoom(roomId);
+          websocketClient.sendReceipt(roomId, 'read');
+        }
+      }
+    });
+
     return () => {
       clearTimeout(timeout);
+      appStateSub.remove();
       unsubscribeHistory();
       unsubscribeWsState();
+      if (!isAnyMediaSessionActive()) {
+        websocketClient.leaveRoom(roomId);
+      }
       markRoomLoadingRef.current(roomId, false);
     };
   }, [

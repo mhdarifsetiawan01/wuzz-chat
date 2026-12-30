@@ -681,6 +681,49 @@ func (h *Hub) JoinRoom(c *Client, roomID string) {
 	h.BroadcastRoomUsers(roomID)
 }
 
+// LeaveRoom mengeluarkan client dari satu room tertentu tanpa memutus koneksi WebSocket global.
+// Dipakai saat klien keluar dari layar chat (Back) atau masuk background agar server tidak lagi menganggap
+// perangkat sedang melihat layar room tersebut (sehingga push FCM & @mention personal langsung terkirim).
+func (h *Hub) LeaveRoom(c *Client, roomID string) {
+	roomID = strings.TrimSpace(roomID)
+	if c == nil || roomID == "" {
+		return
+	}
+	cKey := c.SessionKey
+	if cKey == "" {
+		cKey = c.ID
+	}
+
+	removed := false
+	remaining := 0
+	h.mu.Lock()
+	if room, ok := h.rooms[roomID]; ok {
+		if room[cKey] == c {
+			delete(room, cKey)
+			removed = true
+		}
+		if room[c.ID] == c {
+			delete(room, c.ID)
+			removed = true
+		}
+		remaining = len(room)
+		if remaining == 0 {
+			delete(h.rooms, roomID)
+		}
+	}
+	if c.RoomID == roomID {
+		c.RoomID = ""
+	}
+	h.mu.Unlock()
+
+	if removed {
+		log.Printf("[Hub %s] client %s (%s - device: %s) keluar dari room '%s' | sisa member room=%d", h.nodeID[:8], c.ID, c.Nickname, c.DeviceID, roomID, remaining)
+		if remaining > 0 {
+			h.BroadcastRoomUsers(roomID)
+		}
+	}
+}
+
 // Unregister menghapus client dari registry dan room-nya.
 func (h *Hub) Unregister(c *Client) {
 	cKey := c.SessionKey
