@@ -7,8 +7,8 @@
 
 import { AppState, AppStateStatus, Platform } from 'react-native';
 import {
-  BACKGROUND_IDLE_DISCONNECT_MS,
   getCurrentMediaActivitySnapshot,
+  onMediaIdle,
   shouldDisconnectInBackground,
   shouldLeaveRoomNow,
 } from '../utils/wsBackgroundPolicy';
@@ -50,7 +50,6 @@ class WebSocketClient {
   private isExplicitlyClosed = false;
   private isBackgroundIdle = false;
   private currentRoomId: string | null = null;
-  private bgIdleTimer: ReturnType<typeof setTimeout> | null = null;
   public destroyed = false;
   private isTerminated = false;
 
@@ -58,16 +57,41 @@ class WebSocketClient {
   private stateChangeListeners: Set<(state: ConnectionState) => void> = new Set();
   private sessionReplacedHandler: SessionReplacedCallback | null = null;
   private appStateSub: { remove: () => void } | null = null;
+  private mediaIdleSub: (() => void) | null = null;
   private maintenanceSub: (() => void) | null = null;
 
   private readonly INITIAL_RECONNECT_DELAY_MS = 1000;
   private readonly MAX_RECONNECT_DELAY_MS = 30000;
 
-  private clearBackgroundIdleTimer(): void {
-    if (this.bgIdleTimer) {
-      clearTimeout(this.bgIdleTimer);
-      this.bgIdleTimer = null;
+  private parkIfIdle(appState: AppStateStatus): void {
+    if (appState !== 'background' || this.isBackgroundIdle) return;
+    const media = getCurrentMediaActivitySnapshot();
+    if (!shouldDisconnectInBackground({
+      appState,
+      isExplicitlyClosed: this.isExplicitlyClosed,
+      isTerminated: this.isTerminated,
+      destroyed: this.destroyed,
+      media,
+    })) return;
+
+    this.isBackgroundIdle = true;
+    this.clearReconnectTimer();
+    if (this.currentRoomId && shouldLeaveRoomNow(this.currentRoomId, media)) {
+      this.leaveRoom(this.currentRoomId);
     }
+
+    // Minta penutupan langsung dari callback. Timer JS bisa berhenti saat Android onHostPause.
+    const socket = this.ws;
+    this.ws = null;
+    if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+      try {
+        console.log('[WS] Background idle: closing socket for FCM push mode');
+        socket.close(1000, 'BACKGROUND_IDLE');
+      } catch (error) {
+        console.warn('[WS] Background close failed', error);
+      }
+    }
+    if (this.state !== 'disconnected') this.setState('disconnected');
   }
 
   private ensureAppStateListener(): void {
@@ -75,41 +99,11 @@ class WebSocketClient {
     try {
       this.appStateSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
         if (nextState === 'background') {
-          if (this.isExplicitlyClosed || this.isTerminated || this.destroyed) return;
-          const media = getCurrentMediaActivitySnapshot();
-          if (shouldLeaveRoomNow(this.currentRoomId, media) && this.currentRoomId) {
-            this.leaveRoom(this.currentRoomId);
-          }
-          this.clearBackgroundIdleTimer();
-          this.bgIdleTimer = setTimeout(() => {
-            this.bgIdleTimer = null;
-            const okToClose = shouldDisconnectInBackground({
-              appState: AppState.currentState,
-              isExplicitlyClosed: this.isExplicitlyClosed,
-              isTerminated: this.isTerminated,
-              destroyed: this.destroyed,
-              media: getCurrentMediaActivitySnapshot(),
-            });
-            if (!okToClose) return;
-            this.isBackgroundIdle = true;
-            this.clearReconnectTimer();
-            if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
-              const closingWs = this.ws;
-              this.ws = null;
-              this.setState('disconnected');
-              try {
-                console.log('[WS] Background idle timeout: closing socket cleanly for FCM push mode');
-                closingWs.close(1000, 'BACKGROUND_IDLE');
-              } catch {
-                // ignore close errors
-              }
-            }
-          }, BACKGROUND_IDLE_DISCONNECT_MS);
+          this.parkIfIdle(nextState);
           return;
         }
 
         if (nextState !== 'active') return;
-        this.clearBackgroundIdleTimer();
         this.isBackgroundIdle = false;
         if (this.isExplicitlyClosed || this.isTerminated || this.destroyed) return;
         if (!this.token || !this.deviceId) return;
@@ -220,9 +214,9 @@ class WebSocketClient {
     this.deviceId = deviceId;
     this.isExplicitlyClosed = false;
     this.isBackgroundIdle = false;
-    this.clearBackgroundIdleTimer();
     this.clearReconnectTimer();
     this.ensureAppStateListener();
+    this.mediaIdleSub ??= onMediaIdle(() => this.parkIfIdle(AppState.currentState));
     this.maintenanceSub ??= maintenanceStore.subscribe(() => {
       if (maintenanceStore.getSnapshot()) {
         this.clearReconnectTimer();
@@ -236,7 +230,7 @@ class WebSocketClient {
   }
 
   private initSocket(): void {
-    if (!this.token || !this.deviceId || this.isExplicitlyClosed || this.isTerminated || this.destroyed) {
+    if (this.isBackgroundIdle || !this.token || !this.deviceId || this.isExplicitlyClosed || this.isTerminated || this.destroyed) {
       return;
     }
     if (maintenanceStore.getSnapshot()) return;
@@ -264,7 +258,16 @@ class WebSocketClient {
       this.ws = ws;
 
       ws.onopen = () => {
-        if (this.ws !== ws) return;
+        if (this.ws !== ws) {
+          // RN Android baru mendaftarkan socket native saat OPEN. Ulangi close bila
+          // permintaan saat CONNECTING terlewat, tanpa menyentuh koneksi pengganti.
+          try {
+            ws.close(1000, 'STALE_CONNECTION');
+          } catch (error) {
+            console.warn('[WS] Late socket close failed', error);
+          }
+          return;
+        }
         console.log('[WS] Connected successfully to WuzzChat Hub');
         this.reconnectAttempt = 0;
         this.clearReconnectTimer();
@@ -424,7 +427,6 @@ class WebSocketClient {
       this.token &&
       this.deviceId
     ) {
-      this.clearBackgroundIdleTimer();
       this.isBackgroundIdle = false;
       this.reconnectAttempt = 0;
       this.clearReconnectTimer();
@@ -681,8 +683,11 @@ class WebSocketClient {
     this.isExplicitlyClosed = true;
     this.isBackgroundIdle = false;
     this.currentRoomId = null;
-    this.clearBackgroundIdleTimer();
     this.clearReconnectTimer();
+    this.appStateSub?.remove();
+    this.appStateSub = null;
+    this.mediaIdleSub?.();
+    this.mediaIdleSub = null;
     this.maintenanceSub?.();
     this.maintenanceSub = null;
 
@@ -703,7 +708,6 @@ class WebSocketClient {
     this.isBackgroundIdle = false;
     this.currentRoomId = null;
     this.reconnectAttempt = 0;
-    this.clearBackgroundIdleTimer();
     this.clearReconnectTimer();
     this.setState('disconnected');
   }

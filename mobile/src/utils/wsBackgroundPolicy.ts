@@ -2,13 +2,11 @@
  * WuzzChat Mobile - Media-Safe WebSocket Background Policy
  * Menjaga agar Call 1-on-1, Podcast, Meeting, dan Live Streaming tidak pernah terputus
  * saat aplikasi masuk background (mis. tombol Back / moveTaskToBack), sementara sesi chat biasa
- * segera melepas room aktif & menutup WS idle setelah 5 detik agar push FCM & @mention bekerja penuh.
+ * segera melepas room aktif & meminta penutupan WS tanpa menunggu timer.
  */
 
 import { mediaSessionGuard } from '../services/mediaSessionGuard';
-import { getActiveMediaOwner } from './activeMediaLock';
-
-export const BACKGROUND_IDLE_DISCONNECT_MS = 5000;
+import { getActiveMediaOwner, onMediaLockReleased } from './activeMediaLock';
 
 export interface MediaActivitySnapshot {
   callActive: boolean;
@@ -38,6 +36,28 @@ export function isMediaBusy(snapshot: MediaActivitySnapshot): boolean {
 /** True jika salah satu dari Call, Podcast/Meeting, Live, atau activeMediaLock sedang aktif. */
 export function isAnyMediaSessionActive(): boolean {
   return isMediaBusy(getCurrentMediaActivitySnapshot());
+}
+
+/** Guard dan lock bisa dilepas dalam urutan berbeda saat sesi selesai. */
+export function onMediaIdle(listener: () => void): () => void {
+  let subscribed = true;
+  let pending = false;
+  const check = () => {
+    if (pending) return;
+    pending = true;
+    // Cleanup dan setup ulang efek Live dapat terjadi dalam satu commit React.
+    queueMicrotask(() => {
+      pending = false;
+      if (subscribed && !isAnyMediaSessionActive()) listener();
+    });
+  };
+  const offGuard = mediaSessionGuard.onIdle(check);
+  const offLock = onMediaLockReleased(check);
+  return () => {
+    subscribed = false;
+    offGuard();
+    offLock();
+  };
 }
 
 /** Menentukan apakah klien aman mengirim `{ type: 'leave', room }` untuk keluar dari room aktif. */

@@ -1496,8 +1496,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       }
       if (nextState === 'active' && leftRoomInBg) {
         leftRoomInBg = false;
-        // Bila kembali sebelum 5 dtk (WS masih connected), rejoin room langsung;
-        // bila >5 dtk (WS sempat idle-disconnected), unsubscribeWsState otomatis rejoin saat 'connected'.
+        // Jika WS sudah aktif, langsung gabung lagi. Jika belum, listener WS
+        // akan bergabung saat koneksi berikutnya mencapai status 'connected'.
         if (websocketClient.getState() === 'connected') {
           websocketClient.joinRoom(roomId);
           websocketClient.sendReceipt(roomId, 'read');

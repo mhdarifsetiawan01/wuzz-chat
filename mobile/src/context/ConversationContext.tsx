@@ -667,7 +667,7 @@ export const ConversationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setConversations((previous) => applyGroupInfoUpdatedToConversations(previous, ev));
     });
 
-    // Saat WS tersambung ulang (mis. kembali dari background idle >5 dtk), segarkan daftar chat secara senyap
+    // Saat WS tersambung ulang setelah kembali dari background, segarkan daftar chat secara senyap
     // agar pesan & badge @mention yang masuk lewat FCM saat background langsung sinkron di layar Daftar Chat.
     let firstStateCall = true;
     let prevWsState: string | null = null;

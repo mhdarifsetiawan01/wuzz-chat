@@ -22,6 +22,10 @@ assert.ok(
   'ensureConnected wajib membangunkan socket bila sedang diparkir oleh background idle'
 );
 assert.ok(
+  !wsSrc.includes('bgIdleTimer'),
+  'Permintaan penutupan WS saat background tidak boleh menunggu timer JS'
+);
+assert.ok(
   chatSrc.includes('!isAnyMediaSessionActive()') && chatSrc.includes('websocketClient.leaveRoom(roomId)'),
   'ChatScreen.tsx wajib menjaga isAnyMediaSessionActive() sebelum leaveRoom(roomId)'
 );
