@@ -203,3 +203,38 @@ func (r *SQLMessagingRepository) ForwardMessageForTenant(tenant, src, actor, nic
 	}
 	return r.msgStore.ForwardMessage(src, actor, nick, rooms, content)
 }
+
+func (r *SQLMessagingRepository) RecordMessageMentions(ctx context.Context, input store.MentionRecordInput) error {
+	if ms, ok := r.msgStore.(store.MentionStore); ok {
+		return ms.RecordMessageMentions(ctx, input)
+	}
+	return nil
+}
+
+func (r *SQLMessagingRepository) GetUnreadMentionCounts(ctx context.Context, userID string) (map[string]int, error) {
+	if ms, ok := r.msgStore.(store.MentionStore); ok {
+		return ms.GetUnreadMentionCounts(ctx, userID)
+	}
+	return map[string]int{}, nil
+}
+
+func (r *SQLMessagingRepository) GetUnreadMentionMessageIDs(ctx context.Context, roomID, userID string, limit int) ([]string, error) {
+	if ms, ok := r.msgStore.(store.MentionStore); ok {
+		return ms.GetUnreadMentionMessageIDs(ctx, roomID, userID, limit)
+	}
+	return []string{}, nil
+}
+
+func (r *SQLMessagingRepository) MarkMentionsRead(ctx context.Context, roomID, userID string, messageIDs []string) (int, error) {
+	if ms, ok := r.msgStore.(store.MentionStore); ok {
+		return ms.MarkMentionsRead(ctx, roomID, userID, messageIDs)
+	}
+	return 0, nil
+}
+
+func (r *SQLMessagingRepository) GetRoomMessageContext(ctx context.Context, roomID, userID, messageID string) ([]store.StoredMessage, error) {
+	if reader, ok := r.msgStore.(store.RoomMessageContextReader); ok {
+		return reader.GetRoomMessageContext(ctx, roomID, userID, messageID)
+	}
+	return nil, store.ErrMessageNotFound
+}

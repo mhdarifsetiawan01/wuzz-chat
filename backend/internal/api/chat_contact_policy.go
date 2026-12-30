@@ -33,6 +33,16 @@ func (h *ChatHandler) ConversationAction(w http.ResponseWriter, r *http.Request)
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/api/conversations/")
 	parts := strings.Split(path, "/")
+	if len(parts) == 3 && parts[0] != "" && parts[1] == "mentions" {
+		switch parts[2] {
+		case "unread":
+			h.GetUnreadMentions(w, r, parts[0])
+			return
+		case "read":
+			h.MarkMentionsRead(w, r, parts[0])
+			return
+		}
+	}
 	if len(parts) != 2 || parts[0] == "" || parts[1] != "reply-permission" {
 		http.NotFound(w, r)
 		return

@@ -299,6 +299,10 @@ export interface Conversation {
   last_sender_id?: string;
   last_status?: string;
   unread_count?: number;
+  /** Jumlah mention belum dibaca pada percakapan ini (pesan personal @username & @all). */
+  unread_mention_count?: number;
+  /** Preferensi bisukan notifikasi pribadi user pada percakapan ini (terpisah dari moderasi admin). */
+  is_notify_muted?: boolean;
   member_count?: number;
   my_role?: GroupRole;
   /** Peran user pada item daftar obrolan: server mengirim `role` (bukan `my_role`) di GET /api/conversations. */

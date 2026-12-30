@@ -557,6 +557,11 @@ Sebelum merilis aplikasi Android / iOS ke App Store / Play Store:
   - **Reverse Infinite Scroll Resilience**: Normalisasi format `reactions` (`ReactionItem[]`) untuk mencegah fatal exception pada pesan riwayat lama REST API, serta penggunaan `maintainVisibleContentPosition={{ minIndexForVisible: 0 }}` untuk mencegah lonjakan layar saat riwayat lama dimuat.
   - **Floating Scroll-to-Bottom FAB**: Tombol bulat mengambang `↓` yang muncul saat user scroll ke atas > 300px dengan badge counter pesan baru yang otomatis hilang saat kembali ke pesan terbaru.
 
+- [x] **Grup Mention Presisi (`@username` & `@all`) + Mute Notifikasi per Percakapan (31 Desember 2026)**:
+  - **Daftar Chat (`RecentChatsScreen` / `ChatListItem`)**: Badge **`@angka`** cerah (tetap tampil walau percakapan di-mute), ikon **lonceng dicoret** (`bellOff`), badge unread redup saat `is_notify_muted == true`, dan aksi **Tekan & Tahan (Long-Press)** untuk toggle **Bisukan / Bunyikan Notifikasi** (Grup & DM, optimistic UI + write-through SQLite).
+  - **Dalam Grup (`ChatInputBar`, `MessageBubble`, `ChatScreen`)**: Autocomplete **`@all`** di urutan teratas grup reguler, highlight 3-level (orang lain biru, diri sendiri amber + border kiri, `@all` biru lembut + border kiri; Light & Dark WCAG AA), tombol melayang **`@` + angka** (`MentionJumpButton`) dengan lompat ke riwayat lama (`GET /api/messages?around_message_id=...`), dan penandaan terbaca presisi berbasis viewport (`onViewableItemsChanged` dalam `useRef` stabil Fabric + debounce 1 detik via `useUnreadMentions`).
+  - **Push Notification Gaya WhatsApp**: Saat percakapan di-mute, push pesan reguler & `@all` ditahan server, sementara `@mention` personal tetap tembus ke notification bar HP; untuk grup tak di-mute, `mention_kind: "all"` menampilkan judul `🔔 <pengirim> menyebut semua orang`.
+
 ---
 
 *Dokumentasi ini adalah bagian resmi dari arsitektur Wuzz Chat dan wajib dijadikan acuan utama dalam pengembangan klien mobile.*

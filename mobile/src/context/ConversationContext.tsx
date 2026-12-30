@@ -33,10 +33,13 @@ import {
   getStoredConversations,
   saveStoredConversations,
   updateStoredConversationPin as persistConversationPin,
+  updateStoredConversationNotifyMute as persistConversationNotifyMute,
+  updateStoredConversationMentionCount as persistConversationMentionCount,
   deleteStoredConversation,
   pruneStoredConversations,
   updateStoredConversationUnread,
 } from '../services/sqliteStorage';
+import { shouldIncrementMentionForIncoming } from '../utils/mentionUtils';
 import { secureStorage } from '../services/secureStorage';
 
 export interface ConversationContextType {
@@ -49,6 +52,10 @@ export interface ConversationContextType {
   activeRoomId: string | null;
   refreshConversations: (isSilent?: boolean) => Promise<void>;
   updateConversationPin: (roomId: string, isPinned: boolean) => Promise<void>;
+  /** Toggle bisukan/bunyikan notifikasi push percakapan (Grup & DM) secara optimistis dengan rollback bila gagal. */
+  updateConversationNotifyMute: (roomId: string, isMuted: boolean) => Promise<void>;
+  /** Sinkronkan jumlah mention belum dibaca per room (mis. setelah mark-read presisi di ChatScreen). */
+  setConversationUnreadMentionCount: (roomId: string, count: number) => void;
   /** Hapus percakapan untuk akun ini saja (server menyimpan cleared_at); lawan bicara tidak terpengaruh. */
   clearConversation: (roomId: string) => Promise<void>;
   markConversationAsRead: (roomId: string) => void;
@@ -424,6 +431,65 @@ export const ConversationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   );
 
   /**
+   * Optimistic update for muting/unmuting notifications on a conversation (Group or DM)
+   */
+  const updateConversationNotifyMute = useCallback(
+    async (roomId: string, isMuted: boolean) => {
+      if (!roomId) return;
+
+      let rollbackState: Conversation[] = [];
+      setConversations((prev) => {
+        rollbackState = prev;
+        return prev.map((c) =>
+          c.id === roomId || c.room_id === roomId
+            ? { ...c, is_notify_muted: isMuted }
+            : c
+        );
+      });
+
+      if (user?.id) {
+        persistConversationNotifyMute(user.id, roomId, isMuted).catch(() => {});
+      }
+
+      try {
+        if (isMuted) {
+          await conversationsApi.muteConversation(roomId);
+        } else {
+          await conversationsApi.unmuteConversation(roomId);
+        }
+      } catch (err: any) {
+        console.error('[ConversationContext] Failed to toggle notify mute:', err);
+        if (rollbackState.length > 0) {
+          setConversations(rollbackState);
+          if (user?.id) {
+            persistConversationNotifyMute(user.id, roomId, !isMuted).catch(() => {});
+          }
+        }
+        throw err;
+      }
+    },
+    [user?.id]
+  );
+
+  const setConversationUnreadMentionCount = useCallback(
+    (roomId: string, count: number) => {
+      if (!roomId) return;
+      const safeCount = Math.max(0, Math.floor(count));
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === roomId || c.room_id === roomId
+            ? { ...c, unread_mention_count: safeCount }
+            : c
+        )
+      );
+      if (user?.id) {
+        persistConversationMentionCount(user.id, roomId, safeCount).catch(() => {});
+      }
+    },
+    [user?.id]
+  );
+
+  /**
    * Menghapus percakapan dari daftar. Server dulu (bukan optimistis): bila gagal, daftar tetap utuh dan
    * pemanggil menampilkan error. Setelah sukses, state dan cache SQLite dibersihkan.
    */
@@ -556,6 +622,25 @@ export const ConversationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       if (targetRoom && targetRoom === activeRoomIdRef.current) {
         // Active room incoming message: immediately mark as read
         markConversationAsRead(targetRoom);
+      } else if (
+        shouldIncrementMentionForIncoming({
+          roomId: targetRoom,
+          activeRoomId: activeRoomIdRef.current,
+          senderId: incoming?.from || incoming?.sender_id,
+          currentUserId: user?.id,
+          mentions: incoming?.mentions,
+        })
+      ) {
+        setConversations((prev) =>
+          prev.map((c) => {
+            if (c.id !== targetRoom && c.room_id !== targetRoom) return c;
+            const nextCount = (c.unread_mention_count || 0) + 1;
+            if (user?.id) {
+              persistConversationMentionCount(user.id, targetRoom, nextCount).catch(() => {});
+            }
+            return { ...c, unread_mention_count: nextCount };
+          })
+        );
       }
       // Ingest live incoming message event and revalidate in background
       refreshConversations(true);
@@ -601,6 +686,8 @@ export const ConversationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         activeRoomId,
         refreshConversations,
         updateConversationPin,
+        updateConversationNotifyMute,
+        setConversationUnreadMentionCount,
         clearConversation,
         markConversationAsRead,
         setActiveRoomId,

@@ -1053,6 +1053,32 @@ func (h *ChatHandler) GetMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Targeted room context untuk fitur jump-to-mention di grup reguler / DM (tidak menyentuh kontrak sub_* di atas).
+	if aroundID := strings.TrimSpace(r.URL.Query().Get("around_message_id")); aroundID != "" {
+		reader, ok := h.messageStore.(store.RoomMessageContextReader)
+		if !ok || reader == nil {
+			http.Error(w, `{"error":"Konteks pesan tidak tersedia."}`, http.StatusNotFound)
+			return
+		}
+		ctx := tenantshared.WithTenant(r.Context(), claims.TenantID)
+		messages, err := reader.GetRoomMessageContext(ctx, roomID, claims.UserID, aroundID)
+		if errors.Is(err, store.ErrNotConversationMember) {
+			http.Error(w, `{"error":"Anda bukan anggota percakapan ini."}`, http.StatusForbidden)
+			return
+		}
+		if errors.Is(err, store.ErrMessageNotFound) {
+			http.Error(w, `{"error":"Pesan tidak ditemukan."}`, http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			http.Error(w, `{"error":"Gagal memuat konteks pesan."}`, http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(messages)
+		return
+	}
+
 	limit := 50
 	if l := r.URL.Query().Get("limit"); l != "" {
 		if parsed, err := strconv.Atoi(l); err == nil && parsed > 0 && parsed <= 100 {

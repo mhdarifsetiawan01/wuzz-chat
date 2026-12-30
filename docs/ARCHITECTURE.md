@@ -477,10 +477,12 @@ Koneksi WebSocket mewajibkan autentikasi token JWT sebelum upgrade connection di
 | `PUT` | `/api/users/public-key` | Mendaftarkan / memperbarui Public Key kriptografi E2EE | Bearer Token |
 | `GET` | `/api/users/profile?id=&username=` | Mengambil profil publik pengguna lain via UUID atau @username (termasuk `public_key` & `is_verified`) | Bearer Token |
 | `GET` | `/api/users/search?q=` | Mencari user berdasarkan username/nama (termasuk `public_key` & `is_verified`) | Bearer Token |
-| `GET` | `/api/conversations` | Daftar obrolan aktif beserta pesan terakhir, `peer_public_key`, `peer_avatar_url`, `peer_is_verified`, dan status pin | Bearer Token |
+| `GET` | `/api/conversations` | Daftar obrolan aktif beserta pesan terakhir, `peer_public_key`, `peer_avatar_url`, `peer_is_verified`, status pin, `unread_mention_count`, dan `is_notify_muted` | Bearer Token |
 | `POST` | `/api/conversations` | Membuat obrolan baru (Direct atau Group) | Bearer Token |
 | `POST` | `/api/conversations/pin` | Menyematkan obrolan di bagian atas sidebar (per-user) | Bearer Token |
 | `POST` | `/api/conversations/unpin` | Melepas sematan obrolan dari sidebar (per-user) | Bearer Token |
+| `POST` | `/api/conversations/mute` / `/unmute` | Membisukan/menyalakan notifikasi push per percakapan (Grup/DM) lewat kolom `conversation_members.notify_muted` (terpisah dari moderasi admin `muted_until`) | Bearer Token |
+| `GET` / `POST` | `/api/conversations/{id}/mentions/unread` & `/read` | Mengambil & menandai terbaca mention presisi per user dari tabel terindeks `message_mentions` (`idx_message_mentions_unread`) | Bearer Token |
 | `DELETE` / `POST` | `/api/conversations?id=` / `/api/conversations/clear` | Menghapus riwayat percakapan untuk user pemanggil (*Delete for Me*) | Bearer Token |
 | `DELETE` / `POST` | `/api/messages?id=&type=` / `/api/messages/delete` | Menghapus pesan (*for_me* kapanpun, atau *for_everyone* ≤ 60s) | Bearer Token |
 | `PUT` | `/api/messages/edit` | Mengedit teks pesan dalam batas waktu 15 menit (khusus pengirim asli) | Bearer Token |

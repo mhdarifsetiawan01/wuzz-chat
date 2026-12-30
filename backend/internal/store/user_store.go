@@ -71,10 +71,12 @@ type ConversationItem struct {
 	LastSender     string     `json:"last_sender"`
 	LastSenderID   string     `json:"last_sender_id,omitempty"`
 	LastStatus     string     `json:"last_status,omitempty"`
-	IsPinned       bool       `json:"is_pinned"`
-	PinnedAt       *time.Time `json:"pinned_at,omitempty"`
-	UnreadCount    int        `json:"unread_count"`
-	UpdatedAt      time.Time  `json:"updated_at"`
+	IsPinned           bool       `json:"is_pinned"`
+	PinnedAt           *time.Time `json:"pinned_at,omitempty"`
+	UnreadCount        int        `json:"unread_count"`
+	UnreadMentionCount int        `json:"unread_mention_count"`
+	IsNotifyMuted      bool       `json:"is_notify_muted"`
+	UpdatedAt          time.Time  `json:"updated_at"`
 }
 
 // PushSubscription merepresentasikan entitas token/kunci push notification per perangkat.
@@ -1015,7 +1017,8 @@ func (s *SQLUserStore) GetUserConversationsWithContext(ctx context.Context, user
 	var lastMessages map[string]convLastMsg
 	var lastMsgErr error
 	var unreadCounts map[string]int
-	wg.Add(2)
+	var unreadMentionCounts map[string]int
+	wg.Add(3)
 	go func() {
 		defer wg.Done()
 		lastMessages, lastMsgErr = s.queryConversationLastMessages(userID)
@@ -1023,6 +1026,10 @@ func (s *SQLUserStore) GetUserConversationsWithContext(ctx context.Context, user
 	go func() {
 		defer wg.Done()
 		unreadCounts = s.queryConversationUnreadCounts(userID)
+	}()
+	go func() {
+		defer wg.Done()
+		unreadMentionCounts = s.queryConversationUnreadMentionCounts(userID)
 	}()
 
 	// Tenant default: tenant asli user (bila terdaftar pada tenant kustom) dicari lewat subkueri
@@ -1063,7 +1070,8 @@ func (s *SQLUserStore) GetUserConversationsWithContext(ctx context.Context, user
 				COALESCE(c.is_public, false) AS conv_is_public,
 				COALESCE(c.group_username, '') AS conv_group_username,
 				COALESCE(c.parent_id, '') AS conv_parent_id,
-				COALESCE(cm.role, 'member') AS my_role
+				COALESCE(cm.role, 'member') AS my_role,
+				COALESCE(cm.notify_muted, false) AS is_notify_muted
 			FROM conversations c
 			JOIN conversation_members cm ON c.id = cm.conversation_id AND cm.user_id = $1
 			LEFT JOIN conversation_members peer_cm ON c.id = peer_cm.conversation_id AND peer_cm.user_id != $1 AND c.type = 'direct'
@@ -1092,7 +1100,8 @@ func (s *SQLUserStore) GetUserConversationsWithContext(ctx context.Context, user
 				COALESCE(c.is_public, false) AS conv_is_public,
 				COALESCE(c.group_username, '') AS conv_group_username,
 				COALESCE(c.parent_id, '') AS conv_parent_id,
-				COALESCE(cm.role, 'member') AS my_role
+				COALESCE(cm.role, 'member') AS my_role,
+				COALESCE(cm.notify_muted, 0) AS is_notify_muted
 			FROM conversations c
 			JOIN conversation_members cm ON c.id = cm.conversation_id AND cm.user_id = ?
 			LEFT JOIN conversation_members peer_cm ON c.id = peer_cm.conversation_id AND peer_cm.user_id != ? AND c.type = 'direct'
@@ -1152,6 +1161,7 @@ func (s *SQLUserStore) GetUserConversationsWithContext(ctx context.Context, user
 			&convGroupUsername,
 			&convParentID,
 			&myRole,
+			&rc.item.IsNotifyMuted,
 		); err != nil {
 			continue
 		}
@@ -1199,6 +1209,7 @@ func (s *SQLUserStore) GetUserConversationsWithContext(ctx context.Context, user
 		}
 
 		rc.item.UnreadCount = unreadCounts[rc.item.ID]
+		rc.item.UnreadMentionCount = unreadMentionCounts[rc.item.ID]
 		items = append(items, rc.item)
 	}
 

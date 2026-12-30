@@ -60,6 +60,74 @@ export const conversationsApi = {
   },
 
   /**
+   * POST /api/conversations/mute
+   * Membisukan notifikasi push percakapan (Grup/DM) untuk user aktif.
+   */
+  async muteConversation(
+    roomId: string
+  ): Promise<{ success: boolean; conversation_id: string; is_notify_muted: boolean }> {
+    return apiClient<{ success: boolean; conversation_id: string; is_notify_muted: boolean }>('/api/conversations/mute', {
+      method: 'POST',
+      body: JSON.stringify({
+        conversation_id: roomId,
+        id: roomId,
+      }),
+    });
+  },
+
+  /**
+   * POST /api/conversations/unmute
+   * Menyalakan kembali notifikasi push percakapan untuk user aktif.
+   */
+  async unmuteConversation(
+    roomId: string
+  ): Promise<{ success: boolean; conversation_id: string; is_notify_muted: boolean }> {
+    return apiClient<{ success: boolean; conversation_id: string; is_notify_muted: boolean }>('/api/conversations/unmute', {
+      method: 'POST',
+      body: JSON.stringify({
+        conversation_id: roomId,
+        id: roomId,
+      }),
+    });
+  },
+
+  /**
+   * GET /api/conversations/{id}/mentions/unread
+   * Mengambil daftar ID pesan yang me-mention user dan belum dibaca (urut kronologis ASC).
+   */
+  async getUnreadMentions(
+    roomId: string,
+    options?: RequestOptions
+  ): Promise<{ room_id: string; unread_mention_count: number; message_ids: string[] }> {
+    return apiClient<{ room_id: string; unread_mention_count: number; message_ids: string[] }>(
+      `/api/conversations/${encodeURIComponent(roomId)}/mentions/unread`,
+      {
+        ...options,
+        method: 'GET',
+      }
+    );
+  },
+
+  /**
+   * POST /api/conversations/{id}/mentions/read
+   * Menandai pesan-pesan mention sebagai telah dibaca dan mengembalikan sisa count.
+   */
+  async markMentionsRead(
+    roomId: string,
+    messageIds: string[],
+    options?: RequestOptions
+  ): Promise<{ success: boolean; room_id: string; unread_mention_count: number }> {
+    return apiClient<{ success: boolean; room_id: string; unread_mention_count: number }>(
+      `/api/conversations/${encodeURIComponent(roomId)}/mentions/read`,
+      {
+        ...options,
+        method: 'POST',
+        body: JSON.stringify({ message_ids: messageIds }),
+      }
+    );
+  },
+
+  /**
    * POST /api/conversations/clear
    * Membersihkan riwayat untuk user ini saja (cleared_at). Lawan bicara tidak terpengaruh dan
    * percakapan muncul lagi di daftar bila ada pesan baru. Handler backend membaca `id` / `conversation_id`.

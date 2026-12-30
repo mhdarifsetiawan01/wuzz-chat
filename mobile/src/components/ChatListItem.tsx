@@ -134,12 +134,15 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
   decrypting = false,
   activeVoice = null,
 }) => {
-  const { isDark } = useTheme();
+  const { colors, isDark } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { language, t } = useI18n();
   const { user } = useAuth();
   const unreadCount = conversation.unread_count || 0;
   const hasUnread = unreadCount > 0;
+  const unreadMentionCount = conversation.unread_mention_count || 0;
+  const hasUnreadMentions = unreadMentionCount > 0;
+  const isNotifyMuted = Boolean(conversation.is_notify_muted);
   const isVoiceActive = Boolean(activeVoice && activeVoice.room?.status === 'active');
   const isVoicePodcast = activeVoice?.room?.mode === 'podcast';
   const voiceAccentColor = isVoicePodcast
@@ -233,6 +236,13 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
 
           <View style={styles.rightMeta}>
             {isPinned && <IconText style={styles.pinIcon}>📌</IconText>}
+            {isNotifyMuted && (
+              <Icon
+                name="bellOff"
+                size={14}
+                color={colors.textMuted}
+              />
+            )}
             {isVoiceActive && (
               <View style={[styles.voiceCountPill, { backgroundColor: voicePillBg }]}>
                 <Icon
@@ -245,9 +255,16 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
                 </Text>
               </View>
             )}
+            {hasUnreadMentions && (
+              <View style={styles.mentionBadge}>
+                <Text style={styles.mentionBadgeText}>
+                  {unreadMentionCount > 99 ? '@99+' : `@${unreadMentionCount}`}
+                </Text>
+              </View>
+            )}
             {hasUnread && (
-              <View style={styles.unreadBadge}>
-                <Text style={styles.unreadBadgeText}>
+              <View style={[styles.unreadBadge, isNotifyMuted && styles.unreadBadgeMuted]}>
+                <Text style={[styles.unreadBadgeText, isNotifyMuted && styles.unreadBadgeTextMuted]}>
                   {unreadCount > 99 ? '99+' : String(unreadCount)}
                 </Text>
               </View>
@@ -367,6 +384,21 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     fontSize: 11,
     fontWeight: '700',
   },
+  mentionBadge: {
+    minWidth: 24,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    backgroundColor: colors.mentionBadgeBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mentionBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.mentionBadgeText,
+    lineHeight: 14,
+  },
   unreadBadge: {
     minWidth: 20,
     height: 20,
@@ -376,11 +408,17 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     alignItems: 'center',
     justifyContent: 'center',
   },
+  unreadBadgeMuted: {
+    backgroundColor: colors.mutedUnreadBadgeBg,
+  },
   unreadBadgeText: {
     fontSize: 11,
     fontWeight: '700',
     color: '#ffffff',
     lineHeight: 14,
+  },
+  unreadBadgeTextMuted: {
+    color: colors.mutedUnreadBadgeText,
   },
   preview: {
     fontSize: 14,

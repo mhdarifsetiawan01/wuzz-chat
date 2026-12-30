@@ -34,6 +34,7 @@ import { ForumBubble } from '../components/forum/ForumBubble';
 import { ProfileHeroBackdrop } from '../components/ui/ProfileHeroBackdrop';
 import { buildHomeTrayItems, type HomeTrayItem } from '../utils/homeTray';
 import { showAlert } from '../services/dialog';
+import { getUserErrorMessage } from '../utils/errorNormalizer';
 import { useI18n } from '../i18n';
 
 export interface RecentChatsScreenProps {
@@ -65,6 +66,7 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
     isDecrypting,
     refreshConversations,
     updateConversationPin,
+    updateConversationNotifyMute,
     clearConversation,
     markConversationAsRead,
   } = useConversations();
@@ -122,6 +124,21 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
       showAlert(t('chats.recent.pinFailedTitle'), err?.message || t('chats.recent.pinFailedBody'));
     }
   }, [chatMenuTarget, updateConversationPin, t]);
+
+  const handleToggleNotifyMuteFromMenu = useCallback(async () => {
+    const chat = chatMenuTarget;
+    const roomId = chat?.id || chat?.room_id;
+    setChatMenuTarget(null);
+    if (!chat || !roomId) return;
+    try {
+      await updateConversationNotifyMute(roomId, !Boolean(chat.is_notify_muted));
+    } catch (err: any) {
+      showAlert(
+        t('chats.recent.pinFailedTitle'),
+        getUserErrorMessage(err, t('chats.recent.muteFailedBody'))
+      );
+    }
+  }, [chatMenuTarget, updateConversationNotifyMute, t]);
 
   const handleDeleteChatFromMenu = useCallback(() => {
     const chat = chatMenuTarget;
@@ -692,6 +709,26 @@ export const RecentChatsScreen: React.FC<RecentChatsScreenProps> = ({
                   isPinned ? t('chats.recent.menuUnpinSub') : t('chats.recent.menuPinSub')
                 }
                 onPress={handleTogglePinFromMenu}
+              />
+              <ActionMenuItem
+                icon={
+                  <Icon
+                    name={chatMenuTarget?.is_notify_muted ? 'bell' : 'bellOff'}
+                    size={20}
+                    color={colors.accentPrimary}
+                  />
+                }
+                label={
+                  chatMenuTarget?.is_notify_muted
+                    ? t('chats.recent.menuUnmute')
+                    : t('chats.recent.menuMute')
+                }
+                subtitle={
+                  chatMenuTarget?.is_notify_muted
+                    ? t('chats.recent.menuUnmuteSub')
+                    : t('chats.recent.menuMuteSub')
+                }
+                onPress={handleToggleNotifyMuteFromMenu}
               />
               {isDirect && (
                 <ActionMenuItem

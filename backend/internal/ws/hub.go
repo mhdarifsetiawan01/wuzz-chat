@@ -100,6 +100,9 @@ const (
 	senderRoleCacheMax      = 5000
 	clusterPublishQueueSize = 1024
 	clusterPublishWorkers   = 4
+	defaultMentionAllTTL    = 30 * time.Second
+	mentionAllCooldownMax   = 2000
+	CodeMentionAllCooldown  = "MENTION_ALL_COOLDOWN"
 )
 
 // Hub adalah pusat kendali: menyimpan semua client aktif dan room,
@@ -115,9 +118,12 @@ type Hub struct {
 	senderRoleMu     sync.RWMutex                  // Mutex terisolasi untuk sender role cache
 	dedupHistory     map[string]int64              // msgID -> unixTimestamp (idempotency deduplication cache)
 	dedupMu          sync.RWMutex                  // Mutex terisolasi untuk deduplication cache
-	activeCalls      map[string]*ActiveCallState   // roomID -> *ActiveCallState (race condition guard DEC-M34)
-	activeCallsMu    sync.RWMutex                  // Mutex terisolasi untuk call state tracking
-	maxActiveDevices int                           // batas perangkat aktif bersamaan per user
+	activeCalls           map[string]*ActiveCallState // roomID -> *ActiveCallState (race condition guard DEC-M34)
+	activeCallsMu         sync.RWMutex                // Mutex terisolasi untuk call state tracking
+	mentionAllCooldown    map[string]time.Time        // "roomID|senderID" -> last @all timestamp (bounded)
+	mentionAllMu          sync.Mutex
+	mentionAllCooldownTTL time.Duration
+	maxActiveDevices      int // batas perangkat aktif bersamaan per user
 	mu               sync.RWMutex
 	clientStore      store.ClientStore
 	messageStore     RealtimeMessageManager
@@ -248,9 +254,11 @@ func NewHub(cs store.ClientStore, ms RealtimeMessageManager) *Hub {
 		rooms:            make(map[string]map[string]*Client),
 		roomMembersCache: make(map[string]cachedRoomMembers),
 		senderRoleCache:  make(map[string]cachedSenderRole),
-		dedupHistory:     make(map[string]int64),
-		activeCalls:      make(map[string]*ActiveCallState),
-		maxActiveDevices: DefaultMaxActiveDevicesPerUser,
+		dedupHistory:          make(map[string]int64),
+		activeCalls:           make(map[string]*ActiveCallState),
+		mentionAllCooldown:    make(map[string]time.Time),
+		mentionAllCooldownTTL: defaultMentionAllTTL,
+		maxActiveDevices:      DefaultMaxActiveDevicesPerUser,
 		clientStore:      cs,
 		messageStore:     ms,
 	}
@@ -1156,18 +1164,23 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 		return
 	}
 	// Validasi mention fail-closed: verifikasi user ID yang di-mention adalah anggota room yang sah (DEC-013)
-	if len(msg.Mentions) > 0 && h.roomAuth != nil {
-		var validMentions []string
-		for _, mUID := range msg.Mentions {
-			mUID = strings.TrimSpace(mUID)
-			if mUID == "" {
-				continue
-			}
-			if isAuth, err := h.roomAuth.IsUserInConversation(roomID, mUID); err == nil && isAuth {
-				validMentions = append(validMentions, mUID)
-			}
+	// serta dukung token @all khusus grup (grp_*) dengan cooldown 30 detik.
+	// Jika msg.SkipPersist == true (dari client.go), validasi & cooldown sudah dijalankan sebelum SaveMessageWithResult.
+	if !msg.SkipPersist && len(msg.Mentions) > 0 {
+		sanitized, cooldownErr := h.sanitizeAndCheckMentions(roomID, msg.From, msg.Mentions)
+		if cooldownErr {
+			h.NotifyUser(msg.From, Message{
+				Type:      TypeSystem,
+				From:      "server",
+				Code:      CodeMentionAllCooldown,
+				Room:      roomID,
+				RequestID: msg.RequestID,
+				Content:   "Tunggu sebentar sebelum menyebut @all lagi.",
+				Timestamp: time.Now().UTC(),
+			})
+			return
 		}
-		msg.Mentions = validMentions
+		msg.Mentions = sanitized
 	}
 
 	// 0. Proteksi Race Condition WebRTC Call State (DEC-M34): Mencegah dua device menjawab bersamaan
@@ -1314,6 +1327,9 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 			}
 			if !inserted {
 				return
+			}
+			if len(msg.Mentions) > 0 {
+				h.recordMessageMentions(roomID, msg.ID, msg.From, msg.Mentions, msg.Timestamp)
 			}
 		}
 		h.broadcastLocal(roomID, msg, senderID)

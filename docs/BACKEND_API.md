@@ -778,6 +778,38 @@ Melepas sematan (unpin) percakapan dari sidebar per-user.
 
 ---
 
+#### 14a. `POST /api/conversations/mute` & `POST /api/conversations/unmute`
+Membisukan atau menyalakan kembali notifikasi push percakapan (Grup & DM) secara per-user (`conversation_members.notify_muted`, terpisah dari moderasi admin `muted_until`).
+- **Autentikasi**: `Bearer <token>`
+- **Request Body** (batas 8 KB):
+  ```json
+  {
+    "conversation_id": "grp_11111111"
+  }
+  ```
+- **Success Response (200 OK)**:
+  ```json
+  {
+    "success": true,
+    "conversation_id": "grp_11111111",
+    "is_notify_muted": true
+  }
+  ```
+- **Perilaku Push (Gaya WhatsApp)**: Saat `is_notify_muted: true`, push notifikasi pesan reguler & `@all` ditahan; `@mention` personal (UUID penerima) tetap dikirim ke bar notifikasi HP.
+- **Error Codes**: `400 Bad Request`, `403 Forbidden` (bukan anggota aktif / grup terhapus).
+
+---
+
+#### 14a2. `GET /api/conversations/{id}/mentions/unread` & `POST /api/conversations/{id}/mentions/read`
+Pelacakan mention presisi per user (`@username` & `@all`, khusus grup reguler; sub-grup `sub_*` di-skip).
+- **`GET /api/conversations/{id}/mentions/unread`**: Mengembalikan `{ "room_id": "...", "unread_mention_count": 2, "message_ids": ["msg_1", "msg_2"] }` (urut kronologis `ASC`, maks 100).
+- **`POST /api/conversations/{id}/mentions/read`**: Body `{ "message_ids": ["msg_1"] }` (maks 100 ID, batas 16 KB) → menandai `read_at` dan mengembalikan `{ "success": true, "room_id": "...", "unread_mention_count": 1 }`.
+- **Perluasan `GET /api/conversations`**: Menambahkan field aditif `unread_mention_count` dan `is_notify_muted`.
+- **Perluasan `GET /api/messages`**: Query opsional `around_message_id=<msg_id>` memuat jendela 41 pesan (20 sebelum + anchor + 20 sesudah) untuk melompat ke mention lama di grup/DM (tanpa mengubah kontrak `message_id` milik forum `sub_*`).
+- **WebSocket `@all` Cooldown**: Token `"all"` pada `msg.mentions` hanya valid di grup (`grp_*`), dibatasi cooldown 30 detik per `(room_id, sender_id)` (`TypeSystem` dengan `code: "MENTION_ALL_COOLDOWN"`), dan batas maks 25 direct mention per pesan.
+
+---
+
 ### 3.4 Manajemen Pesan
 
 #### 14b. `GET /api/messages?room_id=<room_id>&limit=<50>&before=<timestamp>`

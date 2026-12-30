@@ -167,9 +167,21 @@ func (s *SQLMessageStore) autoMigrate() error {
 			muted_until TIMESTAMP DEFAULT NULL,
 			muted_by VARCHAR(64) DEFAULT NULL,
 			mute_reason VARCHAR(200) DEFAULT NULL,
+			notify_muted BOOLEAN NOT NULL DEFAULT FALSE,
 			joined_at TIMESTAMP NOT NULL,
 			PRIMARY KEY (conversation_id, user_id)
 		);`,
+		// Tabel Mention Presisi per User (tracking @username & @all tanpa scan JSON messages.mentions)
+		`CREATE TABLE IF NOT EXISTS message_mentions (
+			room_id VARCHAR(128) NOT NULL,
+			message_id VARCHAR(128) NOT NULL,
+			user_id VARCHAR(64) NOT NULL,
+			mention_kind VARCHAR(16) NOT NULL DEFAULT 'direct',
+			created_at TIMESTAMP NOT NULL,
+			read_at TIMESTAMP DEFAULT NULL,
+			PRIMARY KEY (room_id, message_id, user_id)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_message_mentions_unread ON message_mentions(user_id, room_id, read_at, created_at);`,
 		// Kebijakan izin grup induk (grp_): require_approval, izin anggota, & izin bawaan admin.
 		`CREATE TABLE IF NOT EXISTS group_permissions (
 			group_id VARCHAR(128) PRIMARY KEY,
@@ -1277,6 +1289,9 @@ func (s *SQLMessageStore) autoMigrate() error {
 		_, _ = s.db.Exec(`ALTER TABLE conversations ADD COLUMN IF NOT EXISTS deleted_by VARCHAR(64) DEFAULT '';`)
 		_, _ = s.db.Exec(`ALTER TABLE conversations ADD COLUMN IF NOT EXISTS purge_after TIMESTAMP DEFAULT NULL;`)
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_conversations_pending_purge ON conversations(status, purge_after);`)
+		// Preferensi mute notifikasi per percakapan (terpisah dari muted_until moderasi admin) + indeks mention presisi.
+		_, _ = s.db.Exec(`ALTER TABLE conversation_members ADD COLUMN IF NOT EXISTS notify_muted BOOLEAN NOT NULL DEFAULT FALSE;`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_message_mentions_unread ON message_mentions(user_id, room_id, read_at, created_at);`)
 	} else {
 		// SQLite ALTER TABLE ADD COLUMN
 		_, _ = s.db.Exec(`ALTER TABLE users ADD COLUMN status_message VARCHAR(255) DEFAULT 'Tersedia untuk mengobrol';`)
@@ -1392,6 +1407,9 @@ func (s *SQLMessageStore) autoMigrate() error {
 		_, _ = s.db.Exec(`ALTER TABLE conversations ADD COLUMN deleted_by VARCHAR(64) DEFAULT '';`)
 		_, _ = s.db.Exec(`ALTER TABLE conversations ADD COLUMN purge_after TIMESTAMP DEFAULT NULL;`)
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_conversations_pending_purge ON conversations(status, purge_after);`)
+		// Preferensi mute notifikasi per percakapan (terpisah dari muted_until moderasi admin) + indeks mention presisi (SQLite).
+		_, _ = s.db.Exec(`ALTER TABLE conversation_members ADD COLUMN notify_muted INTEGER NOT NULL DEFAULT 0;`)
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_message_mentions_unread ON message_mentions(user_id, room_id, read_at, created_at);`)
 	}
 
 	// Auto-seeder tenant default (Milestone 1)

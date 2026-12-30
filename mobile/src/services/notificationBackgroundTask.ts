@@ -55,8 +55,17 @@ export async function decryptNotificationPayload(data: Record<string, any>): Pro
     data.is_mention === 'true' ||
     data.is_mention === true ||
     (typeof data.tag === 'string' && data.tag.includes('mention'));
+  const isMentionAll =
+    isMention &&
+    typeof data.mention_kind === 'string' &&
+    data.mention_kind.toLowerCase() === 'all';
 
-  const title = isMention ? `🔔 ${senderNickname} menyebut Anda` : senderNickname;
+  let title = senderNickname;
+  if (isMentionAll) {
+    title = `🔔 ${senderNickname} menyebut semua orang`;
+  } else if (isMention) {
+    title = `🔔 ${senderNickname} menyebut Anda`;
+  }
   const channelId = isMention
     ? MENTION_NOTIFICATION_CHANNEL_ID
     : DEFAULT_NOTIFICATION_CHANNEL_ID;

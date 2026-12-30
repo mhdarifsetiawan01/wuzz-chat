@@ -512,6 +512,68 @@ export function updateStoredConversationUnread(
 }
 
 /**
+ * Optimistically updates the notification mute preference of a conversation in local SQLite.
+ */
+export function updateStoredConversationNotifyMute(
+  userId: string,
+  roomId: string,
+  isNotifyMuted: boolean
+): Promise<void> {
+  return runExclusive(async () => {
+    if (!userId || !roomId) return;
+
+    try {
+      forgetConversationSignature(userId, roomId);
+      const db = await getDatabase();
+      const row = await db.getFirstAsync<{ raw_json: string }>(
+        `SELECT raw_json FROM local_conversations WHERE user_id = ? AND id = ?`,
+        [userId, roomId]
+      );
+      if (!row?.raw_json) return;
+      const parsed = JSON.parse(row.raw_json);
+      parsed.is_notify_muted = isNotifyMuted;
+      await db.runAsync(
+        `UPDATE local_conversations SET raw_json = ? WHERE user_id = ? AND id = ?`,
+        [JSON.stringify(parsed), userId, roomId]
+      );
+    } catch (error) {
+      console.warn('[sqliteStorage] Failed to updateStoredConversationNotifyMute:', error);
+    }
+  });
+}
+
+/**
+ * Optimistically updates the unread mention count of a conversation in local SQLite.
+ */
+export function updateStoredConversationMentionCount(
+  userId: string,
+  roomId: string,
+  unreadMentionCount: number
+): Promise<void> {
+  return runExclusive(async () => {
+    if (!userId || !roomId) return;
+
+    try {
+      forgetConversationSignature(userId, roomId);
+      const db = await getDatabase();
+      const row = await db.getFirstAsync<{ raw_json: string }>(
+        `SELECT raw_json FROM local_conversations WHERE user_id = ? AND id = ?`,
+        [userId, roomId]
+      );
+      if (!row?.raw_json) return;
+      const parsed = JSON.parse(row.raw_json);
+      parsed.unread_mention_count = Math.max(0, unreadMentionCount);
+      await db.runAsync(
+        `UPDATE local_conversations SET raw_json = ? WHERE user_id = ? AND id = ?`,
+        [JSON.stringify(parsed), userId, roomId]
+      );
+    } catch (error) {
+      console.warn('[sqliteStorage] Failed to updateStoredConversationMentionCount:', error);
+    }
+  });
+}
+
+/**
  * Retrieve cached messages for a room from local SQLite.
  * Returns messages in chronological order (oldest to newest) for timeline display.
  */

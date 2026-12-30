@@ -588,6 +588,28 @@ func (c *Client) onMessage(msg Message) {
 		replyToNickname = msg.ReplyTo.Nickname
 		replyToContent = msg.ReplyTo.Content
 	}
+	// Validasi mention & cooldown @all SEBELUM persistensi DB agar pesan terblokir cooldown tidak tersimpan.
+	if len(msg.Mentions) > 0 {
+		sanitized, cooldownErr := c.hub.sanitizeAndCheckMentions(targetRoom, c.ID, msg.Mentions)
+		if cooldownErr {
+			c.SafeSend(Message{
+				Type:      TypeSystem,
+				From:      "server",
+				Code:      CodeMentionAllCooldown,
+				Room:      targetRoom,
+				RequestID: msg.RequestID,
+				Content:   "Tunggu sebentar sebelum menyebut @all lagi.",
+				TenantID:  c.getTenantID(),
+				Timestamp: time.Now().UTC(),
+			})
+			if msg.RequestID != "" {
+				c.sendAck(msg.RequestID, "error", "Tunggu sebentar sebelum menyebut @all lagi.")
+			}
+			return
+		}
+		msg.Mentions = sanitized
+	}
+
 	mentionsJSON := "[]"
 	if len(msg.Mentions) > 0 {
 		if data, err := json.Marshal(msg.Mentions); err == nil {
@@ -637,6 +659,10 @@ func (c *Client) onMessage(msg Message) {
 			Timestamp: time.Now().UTC(),
 		})
 		return
+	}
+
+	if len(msg.Mentions) > 0 {
+		c.hub.recordMessageMentions(targetRoom, msg.ID, msg.From, msg.Mentions, msg.Timestamp)
 	}
 
 	// Kirim balik konfirmasi receipt awal (sent atau delivered) dan transport ACK SEGERA setelah commit DB

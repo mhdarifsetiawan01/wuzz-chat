@@ -69,6 +69,18 @@ export const lightColors = {
   // Unread badge on avatar (Vibrant Soft-Blue / Violet badge)
   unreadBadgeBg: '#30AFFF',
   unreadBadgeText: '#ffffff',
+  mutedUnreadBadgeBg: '#cbd5e1',
+  mutedUnreadBadgeText: '#1e293b',
+  mentionBadgeBg: '#0270c4',
+  mentionBadgeText: '#ffffff',
+  mentionSelfPillBg: '#fef3c7',
+  mentionSelfPillText: '#92400e',
+  mentionSelfBubbleBg: '#fffbeb',
+  mentionSelfBubbleBorder: '#f59e0b',
+  mentionAllPillBg: '#dbeafe',
+  mentionAllPillText: '#1d4ed8',
+  mentionAllBubbleBg: '#f0f9ff',
+  mentionAllBubbleBorder: '#30AFFF',
 
   // Tinted Glass & Soft Depth (DESIGN.md Bagian 10)
   glassSurface: 'rgba(255, 255, 255, 0.90)',

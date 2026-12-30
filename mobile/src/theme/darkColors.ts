@@ -71,6 +71,18 @@ export const darkColors: ColorTokens = {
   // Unread badge on avatar
   unreadBadgeBg: '#1479cc',
   unreadBadgeText: '#ffffff',
+  mutedUnreadBadgeBg: '#334155',
+  mutedUnreadBadgeText: '#e2e8f0',
+  mentionBadgeBg: '#0369a1',
+  mentionBadgeText: '#ffffff',
+  mentionSelfPillBg: '#451a03',
+  mentionSelfPillText: '#fcd34d',
+  mentionSelfBubbleBg: '#292114',
+  mentionSelfBubbleBorder: '#d97706',
+  mentionAllPillBg: '#172554',
+  mentionAllPillText: '#93c5fd',
+  mentionAllBubbleBg: '#132338',
+  mentionAllBubbleBorder: '#38bdf8',
 
   // Tinted Glass & Soft Depth (DESIGN.md Bagian 10)
   glassSurface: 'rgba(17, 26, 43, 0.84)',

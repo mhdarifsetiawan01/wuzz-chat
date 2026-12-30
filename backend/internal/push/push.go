@@ -493,10 +493,32 @@ func (s *Service) NotifyOfflineRecipients(
 		}
 
 		// Map mention user ID untuk pengecekan cepat (DEC-013: Immutable UUID check)
-		mentionMap := make(map[string]bool)
+		// Pisahkan direct mention personal vs @all (khusus grup grp_*) agar mute bergaya WhatsApp akurat.
+		directMentionMap := make(map[string]bool)
+		hasMentionAll := false
 		if len(mentions) > 0 && len(mentions[0]) > 0 {
 			for _, mID := range mentions[0] {
-				mentionMap[strings.ToLower(strings.TrimSpace(mID))] = true
+				clean := strings.ToLower(strings.TrimSpace(mID))
+				if clean == "" {
+					continue
+				}
+				if clean == store.MentionAllToken {
+					if strings.HasPrefix(roomID, "grp_") {
+						hasMentionAll = true
+					}
+					continue
+				}
+				directMentionMap[clean] = true
+			}
+		}
+
+		// Ambil daftar penerima yang membisukan notifikasi untuk percakapan ini (1 query batch).
+		notifyMutedMap := make(map[string]bool)
+		if muteReader, ok := us.(interface {
+			GetNotifyMutedUserIDs(ctx context.Context, roomID string, userIDs []string) (map[string]bool, error)
+		}); ok {
+			if mMap, err := muteReader.GetNotifyMutedUserIDs(context.Background(), roomID, targetUserIDs); err == nil && mMap != nil {
+				notifyMutedMap = mMap
 			}
 		}
 
@@ -533,7 +555,7 @@ func (s *Service) NotifyOfflineRecipients(
 			Timestamp: time.Now().UnixMilli(),
 		}
 
-		// Payload khusus untuk user yang di-mention
+		// Payload khusus untuk user yang di-mention personal (@username)
 		mentionPayloadObj := payloadObj
 		mentionPayloadObj.Title = fmt.Sprintf("🔔 %s menyebut Anda", senderNickname)
 		mentionPayloadObj.Tag = "chat-mention-" + roomID
@@ -542,7 +564,20 @@ func (s *Service) NotifyOfflineRecipients(
 			mentionData[k] = v
 		}
 		mentionData["is_mention"] = true
+		mentionData["mention_kind"] = store.MentionKindDirect
 		mentionPayloadObj.Data = mentionData
+
+		// Payload khusus untuk @all (grup tidak di-mute)
+		mentionAllPayloadObj := payloadObj
+		mentionAllPayloadObj.Title = fmt.Sprintf("🔔 %s menyebut semua orang", senderNickname)
+		mentionAllPayloadObj.Tag = "chat-mention-" + roomID
+		mentionAllData := make(map[string]interface{})
+		for k, v := range payloadObj.Data {
+			mentionAllData[k] = v
+		}
+		mentionAllData["is_mention"] = true
+		mentionAllData["mention_kind"] = store.MentionKindAll
+		mentionAllPayloadObj.Data = mentionAllData
 
 		regularBytes, err := json.Marshal(payloadObj)
 		if err != nil {
@@ -552,6 +587,10 @@ func (s *Service) NotifyOfflineRecipients(
 		if err != nil {
 			mentionBytes = regularBytes
 		}
+		mentionAllBytes, err := json.Marshal(mentionAllPayloadObj)
+		if err != nil {
+			mentionAllBytes = mentionBytes
+		}
 
 		// 5. Kirimkan push notification ke setiap subscription
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -559,13 +598,23 @@ func (s *Service) NotifyOfflineRecipients(
 
 		var wg sync.WaitGroup
 		for _, sub := range subs {
+			uidLow := strings.ToLower(strings.TrimSpace(sub.UserID))
+			isPersonalMention := directMentionMap[uidLow]
+			isMuted := notifyMutedMap[uidLow]
+			// Gaya WhatsApp: saat percakapan di-mute, pesan reguler & @all ditahan; @mention personal tetap tembus.
+			if isMuted && !isPersonalMention {
+				continue
+			}
+
 			wg.Add(1)
-			go func(subscription store.PushSubscription) {
+			go func(subscription store.PushSubscription, personal bool) {
 				defer wg.Done()
 				bytesToSend := regularBytes
-				// DEC-013: Cocokkan UUID subscription dengan UUID mention
-				if mentionMap[strings.ToLower(subscription.UserID)] {
+				// DEC-013: Cocokkan UUID subscription dengan UUID mention personal terlebih dahulu, lalu @all.
+				if personal {
 					bytesToSend = mentionBytes
+				} else if hasMentionAll {
+					bytesToSend = mentionAllBytes
 				}
 				if err := s.SendWebPush(ctx, subscription, bytesToSend); err != nil {
 					log.Printf("⚠️ [Push] Gagal mengirim push ke endpoint %s: %v", safePrefix(subscription.Endpoint, 24), err)
@@ -577,7 +626,7 @@ func (s *Service) NotifyOfflineRecipients(
 						cb(msgID, roomID, subscription.UserID)
 					}
 				}
-			}(sub)
+			}(sub, isPersonalMention)
 		}
 		wg.Wait()
 	}()

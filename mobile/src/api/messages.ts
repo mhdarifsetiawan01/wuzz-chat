@@ -1,4 +1,5 @@
 import { hasSourceTarget, sourceContextPath } from '../services/sourceMessage';
+import { parseMentions } from '../utils/messageStatus';
 /**
  * WuzzChat Messages API Endpoints
  * Conforms to docs/openapi.yaml
@@ -35,6 +36,38 @@ export const messagesApi = {
 
     return apiClient<Message[]>(endpoint, {
       method: 'GET',
+    });
+  },
+
+  /**
+   * GET /api/messages?room_id=...&around_message_id=...
+   * Mengambil jendela pesan terikat di sekitar target message_id (khusus jump-to-mention grup/DM).
+   */
+  async getMessagesAround(roomId: string, messageId: string, signal?: AbortSignal): Promise<Message[]> {
+    const endpoint = `/api/messages?room_id=${encodeURIComponent(roomId)}&around_message_id=${encodeURIComponent(messageId)}`;
+    const rows = await apiClient<any[]>(endpoint, {
+      method: 'GET',
+      ...(signal ? { signal } : {}),
+    });
+    if (!Array.isArray(rows)) return [];
+    return rows.map((m) => {
+      let replyTo = m.reply_to;
+      if (!replyTo && m.reply_to_id) {
+        replyTo = {
+          id: m.reply_to_id,
+          nickname: m.reply_to_nickname,
+          content: m.reply_to_content,
+        };
+      }
+      return {
+        ...m,
+        sender_id: m.sender_id || m.from_id,
+        from: m.from || m.from_id,
+        created_at: m.created_at || m.timestamp,
+        reactions: normalizeReactions(m.reactions),
+        mentions: parseMentions(m.mentions),
+        reply_to: replyTo,
+      };
     });
   },
 

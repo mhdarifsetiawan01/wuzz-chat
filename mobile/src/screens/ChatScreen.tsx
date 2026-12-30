@@ -90,6 +90,9 @@ import { VoiceTicketSheet } from '../components/voice/VoiceTicketSheet';
 import { ProPlanModal } from '../components/pro/ProPlanModal';
 import { useLive } from '../context/LiveContext';
 import { useVoiceRoom } from '../context/VoiceRoomContext';
+import { useUnreadMentions } from '../hooks/useUnreadMentions';
+import { MentionJumpButton } from '../components/MentionJumpButton';
+import { getMessageMentionTier } from '../utils/mentionUtils';
 import type { VoiceCardMetadata, VoiceMode } from '../utils/voiceSession';
 import { ChatMediaGalleryModal } from '../components/ChatMediaGalleryModal';
 import { VerifiedBadge } from '../components/VerifiedBadge';
@@ -199,7 +202,13 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const insets = useSafeAreaInsets();
   const { user, token, e2eeKeyPair } = useAuth();
   const { startCall } = useCall();
-  const { conversations, markConversationAsRead, setActiveRoomId, clearConversation } = useConversations();
+  const {
+    conversations,
+    markConversationAsRead,
+    setActiveRoomId,
+    setConversationUnreadMentionCount,
+    clearConversation,
+  } = useConversations();
   const [showContactActions, setShowContactActions] = useState(false);
   const { checkConnectionStatus, sendFriendRequest } = useConnection();
 
@@ -546,6 +555,45 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     isParentGroup ||
     isSubGroup;
   const isDirect = !isGroup;
+  const isRegularGroup = isGroup && !isSubGroup;
+
+  const liveConversation = conversations.find((c) => c.id === roomId || c.room_id === roomId);
+  const isConversationNotifyMuted = Boolean(
+    liveConversation?.is_notify_muted ?? conversation.is_notify_muted
+  );
+
+  // Pelacakan mention presisi khusus grup reguler (sub-grup di-skip sesuai cakupan saat ini)
+  const {
+    unreadMentionCount,
+    enqueueLiveMention,
+    markVisibleMessageIds,
+    peekNextMentionId,
+  } = useUnreadMentions({
+    roomId,
+    enabled: isRegularGroup,
+    onCountChange: setConversationUnreadMentionCount,
+  });
+  const enqueueLiveMentionRef = useRef(enqueueLiveMention);
+  enqueueLiveMentionRef.current = enqueueLiveMention;
+  const markVisibleMentionsRef = useRef(markVisibleMessageIds);
+  markVisibleMentionsRef.current = markVisibleMessageIds;
+
+  // Stabilitas Fabric: viewabilityConfig & onViewableItemsChanged wajib dalam useRef tetap (tidak pernah inline)
+  const mentionViewabilityConfigRef = useRef({
+    itemVisiblePercentThreshold: 40,
+    minimumViewTime: 150,
+  });
+  const onViewableItemsChangedRef = useRef(
+    ({ viewableItems }: { viewableItems: Array<{ item?: Message }> }) => {
+      const ids: string[] = [];
+      for (const entry of viewableItems) {
+        if (entry?.item?.id) ids.push(entry.item.id);
+      }
+      if (ids.length > 0) {
+        markVisibleMentionsRef.current(ids);
+      }
+    }
+  );
 
   // DEC-020 / SWR: Check if this group is already an established/known conversation
   // (opened from chat list, has role, has last_message/history, or cached in SQLite/memory)
@@ -1482,6 +1530,13 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       if (isIncomingFromOther) {
         websocketClient.sendReceipt(roomId, 'read');
         markConversationAsRead(roomId);
+        if (
+          isRegularGroup &&
+          incomingId &&
+          getMessageMentionTier(incoming.mentions, currentUserId, incoming.content, user?.username) !== null
+        ) {
+          enqueueLiveMentionRef.current(incomingId);
+        }
       }
 
       if (!sourceModeRef.current && isNearBottomRef.current) {
@@ -1503,6 +1558,10 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       }
     });
     const unsubscribeSystem = websocketClient.on('system', (msg: any) => {
+      if (msg?.code === 'MENTION_ALL_COOLDOWN' && (!msg?.room || msg.room === roomId)) {
+        showAlert(t('chats.mention.cooldownTitle'), t('chats.mention.cooldownBody'));
+        return;
+      }
       if (!isSubGroup) return;
       const content = msg?.content;
       if (typeof content === 'string' && content.startsWith('ERROR:') && isExpiredRejection(content)) {
@@ -2281,6 +2340,92 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     []
   );
 
+  const isJumpingMentionRef = useRef(false);
+  const activeMentionRoomRef = useRef(roomId);
+  activeMentionRoomRef.current = roomId;
+  const mentionHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mentionJumpScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (mentionHighlightTimerRef.current) clearTimeout(mentionHighlightTimerRef.current);
+      if (mentionJumpScrollTimerRef.current) clearTimeout(mentionJumpScrollTimerRef.current);
+    };
+  }, []);
+
+  const flashMentionHighlight = useCallback((targetId: string) => {
+    setHighlightedMessageId(targetId);
+    if (mentionHighlightTimerRef.current) clearTimeout(mentionHighlightTimerRef.current);
+    mentionHighlightTimerRef.current = setTimeout(() => {
+      setHighlightedMessageId((cur) => (cur === targetId ? null : cur));
+    }, 2200);
+  }, []);
+
+  const handleJumpToNextMention = useCallback(async () => {
+    const targetId = peekNextMentionId();
+    if (!targetId || isJumpingMentionRef.current) return;
+
+    const existingIdx = invertedMessagesRef.current.findIndex((m) => m.id === targetId);
+    if (existingIdx !== -1) {
+      scrollRetryCount.current = 0;
+      flatListRef.current?.scrollToIndex({
+        index: existingIdx,
+        animated: true,
+        viewPosition: 0.5,
+      });
+      flashMentionHighlight(targetId);
+      markVisibleMentionsRef.current([targetId]);
+      return;
+    }
+
+    // Pesan mention tertimbun di riwayat lebih lama -> ambil jendela konteks dari server
+    const targetRoom = roomId;
+    isJumpingMentionRef.current = true;
+    try {
+      const aroundRows = await messagesApi.getMessagesAround(targetRoom, targetId);
+      if (activeMentionRoomRef.current !== targetRoom) return;
+      if (aroundRows.length > 0) {
+        setRoomMessages(targetRoom, (prev) => {
+          const map = new Map<string, Message>();
+          for (const m of prev) map.set(m.id, m);
+          for (const m of aroundRows) {
+            if (!map.has(m.id)) map.set(m.id, m);
+          }
+          return Array.from(map.values()).sort((a, b) => {
+            const ta = new Date(a.created_at || a.timestamp || 0).getTime();
+            const tb = new Date(b.created_at || b.timestamp || 0).getTime();
+            return ta - tb;
+          });
+        });
+        if (mentionJumpScrollTimerRef.current) clearTimeout(mentionJumpScrollTimerRef.current);
+        mentionJumpScrollTimerRef.current = setTimeout(() => {
+          if (activeMentionRoomRef.current !== targetRoom) return;
+          const idx = invertedMessagesRef.current.findIndex((m) => m.id === targetId);
+          if (idx !== -1) {
+            scrollRetryCount.current = 0;
+            flatListRef.current?.scrollToIndex({
+              index: idx,
+              animated: true,
+              viewPosition: 0.5,
+            });
+            flashMentionHighlight(targetId);
+            markVisibleMentionsRef.current([targetId]);
+          }
+        }, 120);
+      } else {
+        markVisibleMentionsRef.current([targetId]);
+      }
+    } catch (err: any) {
+      // Hanya bersihkan ghost mention bila server mengonfirmasi 404/403; jangan hapus saat jaringan putus sementara
+      const status = err?.status;
+      if (activeMentionRoomRef.current === targetRoom && (status === 404 || status === 403)) {
+        markVisibleMentionsRef.current([targetId]);
+      }
+    } finally {
+      isJumpingMentionRef.current = false;
+    }
+  }, [peekNextMentionId, roomId, setRoomMessages, flashMentionHighlight]);
+
   useEffect(() => {
     if (!sourceWindow || !sourceMessageId || isVerifyingGroup || isAccessDenied) return;
     const timer = setTimeout(() => {
@@ -2362,6 +2507,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           senderRole={senderRole}
           roleLabelsMap={isGroupChat ? groupRoleLabels : undefined}
           currentUserId={currentUserId}
+          currentUsername={username}
           isHighlighted={item.id === highlightedMessageId}
           onMediaLoaded={handleMediaLoaded}
           onReply={handleBubbleReply}
@@ -2931,6 +3077,14 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                 {isDirect && conversation.peer_is_verified && (
                   <VerifiedBadge size={14} />
                 )}
+                {isConversationNotifyMuted && (
+                  <Icon
+                    name="bellOff"
+                    size={14}
+                    color={colors.textMuted}
+                    style={{ marginLeft: 5 }}
+                  />
+                )}
               </View>
               <View style={styles.headerStatusRow}>
                 {isDirect && isPeerOnline && <View style={styles.onlineDot} />}
@@ -3207,6 +3361,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             contentContainerStyle={styles.listContent}
             onScroll={sourceWindow ? undefined : handleScroll}
             scrollEventThrottle={32}
+            viewabilityConfig={mentionViewabilityConfigRef.current}
+            onViewableItemsChanged={onViewableItemsChangedRef.current}
             ListFooterComponent={
               roomIsLoadingOlder ? (
                 <View style={styles.loadingOlderContainer}>
@@ -3227,6 +3383,15 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
               minIndexForVisible: 0,
               autoscrollToTopThreshold: 10,
             }}
+          />
+        )}
+
+        {/* Floating Jump-to-Mention Button (@ + angka, khusus grup reguler, tidak tampil saat mode sourceWindow) */}
+        {isRegularGroup && !sourceWindow && !emojiPickerOpen && (
+          <MentionJumpButton
+            count={unreadMentionCount}
+            onPress={handleJumpToNextMention}
+            bottomOffset={showScrollBottomBtn ? 136 : 82}
           />
         )}
 
@@ -3290,6 +3455,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                 : fetchedMentionMembers
           }
           onRequestMentionMembers={isDirect ? undefined : handleRequestMentionMembers}
+          allowMentionAll={isRegularGroup}
+          mentionAllMemberCount={memberCount || groupDetails?.members?.length || 0}
           currentUserId={currentUserId}
         />
       </KeyboardAvoidingView>

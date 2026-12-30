@@ -54,7 +54,7 @@ import { LinkPreviewCard } from './LinkPreviewCard';
 import { SharedPostCard } from './SharedPostCard';
 import { parseSharedPost } from '../utils/feedShare';
 import { storedQuotePreviewText, storedQuoteSenderName } from '../utils/quotePreview';
-import { splitMentions } from '../utils/mentionUtils';
+import { classifyMentionSegment, getMessageMentionTier, splitMentions } from '../utils/mentionUtils';
 import {
   UNDECRYPTABLE_INFO_BODY,
   UNDECRYPTABLE_INFO_TITLE,
@@ -76,6 +76,7 @@ export interface MessageBubbleProps {
   senderRole?: string;
   roleLabelsMap?: GroupRoleLabelsMap;
   currentUserId?: string;
+  currentUsername?: string;
   isHighlighted?: boolean;
   onMediaLoaded?: (message: Message) => void;
   onReply?: (message: Message) => void;
@@ -203,6 +204,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   senderRole,
   roleLabelsMap,
   currentUserId,
+  currentUsername,
   isHighlighted,
   onMediaLoaded,
   onReply,
@@ -411,6 +413,11 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       ? extractFirstUrl(message.content)
       : null;
 
+  const incomingMentionTier =
+    !isSelf && !isDeleted
+      ? getMessageMentionTier(message.mentions, currentUserId, message.content, currentUsername)
+      : null;
+
   // Render teks pesan dengan deteksi auto-linking aman (http/https/www)
   const renderMessageTextWithLinks = (
     content: string,
@@ -419,24 +426,38 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   ) => {
     if (!content) return null;
 
-    // Sorot @username hanya bila pesan memang membawa mentions (hindari menyorot email dsb.)
+    // Sorot @username / @all hanya bila pesan memang membawa mentions (hindari menyorot email dsb.)
     const hasMentions = Array.isArray(message.mentions) && message.mentions.length > 0;
-    const mentionedSelf = Boolean(currentUserId && hasMentions && message.mentions!.includes(currentUserId));
     const renderPlain = (text: string, keyPrefix: string) =>
       hasMentions
-        ? splitMentions(text).map((seg, i) =>
-            seg.isMention ? (
+        ? splitMentions(text).map((seg, i) => {
+            if (!seg.isMention) {
+              return <Text key={`${keyPrefix}${i}`}>{seg.text}</Text>;
+            }
+            const kind = classifyMentionSegment(seg.text, currentUsername);
+            const isAllToken = kind === 'all';
+            let pillStyle = styles.mentionTextOther;
+            if (isSelfBubble) {
+              pillStyle = styles.mentionTextSelf;
+            } else if (kind === 'self') {
+              pillStyle = styles.mentionPillSelf;
+            } else if (kind === 'all') {
+              pillStyle = styles.mentionPillAll;
+            }
+            return (
               <Text
                 key={`${keyPrefix}${i}`}
-                onPress={onPressMention ? () => onPressMention(seg.text.slice(1)) : undefined}
-                style={[styles.mentionText, mentionedSelf && styles.mentionTextSelfTagged, isSelfBubble ? styles.mentionTextSelf : styles.mentionTextOther]}
+                onPress={
+                  !isAllToken && onPressMention
+                    ? () => onPressMention(seg.text.slice(1))
+                    : undefined
+                }
+                style={[styles.mentionText, pillStyle]}
               >
                 {seg.text}
               </Text>
-            ) : (
-              <Text key={`${keyPrefix}${i}`}>{seg.text}</Text>
-            )
-          )
+            );
+          })
         : text;
 
     const tokens = tokenizeLinks(content);
@@ -735,6 +756,8 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           style={[
             styles.bubble,
             isSelf ? styles.selfBubble : styles.otherBubble,
+            !isSelf && !isHighlighted && incomingMentionTier === 'self' ? styles.mentionSelfBubble : null,
+            !isSelf && !isHighlighted && incomingMentionTier === 'all' ? styles.mentionAllBubble : null,
             groupRadiiStyle,
             isImage || isVideo ? styles.imageBubblePadding : null,
             isAudio ? styles.audioBubblePadding : null,
@@ -1050,6 +1073,30 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
   },
   mentionTextSelfTagged: {
     textDecorationLine: 'underline',
+  },
+  mentionPillSelf: {
+    backgroundColor: colors.mentionSelfPillBg,
+    color: colors.mentionSelfPillText,
+    fontWeight: '700',
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  mentionPillAll: {
+    backgroundColor: colors.mentionAllPillBg,
+    color: colors.mentionAllPillText,
+    fontWeight: '700',
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  mentionSelfBubble: {
+    backgroundColor: colors.mentionSelfBubbleBg,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.mentionSelfBubbleBorder,
+  },
+  mentionAllBubble: {
+    backgroundColor: colors.mentionAllBubbleBg,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.mentionAllBubbleBorder,
   },
   container: {
     marginVertical: 3,

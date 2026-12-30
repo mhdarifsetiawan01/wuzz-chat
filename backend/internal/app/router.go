@@ -278,6 +278,20 @@ func (a *Application) setupRouter() http.Handler {
 				http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 			}
 		}))
+		mux.HandleFunc("/api/conversations/mute", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				auth.RequireJWT()(http.HandlerFunc(a.ChatHandler.MuteConversation)).ServeHTTP(w, r)
+			} else {
+				http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+			}
+		}))
+		mux.HandleFunc("/api/conversations/unmute", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				auth.RequireJWT()(http.HandlerFunc(a.ChatHandler.UnmuteConversation)).ServeHTTP(w, r)
+			} else {
+				http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+			}
+		}))
 		mux.HandleFunc("/api/messages", withCORS(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodGet {
 				auth.RequireJWT()(http.HandlerFunc(a.ChatHandler.GetMessages)).ServeHTTP(w, r)

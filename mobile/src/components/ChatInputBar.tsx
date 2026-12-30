@@ -37,7 +37,9 @@ import {
   detectMentionTrigger,
   filterMentionMembers,
   insertMention,
+  MENTION_ALL_TOKEN,
   MentionTrigger,
+  shouldShowMentionAllOption,
 } from '../utils/mentionUtils';
 import { EmojiPicker } from './EmojiPicker';
 import { audioManager } from '../services';
@@ -97,6 +99,10 @@ export interface ChatInputBarProps {
   mentionMembers?: GroupMember[];
   /** Dipanggil saat pengguna mengetik "@" di grup tetapi daftar anggota belum ada (pemuatan malas oleh induk) */
   onRequestMentionMembers?: () => void;
+  /** True untuk grup reguler (grp_*): tampilkan opsi @all di urutan teratas autocomplete. */
+  allowMentionAll?: boolean;
+  /** Jumlah anggota grup untuk ditampilkan pada subtitle opsi @all. */
+  mentionAllMemberCount?: number;
   currentUserId?: string;
 }
 
@@ -139,6 +145,8 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
   onCancelEdit,
   mentionMembers,
   onRequestMentionMembers,
+  allowMentionAll = false,
+  mentionAllMemberCount,
   currentUserId = '',
 }) => {
   const { colors } = useTheme();
@@ -159,6 +167,9 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
   const mentionMatches = mentionTrigger
     ? filterMentionMembers(mentionMembers, mentionTrigger.query, currentUserId)
     : [];
+  const showMentionAllRow = Boolean(
+    mentionTrigger && shouldShowMentionAllOption(mentionTrigger.query, allowMentionAll)
+  );
   const lastTypingSentRef = useRef(0);
   const isActionDisabled = Boolean(disabled || sendDisabled || isUploading);
 
@@ -178,7 +189,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
       // Anggota belum ada: minta induk memuatnya (sekali, ber-cache), dropdown muncul setelah props terisi
       if (detectMentionTrigger(value, cursor)) onRequestMentionMembers();
     }
-    if (mentionMembers && mentionMembers.length > 0 && !editingMessage) {
+    if ((allowMentionAll || (mentionMembers && mentionMembers.length > 0)) && !editingMessage) {
       const cursor = Math.max(0, Math.min(value.length, selectionRef.current.end + (value.length - text.length)));
       setMentionTrigger(detectMentionTrigger(value, cursor));
     } else if (mentionTrigger) {
@@ -294,6 +305,16 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
     inputRef.current?.focus();
   };
 
+  const handleSelectMentionAll = () => {
+    if (!mentionTrigger) return;
+    const cursor = mentionTrigger.startIdx + 1 + mentionTrigger.query.length;
+    const next = insertMention(text, mentionTrigger.startIdx, cursor, MENTION_ALL_TOKEN);
+    setText(next.text);
+    setMentionTrigger(null);
+    selectionRef.current = { start: next.cursor, end: next.cursor };
+    inputRef.current?.focus();
+  };
+
   const handleSend = () => {
     if (isActionDisabled) return;
     const trimmed = text.trim();
@@ -308,7 +329,9 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
 
     if (!trimmed && !stagedMedia) return;
 
-    const mentionIds = collectMentionIds(trimmed, trackedMentionsRef.current);
+    const mentionIds = collectMentionIds(trimmed, trackedMentionsRef.current, {
+      allowAll: allowMentionAll,
+    });
     onSend(trimmed, stagedMedia, mentionIds.length > 0 ? mentionIds : undefined);
     trackedMentionsRef.current.clear();
     setMentionTrigger(null);
@@ -522,9 +545,31 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
         </View>
       ) : null}
 
-      {/* Mention autocomplete (@) - anggota room aktif saja */}
-      {mentionMatches.length > 0 ? (
+      {/* Mention autocomplete (@) - @all di urutan teratas (khusus grup) + anggota room aktif */}
+      {showMentionAllRow || mentionMatches.length > 0 ? (
         <ScrollView style={styles.mentionList} keyboardShouldPersistTaps="always">
+          {showMentionAllRow ? (
+            <TouchableOpacity
+              key="__mention_all__"
+              style={[styles.mentionRow, styles.mentionAllRow]}
+              onPress={handleSelectMentionAll}
+              activeOpacity={0.7}
+            >
+              <View style={styles.mentionAllIconBadge}>
+                <Icon name="users" size={16} color={colors.textOnAccent} />
+              </View>
+              <View style={styles.mentionInfo}>
+                <Text style={styles.mentionName} numberOfLines={1}>
+                  @all
+                </Text>
+                <Text style={styles.mentionUsername} numberOfLines={1}>
+                  {mentionAllMemberCount && mentionAllMemberCount > 0
+                    ? t('chats.mention.allSubtitle', { count: String(mentionAllMemberCount) })
+                    : t('chats.mention.allSubtitleGeneric')}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          ) : null}
           {mentionMatches.map((m) => (
             <TouchableOpacity
               key={m.user_id}
@@ -862,6 +907,19 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     alignItems: 'center',
     paddingVertical: 8,
     paddingHorizontal: 12,
+  },
+  mentionAllRow: {
+    backgroundColor: colors.tintAccent10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderSubtle,
+  },
+  mentionAllIconBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.accentFill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   mentionInfo: {
     flex: 1,
