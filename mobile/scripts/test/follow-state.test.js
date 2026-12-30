@@ -20,6 +20,29 @@ const deferred = () => { let resolve, reject; const promise = new Promise((a, b)
   const request = state.refresh(() => late.promise);
   state.cancel(); late.resolve({ can_send_dm: true }); await request;
   assert.equal(state.data, null); assert.equal(state.loading, false); assert.ok(renders > 0);
+
+  // Non-destructive revalidate keeps last valid snapshot in-flight, aborts stale calls, and still fails closed on error/cancel.
+  await state.refresh(async () => ({ can_send_dm: true, can_call: true }));
+  const bgOld = deferred(); let bgSignal;
+  const bgFirst = state.revalidate(s => { bgSignal = s; return bgOld.promise; });
+  assert.deepEqual(state.data, { can_send_dm: true, can_call: true }, 'revalidate must retain valid data while in-flight');
+  assert.equal(state.loading, true);
+  const bgNext = deferred();
+  const bgSecond = state.revalidate(() => bgNext.promise);
+  assert.equal(bgSignal.aborted, true, 'newer revalidate aborts older in-flight revalidate');
+  assert.deepEqual(state.data, { can_send_dm: true, can_call: true }, 'overlapping revalidate keeps valid data in-flight');
+  bgOld.resolve({ can_send_dm: false, can_call: false }); await bgFirst;
+  assert.deepEqual(state.data, { can_send_dm: true, can_call: true }, 'stale revalidate response must be ignored');
+  bgNext.resolve({ can_send_dm: true, can_call: false }); await bgSecond;
+  assert.deepEqual(state.data, { can_send_dm: true, can_call: false }); assert.equal(state.loading, false);
+  await state.revalidate(async () => { throw { code: 'CONTACT_POLICY_UNAVAILABLE' }; });
+  assert.equal(state.data, null, 'failed revalidate must fail closed');
+  assert.equal(state.error.code, 'CONTACT_POLICY_UNAVAILABLE');
+  await state.refresh(async () => ({ can_send_dm: true, can_call: true }));
+  const bgCancel = deferred();
+  const bgCancelReq = state.revalidate(() => bgCancel.promise);
+  state.cancel(); bgCancel.resolve({ can_send_dm: true }); await bgCancelReq;
+  assert.equal(state.data, null, 'cancel during revalidate must clear data and ignore late response');
   assert.equal(profileMatchesTarget({ id: 'A', username: 'alice' }, 'B'), false, 'retained navigation params cannot seed another profile');
   assert.equal(profileMatchesTarget({ id: 'A', username: 'alice' }, '@Alice'), true);
   assert.equal(profileMatchesTarget({ id: 'A', username: 'alice' }, 'A'), true);

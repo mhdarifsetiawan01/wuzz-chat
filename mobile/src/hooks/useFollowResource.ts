@@ -29,6 +29,10 @@ export function useFollowResource<T>(key: string, load: (options: RequestOptions
     if (!active || latestScope.current !== scope) return;
     await state.refresh(signal => loader.current({ ...options, signal }));
   }, [active, state, scope, options]);
+  const revalidate = useCallback(async () => {
+    if (!active || latestScope.current !== scope) return;
+    await state.revalidate(signal => loader.current({ ...options, signal }));
+  }, [active, state, scope, options]);
   useFocusEffect(useCallback(() => {
     focused.current = true;
     void refresh();
@@ -47,7 +51,7 @@ export function useFollowResource<T>(key: string, load: (options: RequestOptions
   useEffect(() => () => state.cancel(), [state]);
   // Consumers can check this after awaited mutations before navigating or changing state.
   const isCurrent = useCallback(() => active && focused.current && latestScope.current === scope, [active, scope]);
-  return { data: state.data, error: state.error, loading: state.loading, refresh, options, isCurrent };
+  return { data: state.data, error: state.error, loading: state.loading, refresh, revalidate, options, isCurrent };
 }
 
 export function useContactStatus(target?: string, room?: string) {
@@ -55,11 +59,13 @@ export function useContactStatus(target?: string, room?: string) {
   const followEnabled = useFollowContactEnabled();
   useEffect(() => {
     if (!target || !followEnabled) return;
-    const refresh = (message: any) => { if (room && (message.room || message.room_id) === room) void resource.refresh(); };
-    const off = websocketClient.on('ack', refresh);
-    const incoming = websocketClient.on('message', refresh);
-    const error = websocketClient.on('error', refresh);
+    const matchesRoom = (message: any) => Boolean(room && (message.room || message.room_id) === room);
+    const softRefresh = (message: any) => { if (matchesRoom(message)) void resource.revalidate(); };
+    const hardRefresh = (message: any) => { if (matchesRoom(message)) void resource.refresh(); };
+    const off = websocketClient.on('ack', softRefresh);
+    const incoming = websocketClient.on('message', softRefresh);
+    const error = websocketClient.on('error', hardRefresh);
     return () => { off(); incoming(); error(); };
-  }, [target, room, resource.refresh, followEnabled]);
+  }, [target, room, resource.refresh, resource.revalidate, followEnabled]);
   return resource;
 }

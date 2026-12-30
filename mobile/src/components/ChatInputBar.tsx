@@ -70,6 +70,8 @@ export interface ChatInputBarProps {
   onSend: (text: string, media?: StagedMedia | null, mentions?: string[]) => void;
   onSendAudio?: (uri: string, durationSeconds: number, fileSize?: number) => void;
   disabled?: boolean;
+  /** Memblokir aksi kirim/lampiran/rekam/typing tanpa mengubah TextInput editable=false (mencegah keyboard terminimize saat verifikasi sementara). */
+  sendDisabled?: boolean;
   stagedMedia?: StagedMedia | null;
   isUploading?: boolean;
   /** Video sedang dikompres/divalidasi sebelum bisa dikirim. */
@@ -117,6 +119,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
   onSend,
   onSendAudio,
   disabled,
+  sendDisabled = false,
   stagedMedia,
   isUploading,
   isPreparingMedia,
@@ -156,6 +159,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
     ? filterMentionMembers(mentionMembers, mentionTrigger.query, currentUserId)
     : [];
   const lastTypingSentRef = useRef(0);
+  const isActionDisabled = Boolean(disabled || sendDisabled || isUploading);
 
   // Anggota tiba setelah "@" sudah diketik (dimuat malas): tampilkan dropdown tanpa menunggu ketikan berikutnya
   const hasMentionMembers = Boolean(mentionMembers && mentionMembers.length > 0);
@@ -180,8 +184,8 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
       setMentionTrigger(null);
     }
     setText(value);
-    // Tidak mengirim saat mengedit pesan lama atau teks kosong; server membatasi 3 event/2 dtk
-    if (!onTyping || editingMessage || value.trim().length === 0) return;
+    // Tidak mengirim saat mengedit pesan lama, aksi kirim dibatasi, atau teks kosong; server membatasi 3 event/2 dtk
+    if (!onTyping || isActionDisabled || editingMessage || value.trim().length === 0) return;
     const now = Date.now();
     if (now - lastTypingSentRef.current >= TYPING_THROTTLE_MS) {
       lastTypingSentRef.current = now;
@@ -290,7 +294,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
   };
 
   const handleSend = () => {
-    if (disabled || isUploading) return;
+    if (isActionDisabled) return;
     const trimmed = text.trim();
 
     if (editingMessage && onSaveEdit) {
@@ -350,7 +354,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
   };
 
   const startRecording = async () => {
-    if (disabled || isUploading) return;
+    if (isActionDisabled) return;
     try {
       const perm = await requestRecordingPermissionsAsync();
       if (!perm.granted) {
@@ -431,7 +435,8 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
     }
   };
 
-  const isSendActive = (text.trim().length > 0 || Boolean(stagedMedia)) && !disabled && !isUploading;
+  const hasDraft = text.trim().length > 0 || Boolean(stagedMedia);
+  const isSendActive = hasDraft && !isActionDisabled;
 
   useEffect(() => {
     const wasActive = prevSendActiveRef.current;
@@ -459,7 +464,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
   }, [isSendActive, reduceMotion, sendPressScale, sendRevealAnim]);
 
   const handleSendPressIn = () => {
-    if (reduceMotion || disabled || isUploading) return;
+    if (reduceMotion || isActionDisabled) return;
     Animated.spring(sendPressScale, {
       toValue: SEND_BUTTON_ANIMATION.pressedScale,
       friction: SEND_BUTTON_ANIMATION.springFriction,
@@ -681,7 +686,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
               if (showEmojiPicker) setShowEmojiPicker(false);
               setShowAttachModal(true);
             }}
-            disabled={disabled || isUploading}
+            disabled={isActionDisabled}
             activeOpacity={0.7}
           >
             <Icon name="attach" size={22} color={colors.textSecondary} />
@@ -711,32 +716,39 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
           />
 
           {/* Send Button or Microphone Button (WhatsApp Dynamic Switch) */}
-          {isSendActive ? (
+          {hasDraft ? (
             <Animated.View
               style={{
                 transform: [{ scale: sendCombinedScale }],
               }}
             >
               <TouchableOpacity
-                style={[styles.sendButton, styles.sendButtonActive]}
+                style={[
+                  styles.sendButton,
+                  isUploading || !isActionDisabled ? styles.sendButtonActive : styles.sendButtonDisabled,
+                ]}
                 onPress={handleSend}
                 onPressIn={handleSendPressIn}
                 onPressOut={handleSendPressOut}
-                disabled={disabled || isUploading}
+                disabled={isActionDisabled}
                 activeOpacity={0.85}
               >
                 {isUploading ? (
                   <ActivityIndicator size="small" color="#ffffff" />
                 ) : (
-                  <Icon name={editingMessage ? 'check' : 'send'} size={20} color="#ffffff" />
+                  <Icon
+                    name={editingMessage ? 'check' : 'send'}
+                    size={20}
+                    color={isActionDisabled ? colors.textMuted : '#ffffff'}
+                  />
                 )}
               </TouchableOpacity>
             </Animated.View>
           ) : (
             <TouchableOpacity
-              style={[styles.micButton, (disabled || isUploading) ? styles.micButtonDisabled : null]}
+              style={[styles.micButton, isActionDisabled ? styles.micButtonDisabled : null]}
               onPress={startRecording}
-              disabled={disabled || isUploading}
+              disabled={isActionDisabled}
               activeOpacity={0.7}
               accessibilityLabel={t('chat.input.recordVoiceA11y')}
             >

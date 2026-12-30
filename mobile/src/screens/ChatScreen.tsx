@@ -928,6 +928,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const selfDirect = isDirect && resolvedPeerId === currentUserId;
   const contact = useContactStatus(isDirect && !selfDirect ? resolvedPeerId : undefined, roomId);
   const dmRestricted = followEnabled && isDirect && !selfDirect && contact.data?.can_send_dm !== true;
+  const dmConfirmedRestricted = followEnabled && isDirect && !selfDirect && contact.data?.can_send_dm === false;
+  const showDmRestrictedBanner = dmRestricted && (contact.data?.can_send_dm === false || Boolean(contact.error));
   const dmRestrictedRef = useRef(dmRestricted);
   dmRestrictedRef.current = dmRestricted;
 
@@ -3245,7 +3247,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           </TouchableOpacity>
         )}
 
-        {dmRestricted ? (
+        {showDmRestrictedBanner ? (
           <View style={styles.dmRestrictedBanner}>
             {contact.data?.can_send_dm === false ? (
               <>
@@ -3260,7 +3262,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         <ChatInputBar
           onSend={handleSendMessage}
           onSendAudio={dmRestricted || isGroupLockedForDeletion || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handleSendAudio}
-          disabled={(dmRestricted && !editingMessage) || isSending || isUploadingMedia || isPreparingMedia || isGroupLockedForDeletion || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || slowModeRemainingSec > 0}
+          disabled={(dmConfirmedRestricted && !editingMessage) || isSending || isUploadingMedia || isPreparingMedia || isGroupLockedForDeletion || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || slowModeRemainingSec > 0}
+          sendDisabled={dmRestricted && !editingMessage}
           stagedMedia={stagedMedia}
           isUploading={isUploadingMedia}
           isPreparingMedia={isPreparingMedia}

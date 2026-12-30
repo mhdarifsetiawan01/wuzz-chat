@@ -48,6 +48,26 @@ const settle = async () => { await Promise.resolve(); await Promise.resolve(); r
   render(); const old = requests.at(-1);
   old.resolve({ can_send_dm: true, can_call: false }); await settle();
   assert.equal(output.data.can_send_dm, true);
+
+  // Incoming message and outgoing ack in the active DM room revalidate without clearing valid data (prevents keyboard dismiss / empty banner flash).
+  events.get('message')({ room: 'dm_AB' }); render();
+  assert.equal(output.data.can_send_dm, true, 'message event must not clear valid data while revalidating');
+  assert.equal(output.loading, true);
+  requests.at(-1).resolve({ can_send_dm: true, can_call: true }); await settle();
+  assert.equal(output.data.can_call, true);
+  events.get('ack')({ room_id: 'dm_AB' }); render();
+  assert.equal(output.data.can_send_dm, true, 'ack event must not clear valid data while revalidating');
+  requests.at(-1).resolve({ can_send_dm: false, can_call: true }); await settle();
+  assert.equal(output.data.can_send_dm, false, 'revalidate still applies server restriction');
+  // Re-grant then verify WS error event still fails closed immediately.
+  events.get('message')({ room: 'dm_AB' }); render();
+  requests.at(-1).resolve({ can_send_dm: true, can_call: false }); await settle();
+  assert.equal(output.data.can_send_dm, true);
+  events.get('error')({ room: 'dm_AB' }); render();
+  assert.equal(output.data, null, 'WS error event must immediately fail closed');
+  requests.at(-1).resolve({ can_send_dm: true, can_call: false }); await settle();
+  assert.equal(output.data.can_send_dm, true);
+
   appListener('background'); render(); assert.equal(output.data, null);
   appListener('active'); render(); assert.equal(output.loading, true);
   requests.at(-1).resolve({ can_send_dm: false, can_call: true }); await settle();

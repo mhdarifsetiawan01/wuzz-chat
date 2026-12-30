@@ -19,8 +19,14 @@ export class FollowSnapshot<T> {
     this.error = null;
     this.loading = false;
   }
-  async refresh(load: (signal: AbortSignal) => Promise<T>) {
-    this.cancel();
+  private async run(load: (signal: AbortSignal) => Promise<T>, clearData: boolean) {
+    if (clearData) {
+      this.cancel();
+    } else {
+      this.revision++;
+      this.controller?.abort();
+      this.error = null;
+    }
     const revision = this.revision;
     const controller = new AbortController();
     this.controller = controller;
@@ -32,10 +38,17 @@ export class FollowSnapshot<T> {
       this.data = result;
     } catch (error) {
       if (revision !== this.revision) return;
+      this.data = null;
       this.error = error;
     } finally {
       if (revision === this.revision) { this.loading = false; this.changed(); }
     }
+  }
+  async refresh(load: (signal: AbortSignal) => Promise<T>) {
+    return this.run(load, true);
+  }
+  async revalidate(load: (signal: AbortSignal) => Promise<T>) {
+    return this.run(load, false);
   }
 }
 
