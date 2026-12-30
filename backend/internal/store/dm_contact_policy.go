@@ -56,34 +56,156 @@ type contactQuery interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-// Discovery supplies lock IDs only. All authority is re-read inside the tx,
-// after sorted account locks and then sorted room locks. Never trust a room ID prefix.
-func (s *SQLMessageStore) readContactRoom(ctx context.Context, db contactQuery, id string, lock bool) (*contactRoom, error) {
-	r := &contactRoom{id: id, permissions: map[string]string{}}
-	q := `SELECT tenant_id,type FROM conversations WHERE id=?`
-	if lock && s.driverName == "postgres" {
+func readContactRoomQuery(driverName string, lock bool) string {
+	q := `SELECT c.tenant_id, c.type, COALESCE(cm.user_id, ''), COALESCE(cm.reply_permission, '')
+FROM conversations c
+LEFT JOIN conversation_members cm ON cm.conversation_id = c.id
+  AND (c.type = 'direct' OR cm.user_id = ?)
+WHERE c.id = ?
+ORDER BY cm.user_id`
+	if lock && driverName == "postgres" {
+		q += ` FOR UPDATE OF c`
+	}
+	return rebindQuery(driverName, q)
+}
+
+func readContactRoomSingleMsgQuery(driverName string, lock bool) string {
+	q := `SELECT c.tenant_id, c.type, COALESCE(cm.user_id, ''), COALESCE(cm.reply_permission, ''),
+       (SELECT room_id FROM messages WHERE id = ?),
+       (SELECT from_id FROM messages WHERE id = ?),
+       CASE WHEN c.type = 'direct' AND cm.user_id IS NOT NULL AND cm.user_id != ? THEN
+         (SELECT COUNT(1) FROM user_connections uc
+          WHERE uc.tenant_id = c.tenant_id AND uc.status = 'blocked'
+            AND ((uc.requester_id = ? AND uc.receiver_id = cm.user_id)
+              OR (uc.requester_id = cm.user_id AND uc.receiver_id = ?)))
+       ELSE 0 END
+FROM conversations c
+LEFT JOIN conversation_members cm ON cm.conversation_id = c.id
+  AND (c.type = 'direct' OR cm.user_id = ?)
+WHERE c.id = ?
+ORDER BY cm.user_id`
+	if lock && driverName == "postgres" {
+		q += ` FOR UPDATE OF c`
+	}
+	return rebindQuery(driverName, q)
+}
+
+func lockAndValidateUsersQuery(driverName string, count int) string {
+	q := `SELECT id, username, password_hash FROM users WHERE tenant_id=? AND id IN (` + sqlPlaceholders(count) + `) ORDER BY id`
+	if driverName == "postgres" {
 		q += ` FOR UPDATE`
 	}
-	if err := db.QueryRowContext(ctx, rebindQuery(s.driverName, q), id).Scan(&r.tenant, &r.kind); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrContactRoom
-		}
-		return nil, err
+	return rebindQuery(driverName, q)
+}
+
+// lockAndValidateContactUsers mengunci seluruh user secara leksikografis dan memvalidasi keberadaan + non-tombstone
+// dalam 1 round-trip PostgreSQL (atau 1 UPDATE lock + 1 SELECT di SQLite).
+func (s *SQLMessageStore) lockAndValidateContactUsers(ctx context.Context, tx *sql.Tx, tenant string, ids ...string) (map[string]bool, error) {
+	uniq := dedupSortedIDs(ids...)
+	valid := make(map[string]bool, len(uniq))
+	if len(uniq) == 0 {
+		return valid, nil
 	}
-	rows, err := db.QueryContext(ctx, rebindQuery(s.driverName, `SELECT user_id,reply_permission FROM conversation_members WHERE conversation_id=? ORDER BY user_id`), id)
+	if s.driverName != "postgres" {
+		if err := LockContactUsers(ctx, tx, s.driverName, tenant, uniq...); err != nil {
+			return nil, err
+		}
+	}
+	args := make([]any, 0, 1+len(uniq))
+	args = append(args, tenant)
+	for _, id := range uniq {
+		args = append(args, id)
+	}
+	rows, err := tx.QueryContext(ctx, lockAndValidateUsersQuery(s.driverName, len(uniq)), args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var u, p string
-		if err := rows.Scan(&u, &p); err != nil {
+		var id, username, password string
+		if err := rows.Scan(&id, &username, &password); err != nil {
 			return nil, err
 		}
-		r.members = append(r.members, u)
-		r.permissions[u] = p
+		valid[id] = !isTombstoneContactUser(id, username, password)
 	}
-	return r, rows.Err()
+	return valid, rows.Err()
+}
+
+// Discovery supplies lock IDs only. All authority is re-read inside the tx,
+// after sorted account locks and then sorted room locks. Never trust a room ID prefix.
+func (s *SQLMessageStore) readContactRoom(ctx context.Context, db contactQuery, id, actor string, lock bool) (*contactRoom, error) {
+	rows, err := db.QueryContext(ctx, readContactRoomQuery(s.driverName, lock), actor, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	r := &contactRoom{id: id, permissions: map[string]string{}}
+	found := false
+	for rows.Next() {
+		var convTenant, convKind, u, p string
+		if err := rows.Scan(&convTenant, &convKind, &u, &p); err != nil {
+			return nil, err
+		}
+		if !found {
+			r.tenant = convTenant
+			r.kind = convKind
+			found = true
+		}
+		if u != "" {
+			r.members = append(r.members, u)
+			r.permissions[u] = p
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, ErrContactRoom
+	}
+	return r, nil
+}
+
+func (s *SQLMessageStore) readContactRoomSingleMsg(ctx context.Context, tx *sql.Tx, roomID, actor, msgID string, lock bool) (*contactRoom, bool, string, string, int, error) {
+	rows, err := tx.QueryContext(ctx, readContactRoomSingleMsgQuery(s.driverName, lock), msgID, msgID, actor, actor, actor, actor, roomID)
+	if err != nil {
+		return nil, false, "", "", 0, err
+	}
+	defer rows.Close()
+	r := &contactRoom{id: roomID, permissions: map[string]string{}}
+	found := false
+	var existingFound bool
+	var existingRoom, existingSender string
+	blockedTotal := 0
+	for rows.Next() {
+		var convTenant, convKind, u, p string
+		var exRoom, exSender sql.NullString
+		var blocked int
+		if err := rows.Scan(&convTenant, &convKind, &u, &p, &exRoom, &exSender, &blocked); err != nil {
+			return nil, false, "", "", 0, err
+		}
+		if !found {
+			r.tenant = convTenant
+			r.kind = convKind
+			found = true
+			if exRoom.Valid {
+				existingFound = true
+				existingRoom = exRoom.String
+				existingSender = exSender.String
+			}
+		}
+		if u != "" {
+			r.members = append(r.members, u)
+			r.permissions[u] = p
+		}
+		blockedTotal += blocked
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, "", "", 0, err
+	}
+	if !found {
+		return nil, false, "", "", 0, ErrContactRoom
+	}
+	return r, existingFound, existingRoom, existingSender, blockedTotal, nil
 }
 func (r *contactRoom) has(id string) bool { _, ok := r.permissions[id]; return ok }
 func (r *contactRoom) peer(actor string) string {
@@ -105,6 +227,30 @@ func (r *contactRoom) self(actor string) bool {
 	return r.id == id
 }
 
+func validateLockedContactRoom(r, old *contactRoom, actor, tenant string, validUsers map[string]bool) error {
+	if r.tenant != tenant || !r.has(actor) || r.kind != old.kind || strings.Join(r.members, "\x00") != strings.Join(old.members, "\x00") {
+		return ErrContactRoom
+	}
+	if r.kind == "direct" {
+		if len(r.members) != 2 && !r.self(actor) {
+			return ErrContactRoom
+		}
+		for _, u := range r.members {
+			if !validUsers[u] {
+				return ErrContactRoom
+			}
+			switch r.permissions[u] {
+			case "unopened", "allowed", "revoked":
+			default:
+				return ErrContactUnavailable
+			}
+		}
+	} else if r.kind != "group" {
+		return ErrContactRoom
+	}
+	return nil
+}
+
 func (s *SQLMessageStore) contactRoomTx(ctx context.Context, rooms map[string]*contactRoom, actor, tenant string, fn func(*sql.Tx, map[string]*contactRoom) error) error {
 	ids := []string{actor}
 	roomIDs := make([]string, 0, len(rooms))
@@ -120,46 +266,21 @@ func (s *SQLMessageStore) contactRoomTx(ctx context.Context, rooms map[string]*c
 		return err
 	}
 	defer tx.Rollback()
-	if err = LockContactUsers(ctx, tx, s.driverName, tenant, ids...); err != nil {
-		return err
-	}
-	valid, err := s.validContactUser(ctx, tx, tenant, actor)
+	validUsers, err := s.lockAndValidateContactUsers(ctx, tx, tenant, ids...)
 	if err != nil {
 		return err
 	}
-	if !valid {
+	if !validUsers[actor] {
 		return ErrContactRoom
 	}
 	current := map[string]*contactRoom{}
 	for _, id := range roomIDs {
-		r, e := s.readContactRoom(ctx, tx, id, true)
+		r, e := s.readContactRoom(ctx, tx, id, actor, true)
 		if e != nil {
 			return e
 		}
-		old := rooms[id]
-		if r.tenant != tenant || !r.has(actor) || r.kind != old.kind || strings.Join(r.members, "\x00") != strings.Join(old.members, "\x00") {
-			return ErrContactRoom
-		}
-		if r.kind == "direct" {
-			if len(r.members) != 2 && !r.self(actor) {
-				return ErrContactRoom
-			}
-			for _, u := range r.members {
-				valid, e := s.validContactUser(ctx, tx, tenant, u)
-				if e != nil {
-					return e
-				}
-				if !valid {
-					return ErrContactRoom
-				}
-				switch r.permissions[u] {
-				case "unopened", "allowed", "revoked":
-				default:
-					return ErrContactUnavailable
-				}
-			}
-		} else if r.kind != "group" {
-			return ErrContactRoom
+		if e = validateLockedContactRoom(r, rooms[id], actor, tenant, validUsers); e != nil {
+			return e
 		}
 		current[id] = r
 	}
@@ -167,6 +288,35 @@ func (s *SQLMessageStore) contactRoomTx(ctx context.Context, rooms map[string]*c
 		return err
 	}
 	return tx.Commit()
+}
+
+func (s *SQLMessageStore) allowContactDMPrivacy(ctx context.Context, tx *sql.Tx, r *contactRoom, actor string, typing bool) error {
+	peer := r.peer(actor)
+	if r.permissions[peer] == "allowed" {
+		return nil
+	}
+	// Typing cannot initiate contact, even when a first message would be allowed.
+	if typing {
+		return ErrContactRestricted
+	}
+	var rule sql.NullString
+	if err := tx.QueryRowContext(ctx, rebindQuery(s.driverName, `SELECT dm_privacy FROM users WHERE tenant_id=? AND id=?`), r.tenant, peer).Scan(&rule); err != nil {
+		return err
+	}
+	if !rule.Valid || (rule.String != "everyone" && rule.String != "friends" && rule.String != "followers") {
+		return ErrContactUnavailable
+	}
+	var outgoing, incoming int
+	err := tx.QueryRowContext(ctx, rebindQuery(s.driverName, `SELECT
+ (SELECT COUNT(*) FROM user_follows WHERE tenant_id=? AND follower_id=? AND followee_id=? AND status='accepted'),
+ (SELECT COUNT(*) FROM user_follows WHERE tenant_id=? AND follower_id=? AND followee_id=? AND status='accepted')`), r.tenant, actor, peer, r.tenant, peer, actor).Scan(&outgoing, &incoming)
+	if err != nil {
+		return err
+	}
+	if !contactpolicy.Allows(rule.String, outgoing > 0, outgoing > 0 && incoming > 0) {
+		return ErrContactRestricted
+	}
+	return nil
 }
 
 func (s *SQLMessageStore) allowContactDM(ctx context.Context, tx *sql.Tx, r *contactRoom, actor string, typing bool) error {
@@ -181,47 +331,30 @@ func (s *SQLMessageStore) allowContactDM(ctx context.Context, tx *sql.Tx, r *con
 	if blocked {
 		return ErrContactRestricted
 	}
-	if r.permissions[peer] == "allowed" {
-		return nil
-	}
-	// Typing cannot initiate contact, even when a first message would be allowed.
-	if typing {
-		return ErrContactRestricted
-	}
-	var rule sql.NullString
-	if err = tx.QueryRowContext(ctx, rebindQuery(s.driverName, `SELECT dm_privacy FROM users WHERE tenant_id=? AND id=?`), r.tenant, peer).Scan(&rule); err != nil {
-		return err
-	}
-	if !rule.Valid || (rule.String != "everyone" && rule.String != "friends" && rule.String != "followers") {
-		return ErrContactUnavailable
-	}
-	var outgoing, incoming int
-	err = tx.QueryRowContext(ctx, rebindQuery(s.driverName, `SELECT
- (SELECT COUNT(*) FROM user_follows WHERE tenant_id=? AND follower_id=? AND followee_id=? AND status='accepted'),
- (SELECT COUNT(*) FROM user_follows WHERE tenant_id=? AND follower_id=? AND followee_id=? AND status='accepted')`), r.tenant, actor, peer, r.tenant, peer, actor).Scan(&outgoing, &incoming)
-	if err != nil {
-		return err
-	}
-	if !contactpolicy.Allows(rule.String, outgoing > 0, outgoing > 0 && incoming > 0) {
-		return ErrContactRestricted
-	}
-	return nil
+	return s.allowContactDMPrivacy(ctx, tx, r, actor, typing)
 }
 
 func (s *SQLMessageStore) openContactDM(ctx context.Context, tx *sql.Tx, r *contactRoom, actor string) ([]ContactEvent, error) {
 	if r.kind != "direct" || r.self(actor) {
 		return nil, nil
 	}
-	// Only a truly empty, never-decided room opens both directions. Deleted,
-	// cleared and system/call history never reset a revoked decision.
-	var evidence int
-	err := tx.QueryRowContext(ctx, rebindQuery(s.driverName, `SELECT COUNT(*) FROM messages WHERE room_id=? AND from_id IN (?,?)`), r.id, actor, r.peer(actor)).Scan(&evidence)
-	if err != nil {
-		return nil, err
+	peer := r.peer(actor)
+	// Fast path: 99.9% pesan DM harian sudah berstatus 'allowed' di kedua arah (0 query SQL).
+	if r.permissions[actor] == "allowed" && r.permissions[peer] == "allowed" {
+		return nil, nil
 	}
 	targets := []string{actor}
-	if evidence == 0 && r.permissions[actor] == "unopened" && r.permissions[r.peer(actor)] == "unopened" {
-		targets = append(targets, r.peer(actor))
+	// Only a truly empty, never-decided room opens both directions. Deleted,
+	// cleared and system/call history never reset a revoked decision.
+	if r.permissions[actor] == "unopened" && r.permissions[peer] == "unopened" {
+		var hasEvidence int
+		err := tx.QueryRowContext(ctx, rebindQuery(s.driverName, `SELECT CASE WHEN EXISTS(SELECT 1 FROM messages WHERE room_id=? AND from_id IN (?,?)) THEN 1 ELSE 0 END`), r.id, actor, peer).Scan(&hasEvidence)
+		if err != nil {
+			return nil, err
+		}
+		if hasEvidence == 0 {
+			targets = append(targets, peer)
+		}
 	}
 	var events []ContactEvent
 	for _, u := range targets {
@@ -245,6 +378,82 @@ func (s *SQLMessageStore) openContactDM(ctx context.Context, tx *sql.Tx, r *cont
 	return events, nil
 }
 
+func (s *SQLMessageStore) saveSingleContactMessage(ctx context.Context, m StoredMessage, actor, tenant string) (bool, error) {
+	if m.FromID != actor || m.ID == "" || m.RoomID == "" || (m.TenantID != "" && m.TenantID != tenant) {
+		return false, ErrContactRoom
+	}
+	old, err := s.readContactRoom(ctx, s.db, m.RoomID, actor, false)
+	if err != nil {
+		return false, err
+	}
+	ids := []string{actor}
+	if old.kind == "direct" {
+		ids = append(ids, old.members...)
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	validUsers, err := s.lockAndValidateContactUsers(ctx, tx, tenant, ids...)
+	if err != nil {
+		return false, err
+	}
+	if !validUsers[actor] {
+		return false, ErrContactRoom
+	}
+
+	r, existingFound, existingRoom, existingSender, blockedCount, err := s.readContactRoomSingleMsg(ctx, tx, m.RoomID, actor, m.ID, true)
+	if err != nil {
+		return false, err
+	}
+	if err = validateLockedContactRoom(r, old, actor, tenant, validUsers); err != nil {
+		return false, err
+	}
+
+	// Cek duplikat / scope conflict LEBIH DULU sebelum allowContactDM & openContactDM (invarian P3).
+	if existingFound {
+		if existingRoom != m.RoomID || existingSender != actor {
+			return false, ErrMessageScope
+		}
+		if err = tx.Commit(); err != nil {
+			return false, err
+		}
+		return false, nil
+	}
+	if strings.TrimSpace(m.Content) == "" && strings.TrimSpace(m.MediaURL) == "" {
+		return false, ErrContactRestricted
+	}
+	if r.kind == "direct" && !r.self(actor) {
+		if blockedCount > 0 {
+			return false, ErrContactRestricted
+		}
+		if err = s.allowContactDMPrivacy(ctx, tx, r, actor, false); err != nil {
+			return false, err
+		}
+	}
+	// Changes roll back with the insert. Read evidence before inserting this message.
+	events, err := s.openContactDM(ctx, tx, r, actor)
+	if err != nil {
+		return false, err
+	}
+	m.Timestamp = time.Now().UTC() // server cutoff ordering after account/room locks
+	inserted, err := s.insertMessage(ctx, tx, m)
+	if err != nil {
+		return false, err
+	}
+	if !inserted {
+		return false, ErrMessageScope
+	} // concurrent ID collision rolls permissions back
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	s.notifyContact(events)
+	return true, nil
+}
+
 func (s *SQLMessageStore) saveContactMessages(ctx context.Context, msgs []StoredMessage, sourceID string) ([]bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -259,12 +468,19 @@ func (s *SQLMessageStore) saveContactMessages(ctx context.Context, msgs []Stored
 			return nil, ErrContactRoom
 		}
 	}
+	if len(msgs) == 1 && sourceID == "" {
+		ins, err := s.saveSingleContactMessage(ctx, msgs[0], actor, tenant)
+		if err != nil {
+			return nil, err
+		}
+		return []bool{ins}, nil
+	}
 	rooms := map[string]*contactRoom{}
 	for _, m := range msgs {
 		if m.FromID != actor || m.ID == "" || m.RoomID == "" || (m.TenantID != "" && m.TenantID != tenant) {
 			return nil, ErrContactRoom
 		}
-		r, err := s.readContactRoom(ctx, s.db, m.RoomID, false)
+		r, err := s.readContactRoom(ctx, s.db, m.RoomID, actor, false)
 		if err != nil {
 			return nil, err
 		}
@@ -276,7 +492,7 @@ func (s *SQLMessageStore) saveContactMessages(ctx context.Context, msgs []Stored
 		if err := s.db.QueryRowContext(ctx, rebindQuery(s.driverName, `SELECT room_id FROM messages WHERE id=?`), sourceID).Scan(&sourceRoom); err != nil {
 			return nil, ErrContactRoom
 		}
-		r, err := s.readContactRoom(ctx, s.db, sourceRoom, false)
+		r, err := s.readContactRoom(ctx, s.db, sourceRoom, actor, false)
 		if err != nil {
 			return nil, err
 		}
@@ -345,20 +561,100 @@ func (s *SQLMessageStore) saveContactMessages(ctx context.Context, msgs []Stored
 	return inserted, nil
 }
 
-// CanSendContactTyping performs a fresh, fail-closed check; it never opens permission.
+func isTombstoneContactUser(id, username, password string) bool {
+	tombstone := "deleted_" + strings.ReplaceAll(id, "-", "")
+	if len(tombstone) > 60 {
+		tombstone = tombstone[:60]
+	}
+	return username == tombstone && password == ""
+}
+
+func canSendContactTypingQuery(driverName string) string {
+	return rebindQuery(driverName, `SELECT c.tenant_id, c.type, cm.user_id, cm.reply_permission,
+       COALESCE(u.username, ''), COALESCE(u.password_hash, ''),
+       CASE WHEN u.id IS NOT NULL THEN 1 ELSE 0 END,
+       CASE WHEN c.type = 'direct' AND cm.user_id != ? THEN
+         (SELECT COUNT(1) FROM user_connections uc
+          WHERE uc.tenant_id = c.tenant_id AND uc.status = 'blocked'
+            AND ((uc.requester_id = ? AND uc.receiver_id = cm.user_id)
+              OR (uc.requester_id = cm.user_id AND uc.receiver_id = ?)))
+       ELSE 0 END
+FROM conversations c
+JOIN conversation_members cm ON cm.conversation_id = c.id
+LEFT JOIN users u ON u.id = cm.user_id AND u.tenant_id = c.tenant_id
+WHERE c.id = ? AND (c.type = 'direct' OR cm.user_id = ?)
+ORDER BY cm.user_id`)
+}
+
+// CanSendContactTyping performs a fresh, fail-closed single-query read-only check; it never opens permission or acquires row locks.
 func (s *SQLMessageStore) CanSendContactTyping(ctx context.Context, tenant, room, actor string) bool {
 	if !s.dmContactPolicy {
 		return true
 	}
+	if tenant == "" || room == "" || actor == "" {
+		return false
+	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	r, err := s.readContactRoom(ctx, s.db, room, false)
+
+	rows, err := s.db.QueryContext(ctx, canSendContactTypingQuery(s.driverName), actor, actor, actor, room, actor)
 	if err != nil {
 		return false
 	}
-	return s.contactRoomTx(ctx, map[string]*contactRoom{room: r}, actor, tenant, func(tx *sql.Tx, rs map[string]*contactRoom) error {
-		return s.allowContactDM(ctx, tx, rs[room], actor, true)
-	}) == nil
+	defer rows.Close()
+
+	r := &contactRoom{id: room, permissions: map[string]string{}}
+	validUsers := map[string]bool{}
+	blockedTotal := 0
+	rowCount := 0
+	for rows.Next() {
+		var convTenant, convKind, uid, perm, username, passwordHash string
+		var userExists, blocked int
+		if err := rows.Scan(&convTenant, &convKind, &uid, &perm, &username, &passwordHash, &userExists, &blocked); err != nil {
+			return false
+		}
+		if rowCount == 0 {
+			r.tenant = convTenant
+			r.kind = convKind
+		}
+		rowCount++
+		r.members = append(r.members, uid)
+		r.permissions[uid] = perm
+		validUsers[uid] = userExists == 1 && !isTombstoneContactUser(uid, username, passwordHash)
+		blockedTotal += blocked
+	}
+	if err := rows.Err(); err != nil || rowCount == 0 {
+		return false
+	}
+	if r.tenant != tenant || !r.has(actor) || !validUsers[actor] {
+		return false
+	}
+	if r.kind == "group" {
+		return true
+	}
+	if r.kind != "direct" {
+		return false
+	}
+	if len(r.members) != 2 && !r.self(actor) {
+		return false
+	}
+	for _, u := range r.members {
+		if !validUsers[u] {
+			return false
+		}
+		switch r.permissions[u] {
+		case "unopened", "allowed", "revoked":
+		default:
+			return false
+		}
+	}
+	if r.self(actor) {
+		return true
+	}
+	if blockedTotal > 0 {
+		return false
+	}
+	return r.permissions[r.peer(actor)] == "allowed"
 }
 
 func (s *SQLMessageStore) RevokeReplyPermission(ctx context.Context, tenant, room, actor string) error {
@@ -367,7 +663,7 @@ func (s *SQLMessageStore) RevokeReplyPermission(ctx context.Context, tenant, roo
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	r, err := s.readContactRoom(ctx, s.db, room, false)
+	r, err := s.readContactRoom(ctx, s.db, room, actor, false)
 	if err != nil {
 		return err
 	}

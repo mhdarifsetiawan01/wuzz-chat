@@ -87,11 +87,19 @@ type cachedSenderRole struct {
 	expiresAt time.Time
 }
 
+type clusterPublishJob struct {
+	broker  broker.MessageBroker
+	payload []byte
+	label   string
+}
+
 const (
-	roomMembersCacheTTL = 5 * time.Minute
-	roomMembersCacheMax = 5000
-	senderRoleCacheTTL  = 1 * time.Minute
-	senderRoleCacheMax  = 5000
+	roomMembersCacheTTL     = 5 * time.Minute
+	roomMembersCacheMax     = 5000
+	senderRoleCacheTTL      = 1 * time.Minute
+	senderRoleCacheMax      = 5000
+	clusterPublishQueueSize = 1024
+	clusterPublishWorkers   = 4
 )
 
 // Hub adalah pusat kendali: menyimpan semua client aktif dan room,
@@ -116,8 +124,11 @@ type Hub struct {
 	roomAuth         RoomAuthorizationChecker
 	privacyChecker   PrivacyCallChecker
 	groupMod         GroupModerationChecker
-	pushService      *push.Service
-	broker           broker.MessageBroker
+	pushService        *push.Service
+	broker             broker.MessageBroker
+	asyncBrokerPublish bool
+	publishCh          chan clusterPublishJob
+	publishOnce        sync.Once
 
 	// accessGate dipanggil untuk setiap pesan masuk dari klien; false berarti akun dibekukan dan koneksinya diputus.
 	// Diatur sekali saat wiring, sebelum Hub melayani koneksi.
@@ -171,6 +182,61 @@ func (h *Hub) SetAccessGate(gate func(userID, tenantID string) bool) {
 
 func (h *Hub) SetMaintenanceGate(gate func(userID string) bool) {
 	h.maintenanceGate = gate
+}
+
+// SetAsyncBrokerPublish mengaktifkan worker pool asinkron terbatas untuk broker.Publish
+// agar latensi Redis eksternal (mis. Upstash TLS) tidak menahan ReadPump/BroadcastRoom.
+// Default NewHub tetap sinkron agar unit test dengan spy broker tetap deterministik.
+func (h *Hub) SetAsyncBrokerPublish(enabled bool) {
+	h.mu.Lock()
+	h.asyncBrokerPublish = enabled
+	if enabled {
+		h.publishOnce.Do(func() {
+			h.publishCh = make(chan clusterPublishJob, clusterPublishQueueSize)
+			for i := 0; i < clusterPublishWorkers; i++ {
+				go h.clusterPublishWorker()
+			}
+		})
+	}
+	h.mu.Unlock()
+}
+
+func (h *Hub) clusterPublishWorker() {
+	for job := range h.publishCh {
+		func(j clusterPublishJob) {
+			defer func() {
+				if r := recover(); r != nil {
+					log.Printf("[Hub %s] recovered panic in async broker publish (%s): %v", h.nodeID[:8], j.label, r)
+				}
+			}()
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			if err := j.broker.Publish(ctx, ClusterEventsChannel, j.payload); err != nil {
+				log.Printf("[Hub %s] gagal publish async %s ke broker cluster: %v", h.nodeID[:8], j.label, err)
+			}
+		}(job)
+	}
+}
+
+func (h *Hub) publishClusterEvent(b broker.MessageBroker, payload []byte, label string) {
+	h.mu.RLock()
+	async := h.asyncBrokerPublish
+	ch := h.publishCh
+	h.mu.RUnlock()
+
+	if async && ch != nil {
+		select {
+		case ch <- clusterPublishJob{broker: b, payload: payload, label: label}:
+		default:
+			log.Printf("[Hub %s] antrean publish cluster penuh, melewati %s", h.nodeID[:8], label)
+		}
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if pubErr := b.Publish(ctx, ClusterEventsChannel, payload); pubErr != nil {
+		log.Printf("[Hub %s] gagal publish %s ke broker cluster: %v", h.nodeID[:8], label, pubErr)
+	}
 }
 
 // NewHub membuat Hub baru dengan dependency yang disuntikkan.
@@ -820,11 +886,7 @@ func (h *Hub) BroadcastGroupSystemEventWithTenant(roomID, eventType, content, te
 			Message:  msg,
 		}
 		if payload, err := json.Marshal(event); err == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			if pubErr := b.Publish(ctx, ClusterEventsChannel, payload); pubErr != nil {
-				log.Printf("[Hub %s] gagal publish group_system_event ke broker: %v", h.nodeID[:8], pubErr)
-			}
+			h.publishClusterEvent(b, payload, "group_system_event")
 		}
 	}
 	log.Printf("[Hub %s] group_system_event room=%s type=%s tenant=%s", h.nodeID[:8], roomID, eventType, tID)
@@ -1323,11 +1385,7 @@ func (h *Hub) BroadcastRoom(roomID string, msg Message, senderID string) {
 		}
 
 		if payload, err := json.Marshal(event); err == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			if pubErr := b.Publish(ctx, ClusterEventsChannel, payload); pubErr != nil {
-				log.Printf("[Hub %s] gagal publish ke broker cluster: %v", h.nodeID[:8], pubErr)
-			}
+			h.publishClusterEvent(b, payload, "room_event")
 		}
 	}
 }

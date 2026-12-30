@@ -6,6 +6,7 @@ import (
 	"log"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bms-del112/wuzz-chat/internal/maintenance"
@@ -43,6 +44,9 @@ type Client struct {
 
 	sendMu sync.Mutex
 	closed bool
+
+	// Coalescing guard agar maksimal 1 goroutine typing berjalan per koneksi dari ReadPump (zero-value safe).
+	typingInFlight atomic.Bool
 
 	// Rate Limiter per koneksi client terpisah untuk pesan, typing, signaling, join, receipt, reaction & global (Anti-flood)
 	rateMu             sync.Mutex
@@ -206,7 +210,7 @@ func (c *Client) ReadPump() {
 		msg.TenantID = c.getTenantID()
 		msg.Timestamp = time.Now().UTC()
 
-		c.handleMessage(msg)
+		c.handleMessageWithMode(msg, true)
 	}
 }
 
@@ -264,8 +268,35 @@ func (c *Client) maintenanceAllowed() bool {
 	return false
 }
 
-// handleMessage mendispatch event berdasarkan field Type.
+// handleMessage mendispatch event berdasarkan field Type secara sinkron (digunakan juga oleh unit test).
 func (c *Client) handleMessage(msg Message) {
+	c.handleMessageWithMode(msg, false)
+}
+
+// dispatchTypingAsync menjalankan onTyping di luar ReadPump agar tidak memblokir TypeMessage berikutnya.
+// Burst typing saat pengecekan sebelumnya masih berjalan akan di-drop (coalesced) sehingga konkurensi bounded 1/koneksi.
+func (c *Client) dispatchTypingAsync(msg Message) {
+	if !c.typingInFlight.CompareAndSwap(false, true) {
+		return
+	}
+	// Snapshot RoomID pada goroutine ReadPump sebelum spawn goroutine agar tidak race dengan onJoin berikutnya.
+	if msg.Room == "" {
+		msg.Room = c.RoomID
+	}
+	go func() {
+		defer func() {
+			c.typingInFlight.Store(false)
+			if r := recover(); r != nil {
+				log.Printf("[Client %s] recovered panic in async onTyping: %v", c.ID, r)
+			}
+		}()
+		c.onTyping(msg)
+	}()
+}
+
+// handleMessageWithMode mendispatch event berdasarkan field Type; asyncTyping=true dipakai ReadPump
+// agar indikator typing ephemeral tidak menimbulkan head-of-line blocking terhadap pengiriman pesan.
+func (c *Client) handleMessageWithMode(msg Message, asyncTyping bool) {
 	// Akun yang dibekukan (belum menautkan Google setelah tenggat) tidak boleh memakai koneksi yang sudah terbuka sebelum
 	// tenggat. TypeLeave dibiarkan karena hanya menutup koneksi.
 	if gate := c.hub.suspensionGate; gate != nil && msg.Type != TypeLeave && gate(c.ID) {
@@ -282,7 +313,11 @@ func (c *Client) handleMessage(msg Message) {
 	case TypeMessage:
 		c.onMessage(msg)
 	case TypeTyping:
-		c.onTyping(msg)
+		if asyncTyping {
+			c.dispatchTypingAsync(msg)
+		} else {
+			c.onTyping(msg)
+		}
 	case TypeReceipt:
 		c.onReceipt(msg)
 	case TypeReaction:
@@ -409,15 +444,23 @@ func (c *Client) onMessage(msg Message) {
 		return
 	}
 
-	// Validasi Hak Akses Room Pengirim (BOLA Prevention)
-	if !c.isAuthorizedForRoom(targetRoom) {
-		c.sendError("Akses ditolak: Anda bukan anggota percakapan ini")
-		c.sendAck(msg.RequestID, "error", "Akses ditolak")
-		return
+	isDM := strings.HasPrefix(targetRoom, "dm_")
+
+	// Validasi Hak Akses Room Pengirim (BOLA Prevention).
+	// Untuk DM saat dmContactPolicy aktif, SaveMessageWithResult (saveContactMessages) sudah memverifikasi
+	// keberadaan room, tenant, keanggotaan, non-tombstone, dan status block secara atomik dalam transaksi terkunci
+	// sebelum persistensi/fanout/ACK, sehingga 1 round-trip pre-check ganda ini dapat dilewati.
+	if !(isDM && c.hub.dmContactPolicyEnabled()) {
+		if !c.isAuthorizedForRoom(targetRoom) {
+			c.sendError("Akses ditolak: Anda bukan anggota percakapan ini")
+			c.sendAck(msg.RequestID, "error", "Akses ditolak")
+			return
+		}
 	}
 
-	// Fail-Closed Write Gate: Cegah pengiriman pesan ke subgrup yang telah kedaluwarsa
-	if c.hub.roomAuth != nil && c.hub.roomAuth.IsConversationExpired(targetRoom) {
+	// Fail-Closed Write Gate: Cegah pengiriman pesan ke subgrup/grup yang telah kedaluwarsa atau pending_deletion.
+	// Percakapan DM tidak memiliki masa kedaluwarsa sehingga tidak perlu 1 round-trip query ke DB.
+	if !isDM && c.hub.roomAuth != nil && c.hub.roomAuth.IsConversationExpired(targetRoom) {
 		c.sendError("Subgrup ini telah kedaluwarsa dan terkunci. Pesan tidak dapat dikirim.")
 		c.sendAck(msg.RequestID, "error", "Subgrup telah kedaluwarsa")
 		return
@@ -596,11 +639,8 @@ func (c *Client) onMessage(msg Message) {
 		return
 	}
 
-	// Broadcast ke semua anggota lain di room (SkipPersist=true karena sudah disimpan di atas; push tetap berjalan)
-	msg.SkipPersist = true
-	c.hub.BroadcastRoom(targetRoom, msg, c.getSenderKey())
-
-	// Kirim balik konfirmasi receipt awal (sent atau delivered) ke sender
+	// Kirim balik konfirmasi receipt awal (sent atau delivered) dan transport ACK SEGERA setelah commit DB
+	// agar pengirim tidak perlu menunggu proses fanout / cluster broker publish di BroadcastRoom.
 	c.SafeSend(Message{
 		ID:        msg.ID,
 		RequestID: msg.RequestID,
@@ -611,10 +651,13 @@ func (c *Client) onMessage(msg Message) {
 		Timestamp: time.Now().UTC(),
 	})
 
-	// Kirim balik paket transport ACK jika request_id disertakan oleh klien
 	if msg.RequestID != "" {
 		c.sendAck(msg.RequestID, "ok", "")
 	}
+
+	// Broadcast ke semua anggota lain di room (SkipPersist=true karena sudah disimpan di atas; push tetap berjalan)
+	msg.SkipPersist = true
+	c.hub.BroadcastRoom(targetRoom, msg, c.getSenderKey())
 }
 
 // onReceipt memproses update status tanda terima pesan (delivered / read).
@@ -682,17 +725,22 @@ func (c *Client) onTyping(msg Message) {
 		return
 	}
 
-	// Validasi Hak Akses Room (BOLA Prevention)
-	if !c.isAuthorizedForRoom(targetRoom) {
-		return
+	// Validasi Hak Akses Room (BOLA Prevention).
+	// Untuk DM saat dmContactPolicy aktif, CanSendContactTyping sudah memverifikasi keanggotaan, tenant,
+	// tombstone, block, dan reply_permission dalam 1 query read-only sehingga cek ganda dilewati.
+	if !(strings.HasPrefix(targetRoom, "dm_") && c.hub.dmContactPolicyEnabled()) {
+		if !c.isAuthorizedForRoom(targetRoom) {
+			return
+		}
 	}
 
 	if !c.hub.canSendContactTyping(c.getTenantID(), targetRoom, c.ID) {
 		return
 	}
+	nick, _, _ := c.GetProfile()
 	msg.Room = targetRoom
 	msg.From = c.ID
-	msg.Nickname = c.Nickname
+	msg.Nickname = nick
 	msg.TenantID = c.getTenantID()
 	c.hub.BroadcastRoom(targetRoom, msg, c.getSenderKey())
 }

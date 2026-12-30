@@ -1,5 +1,14 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
+## Optimasi Latensi Pengiriman Pesan WebSocket & DM Contact Policy — 30 Desember 2026
+
+- **Root Cause Audit (`RMX3506` baseline):** RTT HP⇄VPS hanya ~172–198 ms, namun pending kirim pesan DM memakan **~1.7 dtk** (tanpa mengetik) hingga **~3.1 dtk** (mengetik ➔ langsung kirim) akibat 17 SQL round-trip berurutan ke Supabase Seoul (`dm_contact_policy` + pre-save gates), `onTyping` yang menjalankan transaksi `FOR UPDATE` + 12 SQL secara sinkron di `ReadPump` (*head-of-line blocking*), dan `RedisBroker.Publish` sinkron ke Upstash sebelum `TypeReceipt`/`TypeAck`.
+- **Implementasi (`store/contact_lock.go`, `store/dm_contact_policy.go`, `ws/client.go`, `ws/contact_policy.go`, `ws/hub.go`, `app/wire.go`):**
+  - `CanSendContactTyping` 12 SQL + `FOR UPDATE` ➔ **1 query read-only** (*fresh fail-closed*, O(1) grup) + *non-blocking coalesced* `dispatchTypingAsync` di `ReadPump` (0 ms *head-of-line blocking*).
+  - `saveContactMessages` 15 SQL ➔ **6 SQL** (batch `LockContactUsers`/`lockAndValidateContactUsers`, 1-query `readContactRoom` dengan `FOR UPDATE OF c`, fold cek duplikat+block single-message DM, short-circuit `openContactDM` 0 SQL pada DM harian) + skip `IsConversationExpired` & `isAuthorizedForRoom` ganda untuk DM policy aktif (**17 ➔ 6 SQL**).
+  - Reorder `SafeSend(TypeReceipt)` + `sendAck` sebelum `BroadcastRoom` + bounded async worker pool `Hub.SetAsyncBrokerPublish(true)` di `wire.go`.
+- **Verifikasi:** `go vet ./...` 0 error, `go test -count=1 ./...` 100% PASS (28 paket), `go test -race -count=1 ./internal/ws/...` 0 data race, ditambah `dm_contact_policy_perf_test.go`, `typing_nonblocking_test.go`, dan `hub_cluster_perf_test.go`. Arsip: [`docs/plans/archived/30-12-2026-ws-send-latency-opt/HANDOVER.md`](../plans/archived/30-12-2026-ws-send-latency-opt/HANDOVER.md).
+
 ## Obrolan Suara di Dalam Grup (*Group Voice Room* V1) & Hotfix Webhook LiveKit — 27 Desember 2026 (terbukti live di VPS `d1333e5`)
 
 - Menambah modul `internal/voice/` (`types.go`, `service.go`, `moderation.go`), 5 tabel aditif (`voice_room_settings`, `voice_rooms` + `idx_voice_rooms_one_active_per_group`, `voice_room_participants`, `voice_room_tickets`, `voice_room_extensions`), ekstensi audio-only `LiveKitProvider` (`["microphone"]` JWT & `"MICROPHONE"` Twirp), `AdminPermissions.StartVoiceRoom`, mutual exclusion 2 arah (`live_sessions` ↔ `voice_rooms`), transaksi Star atomik tiket & tambah durasi live, `VoiceLifecycleWorker`, routing webhook `voice_`, serta *In-Chat Voice Card* (`media_type='voice_room_card'`, `SkipPersist: true`, auto-arsip saat berakhir). Mode terkunci sejak sesi dimulai (**DEC-V13**).

@@ -1,5 +1,12 @@
 # Dokumentasi Keamanan & Performa Backend — Wuzz Chat
 
+## Optimasi Latensi Hot-Path WebSocket & DM Contact Policy (30 Desember 2026)
+
+Untuk menjaga responsivitas kirim pesan di atas database PostgreSQL lintas-region dan Redis cloud tanpa melemahkan enforcement Follow/Contact Policy (P0–P7):
+- **`CanSendContactTyping` 1-Query Read-Only & Non-Blocking `ReadPump`**: pemeriksaan typing bersifat *ephemeral* sehingga dijalankan lewat **1 query read-only** tanpa transaksi/`FOR UPDATE` (tetap *fresh fail-closed* terhadap revoke/block/tombstone, O(1) untuk grup besar) dan di-dispatch di luar loop `ReadPump` via `typingInFlight atomic.Bool` (maks 1 goroutine/koneksi, burst di-coalesce, snapshot `RoomID` & `GetProfile()` bebas data race).
+- **Kompresi `saveContactMessages` (17 ➔ 6 SQL Round-Trip pada DM)**: batching `LockContactUsers` + `lockAndValidateContactUsers` mempertahankan urutan lock bebas-deadlock (`users ORDER BY id FOR UPDATE` sebelum `conversations FOR UPDATE OF c`), `saveSingleContactMessage` melipat cek duplikat/scope (`ErrMessageScope`/retry) dan status `blocked` ke query dalam transaksi, `openContactDM` melewati query `messages` saat kedua pihak sudah `'allowed'` (dan memakai `EXISTS` untuk pesan pertama), serta `ws/client.go` melewati `IsConversationExpired` & `isAuthorizedForRoom` ganda untuk DM saat `dmContactPolicy` aktif.
+- **ACK Instan & Bounded Async Cluster Publish**: `TypeReceipt` dan `TypeAck` dikirim ke pengirim segera setelah commit DB sukses (sebelum `BroadcastRoom`), dan `Hub.SetAsyncBrokerPublish(true)` (4 worker, buffer 1024 di `app/wire.go`) memindahkan `RedisBroker.Publish` ke jalur asinkron terbatas.
+
 ## Pemantauan penyimpanan
 
 Status VPS dan Penyimpanan berbagi pemeriksaan bearer, pencabutan sesi, dan

@@ -974,6 +974,9 @@ func New(cfg *config.Config) (*Application, error) {
 		})
 	}
 	hub.SetBroker(messageBroker)
+	if messageBroker != nil {
+		hub.SetAsyncBrokerPublish(true)
+	}
 	app.Hub = hub
 	if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
 		// Enforcement remains active in recovery even when follow writes are paused.

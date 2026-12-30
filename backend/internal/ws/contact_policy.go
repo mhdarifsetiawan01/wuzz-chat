@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+func (h *Hub) dmContactPolicyEnabled() bool {
+	h.mu.RLock()
+	ms := h.messageStore
+	h.mu.RUnlock()
+	if checker, ok := ms.(interface{ DMContactPolicyEnabled() bool }); ok {
+		return checker.DMContactPolicyEnabled()
+	}
+	return false
+}
+
 func (h *Hub) canSendContactTyping(tenant, room, actor string) bool {
 	h.mu.RLock()
 	ms := h.messageStore
