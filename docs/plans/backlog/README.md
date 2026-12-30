@@ -1,6 +1,6 @@
 # Backlog Wuzz Chat — Indeks dan Sisa Pekerjaan
 
-> Diperbarui 28 Des 2026. Serah terima 21 Nov ada di bagian 0a dan sesi 14–15 Nov di bagian 0. Sumber kebenaran sisa pekerjaan untuk sesi AI mana pun. Berkas selesai ada di `../archived/28-10-2026-backlog-selesai/`. Aturan kerja ada di `PROMPT.md`; runbook operasional di `docs/OPERATIONS.md`.
+> Diperbarui 30 Des 2026. Serah terima 21 Nov ada di bagian 0a dan sesi 14–15 Nov di bagian 0. Sumber kebenaran sisa pekerjaan untuk sesi AI mana pun. Berkas selesai ada di `../archived/28-10-2026-backlog-selesai/`. Aturan kerja ada di `PROMPT.md`; runbook operasional di `docs/OPERATIONS.md`.
 > **Kerjakan hanya yang diminta pengguna.** Memiliki item di sini bukan izin implementasi.
 
 ## Selesai terbaru — Obrolan suara grup, polish gelembung chat, identitas akun & foto grup
@@ -105,6 +105,7 @@ Production `1.51.0 (85)` sudah tayang di Google Play sejak 24 Desember 2026. Ind
 
 | Berkas | Status | Catatan |
 |---|---|---|
+| [`PERFORMANCE_AND_DB_LOCALIZATION.md`](PERFORMANCE_AND_DB_LOCALIZATION.md) | **Backlog baru (30 Des 2026), belum dimulai** | Peta jalan lanjutan kecepatan aplikasi pasca optimasi WS `c1408ea` (1,7–3,1 dtk ➔ 1,2 dtk): **kolokasi PostgreSQL di VPS (+ backup R2 terenkripsi) / Supabase Singapore** (target kirim chat **~0,2–0,3 dtk**), kolokasi Redis lokal, kompresi `GET /api/follows/status` (1,7 dtk ➔ 1 query), throttle `revalidate()` & coalescing `GET /api/conversations` di mobile, delta `joinRoom(since)`, serta opsi PL/pgSQL jika bertahan di Seoul. |
 | [`UI_UX_REDESIGN.md`](UI_UX_REDESIGN.md) | **Tahap 1–4 SELESAI & diaudit (29 Des 2026); Tahap 5 backlog** | Standar desain **Tinted Glass & Soft Depth** (*Light & Dark Mode*) selesai diterapkan pada **Chat Grup/DM, Profil, & Info Grup** (`78/78` unit test PASS, arsip [`29-12-2026-mobile-tinted-glass-redesign`](../archived/29-12-2026-mobile-tinted-glass-redesign/HANDOVER.md)). Sisa Tahap 5: Home/Daftar Chat, Feed, Settings, dll. |
 | [`STICKERS_FREE_PREMIUM.md`](STICKERS_FREE_PREMIUM.md) | **Backlog baru (29 Des 2026), belum dimulai** | Fitur **Sticker Chat** (tier **Gratis** & **Premium**). Detail format (statis/animasi), monetisasi (Star/PRO), dan manajemen pack menunggu sesi diskusi lanjutan. |
 | [`GROUP_AI_BOT.md`](GROUP_AI_BOT.md) | **Backlog baru (29 Des 2026), belum dimulai** | **AI Bot di Dalam Grup** yang bisa mengirim chat acak/terjadwal sesuai instruksi (kuis, teka-teki, pemantik obrolan). Detail pemicu, kontrol biaya LLM, dan privasi menunggu sesi diskusi lanjutan. |
