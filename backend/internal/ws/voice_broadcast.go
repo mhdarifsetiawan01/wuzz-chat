@@ -146,9 +146,9 @@ func BroadcastVoiceEvent(hub *Hub, ev voice.ServiceEvent) {
 		return
 	}
 	if ev.Type == voice.EventVoiceKicked && ev.TargetUserID != "" {
-		hub.BroadcastRoomFiltered(ev.GroupID, msg, "", func(userID string) bool {
-			return userID == ev.TargetUserID
-		})
+		// Unicast langsung ke semua koneksi aktif target agar alert kick sementara/permanen
+		// tetap diterima meski peserta sedang me-minimize ruang suara dan membuka chat lain.
+		hub.NotifyUser(ev.TargetUserID, msg)
 		return
 	}
 	hub.BroadcastRoom(ev.GroupID, msg, "")

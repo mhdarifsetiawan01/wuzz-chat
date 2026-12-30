@@ -928,3 +928,98 @@ func TestVoiceService_RaiseHandIgnoredForActivePodcastSpeakerAndHost(t *testing.
 		t.Fatalf("Muted speaker seharusnya bisa RaiseHand=true, got %+v err=%v", memPart, err)
 	}
 }
+
+func TestVoiceService_KickTemporaryAllowsRejoinAndPermanentBlocks(t *testing.T) {
+	ctx := context.Background()
+	env := newVoiceTestEnv(t)
+
+	var kickedEvents []voice.ServiceEvent
+	env.svc.SetEventHandler(func(ev voice.ServiceEvent) {
+		if ev.Type == voice.EventVoiceKicked {
+			kickedEvents = append(kickedEvents, ev)
+		}
+	})
+
+	res, err := env.svc.StartRoom(ctx, voice.StartVoiceInput{
+		GroupID: env.groupID, ActorID: env.creatorID, Title: "Podcast Kick Modes", Mode: store.VoiceModePodcast,
+	})
+	if err != nil {
+		t.Fatalf("StartRoom: %v", err)
+	}
+	roomID := res.Room.ID
+
+	if _, err := env.svc.JoinRoom(ctx, "", roomID, env.memberID); err != nil {
+		t.Fatalf("JoinRoom member: %v", err)
+	}
+	if err := env.svc.SetParticipantSpeak(ctx, "", roomID, env.creatorID, env.memberID, true); err != nil {
+		t.Fatalf("SetParticipantSpeak: %v", err)
+	}
+
+	// 1. Kick sementara (allowRejoin=true): putus, turun jadi listener, is_kicked=false, boleh join lagi
+	if err := env.svc.KickParticipant(ctx, "", roomID, env.creatorID, env.memberID, true); err != nil {
+		t.Fatalf("KickParticipant temporary: %v", err)
+	}
+	p, err := env.vs.GetParticipant(ctx, roomID, env.memberID)
+	if err != nil || p == nil {
+		t.Fatalf("GetParticipant after temp kick: %+v err=%v", p, err)
+	}
+	if p.IsKicked || p.IsConnected || p.CanSpeak || p.Role != store.VoiceRoleListener {
+		t.Fatalf("state pasca kick sementara salah: %+v", p)
+	}
+	if len(kickedEvents) != 1 || kickedEvents[0].Payload["allow_rejoin"] != true {
+		t.Fatalf("event EventVoiceKicked sementara harus membawa allow_rejoin=true, got %+v", kickedEvents)
+	}
+
+	// Member harus bisa join kembali sebagai listener (canPublish=false)
+	rejoinRes, err := env.svc.JoinRoom(ctx, "", roomID, env.memberID)
+	if err != nil {
+		t.Fatalf("JoinRoom setelah kick sementara harus sukses, got %v", err)
+	}
+	if rejoinRes.CanPublish {
+		t.Fatalf("rejoin podcast setelah kick sementara harus kembali menjadi listener (canPublish=false)")
+	}
+
+	// 2. Kick permanen (default tanpa argumen / allowRejoin=false): is_kicked=true, rejoin ditolak ErrVoiceKicked
+	if err := env.svc.KickParticipant(ctx, "", roomID, env.creatorID, env.memberID); err != nil {
+		t.Fatalf("KickParticipant permanent: %v", err)
+	}
+	p, err = env.vs.GetParticipant(ctx, roomID, env.memberID)
+	if err != nil || p == nil || !p.IsKicked || p.IsConnected {
+		t.Fatalf("state pasca kick permanen salah: %+v err=%v", p, err)
+	}
+	if len(kickedEvents) != 2 || kickedEvents[1].Payload["allow_rejoin"] != false {
+		t.Fatalf("event EventVoiceKicked permanen harus membawa allow_rejoin=false, got %+v", kickedEvents)
+	}
+	if _, err := env.svc.JoinRoom(ctx, "", roomID, env.memberID); !errors.Is(err, store.ErrVoiceKicked) {
+		t.Fatalf("JoinRoom setelah kick permanen harus ErrVoiceKicked, got %v", err)
+	}
+
+	// 3. Mode Meeting: kick sementara lalu rejoin WAJIB memulihkan role=speaker & can_speak=true
+	if _, err := env.svc.EndRoom(ctx, "", roomID, env.creatorID, "host_ended", false); err != nil {
+		t.Fatalf("EndRoom podcast: %v", err)
+	}
+	meetRes, err := env.svc.StartRoom(ctx, voice.StartVoiceInput{
+		GroupID: env.groupID, ActorID: env.creatorID, Title: "Meeting Kick Temp", Mode: store.VoiceModeMeeting,
+	})
+	if err != nil {
+		t.Fatalf("StartRoom meeting: %v", err)
+	}
+	meetID := meetRes.Room.ID
+	if _, err := env.svc.JoinRoom(ctx, "", meetID, env.memberID); err != nil {
+		t.Fatalf("JoinRoom meeting member: %v", err)
+	}
+	if err := env.svc.KickParticipant(ctx, "", meetID, env.creatorID, env.memberID, true); err != nil {
+		t.Fatalf("KickParticipant meeting temp: %v", err)
+	}
+	meetRejoin, err := env.svc.JoinRoom(ctx, "", meetID, env.memberID)
+	if err != nil {
+		t.Fatalf("JoinRoom meeting setelah kick sementara harus sukses, got %v", err)
+	}
+	if !meetRejoin.CanPublish {
+		t.Fatalf("rejoin meeting setelah kick sementara harus tetap canPublish=true")
+	}
+	mp, err := env.vs.GetParticipant(ctx, meetID, env.memberID)
+	if err != nil || mp == nil || mp.Role != store.VoiceRoleSpeaker || !mp.CanSpeak || mp.IsKicked {
+		t.Fatalf("peserta meeting pasca rejoin harus speaker dengan can_speak=true, got %+v err=%v", mp, err)
+	}
+}

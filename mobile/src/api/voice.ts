@@ -252,10 +252,15 @@ export const voiceApi = {
     });
   },
 
-  async kickParticipant(roomId: string, userId: string, signal?: AbortSignal): Promise<void> {
+  async kickParticipant(
+    roomId: string,
+    userId: string,
+    allowRejoin = false,
+    signal?: AbortSignal
+  ): Promise<void> {
     await apiClient(`/api/voice-rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(userId)}/kick`, {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify({ allow_rejoin: Boolean(allowRejoin) }),
       signal,
     });
   },

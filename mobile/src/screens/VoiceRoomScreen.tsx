@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VoiceParticipant } from '../api/voice';
 import { Icon } from '../components/Icon';
 import { ProPlanModal } from '../components/pro/ProPlanModal';
+import { VoiceKickConfirmModal } from '../components/voice/VoiceKickConfirmModal';
 import { VoiceParticipantTile } from '../components/voice/VoiceParticipantTile';
 import { VoiceRaiseHandSheet } from '../components/voice/VoiceRaiseHandSheet';
 import { useAuth } from '../context/AuthContext';
@@ -72,6 +73,7 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
 
   const [showQueue, setShowQueue] = useState(false);
   const [showProModal, setShowProModal] = useState(false);
+  const [kickTarget, setKickTarget] = useState<VoiceParticipant | null>(null);
 
   if (!currentRoom) return null;
 
@@ -135,7 +137,7 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
     if (!p.is_muted_by_host) {
       buttons.push({ text: t('voice.raiseHand.mute'), onPress: () => void muteParticipant(p.user_id) });
     }
-    buttons.push({ text: t('voice.raiseHand.kick'), style: 'destructive', onPress: () => void kickParticipant(p.user_id) });
+    buttons.push({ text: t('voice.raiseHand.kick'), style: 'destructive', onPress: () => setKickTarget(p) });
     buttons.push({ text: t('voice.room.cancel'), style: 'cancel' });
     showAlert(resolveName(p.user_id), undefined, buttons);
   };
@@ -433,6 +435,18 @@ export const VoiceRoomScreen: React.FC<VoiceRoomScreenProps> = ({ resolveUserNam
           </>
         )}
       </View>
+
+      {kickTarget ? (
+        <VoiceKickConfirmModal
+          visible
+          participant={kickTarget}
+          displayName={resolveName(kickTarget.user_id)}
+          onClose={() => setKickTarget(null)}
+          onConfirmKick={async (uid, allowRejoin) => {
+            await kickParticipant(uid, allowRejoin);
+          }}
+        />
+      ) : null}
 
       <VoiceRaiseHandSheet
         visible={showQueue}

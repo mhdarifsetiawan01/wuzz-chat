@@ -574,6 +574,10 @@ func (s *Service) JoinRoom(ctx context.Context, tenantID, roomID, userID string,
 		role = existing.Role
 		canSpeak = existing.CanSpeak
 		isMutedByHost = existing.IsMutedByHost
+		if room.Mode == store.VoiceModeMeeting && role != store.VoiceRoleHost && role != store.VoiceRoleCoHost {
+			role = store.VoiceRoleSpeaker
+			canSpeak = true
+		}
 	} else if userID == room.HostUserID {
 		role = store.VoiceRoleHost
 		canSpeak = true

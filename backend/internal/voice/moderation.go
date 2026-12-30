@@ -229,7 +229,7 @@ func (s *Service) UnmuteAll(ctx context.Context, tenantID, roomID, actorID strin
 	return nil
 }
 
-func (s *Service) KickParticipant(ctx context.Context, tenantID, roomID, actorID, targetUserID string) error {
+func (s *Service) KickParticipant(ctx context.Context, tenantID, roomID, actorID, targetUserID string, allowRejoin ...bool) error {
 	if tenantID != "" && tenantID != store.VoiceTenantDefault {
 		return store.ErrVoiceTenant
 	}
@@ -240,7 +240,8 @@ func (s *Service) KickParticipant(ctx context.Context, tenantID, roomID, actorID
 	if targetUserID == room.HostUserID || targetUserID == room.CreatorID {
 		return store.ErrVoiceForbidden
 	}
-	if err := s.voiceStore.KickParticipant(ctx, roomID, targetUserID); err != nil {
+	temporary := len(allowRejoin) > 0 && allowRejoin[0]
+	if err := s.voiceStore.KickParticipant(ctx, roomID, targetUserID, temporary); err != nil {
 		return err
 	}
 	if s.provider != nil && s.provider.Configured() {
@@ -256,7 +257,7 @@ func (s *Service) KickParticipant(ctx context.Context, tenantID, roomID, actorID
 		Room:         updatedRoom,
 		GroupID:      updatedRoom.GroupID,
 		TargetUserID: targetUserID,
-		Payload:      map[string]any{"participants": parts},
+		Payload:      map[string]any{"participants": parts, "allow_rejoin": temporary},
 	})
 	s.emit(ServiceEvent{
 		Type:    EventVoiceParticipantsUpdated,

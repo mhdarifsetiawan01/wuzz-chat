@@ -188,3 +188,81 @@ func TestVoiceWebhookDedicatedIsolation(t *testing.T) {
 		t.Fatalf("room non-voice_ harus 400, got %d: %s", nvRec.Code, nvRec.Body.String())
 	}
 }
+
+func TestVoiceAPI_KickTemporaryAndPermanent(t *testing.T) {
+	vh, ah, _, _, creatorID, memberID, groupID := setupVoiceAPITest(t)
+
+	// Aktifkan voice_enabled
+	cfg := store.DefaultVoiceSettings()
+	cfg.VoiceEnabled = true
+	cfgBody, _ := json.Marshal(cfg)
+	req := withVoiceClaims(httptest.NewRequest(http.MethodPatch, "/api/admin/voice/settings", bytes.NewReader(cfgBody)), "admin_1", "default", "wuzz_admin")
+	rec := httptest.NewRecorder()
+	ah.HandleAdmin(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("enable voice: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Buat podcast & member join
+	req = withVoiceClaims(httptest.NewRequest(http.MethodPost, "/api/groups/"+groupID+"/voice-rooms", bytes.NewBufferString(`{"title":"Podcast Kick API","mode":"podcast"}`)), creatorID, "default", "user")
+	rec = httptest.NewRecorder()
+	vh.HandleGroupVoiceRooms(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("start room: %d %s", rec.Code, rec.Body.String())
+	}
+	var startResp struct {
+		Room struct {
+			ID string `json:"id"`
+		} `json:"room"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &startResp)
+	roomID := startResp.Room.ID
+
+	joinRoom := func() *httptest.ResponseRecorder {
+		r := withVoiceClaims(httptest.NewRequest(http.MethodPost, "/api/voice-rooms/"+roomID+"/join", bytes.NewBufferString(`{}`)), memberID, "default", "user")
+		w := httptest.NewRecorder()
+		vh.HandleVoiceRoomAction(w, r)
+		return w
+	}
+	if w := joinRoom(); w.Code != http.StatusOK {
+		t.Fatalf("initial join: %d %s", w.Code, w.Body.String())
+	}
+
+	// 1. Kick sementara (allow_rejoin: true)
+	req = withVoiceClaims(httptest.NewRequest(http.MethodPost, "/api/voice-rooms/"+roomID+"/participants/"+memberID+"/kick", bytes.NewBufferString(`{"allow_rejoin":true}`)), creatorID, "default", "user")
+	rec = httptest.NewRecorder()
+	vh.HandleVoiceRoomAction(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("temp kick: %d %s", rec.Code, rec.Body.String())
+	}
+	var kickResp struct {
+		OK          bool `json:"ok"`
+		AllowRejoin bool `json:"allow_rejoin"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &kickResp)
+	if !kickResp.OK || !kickResp.AllowRejoin {
+		t.Fatalf("temp kick response salah: %+v", kickResp)
+	}
+	if w := joinRoom(); w.Code != http.StatusOK {
+		t.Fatalf("rejoin setelah temp kick harus 200, got %d %s", w.Code, w.Body.String())
+	}
+
+	// 2. Kick permanen dengan body kosong (kompatibel APK lama -> default allow_rejoin=false)
+	req = withVoiceClaims(httptest.NewRequest(http.MethodPost, "/api/voice-rooms/"+roomID+"/participants/"+memberID+"/kick", nil), creatorID, "default", "user")
+	rec = httptest.NewRecorder()
+	vh.HandleVoiceRoomAction(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("perm kick empty body: %d %s", rec.Code, rec.Body.String())
+	}
+	kickResp = struct {
+		OK          bool `json:"ok"`
+		AllowRejoin bool `json:"allow_rejoin"`
+	}{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &kickResp)
+	if !kickResp.OK || kickResp.AllowRejoin {
+		t.Fatalf("perm kick empty body harus allow_rejoin=false, got %+v", kickResp)
+	}
+	if w := joinRoom(); w.Code != http.StatusForbidden {
+		t.Fatalf("rejoin setelah perm kick harus 403, got %d %s", w.Code, w.Body.String())
+	}
+}

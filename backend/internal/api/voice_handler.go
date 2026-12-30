@@ -233,11 +233,17 @@ func (h *VoiceHandler) HandleVoiceRoomAction(w http.ResponseWriter, r *http.Requ
 			}
 			writeVoiceJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		case "kick":
-			if err := h.svc.KickParticipant(r.Context(), claims.TenantID, roomID, claims.UserID, targetUserID); err != nil {
+			var req struct {
+				AllowRejoin bool `json:"allow_rejoin"`
+			}
+			if !decodeVoiceJSON(w, r, &req) {
+				return
+			}
+			if err := h.svc.KickParticipant(r.Context(), claims.TenantID, roomID, claims.UserID, targetUserID, req.AllowRejoin); err != nil {
 				mapVoiceError(w, err)
 				return
 			}
-			writeVoiceJSON(w, http.StatusOK, map[string]bool{"ok": true})
+			writeVoiceJSON(w, http.StatusOK, map[string]any{"ok": true, "allow_rejoin": req.AllowRejoin})
 		default:
 			writeVoiceErr(w, http.StatusNotFound, "not_found", "aksi peserta tidak dikenal")
 		}

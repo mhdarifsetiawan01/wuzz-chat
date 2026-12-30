@@ -908,13 +908,25 @@ func (s *VoiceStore) UnmuteAllParticipants(ctx context.Context, roomID string) e
 	return err
 }
 
-func (s *VoiceStore) KickParticipant(ctx context.Context, roomID, userID string) error {
+func (s *VoiceStore) KickParticipant(ctx context.Context, roomID, userID string, allowRejoin ...bool) error {
 	now := s.now()
-	_, err := s.db.ExecContext(ctx, s.q(`
-		UPDATE voice_room_participants
-		SET is_kicked = TRUE, can_speak = FALSE, is_connected = FALSE, hand_raised = FALSE, left_at = ?
-		WHERE room_id = ? AND user_id = ?`),
-		now, roomID, userID)
+	temporary := len(allowRejoin) > 0 && allowRejoin[0]
+	var err error
+	if temporary {
+		_, err = s.db.ExecContext(ctx, s.q(`
+			UPDATE voice_room_participants
+			SET is_kicked = FALSE, role = ?, can_speak = FALSE, is_connected = FALSE,
+			    hand_raised = FALSE, hand_raised_at = NULL, left_at = ?
+			WHERE room_id = ? AND user_id = ?`),
+			VoiceRoleListener, now, roomID, userID)
+	} else {
+		_, err = s.db.ExecContext(ctx, s.q(`
+			UPDATE voice_room_participants
+			SET is_kicked = TRUE, can_speak = FALSE, is_connected = FALSE,
+			    hand_raised = FALSE, hand_raised_at = NULL, left_at = ?
+			WHERE room_id = ? AND user_id = ?`),
+			now, roomID, userID)
+	}
 	if err != nil {
 		return err
 	}

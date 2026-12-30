@@ -92,7 +92,7 @@ interface VoiceRoomContextValue {
   muteParticipant: (userId: string) => Promise<void>;
   muteAll: () => Promise<void>;
   unmuteAll: () => Promise<void>;
-  kickParticipant: (userId: string) => Promise<void>;
+  kickParticipant: (userId: string, allowRejoin?: boolean) => Promise<void>;
 }
 
 const VoiceRoomContext = createContext<VoiceRoomContextValue | null>(null);
@@ -637,8 +637,9 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           currentRoomRef.current &&
           (!room || currentRoomRef.current.id === room.id)
         ) {
+          const canRejoin = Boolean(payload.allow_rejoin);
           void disconnectMedia();
-          showAlert(tStatic('voice.room.kicked'));
+          showAlert(tStatic(canRejoin ? 'voice.room.kickedTemp' : 'voice.room.kickedPerm'));
         }
         return;
       }
@@ -1139,10 +1140,10 @@ export const VoiceRoomProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     await voiceApi.unmuteAll(rm.id);
   }, []);
 
-  const kickParticipant = useCallback(async (userId: string) => {
+  const kickParticipant = useCallback(async (userId: string, allowRejoin = false) => {
     const rm = currentRoomRef.current;
     if (!rm) return;
-    await voiceApi.kickParticipant(rm.id, userId);
+    await voiceApi.kickParticipant(rm.id, userId, allowRejoin);
   }, []);
 
   const confirmStillHere = useCallback(async () => {
