@@ -39,7 +39,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as Crypto from 'expo-crypto';
-import { normalizeReactions, Conversation, FeedPost, ConversationItem, GroupDetails, GroupMember, MemberMuteStatus, MemberPermissions, Message, PinnedMessage, ConnectionStatusResponse } from '../api/types';
+import { normalizeReactions, Conversation, ConversationItem, GroupDetails, GroupMember, MemberMuteStatus, MemberPermissions, Message, PinnedMessage, ConnectionStatusResponse } from '../api/types';
 import {
   DEFAULT_MEMBER_PERMISSIONS,
   canModerateDeleteGroupMessage,
@@ -139,7 +139,7 @@ export interface ChatScreenProps {
   /** Opens UserProfileScreen for the direct chat peer */
   onOpenUserProfile?: (userId: string, username?: string) => void;
   /** Opens PostReader for a feed post shared into the chat */
-  onOpenPost?: (postId: string, post?: FeedPost) => void;
+  onOpenPost?: (postId: string) => void;
   /** Opens LiveRoomScreen for Exclusive Group Live Streaming */
   onOpenLiveRoom?: () => void;
   /** Opens LiveManagementScreen dashboard */

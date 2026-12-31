@@ -1,5 +1,11 @@
 # Dokumentasi Keamanan & Performa Backend — Wuzz Chat
 
+## Feed Fase 1 · lokal
+
+Galat pemeriksaan sesi menghentikan operasi sensitif. INSERT tiket privat diperiksa tanpa SELECT tambahan. POST pratinjau personal menghindari cache URL bersama dan dapat menambah permintaan ke situs eksternal. Aplikasi membatasi tiga permintaan pratinjau bersamaan dan server tetap menerapkan kuota per pengguna. [Hasil audit dan pengujian](plans/active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1).
+
+Filter akses di SQL, indeks parsial blokir dua arah dan satu permintaan pemeriksaan hingga 400 ID menghindari query izin per kartu. GET gambar memakai stream melalui API sehingga ada biaya bandwidth VPS. Uji beban PostgreSQL dan konsumsi bandwidth produksi belum dilakukan. Lihat [spesifikasi](domains/COMMUNITY_FEED.md) dan [gerbang migrasi media](OPERATIONS.md#privasi-feed-fase-1).
+
 ## Sanitasi Error & Anti-Info-Disclosure Client/Backend (30 Desember 2026)
 
 Untuk mencegah kebocoran informasi internal (error SQL/SQLite/PostgreSQL, stack trace, IP/signed URL R2, halaman HTML proxy 5xx, jargon WebRTC/LiveKit/Play Billing) serta potensi log forging di VPS:

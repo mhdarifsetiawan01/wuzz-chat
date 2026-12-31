@@ -1,5 +1,15 @@
 # 💻 Frontend Domain Context Primer — Wuzz Chat
 
+## Hapus Pengikut · Fase 1 lokal
+
+Di `app/admin/reports/[id]/page.tsx`, tampilkan `content.note` bersama teks yang tersedia. Saring referensi internal `feed.invalid` juga jika backend lama masih mengirimkannya.
+
+`OwnerList` di `app/chat/FollowControls.tsx` mengonfirmasi penghapusan dengan ID relasi dari daftar pemilik. `lib/follows.ts` mengirim DELETE. Sakelar Follow web tetap nonaktif.
+
+## CMS Resmi · Fase 1 lokal
+
+`lib/adminAnnouncements.ts` meminta gambar publik dengan `purpose=official`. Video tetap memakai `purpose=video`. `purpose=feed` dicadangkan bagi gambar postingan pribadi. Koordinasikan versi CMS dengan backend saat aktivasi.
+
 ## Penyimpanan di dashboard Admin
 
 `app/admin/storage/page.tsx` menampilkan rincian Docker, pengukuran harian R2,

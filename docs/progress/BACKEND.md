@@ -1,5 +1,35 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
+## Perbaikan audit Fase 1 · 31 Desember 2026 · tes saja
+
+`auth/middleware.go` dan `store/token_store.go` menahan sesi yang tak dapat diperiksa. Tiket Feed memerlukan INSERT berhasil. POST pratinjau melewati cache dan laporan staf tidak memuat referensi gambar pribadi. Suite 879 lulus, 3 dilewati, vet dan uji race terarah lulus. Belum diuji di VPS. [QA R2](../plans/active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1).
+
+## Backup Feed lokal · 31 Desember 2026
+
+**Terbukti oleh operator.** Preflight versi 17 lulus dengan transaksi PostgreSQL baca-saja, pg_dump 17 dan image Docker lokal. **Tes saja.** `cmd/feedinventory/backup.go`, `ops/feed-backup.py` dan `ops/test-feed-backup.py` memisahkan ekspor lima media, arsip terenkripsi dan restore terisolasi. Simulasi PostgreSQL 16 dan Docker 17 lulus, termasuk penolakan data rusak. Go vet, 11 tes alat dengan race detector, 876 tes backend dan build web lulus, tiga tes backend dilewati. Pemindaian keamanan mencatat peringatan lama Firebase. **Terbukti oleh operator.** Arsip awal terenkripsi berhasil dibuat dengan dump skema `public` yang terbaca dan lima gambar sebesar 5.758.532 byte. Pemulihan lokal dari arsip asli lulus. Kelima referensi postingan cocok dengan berkas yang diverifikasi. Backup saat penulisan sudah dihentikan dan migrasi produksi masih tertunda. [Prosedur operator](../OPERATIONS.md#backup-lokal-feed-sebelum-migrasi).
+
+## Simulasi migrasi lima gambar · 31 Desember 2026 · tes saja
+
+`cmd/feedinventory/migrate.go` menambah `migrate check` untuk membaca sumber tanpa manifest. `migrate_test.go` menguji lima lampiran dengan total 5.758.532 byte, penolakan redirect, penyalinan, verifikasi dan pemulihan referensi. 11 tes alat dengan `-race` lulus di PostgreSQL 16 sementara dan HTTP tiruan. Vet dan suite backend lulus dengan 876 tes tingkat atas lulus dan tiga dilewati. Build web lulus. Audit keamanan 10 lulus dan satu peringatan lama Firebase. [QA R2](../plans/active/SOCIAL_NETWORK_R2_QA.md) mencatat batas pengujian.
+
+**Terbukti oleh operator.** `migrate check` membaca 4 gambar R2 (4.284.832 byte) dan 1 gambar Supabase (1.473.700 byte). Hasil sesuai inventaris. Akses anonim sumber Supabase masih terbuka. Settings Production untuk satu-satunya aplikasi Workers & Pages yang terlihat menunjukkan aset statis tanpa binding R2. Peninjauan token build tetap ditunda. Cache Rules menunjukkan bypass khusus `media.wuzzhub.id`. Dashboard menunjukkan DNS only untuk record A `chat-api.wuzzhub.id`. Transformations zona `wuzzhub.id` nonaktif saat diperiksa. Cache Nginx, respons aktual kedua akun dan penutupan URL lama masih perlu diverifikasi.
+
+## Hapus Pengikut · 31 Desember 2026 · tes saja
+
+Handler, service, repositori dan OpenAPI memakai ID relasi aktif. Tes integrasi Follow dan Feed dengan `-race` lulus pada SQLite dan PostgreSQL sementara. Belum diterapkan di VPS.
+
+## Privasi Feed Fase 1 · 31 Desember 2026 · tes saja
+
+`feed/infra/sql_repository.go` memeriksa Follow, blokir dan tenant sebelum pagination serta di transaksi. Tambahan indeks parsial dan pemeriksaan ID bersama. `api/feed_private.go`, `storage/feed_private.go` dan tiket R2 memisahkan foto dari CMS Resmi. Sinyal perubahan privasi di Hub dan normalisasi marker chat/forward/edit/push. Matriks SQLite dan PostgreSQL 16 dengan R2 tiruan lulus. Belum diuji dengan R2, CDN atau VPS produksi. [QA R2](../plans/active/SOCIAL_NETWORK_R2_QA.md).
+
+**Inventaris media lama.** Alat lokal [feedinventory](../../backend/cmd/feedinventory/main.go) untuk operator mencocokkan referensi PostgreSQL dengan daftar R2. Uji PostgreSQL 16 sementara dan daftar sintetis lulus. Hasil operator menunjukkan 4 dari 5 lampiran cocok dengan 4 objek R2 (4.284.832 byte). Satu lampiran lain cocok dengan metadata Supabase (1.473.700 byte). [Petunjuk dan batas](../OPERATIONS.md#inventaris-media-feed-sebelum-migrasi).
+
+**Simulasi migrasi.** `cmd/feedinventory -dry-run` mengelompokkan pola URL, memeriksa pemilik per tenant dan menyimulasikan penggantian seluruh lampiran per postingan di memori. `storage.ValidFeedHandle` dipakai bersama jalur penyajian untuk memeriksa bentuk handle. Uji lokal [tercatat di QA R2](../plans/active/SOCIAL_NETWORK_R2_QA.md#simulasi-migrasi--tes-lokal). Simulasi operator menghasilkan 4 kandidat R2 dan 1 lampiran berpola Supabase yang masih ditahan. Mode baca-saja `-check-supabase` memeriksa metadata di PostgreSQL tanpa membuka URL lampiran. Lulus uji sintetis. Hasil operator mengonfirmasi satu baris metadata pada bucket publik tanpa konflik yang terdeteksi. Tetap verifikasi berkas dan pencabutan akses lama sebelum aktivasi.
+
+**Migrasi lokal.** `cmd/feedinventory/migrate*.go`, `transfer.go` dan `internal/storage/feed_migration.go` menambah subperintah eksplisit untuk menyalin objek R2 lama dan Supabase publik ke R2 privat. Manifest berizin privat, SHA-256, PUT bersyarat, pemeriksaan konflik dan transaksi dengan perbandingan nilai asli. Uji sintetis mencakup gangguan di tengah penyalinan, pengulangan, rollback transaksi dan pemulihan sebelum aktivasi. [Runbook](../OPERATIONS.md#migrasi-feed-ke-r2-privat). Belum ada operasi produksi.
+
+**Pemeriksaan token R2.** `ops/check-feed-access.sh` dan `cmd/feedaccess` menyediakan pemeriksaan LIST dua bucket secara bawaan dan uji objek sementara khusus bucket privat secara opsional. Operator melaporkan PASS LIST pada kedua bucket R2. PUT, GET bertanda tangan dan pembersihan objek uji privat dikonfirmasi operator. Pemeriksa GET anonim kini membedakan penolakan otorisasi spesifik dari HTTP 400 umum tanpa mencetak XML. Uji ulang operator lulus pada R2 nyata dengan HTTP 400 dan XML `InvalidArgument/Authorization` untuk GET anonim objek sintetis. [Bukti dan batas verifikasi](../plans/active/SOCIAL_NETWORK_R2_QA.md#bucket-privat-dan-token-baru--31-desember-2026).
+
 ## Optimasi Latensi Pengiriman Pesan WebSocket & DM Contact Policy — 30 Desember 2026
 
 - **Root Cause Audit (`RMX3506` baseline):** RTT HP⇄VPS hanya ~172–198 ms, namun pending kirim pesan DM memakan **~1.7 dtk** (tanpa mengetik) hingga **~3.1 dtk** (mengetik ➔ langsung kirim) akibat 17 SQL round-trip berurutan ke Supabase Seoul (`dm_contact_policy` + pre-save gates), `onTyping` yang menjalankan transaksi `FOR UPDATE` + 12 SQL secara sinkron di `ReadPump` (*head-of-line blocking*), dan `RedisBroker.Publish` sinkron ke Upstash sebelum `TypeReceipt`/`TypeAck`.

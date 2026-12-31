@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"database/sql"
 	"testing"
 	"time"
 
@@ -140,5 +141,19 @@ func TestTokenStore_CheckRevocation_ReadsUserWideRevocationFromDatabaseWhenCache
 	// Akun tanpa baris pencabutan: lolos dan tidak ada cache keliru.
 	if got, err := fresh.CheckRevocation("jti_x", "usr_bersih", issued); err != nil || got != auth.NotRevoked {
 		t.Fatalf("akun tanpa pencabutan: got %v err=%v", got, err)
+	}
+}
+
+func TestTokenStore_SequentialLookupFailure(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ts := store.NewSQLTokenStore(db, "sqlite")
+	for _, id := range []string{"test", ""} {
+		if _, err := ts.CheckRevocation(id, "user", time.Now()); err == nil {
+			t.Error("missing revocation tables must fail validation")
+		}
 	}
 }

@@ -1,14 +1,10 @@
-/**
- * WuzzChat Mobile - SharedPostCard
- * Kartu postingan feed di dalam bubble chat. Cuplikan berasal dari isi pesan; thumbnail dan
- * status terkini (mis. sudah dihapus) diambil dari GET /api/feed/:id dengan cache in-memory.
- */
-
-import React, { useEffect, useState } from 'react';
+import React from 'react';
+import { useFeedPost } from '../hooks/useFeedPost';
+import { useAuth } from '../context/AuthContext';
+import { getBaseApiUrl } from '../api/config';
+import { feedImageSource } from '../utils/feedImage';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Image } from 'expo-image';
-import { feedApi } from '../api/feedApi';
-import { FeedPost } from '../api/types';
 import { useTheme, useThemedStyles, ColorTokens, ResolvedScheme } from '../theme';
 import { useI18n } from '../i18n';
 import { getBubblePalette } from '../theme/bubblePalette';
@@ -20,64 +16,23 @@ import {
   parseOfficialPostMetadata,
 } from '../utils/officialAnnouncement';
 
-type PostState = { status: 'ok'; post: FeedPost } | { status: 'gone' } | { status: 'error' };
-
-const postCache = new Map<string, PostState>();
-const inflight = new Map<string, Promise<PostState>>();
-
-function loadPost(postId: string): Promise<PostState> {
-  const pending = inflight.get(postId);
-  if (pending) return pending;
-
-  const request = feedApi
-    .getPost(postId)
-    .then((post): PostState => ({ status: 'ok', post }))
-    .catch((err: any): PostState => (err?.status === 404 ? { status: 'gone' } : { status: 'error' }))
-    .then((state) => {
-      // Gagal jaringan tidak di-cache agar bisa dicoba lagi saat kartu dirender ulang
-      if (state.status !== 'error') postCache.set(postId, state);
-      inflight.delete(postId);
-      return state;
-    });
-  inflight.set(postId, request);
-  return request;
-}
-
 interface SharedPostCardProps {
   postId: string;
-  text: string;
   isSelf?: boolean;
-  onPress?: (postId: string, post?: FeedPost) => void;
+  onPress?: (postId: string) => void;
   /** Tekan lama diteruskan ke bubble (menu aksi pesan); tanpa ini TouchableOpacity menelannya. */
   onLongPress?: () => void;
 }
 
-export const SharedPostCard: React.FC<SharedPostCardProps> = ({ postId, text, isSelf = false, onPress, onLongPress }) => {
+export const SharedPostCard: React.FC<SharedPostCardProps> = ({ postId, isSelf = false, onPress, onLongPress }) => {
   const { colors, scheme } = useTheme();
   const { t } = useI18n();
   const bubblePalette = getBubblePalette(scheme);
   const styles = useThemedStyles(makeStyles);
-  const [state, setState] = useState<PostState | null>(postCache.get(postId) ?? null);
-  const [imageError, setImageError] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-    const cached = postCache.get(postId);
-    if (cached) {
-      setState(cached);
-      return;
-    }
-    setState(null);
-    loadPost(postId).then((result) => {
-      if (mounted) setState(result);
-    });
-    return () => {
-      mounted = false;
-    };
-  }, [postId]);
-
-  const gone = state?.status === 'gone';
-  const post = state?.status === 'ok' ? state.post : undefined;
+  const { token } = useAuth();
+  const state = useFeedPost(postId);
+  const gone = state?.gone;
+  const post = state?.post;
   const official = isOfficialPost(post);
   const officialMeta = official ? parseOfficialPostMetadata(post?.metadata) : null;
   const thumb =
@@ -85,20 +40,19 @@ export const SharedPostCard: React.FC<SharedPostCardProps> = ({ postId, text, is
     officialMeta?.videoThumbUrl ||
     post?.media_urls?.[0];
   const authorName = official ? t('feed.official.name') : post?.author?.display_name || post?.author?.username;
-  // Baris pertama pesan ("📢 Postingan Komunitas oleh @…") sudah diwakili label kartu; buang agar tidak ganda
-  const rawSnippet = text.replace(/^📢[^\n]*\n+/, '').trim() || text;
-  const snippetText = officialMeta?.title ? `${officialMeta.title} — ${rawSnippet}` : rawSnippet;
+  const snippetText = officialMeta?.title || post?.content || '';
+  const source = thumb && (official ? { uri: thumb } : feedImageSource(thumb, getBaseApiUrl(), token));
 
   return (
     <TouchableOpacity
       style={[styles.card, isSelf ? styles.cardSelf : styles.cardOther, gone && styles.cardGone]}
       activeOpacity={0.85}
-      onPress={() => onPress?.(postId, post)}
+      onPress={() => onPress?.(postId)}
       onLongPress={onLongPress}
       delayLongPress={280}
     >
-      {thumb && !imageError && !gone ? (
-        <Image source={{ uri: thumb }} style={styles.thumbnail} contentFit="cover" onError={() => setImageError(true)} />
+      {source && !gone ? (
+        <Image source={source} cachePolicy="none" recyclingKey={thumb} style={styles.thumbnail} contentFit="cover" />
       ) : null}
 
       <View style={styles.body}>
@@ -106,7 +60,7 @@ export const SharedPostCard: React.FC<SharedPostCardProps> = ({ postId, text, is
           <IconText icon="megaphone" style={[styles.label, isSelf && styles.labelSelf]} numberOfLines={1}>
             {authorName ? t('feed.sharedCard.postBy', { name: authorName }) : t('feed.sharedCard.communityPost')}
           </IconText>
-          {state === null ? <ActivityIndicator size="small" color={isSelf ? bubblePalette.self.textSecondary : colors.accentPrimary} /> : null}
+          {!state ? <ActivityIndicator size="small" color={isSelf ? bubblePalette.self.textSecondary : colors.accentPrimary} /> : null}
         </View>
 
         {gone ? (

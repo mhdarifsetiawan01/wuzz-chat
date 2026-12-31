@@ -1,5 +1,9 @@
 # 💬 Domain: Messaging & Direct Chat (`MESSAGING_CHAT`)
 
+## Referensi Feed Fase 1 · lokal
+
+Share baru hanya memuat `wuzzchat://post/<id>`. WebSocket, edit dan forward SQL/memori mereduksi format lama yang diawali `📢 Postingan Komunitas oleh @` dan berakhir marker valid menjadi referensi. Ciphertext dan pesan biasa tidak diubah. Setiap penerima grup mengambil detail dengan JWT sendiri. [Aturan akses](COMMUNITY_FEED.md).
+
 ## Aturan DM setelah cutover P7
 
 Izin membuka DM mengikuti pilihan penerima: Semua Orang, Hanya Teman, atau

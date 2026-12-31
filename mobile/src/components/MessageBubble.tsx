@@ -89,7 +89,7 @@ export interface MessageBubbleProps {
   /** Dipanggil saat kartu postingan feed yang dibagikan diketuk */
   /** Ketuk @username pada pesan: induk membuka profil (privasi ditegakkan di layar profil). */
   onPressMention?: (username: string) => void;
-  onPressPost?: (postId: string, post?: import('../api/types').FeedPost) => void;
+  onPressPost?: (postId: string) => void;
   /** Dipanggil saat pesan E2EE yang gagal didekripsi diketuk untuk dicoba lagi */
   onRetryDecrypt?: (message: Message) => void;
   /** Dipanggil saat pesan berstatus 'failed' diketuk untuk dikirim ulang */
@@ -961,7 +961,6 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
               ) : sharedPost ? (
                 <SharedPostCard
                   postId={sharedPost.postId}
-                  text={sharedPost.text}
                   isSelf={isSelf}
                   onPress={onPressPost}
                   onLongPress={handleBubbleLongPress}

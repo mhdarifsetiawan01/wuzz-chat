@@ -76,6 +76,11 @@ async function main() {
   assert.equal(requests[0].init.method, 'DELETE')
   assert.equal(requests[0].init.cache, 'no-store')
   assert.equal(requests[0].init.headers.Authorization, 'Bearer account-a')
+  await api.followsApi.removeFollower('peer', 'edge&1', o)
+  assert.equal(new URL(requests.at(-1).url).pathname, '/api/follows/followers/peer')
+  assert.equal(new URL(requests.at(-1).url).searchParams.get('follow_id'), 'edge&1')
+  assert.equal(requests.at(-1).init.method, 'DELETE')
+  assert.equal(requests.at(-1).init.headers.Authorization, 'Bearer account-a')
   await api.followsApi.revokeReply('room', o)
   assert.match(requests.at(-1).url, /\/room\/reply-permission$/)
   global.fetch = async (url, init) => { requests.push({url,init}); return Response.json({room_id:'call-only'}) }

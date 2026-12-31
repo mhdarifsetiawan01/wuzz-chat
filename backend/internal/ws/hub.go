@@ -2050,3 +2050,23 @@ func kickCloseCode(reason string) int {
 	}
 	return 4001
 }
+
+// A public author can have non-following readers. Invalidate local sessions
+// without disclosing the author, new setting or audience. Other nodes and
+// dropped frames are covered by the foreground batched visibility check.
+func (h *Hub) InvalidateFeed(tenant string) {
+	msg := Message{Type: MessageType("feed_policy_changed"), TenantID: tenant}
+	h.mu.RLock()
+	var targets []*Client
+	for _, devices := range h.userClients {
+		for _, c := range devices {
+			if c != nil && c.getTenantID() == tenant {
+				targets = append(targets, c)
+			}
+		}
+	}
+	h.mu.RUnlock()
+	for _, c := range targets {
+		c.SafeSend(msg)
+	}
+}

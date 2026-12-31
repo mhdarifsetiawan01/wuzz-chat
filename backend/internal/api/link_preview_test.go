@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/bms-del112/wuzz-chat/internal/broker"
 )
@@ -242,5 +245,44 @@ func TestValidateIP_ExtraRanges(t *testing.T) {
 		if validateIP(net.ParseIP(ip)) == nil {
 			t.Fatalf("expected %s blocked", ip)
 		}
+	}
+}
+
+type previewTransport struct{}
+
+func (previewTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader("<html><head><title>personal</title></head></html>")), Request: r}, nil
+}
+func TestFeedPreviewCacheIsolation(t *testing.T) {
+	b := broker.NewInMemoryBroker()
+	defer b.Close()
+	h := NewLinkPreviewHandler(b)
+	h.SetClient(&http.Client{Transport: previewTransport{}})
+	const target = "https://1.1.1.1/fixture"
+	ctx := context.Background()
+	key := "wuzz:preview:" + hashMD5(target)
+	const shared = `{"title":"shared"}`
+	if err := b.Set(ctx, key, shared, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		body string
+		code int
+	}{
+		{`{"url":"` + target + `"}`, 200},
+		{`{"url":"http://localhost/"}`, 403},
+		{`{"url":"` + target + `"}{}`, 400},
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "/api/link-preview", strings.NewReader(tc.body)))
+		if w.Code != tc.code || w.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatalf("status %d", w.Code)
+		}
+		if tc.code == 200 && (w.Header().Get("X-Cache") != "BYPASS" || !strings.Contains(w.Body.String(), "personal")) {
+			t.Error("personal preview reused shared data")
+		}
+	}
+	if v, err := b.Get(ctx, key); err != nil || v != shared {
+		t.Error("shared entry changed")
 	}
 }

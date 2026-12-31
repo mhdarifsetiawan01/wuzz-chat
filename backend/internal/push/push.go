@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/SherClockHolmes/webpush-go"
+	"github.com/bms-del112/wuzz-chat/internal/feed"
 	"github.com/bms-del112/wuzz-chat/internal/shared/netutil"
 	"github.com/bms-del112/wuzz-chat/internal/store"
 )
@@ -448,6 +449,7 @@ func (s *Service) NotifyOfflineRecipients(
 		// 4. Susun pesan notifikasi yang ramah dan aman (selalu masker DM dan konten E2EE)
 		isVoiceCard := mediaType == "voice_room_card"
 		voiceMode := ""
+		content = feed.PushText(content)
 		bodyText := content
 		if strings.HasPrefix(content, "e2ee:v1:") || strings.HasPrefix(roomID, "dm_") {
 			bodyText = "🔒 Pesan Baru (Terenkripsi)"

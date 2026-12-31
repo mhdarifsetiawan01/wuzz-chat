@@ -62,13 +62,15 @@ func (s *UploadTicketStore) rebind(q string) string {
 
 // Record mencatat tiket (idempoten). Best-effort: galat hanya dicatat di log supaya penerbitan tiket tidak gagal.
 func (s *UploadTicketStore) Record(ctx context.Context, publicURL, tenantID, userID, purpose string) {
-	s.RecordSized(ctx, publicURL, tenantID, userID, purpose, 0)
+	if err := s.RecordSized(ctx, publicURL, tenantID, userID, purpose, 0); err != nil {
+		log.Print("[UploadTicket] Pencatatan gagal")
+	}
 }
 
 // RecordSized mencatat tiket beserta ukuran berkas (byte) untuk penghitungan kuota upload harian.
-func (s *UploadTicketStore) RecordSized(ctx context.Context, publicURL, tenantID, userID, purpose string, fileSize int64) {
+func (s *UploadTicketStore) RecordSized(ctx context.Context, publicURL, tenantID, userID, purpose string, fileSize int64) error {
 	if s == nil || s.db == nil || strings.TrimSpace(publicURL) == "" {
-		return
+		return fmt.Errorf("tiket tidak tersedia")
 	}
 	if tenantID == "" {
 		tenantID = "default"
@@ -79,11 +81,15 @@ func (s *UploadTicketStore) RecordSized(ctx context.Context, publicURL, tenantID
 	if fileSize < 0 {
 		fileSize = 0
 	}
-	_, err := s.db.ExecContext(ctx, s.rebind(`INSERT INTO upload_tickets (public_url, tenant_id, user_id, purpose, file_size, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(public_url) DO NOTHING`),
+	res, err := s.db.ExecContext(ctx, s.rebind(`INSERT INTO upload_tickets (public_url, tenant_id, user_id, purpose, file_size, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(public_url) DO NOTHING`),
 		publicURL, tenantID, userID, purpose, fileSize, time.Now().UTC())
 	if err != nil {
-		log.Printf("⚠️ [UploadTicket] Gagal mencatat tiket %s: %v", publicURL, err)
+		return fmt.Errorf("gagal mencatat tiket: %w", err)
 	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return fmt.Errorf("tiket baru tidak tercatat")
+	}
+	return nil
 }
 
 // UploadTicketOwner memuat metadata pemilik satu tiket unggah R2.
@@ -197,11 +203,11 @@ func (w *UploadOrphanSweeper) Sweep(ctx context.Context) {
 	}
 	cutoff := w.now().UTC().Add(-w.minAge)
 	var used, orphan, foreign, skipped int
-	var sample []string
+
 	defer func() {
 		if used+orphan+foreign+skipped > 0 {
-			log.Printf("🧹 [UploadSweep] mode=%s: %d terpakai (tiket dibuang), %d yatim, %d bukan milik storage (tiket dibuang), %d dilewati karena galat; contoh yatim: %v",
-				w.mode, used, orphan, foreign, skipped, sample)
+			log.Printf("🧹 [UploadSweep] mode=%s: %d terpakai (tiket dibuang), %d yatim, %d bukan milik storage (tiket dibuang), %d dilewati karena galat",
+				w.mode, used, orphan, foreign, skipped)
 		}
 	}()
 	for i := 0; i < orphanSweepMaxBatches; i++ {
@@ -218,7 +224,7 @@ func (w *UploadOrphanSweeper) Sweep(ctx context.Context) {
 			if w.releaser.owns == nil || !w.releaser.owns(u) {
 				foreign++
 				if err := w.tickets.remove(ctx, u); err != nil {
-					log.Printf("⚠️ [UploadSweep] Gagal membuang tiket %s: %v", u, err)
+					log.Print("⚠️ [UploadSweep] Gagal membuang tiket")
 				} else {
 					progressed++
 				}
@@ -227,33 +233,31 @@ func (w *UploadOrphanSweeper) Sweep(ctx context.Context) {
 			referenced, err := w.releaser.stillReferenced(ctx, u)
 			if err != nil {
 				skipped++
-				log.Printf("⚠️ [UploadSweep] Gagal memeriksa rujukan %s, tiket dipertahankan: %v", u, err)
+				log.Print("⚠️ [UploadSweep] Gagal memeriksa rujukan, tiket dipertahankan")
 				continue
 			}
 			if referenced {
 				used++
 				if err := w.tickets.remove(ctx, u); err != nil {
-					log.Printf("⚠️ [UploadSweep] Gagal membuang tiket %s: %v", u, err)
+					log.Print("⚠️ [UploadSweep] Gagal membuang tiket")
 				} else {
 					progressed++
 				}
 				continue
 			}
 			orphan++
-			if len(sample) < 3 {
-				sample = append(sample, u)
-			}
+
 			if w.mode != OrphanSweepOn {
 				continue // dry: tiket dibiarkan agar bisa dibandingkan lagi
 			}
 			if err := w.releaser.queue.Schedule(ctx, u); err != nil {
 				orphan--
 				skipped++
-				log.Printf("⚠️ [UploadSweep] Gagal mengantrekan %s: %v", u, err)
+				log.Print("⚠️ [UploadSweep] Gagal mengantrekan")
 				continue
 			}
 			if err := w.tickets.remove(ctx, u); err != nil {
-				log.Printf("⚠️ [UploadSweep] Gagal membuang tiket %s: %v", u, err)
+				log.Print("⚠️ [UploadSweep] Gagal membuang tiket")
 			} else {
 				progressed++
 			}

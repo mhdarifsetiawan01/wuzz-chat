@@ -1,5 +1,9 @@
 # Spesifikasi Desain Arsitektur & Database — Wuzz Chat
 
+## Indeks akses postingan Fase 1 · lokal
+
+Migrasi startup aditif SQLite/PostgreSQL menambah `idx_conn_blocked_pair` pada `user_connections(tenant_id, requester_id, receiver_id) WHERE status='blocked'`. Dua pemeriksaan blokir dengan arah terbalik dapat memakai indeks yang sama. Planner dapat memilih indeks receiver saat distribusi lebih merata. Izin Follow memakai UNIQUE `user_follows(tenant_id,follower_id,followee_id)` P7 dan status accepted. Tidak ada tabel audiens atau salinan per pengikut. Daftar memfilter dalam SQL sebelum limit. Revalidasi sejumlah ID hanya memilih ID yang diizinkan.
+
 ## Tabel observabilitas penyimpanan
 
 Migrasi aditif membuat `media_purge_failures` (ID UUID, kategori, waktu dengan

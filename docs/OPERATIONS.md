@@ -1,5 +1,17 @@
 # OPERATIONS.md — Runbook Operasional & Serah Terima Lintas Sesi/AI
 
+## Privasi Feed Fase 1
+
+**Belum ada izin aktivasi.** [Perbaikan audit](plans/active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1) lulus lokal. Saat QA, pastikan proxy menerima POST JSON ke `/api/link-preview` tanpa cache bersama. Jika gagal, aplikasi menyembunyikan pratinjau. Uji kembali respons 503 tanpa URL tiket saat pencatatan gagal di lingkungan terisolasi. Ulangi backup dan pemulihan setelah penulisan dihentikan.
+
+**Lokal, belum diaktifkan di produksi.** Fase 0 lulus dan digabung lokal di `b9a02a4`. R1 terpisah dilewati. Pertahankan `1.59.0 (95)` dan konfigurasi VPS. Unggah Play hanya setelah Fase 1 dan 2 lulus sebagai R2. Nomor build untuk AAB berikutnya ditentukan saat rilis oleh pengguna.
+
+1. Sebelum aktivasi, jadwalkan jendela maintenance dan backup DB serta inventaris objek. Uji pemulihan di salinan terisolasi. Konfirmasi seal Follow aktif, indeks blokir, kompatibilitas APK lama dan koordinasi pembaruan CMS untuk `purpose=official`.
+2. Sediakan bucket **privat** berbeda melalui `R2_FEED_BUCKET` pada akun R2 yang sama. Matikan akses publik termasuk r2.dev, domain kustom, transformasi gambar dan cache bersama. Batasi kredensial server ke bucket yang diperlukan. Tanpa bucket ini tiket gambar Feed ditolak 503. Jangan arahkan ke bucket publik. Verifikasi GET anonim pada objek uji, termasuk URL turunan, ditolak. Pastikan semua proxy yang melayani API melewati cache untuk `/api/feed` dan seluruh path di bawahnya. Periksa [status proxy](https://developers.cloudflare.com/dns/proxy-status/) untuk `chat-api.wuzzhub.id`. Operator mengonfirmasi record A berstatus DNS only pada 31 Desember 2026. Selama trafik API langsung ke origin, periksa Nginx dan header respons aktual. Jika trafik beralih melewati Cloudflare, gunakan bypass khusus Feed pada hostname API. Aturan untuk `media.wuzzhub.id` hanya berlaku pada host media lama. PUT langsung terkunci ukuran berlaku 10 menit. GET bertanda tangan 60 detik hanya di hop server ke R2. Klien memakai JWT dan diperiksa tiap GET, termasuk pratinjau.
+3. Ukur jumlah, ukuran total dan biaya migrasi sebelum tindakan produksi. Bila biayanya terlalu tinggi, pelepasan lampiran lama dapat dipertimbangkan dengan tetap menjaga teks dan interaksi. Jangan hapus objek bersama atau melakukan penghapusan tanpa instruksi. Untuk migrasi, hentikan penulisan, tunggu tiket PUT lama kedaluwarsa dan inventarisasi seluruh `media_urls` non-announcement, metadata, thumbnail, salinan Supabase/lokal dan varian CDN. Petakan pemilik dan referensi silang di avatar, pengumuman, chat dan postingan lain. Pisahkan kasus ambigu untuk peninjauan sebelum aktivasi. Salin ke bucket privat dengan key UUID baru per lampiran, awalan tenant bila perlu. Verifikasi jumlah, ukuran, format dan checksum. Ganti URL di DB menjadi `https://feed.invalid/<key>` dalam transaksi dengan pemeriksaan ID, tenant dan nilai lama. Pertahankan urutan array. Handle hasil migrasi hanya untuk baca. Jangan memalsukan tiket unggah. URL lama yang belum dimigrasi disembunyikan API.
+4. Setelah verifikasi dan otorisasi operator, tutup asal publik lama, bersihkan seluruh varian CDN dan uji ulang URL lama serta thumbnail secara anonim. Jika ada referensi publik bersama yang belum bisa dipisahkan atau URL lama masih terbaca, tahan aktivasi. Uji matriks dua akun, grup campuran, update tanpa hapus data, offline dan blokir di halaman terbuka. Ukur egress proxy, waktu GET dan query plan PostgreSQL. Pengukuran bucket publik yang ada tidak mencakup bucket privat.
+5. Sampaikan bahwa cache APK lama, kutipan dan unduhan yang pernah diterima tidak bisa ditarik. Siapkan pembaruan wajib untuk rilis gabungan setelah Fase 2. Pastikan semua pengguna sasaran dapat memperoleh build baru sebelum menaikkan minimum dengan otorisasi. Uji respons 426 pada build lama dan akses normal pada build baru. Bila ada kegagalan, pertahankan penolakan akses, hentikan rilis dan perbaiki dalam maintenance. Jangan kembalikan pembacaan publik atau binary lama yang melewati filter. Jangan ubah MIN/LATEST tanpa instruksi.
+
 > Diperbarui 28 Okt 2026. Dokumen ini adalah sumber kebenaran untuk **cara mengoperasikan** Wuzz Chat (sakelar produksi, rilis, Play Console, tenggat, jebakan). Status produk: [`PROJECT_STATE.md`](PROJECT_STATE.md). Sisa pekerjaan: [`plans/backlog/README.md`](plans/backlog/README.md). Aturan kerja AI: [`../PROMPT.md`](../PROMPT.md).
 > **Tidak ada rahasia di sini.** Kata sandi, token, kunci API, IP VPS, dan perintah SSH tidak dicatat di berkas yang masuk git. Akses SSH ada di `docs/local/SSH_VPS_ACCESS.md` (di-gitignore; hanya ada di mesin pengguna). Minta kata sandi ke pengguna bila perlu; jangan disimpan.
 
@@ -51,7 +63,7 @@ File env ada di `~/wuzz-chat/backend/.env` di VPS (bukan di root home). Terapkan
 | `MIN_MOBILE_BUILD` | **93** sejak 30 Des 2026 setelah build `1.58.0 (93)` aktif di Play Production (sebelumnya `90`). | Build di bawah batas mendapat HTTP 426 (`APP_UPDATE_REQUIRED`) atau WS 4426 (terverifikasi probe build `92` → `426`, build `93` → `200`). Naikkan setelah versi pengganti aktif di Production. |
 | `LATEST_MOBILE_BUILD`, `LATEST_MOBILE_VERSION`, `APK_DOWNLOAD_URL`, `PLAY_STORE_URL` | Latest **93 / 1.58.0** sejak 30 Des 2026 (sebelumnya `92 / 1.57.0`). | `GET /api/app/version?platform=android&channel=play` mengembalikan minimum, latest, dan tautan Play. Kanal APK memakai URL unduh yang dikonfigurasi untuk sideload. |
 | `STORAGE_DRIVER` | `r2` | Wajib unggah langsung ke R2 lewat signed URL. **Dilarang fallback unggah lewat VPS** (semua jenis media). Env R2: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_BASE_URL`. Env Supabase dibiarkan agar media lama tetap bisa dihapus |
-| `UPLOAD_ORPHAN_SWEEP`, `UPLOAD_ORPHAN_MIN_AGE_HOURS` | **kosong (mati)**, 72 | Penyapu unggahan yatim (kode 5 Nov 2026, sudah dideploy; sakelar masih kosong). Tiket unggah dicatat otomatis ke `upload_tickets` begitu backend baru jalan; penyapu baru bekerja bila `UPLOAD_ORPHAN_SWEEP=dry` (hanya log `[UploadSweep]`) atau `true` (antrekan hapus). Urutan aman: deploy dengan sakelar kosong, tunggu ≥ 4 hari agar ada tiket yang matang (umur minimum 72 jam), set `dry`, baca log satu-dua siklus (satu siklus per jam) dan cocokkan contoh yatim dengan bucket, baru `true`. Nilai tak dikenal = mati. Umur minimum tidak bisa di bawah 24 jam. Ubah lalu `docker compose up -d`. |
+| `UPLOAD_ORPHAN_SWEEP`, `UPLOAD_ORPHAN_MIN_AGE_HOURS` | **kosong (mati)**, 72 | Penyapu unggahan yatim (kode 5 Nov 2026, sudah dideploy; sakelar masih kosong). Tiket unggah dicatat otomatis ke `upload_tickets` begitu backend baru jalan; penyapu baru bekerja bila `UPLOAD_ORPHAN_SWEEP=dry` (hanya log `[UploadSweep]`) atau `true` (antrekan hapus). Urutan aman: deploy dengan sakelar kosong, tunggu ≥ 4 hari agar ada tiket yang matang (umur minimum 72 jam), set `dry`, baca log satu-dua siklus (satu siklus per jam) dan cocokkan hitungan dengan inventaris terpisah (log versi Fase 1 tidak memuat contoh URL), baru `true`. Nilai tak dikenal = mati. Umur minimum tidak bisa di bawah 24 jam. Ubah lalu `docker compose up -d`. |
 | `STARS_ENABLED`, `PAID_GROUPS_ENABLED`, `STARS_TEST_GRANTS` | `STARS_ENABLED=true` dan `PAID_GROUPS_ENABLED=true` sejak 15 Nov 2026 ±13.05 WIB. `STARS_TEST_GRANTS` sempat `true` (sengaja, untuk uji) lalu **dikosongkan pengguna 15 Nov 2026** | Star & grup berbayar (V2 Tahap 2a, kode 14 Nov 2026). **15 Nov 2026: pengguna memutuskan membuka Star untuk umum tanpa menunggu gerbang Tahap 0 B/C (risiko diterima, `plans/backlog/STARS_STAGE0.md` bagian 4).** Urutan menyalakan untuk pengguna: (1) rekening bank di profil pembayaran Play; (2) harga final paket `star_50/100/500` di Play Console dan `star_settings` di `/admin/stars`; (3) deploy backend + frontend yang memuat "Daftar menjadi Creator" dan daftar pembelian admin; (4) build 78+ tayang di Produksi, lalu `MIN_MOBILE_BUILD=78` (**selesai 21 Nov 2026**) (build 77 belum punya peringatan saldo saat hapus akun yang dijanjikan `/terms`); (5) `STARS_ENABLED=true`, `PAID_GROUPS_ENABLED=true`, `STARS_PLAY_BILLING=true` + kunci, **`STARS_TEST_GRANTS` tetap kosong**, `docker compose up -d`; (6) cek badge sakelar di `/admin/stars`, lalu satu pembelian nyata dengan akun yang bukan penguji lisensi dan refund dari Play Console (**pembelian nyata terbukti 15 Nov 2026 ±15.37 WIB dengan APK 1.46.0 di HP pengguna, sengaja tidak di-refund**; status 21 Nov 2026: (2), (3), (4), dan (5) selesai, (1) rekening bank belum; (2) angka final diputuskan 21 Nov 2026 (`plans/backlog/STARS_STAGE0.md` bagian D), `group_price_max`=1000 diterapkan di `/admin/stars`). Pendaftar Creator memicu pesan ke saluran `MODERATION_NOTIFY` (grup Telegram moderasi; tanpa nama, tautan `/admin/stars` khusus admin). Untuk uji: nyalakan sementara (`PAID_GROUPS_ENABLED` dan `STARS_TEST_GRANTS` hanya berlaku bila `STARS_ENABLED=true`), uji dengan akun uji, lalu matikan lagi; `STARS_TEST_GRANTS` membuat Star tanpa uang. Angka di tabel `star_settings` (`/api/admin/stars/settings`). Aturan: `docs/domains/STARS_WALLET.md`. |
 | `STARS_PLAY_BILLING`, `PLAY_PACKAGE_NAME`, `PLAY_SERVICE_ACCOUNT_JSON` (atau `PLAY_SERVICE_ACCOUNT_FILE`), `PLAY_TEST_PURCHASE_ALLOWLIST` | **`true` sejak 15 Nov 2026 ±13.05 WIB** (log `⭐ Star aktif (… pembelian Play: true)`); `PLAY_TEST_PURCHASE_ALLOWLIST` bawaan **kosong (fail-closed)** sejak 20 Des 2026 | Pembelian Star lewat Google Play (V2 Tahap 2b, kode 14 Nov 2026). Butuh `STARS_ENABLED=true` dan kunci service account (terpisah dari FCM). **Di VPS pakai `PLAY_SERVICE_ACCOUNT_JSON` berisi JSON satu baris** (sama seperti `FCM_CREDENTIALS`), karena `docker-compose.yml` tidak me-mount berkas; `_FILE` hanya untuk lokal. **`PLAY_TEST_PURCHASE_ALLOWLIST`** (CSV **username WuzzChat** atau `user_id`, bukan email Google; case-insensitive) adalah jaring pengaman lapis kedua di server: bila kosong, seluruh pembelian kartu uji Google Play (`IsTest=true`) ditolak `403 test_purchase_disabled` walau akun masih ada di daftar *License Testers* Play Console (pembelian uang nyata tetap normal 100%). **Cara uji sementara pakai kartu uji di produksi:** (1) tambahkan `PLAY_TEST_PURCHASE_ALLOWLIST=<username_wuzz>` (mis. `PLAY_TEST_PURCHASE_ALLOWLIST=mhdarifsetiawan` atau beberapa akun dipisah koma) di `~/wuzz-chat/backend/.env` VPS; (2) jalankan `cd ~/wuzz-chat/backend && docker compose up -d` (cek log startup: `🧪 Daftar putih pembelian uji Play: N entri diizinkan`); (3) setelah uji selesai, hapus/kosongkan baris tersebut lalu `docker compose up -d` lagi agar kembali *fail-closed*. Kunci kosong/rusak = fitur tetap mati dan log `⚠️ Pembelian Star (STARS_PLAY_BILLING) tidak aktif`. Menyalakan worker per jam (konsumsi tertunda + pembalikan voided). Daftar pembelian semua pengguna dan utang: `/admin/stars` (kartu "Pembelian Star"); refund uang dilakukan di Play Console, Star dibalik otomatis pada sapuan per jam. Rincian: `plans/backlog/STARS_PLAY_BILLING.md`. |
 | `star_settings` dinamis (`/admin/stars`, kode 12 Des 2026): `open_creators_enabled`, `public_paid_groups_enabled`, `non_kyc_price_max`, `creator_min_account_age_days`, `escrow_expiry_days`, `auto_kick_on_void` | Bawaan DB: `open_creators_enabled=false`, `public_paid_groups_enabled=false`, `non_kyc_price_max=100`, `creator_min_account_age_days=7`, `escrow_expiry_days=7`, `auto_kick_on_void=true` | **Urutan rollout aman (Cara 1, tanpa mengganggu APK 1.46.0/78 & 1.46.1/79):** (1) deploy backend VPS + Web Admin Vercel dengan kedua saklar tetap **`false`**; (2) untuk uji di HP memakai APK lokal (`-PskipSmartBump`), nyalakan sementara di `/admin/stars` lalu matikan kembali setelah selesai uji; (3) nyalakan permanen untuk umum hanya setelah build mobile `1.47.0 (80)` tayang di Play Store. Tidak butuh restart/redeploy VPS saat mengubah dari `/admin/stars`. Aturan lengkap: `docs/domains/STARS_WALLET.md`. |
@@ -360,6 +372,140 @@ Jangan menghapus klien OAuth Android lama (keystore). Klien Web `721755234013-ci
 - **Gerbang build ber-billing (Star Tahap 2b, sejak 14 Nov 2026):** semua build dengan `expo-iap` memuat Play Billing Library dan izin BILLING walau sakelar Star mati. Boleh ke **Internal testing** kapan saja (juga prasyarat membuat produk Star). **Jangan promosikan ke Closed/Produksi** sebelum `PLAY_STORE_LISTING.md` bagian 2.6 dijalankan (`/privacy` + `/terms` bagian Star tayang, Data Safety, IARC pembelian digital Ya, deklarasi fitur keuangan).
 - **Profil pembayaran (14 Nov 2026, Star Tahap 0):** dibuat, jenis **individu**, negara Indonesia (keduanya tidak bisa diubah). Profil penjual publik "WuzzChat"; account group "WuzzHub" (tanpa akun terkait); tarif layanan 15% sudah didaftarkan. **Rekening bank belum ada** (metode Indonesia: wire transfer/SWIFT); pendapatan ditahan sampai ditambahkan. Deklarasi status pedagang UE di dashboard belum diisi. Rincian: `plans/backlog/STARS_STAGE0.md`. Jangan membuat produk dalam aplikasi Star sebelum gerbang dokumen itu lengkap.
 - Daftar kepatuhan: [`PLAY_STORE_MIGRATION.md`](PLAY_STORE_MIGRATION.md), [`PLAY_STORE_LISTING.md`](PLAY_STORE_LISTING.md). Play In-App Updates sengaja ditunda sampai ada alasan khusus.
+
+### Uji token dua bucket Feed
+
+Jalankan dari root repo di terminal lokal operator. Jalur ini tidak memakai database, API backend atau konfigurasi VPS. Masukkan Account ID Cloudflare, Access Key ID dan Secret Access Key dari kredensial S3 token baru. Input tersembunyi diteruskan lewat stdin. Jangan kirim kunci, tangkapan layar kredensial atau berkas konfigurasi. Jangan menimpa token aktif.
+
+```bash
+bash backend/ops/check-feed-access.sh
+```
+
+Mode bawaan hanya menjalankan ListObjectsV2 dengan awalan acak dan maksimal satu hasil di masing-masing bucket `wuzzchat` dan `wuzzchat-feed-private`. Dua PASS LIST membuktikan izin daftar saat pengujian. Kemampuan unggah dan perlindungan akses anonim perlu diuji terpisah.
+
+Bila siap membuat objek sintetis sementara, tambahkan `--test-private` ke perintah tersebut. Mode ini mengulang dua pemeriksaan LIST dan hanya melanjutkan jika keduanya berhasil. Ia mengirim PNG 4×4 dengan UUID baru di awalan `r2-probe/` pada bucket privat lewat PUT bersyarat. GET bertanda tangan harus cocok byte per byte. GET anonim S3 harus ditolak (401, 403 atau 404). Untuk HTTP 400, alat hanya menerima [XML kesalahan S3](https://developers.cloudflare.com/r2/api/error-codes/) maksimum 8 KiB dengan satu kode `InvalidArgument` dan satu pesan `Authorization` atau `Invalid Argument: Authorization`. HTTP 400 tanpa bukti tersebut tetap gagal. Jangan bagikan respons mentah. Alat mencoba menghapus hanya objek uji yang berhasil dibuat dan memeriksa GET bertanda tangan menghasilkan 404. Bila proses dihentikan atau terjadi kegagalan jaringan, periksa sisa objek uji sebelum mengulang. Tidak ada unggahan ke bucket lama. Bagikan hanya baris PASS/FAIL.
+
+Uji S3 tidak mencakup domain kustom, r2.dev, Worker, cache CDN atau akses melalui token lain. Sesuai keputusan pengguna pada 31 Des 2026, [tinjauan token build Semantic Academy](plans/backlog/README.md#tinjauan-token-r2-semantic-academy) ditunda dan tidak menjadi prasyarat migrasi. Akses admin lintas bucket masih ada. Jangan mencabut atau mengubah akses proyek lain tanpa koordinasi.
+
+### Inventaris media Feed sebelum migrasi
+
+Jalankan sendiri dari root repo di laptop operator dengan konfigurasi PostgreSQL dan R2 lama yang benar. AI tidak mengakses DB produksi. Gunakan terminal bersih dan berkas konfigurasi tepercaya. Jika variabel sudah tersedia, cukup jalankan `go run ./cmd/feedinventory` dari `backend/`. Jika menggunakan konfigurasi lokal proyek, jalankan perintah berikut.
+
+```bash
+cd backend && go run github.com/joho/godotenv/cmd/godotenv -f .env go run ./cmd/feedinventory
+```
+
+Alat lokal tanpa deploy. Satu transaksi PostgreSQL READ ONLY, maksimal 30 detik, membaca lampiran dan menghitung kecocokan URL dengan chat, avatar pengguna/grup dan antrean purge. Jalankan saat trafik rendah karena pemeriksaan bisa memindai tabel pesan. Setelah transaksi ditutup, alat menjalankan ListObjectsV2 pada bucket lama, maksimal 500 halaman dan tiga menit. Tidak mengunduh isi media. Jika gagal membaca atau daftar terpotong, laporan dibatalkan. Bagikan hanya satu baris JSON agregat.
+
+- `UniqueBytes` menghitung objek pribadi yang ditemukan satu kali per kunci. `CopyBytes` menghitung salinan per lampiran. Estimasi ruang puncak bucket lama dan salinan baru adalah `BucketBytes + CopyBytes` sebelum thumbnail dan pemakaian bucket lain. Bagi dengan 1.000.000.000 untuk GB desimal. Ini ukuran sesaat, belum mencakup biaya operasi, rata-rata bulanan atau trafik VPS.
+- `ReusedKeys`, `SharedWithOfficial`, `SharedWithChatOrAvatar` dan `Queued` menghitung kunci yang perlu ditinjau. Kategori dapat tumpang tindih. `OutsideBucket`, `MissingKeys` dan `InvalidArrays` menandai celah estimasi. `ThumbnailBytes` hanya untuk kandidat turunan video yang ditemukan.
+- Laporan ini tidak memeriksa alias domain, salinan CDN, isi pesan, kutipan, objek di luar bucket atau izin URL. Dua sumber dapat berubah di sela pembacaan. Jangan pakai laporan sebagai dasar penghapusan otomatis. Lanjutkan [verifikasi sebelum aktivasi](#privasi-feed-fase-1).
+
+### Simulasi migrasi lampiran Feed
+
+Pengguna menjalankan dari root repo dengan konfigurasi lama yang sama. Cukup satu kali karena laporan sudah mencakup inventaris. Tidak perlu membuat bucket baru, mengubah konfigurasi VPS atau deploy.
+
+```bash
+cd backend && go run github.com/joho/godotenv/cmd/godotenv -f .env go run ./cmd/feedinventory -dry-run
+```
+
+Mode ini hanya menjalankan SELECT dan ListObjectsV2. Alat tidak mengikuti tautan postingan. Penggantian URL dengan handle UUID privat disimulasikan di memori sesuai tenant dan urutan lampiran. Opsi ini tidak menjalankan migrasi. Subperintah `migrate` terpisah menggunakan berkas asli dan dapat mengubah data. Bagikan hanya JSON agregat `Inventory` dan `DryRun`.
+
+- `CandidatePosts`, `CandidateCopies` dan `CandidateBytes` menghitung kandidat dari postingan yang seluruh lampirannya lolos pemeriksaan metadata. `ProjectedBytes` menjumlahkan ukuran bucket lama dan kandidat salinan. Nilai ini belum termasuk objek lain di bucket privat, varian gambar atau lampiran tertahan.
+- `HeldPosts` dan `HeldAttachments` menghitung postingan yang ditahan secara utuh. Tinjau pemilik postingan dan tenant, URL tidak baku, objek kosong atau hilang, format tidak didukung, kunci berulang, pemakaian bersama dan antrean purge. Array rusak dilaporkan terpisah dalam `Inventory.InvalidArrays`. Beberapa alasan dapat tumpang tindih.
+- `SupabasePattern`, `UploadsPattern`, `OtherHTTPS` dan `UnknownSource` hanya mengelompokkan pola URL di luar bucket. Periksa asal, ukuran, kepemilikan dan akses melalui penyedia tepercaya sebelum memutuskan penanganannya. `ExistingPrivateHandles` juga termasuk dalam `Inventory.OutsideBucket`. Handle privat yang sesuai tenant dipertahankan. `ExistingPrivatePosts` menghitung postingan yang seluruh lampirannya sudah berbentuk handle privat sesuai tenant.
+- `NeedsReview=true` menandakan ada postingan tertahan atau array rusak. Nilai `false` pun belum membuktikan kepemilikan objek, isi berkas, checksum, keberadaan objek privat, konfigurasi bucket tujuan atau penolakan akses anonim. Tetap ikuti [runbook aktivasi](#privasi-feed-fase-1).
+
+### Pemeriksaan metadata Supabase lama
+
+Jika simulasi menemukan pola Supabase, operator dapat memeriksa katalog pada database PostgreSQL yang sama dengan Feed. Dari root repo, jalankan saat trafik rendah dengan konfigurasi lokal tepercaya. Perintah ini tidak memerlukan deploy, bucket baru atau perubahan izin.
+
+```bash
+cd backend && go run github.com/joho/godotenv/cmd/godotenv -f .env go run ./cmd/feedinventory -check-supabase
+```
+
+Mode ini memakai transaksi READ ONLY maksimal 30 detik. Ia mencocokkan `SUPABASE_URL` dan `SUPABASE_STORAGE_BUCKET` (bawaan `chat-media` sesuai driver lama), menghitung referensi lain dan membaca [katalog Storage](https://supabase.com/docs/guides/storage/schema/design) untuk kunci yang cocok. Tidak membuka URL lampiran, meminta daftar R2 atau memakai kunci layanan Supabase. Bagikan hanya JSON agregat.
+
+- Bandingkan `PatternAttachments` dan `ConfigMatched`. Tinjau perbedaan, bentuk URL, tenant, pemilik postingan, referensi bersama dan antrean purge sebelum mengambil tindakan.
+- `MetadataMatches` dan `KnownBytes` meliputi kunci unik dengan baris yang terlihat dan jumlah byte yang diketahui. `UnresolvedKeys` atau `UnknownSizes` perlu ditelusuri lewat dashboard proyek lama. Bila katalog berbeda, akses dibatasi atau konfigurasi lama tidak tersedia, jangan menaikkan izin atau menyimpulkan objek sudah hilang.
+- `PublicBucketKeys` menghitung kecocokan dengan bucket berstatus publik. Periksa keberadaan, kepemilikan berkas, checksum, akses langsung dan varian CDN secara terpisah. Jangan mengubah tabel Storage dengan SQL.
+
+### Backup lokal Feed sebelum migrasi
+
+**Khusus operator.** [Alat backup](../backend/ops/feed-backup.py) mengikuti cakupan cutover P7. Arsip berisi dump custom skema PostgreSQL `public` beserta data aplikasi, lima gambar asli dan peta referensi privat. Skema internal Supabase, akun server, hak akses asli, objek lain dan konfigurasi bucket berada di luar cakupan. Dump memuat data sensitif termasuk data selain Feed. Jangan mengirim arsip, URL, kredensial atau frasa sandi ke chat atau Git.
+
+Siapkan terminal laptop Linux pribadi, Go dengan dependensi lokal, Python 3.10+ dengan psycopg2, GnuPG, tmpfs `/dev/shm` dan klien PostgreSQL yang sesuai. Pastikan ruang disk dan tmpfs cukup untuk beberapa salinan dump dan data hasil restore. Gunakan laptop dengan penyimpanan dan swap terlindungi. Berkas sementara diproses dalam direktori privat tmpfs dan dibersihkan saat program keluar normal. Jika proses dihentikan paksa, periksa sisa direktori privat sebelum memakai laptop bersama.
+
+**1. Periksa prasyarat.** Dari root repo, jalankan di terminal tepercaya. Koneksi aplikasi harus mengarah ke database sumber yang dikehendaki. Pakai koneksi langsung atau session pooler. Bila perlu URL sesi terpisah, tambahkan `FEED_BACKUP_PROMPT_DSN=1` sebelum `go run` untuk memasukkannya melalui prompt tersembunyi pada tahap 1 dan 2. Jangan menyisipkan URL dalam perintah.
+
+```bash
+(cd backend && go run github.com/joho/godotenv/cmd/godotenv -f .env python3 ops/feed-backup.py preflight)
+```
+
+Preflight membuka transaksi baca-saja eksplisit, mengecek tabel aktif sama dengan `public.feed_posts`, izin SELECT dan versi server. Selanjutnya alat memeriksa klien dan ketersediaan server pemulihan lokal. Hasil ini belum membuktikan akses dump seluruh skema atau keberhasilan restore.
+
+**2. Buat arsip.** Simpan frasa sandi unik yang panjang di pengelola sandi terpisah sebelum mengetikkannya dua kali di prompt tersembunyi. Cakupan ini mengikuti inventaris 4 R2 dan 1 Supabase, 5.758.532 byte. Jika inventaris berubah, periksa kembali sebelum memperluas cakupan.
+
+```bash
+(cd backend && go run github.com/joho/godotenv/cmd/godotenv -f .env python3 ops/feed-backup.py create)
+```
+
+Alat membaca sumber melalui `feedinventory backup-media`, membuat dump `public`, menghitung SHA-256 dan mengenkripsi ZIP dengan GnuPG AES256. Setelah dekripsi ulang, alat mencocokkan hash, membaca daftar isi dan mengekspor dump ke `/dev/null` dengan `pg_restore`. Arsip baru disimpan di `~/.wuzz-feed-backups/` (0700) sebagai `feed-…zip.gpg` (0600). Catat nama lokal. Bila gagal jangan lanjut ke migrasi.
+
+**3. Uji pemulihan arsip tepercaya buatan sendiri.** Ganti `NAMA_ARSIP` dengan nama berkas saja. Jalankan dari root tanpa memuat env produksi. Gunakan frasa sandi tahap 2. [PostgreSQL mengingatkan](https://www.postgresql.org/docs/current/app-pgrestore.html) bahwa restore dapat menjalankan kode dari sumber.
+
+```bash
+python3 backend/ops/feed-backup.py rehearse NAMA_ARSIP
+```
+
+Tujuan selalu klaster kosong sementara melalui soket lokal tanpa TCP atau, untuk versi 17 tanpa server lokal yang sesuai, image Docker lokal `postgres:17` tanpa pull, jaringan, port, log Docker atau mount host. Kontainer menerima dump lewat stdin. Direktori data berada di tmpfs. Opsi clean hanya dipakai dalam klaster baru ini untuk mengganti skema public kosong. Tidak tersedia opsi restore ke URL atau host pengguna. Periksa `PASS restore lokal schema=public Posts=5 Images=5 Bytes=5758532`. Ini memeriksa pemuatan skema dan data, hubungan kelima lampiran ke postingan, pemilik, tenant, URL dan checksum berkas, tanpa menulis ke penyimpanan asal.
+
+Dump dan GET media tidak satu transaksi lintas layanan. Backup awal saat aplikasi aktif digunakan untuk latihan. Ulangi backup dan uji pemulihan sesudah penulisan berhenti saat maintenance sebelum migrasi yang diotorisasi. Simpan salinan terenkripsi terpisah dalam penyimpanan yang dikuasai operator. Jangan memulihkan seluruh database di atas produksi untuk membatalkan migrasi Feed. Ikuti prosedur rollback terbatas di bawah.
+
+### Migrasi Feed ke R2 privat
+
+**Status lokal, khusus operator. Belum dijalankan di produksi.** Inventaris biasa, `-dry-run` dan `-check-supabase` tetap baca-saja. Mode `migrate` memakai isi berkas asli. `apply` menulis objek dan database. `rollback` mengubah database. Jangan menjalankan tahapan produksi tanpa instruksi terpisah. Lakukan gladi bersih di salinan terisolasi terlebih dahulu.
+
+#### Pemeriksaan sumber sebelum maintenance
+
+Operator dapat menjalankan pemeriksaan baca-saja dari root repo dengan konfigurasi lokal tepercaya seperti inventaris sebelumnya. Berikan nama bucket tujuan hanya untuk proses ini. Kredensial R2 cukup bisa membaca bucket lama. Perintah ini membaca gambar asli.
+
+```bash
+(cd backend && R2_FEED_BUCKET=wuzzchat-feed-private go run github.com/joho/godotenv/cmd/godotenv -f .env go run ./cmd/feedinventory migrate check)
+```
+
+Alat memakai transaksi PostgreSQL baca-saja untuk memeriksa pemilik postingan, tenant, referensi silang, antrean dan tiket yang ada. Setelah transaksi ditutup, alat membaca setiap sumber satu per satu melalui GET bertanda tangan ke R2 lama atau GET HTTPS langsung ke Supabase. Alat memeriksa ukuran dan tanda format serta menghitung SHA-256 dalam memori. Tidak ada PUT, perubahan DB, manifest lokal, ID rencana atau akses bucket tujuan. Bila tiket lama tidak ada, kepemilikan objek tetap perlu dikonfirmasi operator.
+
+Bagikan hanya baris agregat `Mode=check`. Jika inventaris tetap sama, harapannya `Posts=5 Images=5 R2=4 R2Bytes=4284832 Supabase=1 SupabaseBytes=1473700 Bytes=5758532`. Bila berbeda, periksa kembali inventaris sebelum melanjutkan. Hash awal belum dapat dibandingkan dengan checksum historis. Tahap `plan` tetap diperlukan saat data sudah dibekukan.
+
+Secara terpisah, cek binding Worker dan Pages yang dapat menyajikan isi bucket, rute publik, domain kustom, r2.dev, transformasi gambar serta aturan cache untuk jalur media dan `/api/feed`. Uji S3 sendiri tidak memverifikasi jalur tersebut. Simpan hasil pemeriksaan tanpa kredensial atau URL objek.
+
+#### Prasyarat
+
+1. Ikuti [persiapan dan verifikasi privasi](#privasi-feed-fase-1). Pastikan ada backup DB dan objek yang bisa dipulihkan, backend baru menahan URL lama dan aktivitas tulis dihentikan selama maintenance. Tunggu semua tiket PUT kedaluwarsa. Periksa juga pekerja pembersihan. Konfirmasi kepemilikan media lama, alias domain, varian CDN dan rujukan yang tidak tercakup inventaris.
+2. Di laptop operator, gunakan konfigurasi tujuan yang benar untuk `DATABASE_URL`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_BASE_URL`, `R2_FEED_BUCKET`, `SUPABASE_URL` dan `SUPABASE_STORAGE_BUCKET` (bawaan `chat-media`). Mode ini memakai endpoint S3 standar akun R2, tanpa override endpoint. Batasi akses ke baca sumber dan baca/tulis tujuan. Proses ini tidak membutuhkan izin hapus atau kunci layanan Supabase.
+3. **Periksa privasi bucket tujuan secara manual sebelum apply.** Pastikan bucket berbeda, tanpa r2.dev, domain publik, Worker publik atau cache bersama, dan GET anonim atas objek uji ditolak. Opsi konfirmasi hanya pernyataan operator. Alat tidak memeriksa pengaturan Cloudflare, maintenance, backup, deployment backend atau otorisasi bisnis.
+4. Alat menangani satu batch awal seluruh postingan non-Resmi yang berlampiran. Batas 5.000 baris dengan array media tidak kosong termasuk Resmi, maksimal 4 gambar per postingan, 25 MiB per gambar, 32 MiB per manifest dan 10 menit per pemanggilan. Batch campuran dengan handle yang sudah privat, nama selain UUID kanonis atau data ambigu dihentikan. URL Supabase lama harus dapat dibaca langsung dari asal HTTPS terkonfigurasi tanpa pengalihan. R2 sumber dibaca dengan GET bertanda tangan. Periksa data secara manual jika format lama di luar cakupan. Jangan longgarkan pemeriksaan untuk melewati kegagalan.
+
+#### Tahapan terpisah
+
+Dari `backend/` dengan lingkungan operator tepercaya yang sudah dimuat, gunakan awalan `go run ./cmd/feedinventory migrate`. Setiap baris berikut adalah tindakan terpisah. ID adalah nilai `PlanID` yang dicatat saat plan. Jangan menjalankan semua tahap sebagai skrip berurutan.
+
+| Argumen lanjutan | Efek |
+|---|---|
+| `check` | Baca-saja untuk memeriksa sumber sebelum maintenance. Hanya mencetak agregat. |
+| `plan` | Membaca DB dan berkas sumber satu per satu. Memeriksa tenant, referensi, tiket, tanda format gambar, ukuran dan SHA-256. Membuat UUID tujuan baru dalam urutan lampiran yang sama. Hanya menulis manifest lokal. Cocokkan jumlah dan ukuran dengan inventaris. |
+| `apply ID --maintenance-backup-private` | Setelah izin dan pemeriksaan prasyarat, membaca ulang sumber, memeriksa checksum rencana, menyalin ke bucket privat dengan [PUT bersyarat](https://developers.cloudflare.com/r2/api/s3/conditional-operations/) dan membaca ulang tujuan. Menggunakan kembali salinan identik jika proses terputus. Mengganti hanya `feed_posts.media_urls` lewat satu transaksi serializable setelah semua salinan terverifikasi. |
+| `verify ID` | Membandingkan keadaan database dengan hasil yang direncanakan dan memeriksa ukuran, tanda format serta SHA-256 tiap objek privat. Jalankan setelah apply saat data masih dibekukan. Pemeriksaan ini tidak menguji penolakan akses publik. |
+| `rollback ID --maintenance-before-cutover` | Pemulihan DB sebelum aktivasi saja. Wajib tetap dalam maintenance, memakai backend yang menyembunyikan URL lama dan sumber lama masih utuh. Membaca ulang dan memverifikasi sumber, lalu memulihkan nilai asli array dalam satu transaksi. Tidak mengubah izin, menghapus objek atau mengaktifkan kembali backend lama. |
+
+Manifest berada di `~/.wuzz-feed-migrations/<PlanID>.json` pada laptop operator (direktori 0700, berkas 0600). Isinya sensitif dan tidak dienkripsi oleh alat. Lindungi direktori serta backup terenkripsi, simpan ID asli secara terpisah, jangan masukkan ke repo, log atau chat. Jangan menyunting atau membuat ulang manifest untuk melanjutkan batch terputus. ID memeriksa isi manifest. Operator tetap harus memastikan lingkungan database yang dipilih benar.
+
+#### Kegagalan dan batas pemulihan
+
+Jika ada galat, pertahankan maintenance. Jika hasil commit tidak pasti, cocokkan keadaan dengan `verify` dan periksa DB sebelum mencoba lagi. Alat menolak perubahan susunan, pemilik, tenant, konflik referensi atau checksum. Bila DB masih pada keadaan semula, ulangi apply dengan **ID yang sama** setelah penyebab teratasi. Salinan privat dari percobaan gagal atau rollback tetap ada. Catat untuk rekonsiliasi manual. Alat tidak menghapus media, mengubah tiket atau membersihkan CDN.
+
+Setelah verify dan persetujuan operator, tutup akses publik sumber lama secara terpisah, bersihkan varian cache dan uji penolakan URL lama, thumbnail serta akses lintas akun sebelum aktivasi. Setelah sumber dicabut atau penulisan dibuka, jangan gunakan rollback ini. Pulihkan ke penyimpanan privat menggunakan backup dalam maintenance. Jangan hidupkan kembali URL publik.
 
 ### Laporan berkas yatim bucket R2 (alat hanya-baca, 5 Nov 2026)
 

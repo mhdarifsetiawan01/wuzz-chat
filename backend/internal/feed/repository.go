@@ -14,6 +14,10 @@ type FeedRepository interface {
 	// GetPostByID mengambil postingan tunggal beserta data author dan status like pemanggil.
 	GetPostByID(ctx context.Context, tenantID, postID, currentUserID string) (*FeedPost, error)
 
+	GetPostForModeration(ctx context.Context, tenantID, postID string) (*FeedPost, error)
+
+	VisibleIDs(ctx context.Context, tenant, viewer string, ids []string) ([]string, error)
+
 	// ListTimeline mengambil daftar postingan linimasa ber-cursor atau acak/explore.
 	ListTimeline(ctx context.Context, tenantID, currentUserID, tab, seed string, before time.Time, offset, limit int) ([]*FeedPost, error)
 
@@ -24,7 +28,7 @@ type FeedRepository interface {
 	CreateComment(ctx context.Context, comment *FeedComment) error
 
 	// ListComments mengambil daftar komentar pada postingan terurut kronologis (created_at ASC).
-	ListComments(ctx context.Context, tenantID, postID string, before time.Time, limit int) ([]*FeedComment, error)
+	ListComments(ctx context.Context, tenantID, postID, viewer string, before time.Time, limit int) ([]*FeedComment, error)
 
 	// DeletePost menghapus postingan beserta likes dan komentar terkait (cascade).
 	DeletePost(ctx context.Context, tenantID, postID string) error
@@ -34,4 +38,17 @@ type FeedRepository interface {
 
 	// LatestOfficialPostAt mengembalikan waktu pembuatan pengumuman resmi terbaru di tenant (zero jika belum ada).
 	LatestOfficialPostAt(ctx context.Context, tenantID string) (time.Time, error)
+}
+
+// Legacy clients persist unversioned post bodies. This can only narrow access,
+// never grant a relationship or bypass the normal tenant and block filters.
+type legacyClientKey struct{}
+
+func WithLegacyClient(ctx context.Context) context.Context {
+	return context.WithValue(ctx, legacyClientKey{}, true)
+}
+
+func LegacyClient(ctx context.Context) bool {
+	legacy, _ := ctx.Value(legacyClientKey{}).(bool)
+	return legacy
 }

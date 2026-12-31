@@ -23,6 +23,9 @@ import {
   PanResponderGestureState,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Image as PrivateImage } from 'expo-image';
+import { getBaseApiUrl } from '../api/config';
+import { feedImageSource } from '../utils/feedImage';
 import * as Sharing from 'expo-sharing';
 import { useTheme, useThemedStyles, ColorTokens } from '../theme';
 import { IconText } from './IconText';
@@ -32,6 +35,7 @@ import { spacing } from '../theme/spacing';
 export interface MediaViewerModalProps {
   visible: boolean;
   mediaUrl: string | null;
+  feedToken?: string | null;
   /** Opsional: daftar URL untuk mode galeri multi-gambar (geser kiri/kanan). */
   mediaUrls?: string[];
   /** Opsional: indeks awal saat membuka galeri multi-gambar. */
@@ -58,6 +62,7 @@ function getTouchDistance(touches: any[]): number {
 export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   visible,
   mediaUrl,
+  feedToken,
   mediaUrls,
   initialIndex = 0,
   fileName,
@@ -435,7 +440,13 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
           ]}
           {...panResponder.panHandlers}
         >
-          <Image
+          {feedToken !== undefined ? (
+            <PrivateImage key={activeUrl} source={feedImageSource(activeUrl, getBaseApiUrl(), feedToken)}
+              cachePolicy="none" contentFit="contain" style={styles.image}
+              onLoadStart={() => setIsLoading(true)}
+              onLoad={() => { setIsLoading(false); setHasError(false); }}
+              onError={() => { setIsLoading(false); setHasError(true); }} />
+          ) : <Image
             source={{ uri: activeUrl }}
             style={styles.image}
             resizeMode="contain"
@@ -448,7 +459,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
               setIsLoading(false);
               setHasError(true);
             }}
-          />
+          />}
 
           {isLoading ? (
             <View style={styles.loaderOverlay} pointerEvents="none">
@@ -504,14 +515,14 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
             </View>
 
             {/* Action Buttons: Native Share */}
-            <TouchableOpacity
+            {feedToken === undefined && <TouchableOpacity
               style={styles.iconButton}
               onPress={handleShare}
               hitSlop={{ top: 15, bottom: 15, left: 15, right: 15 }}
               activeOpacity={0.7}
             >
               <IconText style={styles.shareIconText}>📤</IconText>
-            </TouchableOpacity>
+            </TouchableOpacity>}
           </View>
         </Animated.View>
 

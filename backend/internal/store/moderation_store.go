@@ -325,10 +325,18 @@ func (s *SQLModerationStore) loadContent(ctx context.Context, tenantID string, r
 	case ReportTargetPost:
 		var c TargetContent
 		var created time.Time
-		err := s.db.QueryRowContext(ctx, s.rebind(`SELECT user_id, content, COALESCE(media_urls, ''), created_at FROM feed_posts WHERE id = ? AND tenant_id = ?`),
-			r.TargetID, tenantID).Scan(&c.AuthorID, &c.Text, &c.MediaURLs, &created)
+		var postType string
+		err := s.db.QueryRowContext(ctx, s.rebind(`SELECT user_id, content, COALESCE(media_urls, ''), created_at, COALESCE(post_type, '') FROM feed_posts WHERE id = ? AND tenant_id = ?`),
+			r.TargetID, tenantID).Scan(&c.AuthorID, &c.Text, &c.MediaURLs, &created, &postType)
 		if err != nil {
 			return gone
+		}
+		// A moderation report does not grant access to personal media, including legacy URLs.
+		if postType != "announcement" || strings.Contains(strings.ToLower(c.MediaURLs), "feed.invalid") {
+			if media := strings.TrimSpace(c.MediaURLs); media != "" && media != "[]" && media != "null" {
+				c.Note = "Lampiran pribadi tidak ditampilkan dalam laporan."
+			}
+			c.MediaURLs = ""
 		}
 		c.Available, c.CreatedAt = true, created.UTC().Format(time.RFC3339)
 		return c

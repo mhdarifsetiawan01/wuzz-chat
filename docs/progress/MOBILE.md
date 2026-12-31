@@ -1,5 +1,17 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Perbaikan audit Fase 1 · 31 Desember 2026 · tes saja
+
+`feedSession.ts` mempertahankan hasil tulis saat izin berubah. UI menunggu konfirmasi hapus dan menangani hasil terbit yang belum pasti. Pratinjau personal tidak memakai cache chat. SQLite membersihkan data sebelum membuat indeks. TypeScript dan 106 berkas uji lulus. Belum diuji pada dua perangkat. [QA R2](../plans/active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1).
+
+## Hapus Pengikut · 31 Desember 2026 · tes saja
+
+Daftar Pengikut, API dan terjemahan ID/EN diperbarui. Tes dialog dengan mock dan TypeScript lulus. Tampilan dan pencabutan akses dua perangkat belum diuji.
+
+## Privasi Feed Fase 1 · 31 Desember 2026 · tes saja
+
+`feedSession`, `FeedContext` dan SQLite membersihkan konten pribadi saat izin berubah. Hanya Resmi disimpan di disk. `useFeedPost` memeriksa ulang kartu chat dan pembaca tanpa snapshot navigasi. Gambar memakai header sesi ke API, share hanya ID. Tes mencakup penolakan cache lama, pergantian sesi, mutasi dan pagination lambat. Belum diuji di HP. R1 ikut R2. [QA gabungan](../plans/active/SOCIAL_NETWORK_R2_QA.md).
+
 ## Fase 0 / R1 — isolasi tiga tab Feed Android (31 Desember 2026, dev)
 
 - **Terbukti pada baseline**: RMX3506 dengan APK `1.58.1 (94)` menampilkan kartu pengumuman di Terbaru dan Jelajah setelah refresh Resmi. Waktu pengamatan dari rekaman ada di [catatan QA R1](../plans/active/SOCIAL_NETWORK_R1_QA.md).

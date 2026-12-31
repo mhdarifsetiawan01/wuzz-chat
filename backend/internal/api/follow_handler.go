@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -143,6 +144,19 @@ func (h *FollowHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if err == nil {
 			out, err = h.Service.List(r.Context(), actor, kind, r.URL.Query().Get("cursor"), limit)
+		}
+	case strings.HasPrefix(path, "followers/"):
+		if r.Method != http.MethodDelete {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		follower := strings.TrimPrefix(path, "followers/")
+		query, parseErr := url.ParseQuery(r.URL.RawQuery)
+		if parseErr != nil || len(query) != 1 || len(query["follow_id"]) != 1 || strings.Contains(follower, "/") || r.ContentLength != 0 {
+			err = connection.ErrInvalidFollow
+		} else if err = h.Service.RemoveFollower(r.Context(), actor, follower, query.Get("follow_id")); err == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
 		}
 	case strings.HasPrefix(path, "requests/"):
 		if r.Method != http.MethodPatch {

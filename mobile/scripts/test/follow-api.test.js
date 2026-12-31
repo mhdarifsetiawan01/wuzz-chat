@@ -16,6 +16,10 @@ const { followsApi: api } = loadFresh(['api/follows.ts']).follows;
   assert.equal(calls.at(-1).path, '/api/follows/B%2Fa%3Fb');
   assert.equal(calls.at(-1).method, 'PUT'); assert.equal(calls.at(-1).body, '{}');
   assert.equal(await api.unfollow('B', options), null); // 204 is not a Relationship.
+  assert.equal(await api.removeFollower('B', 'old/id&x', options), null);
+  assert.equal(calls.at(-1).path, '/api/follows/followers/B?follow_id=old%2Fid%26x');
+  assert.equal(calls.at(-1).method, 'DELETE');
+  assert.equal(calls.at(-1).body, undefined);
   await api.review('old/request', 'accept', options);
   assert.equal(calls.at(-1).path, '/api/follows/requests/old%2Frequest');
   assert.deepEqual(JSON.parse(calls.at(-1).body), { decision: 'accept' });

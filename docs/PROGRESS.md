@@ -1,5 +1,25 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Privasi Feed dan paket R2 · 31 Desember 2026
+
+**Perbaikan audit Fase 1 · tes saja.** Pemeriksaan sesi, tiket privat, hasil mutasi, pratinjau personal, moderasi dan SQLite diuji ulang. Go 879 lulus dan 3 dilewati, 19 tes dengan `-race` lulus, mobile 106/106, TypeScript dan build web lulus. [Bukti dan batas pengujian](plans/active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1).
+
+**Terbukti Fase 0.** Semua uji lulus, commit dan merge lokal `b9a02a4`. R1 terpisah dilewati. Pertahankan `1.59.0 (95)` sampai instruksi rilis. Play setelah Fase 1 dan 2 lulus. Pembaruan wajib direncanakan saat rilis gabungan setelah build baru tersedia. Pengguna menerima opsi melepas lampiran lama jika biaya migrasi terlalu mahal. Biaya belum diukur dan belum ada penghapusan.
+
+**Tes saja Fase 1.** Hapus Pengikut tanpa notifikasi, filter SQL Follow dan blokir, akses gambar privat, invalidasi Android, share referensi dan push generik diuji lokal. Simulasi salin dan pemulihan lima gambar sintetis lulus.
+
+**Terbukti oleh operator.** Kelima gambar asli terbaca, 5.758.532 byte sesuai inventaris. Sumber Supabase masih publik. Worker Production yang terlihat hanya menyajikan aset statis tanpa binding R2. Bypass cache terlihat hanya untuk media lama. Record A API berstatus DNS only. Transformations zona `wuzzhub.id` nonaktif. Cache origin masih perlu diuji. [QA R2](plans/active/SOCIAL_NETWORK_R2_QA.md) memuat bukti dan batas. **Belum** ada migrasi objek produksi, pengujian fisik Fase 1 atau pekerjaan Fase 2.
+
+**Backup Feed.** [Preflight operator](OPERATIONS.md#backup-lokal-feed-sebelum-migrasi) lulus untuk PostgreSQL 17 dan Docker lokal. Simulasi arsip terenkripsi dan restore lulus dengan data sintetis. Operator sudah membuat arsip awal terenkripsi. Dump terbaca dan lima gambar sesuai inventaris. Operator berhasil memulihkan arsip asli secara lokal dan mencocokkan lima postingan berlampiran dengan lima gambar. Backup dan pemulihan perlu diulang setelah penulisan berhenti saat maintenance.
+
+**Audit baca-saja.** Tidak ditemukan peringatan kolektor pada sampel log VPS. [Hasil produksi operator](plans/active/SOCIAL_NETWORK_R2_QA.md#inventaris-media-lama--31-desember-2026) mencatat 4 lampiran R2 sebesar 4,28 MB. Satu lampiran Supabase berukuran 1,47 MB. Total lima lampiran 5,76 MB. Migrasi dan penghapusan belum dilakukan.
+
+**Simulasi migrasi Fase 1.** [Alat baca-saja](OPERATIONS.md#simulasi-migrasi-lampiran-feed) lulus dengan data sintetis. Operator mengonfirmasi 4 kandidat R2 dan 1 postingan tertahan dengan pola Supabase. [Pemeriksaan metadata](OPERATIONS.md#pemeriksaan-metadata-supabase-lama) mengonfirmasi satu objek di katalog bucket publik. Akses anonim dan isi berkas produksi belum diuji.
+
+**Alat migrasi Fase 1.** Subperintah [migrate](OPERATIONS.md#migrasi-feed-ke-r2-privat) terpisah mendukung rencana, penyalinan terverifikasi dari R2 dan Supabase, verifikasi tujuan serta rollback database sebelum aktivasi. Uji PostgreSQL sementara dan objek tiruan lulus. Belum digunakan di produksi. Akses publik lama belum dicabut.
+
+**R2 privat.** Bucket privat terlihat di dashboard dan operator mengonfirmasi pembuatan token baru. [Pemeriksaan akses lokal](OPERATIONS.md#uji-token-dua-bucket-feed) lulus uji tiruan. Operator mengonfirmasi izin LIST di kedua bucket R2 nyata. PUT privat, GET bertanda tangan dan penghapusan objek uji lulus. Uji ulang operator mengonfirmasi GET anonim S3 ditolak dengan HTTP 400 dan XML `InvalidArgument/Authorization`. Seluruh pemeriksaan objek sintetis lulus. Pengguna menerima sementara risiko akses admin R2 lintas proyek dan [menunda peninjauan token Semantic Academy](plans/backlog/README.md#tinjauan-token-r2-semantic-academy). Izin tetap sama. Tidak ada perubahan VPS.
+
 ## Rencana Feed dan profil sosial (31 Des 2026)
 
 **Terbukti di perangkat pada baseline.** RMX3506 dengan APK `1.58.1 (94)` menampilkan pengumuman Resmi di Terbaru dan Jelajah setelah refresh Resmi. **Perbaikan yang diuji otomatis.** Perbaikan Fase 0 di `dev` memisahkan snapshot tab dan akun, membatalkan permintaan lama, serta memvalidasi cache dan respons per tab. **Perangkat:** APK uji pertama `1.59.0 (95)` lulus pemeriksaan kartu antar-tab dalam rekaman, tetapi posisi gulir Jelajah bergeser. APK terbaru dengan daftar native per tab lulus uji pemulihan posisi gulir dan transisi di tiga tab. **Terbukti saat memutar MP4:** video dan track audio berhenti saat pindah dari Resmi ke Terbaru atau Jelajah. Pengumuman QA dihapus dan hilang setelah refresh. **Latensi terkontrol lulus:** tambahan sekitar 650 ms pulang-pergi di RMX3506. **Pagination perangkat lulus** pada APK QA dengan ukuran halaman 5. API produksi mengembalikan 5 + 3 kartu unik di masing-masing Terbaru dan Jelajah. Pembatalan, percobaan ulang, dan pemulihan posisi gulir lulus. APK normal dengan ukuran halaman 20 dipasang kembali. [Rencana pengembangan](plans/active/SOCIAL_NETWORK_MASTER_PLAN.md) · [Catatan QA R1](plans/active/SOCIAL_NETWORK_R1_QA.md).

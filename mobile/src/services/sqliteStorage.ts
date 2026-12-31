@@ -246,9 +246,6 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
           PRIMARY KEY (user_id, feed_tab, id)
         );
 
-        CREATE INDEX IF NOT EXISTS idx_feed_tab_sort 
-        ON local_feed_posts(user_id, feed_tab, is_pinned DESC, created_at DESC);
-
         CREATE TABLE IF NOT EXISTS local_friends (
           user_id TEXT NOT NULL,
           id TEXT NOT NULL,
@@ -288,6 +285,11 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
       } catch {
         // Column already exists, safe to ignore
       }
+
+      // Upgrade in place, including accounts that are currently signed out.
+      await db.runAsync("DELETE FROM local_feed_posts WHERE feed_tab IS NOT 'official' OR post_type IS NOT 'announcement'");
+      await db.execAsync(`CREATE INDEX IF NOT EXISTS idx_feed_tab_sort
+        ON local_feed_posts(user_id, feed_tab, is_pinned DESC, created_at DESC);`);
 
       const cutoffs = await db.getAllAsync<{ user_id: string; room_id: string; cleared_at: string }>('SELECT user_id, room_id, cleared_at FROM local_room_clears');
       for (const row of cutoffs) {
@@ -1285,7 +1287,7 @@ export async function getStoredFeedPosts(
   tab: string = 'latest',
   limit: number = 30
 ): Promise<FeedPost[]> {
-  if (!userId) return [];
+  if (!userId || tab !== 'official') return [];
 
   try {
     const db = await getDatabase();
@@ -1301,7 +1303,7 @@ export async function getStoredFeedPosts(
     for (const row of rows) {
       try {
         const parsed = JSON.parse(row.raw_json) as FeedPost;
-        if (parsed && parsed.id) {
+        if (parsed?.id && parsed.post_type === 'announcement') {
           posts.push(parsed);
         }
       } catch {
@@ -1326,6 +1328,8 @@ export function saveStoredFeedPosts(
   tab: string = 'latest',
   replace = false
 ): Promise<void> {
+  if (tab !== 'official') return Promise.resolve();
+  posts = posts.filter(post => post.post_type === 'announcement');
   return runExclusive(async () => {
     if (!userId || (!replace && posts.length === 0)) return;
 

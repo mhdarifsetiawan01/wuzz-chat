@@ -75,6 +75,8 @@ export const feed = {
   'feed.create.emptyBody': 'Silakan tulis sesuatu untuk membagikan postingan.',
   'feed.create.tooLongTitle': 'Konten Terlalu Panjang',
   'feed.create.tooLongBody': 'Maksimal adalah {{max}} karakter.',
+  'feed.create.unconfirmedTitle': 'Status postingan belum pasti',
+  'feed.create.unconfirmedBody': 'Segarkan Feed dan periksa apakah postingan sudah terbit sebelum mencoba lagi.',
   'feed.create.publishFailedTitle': 'Gagal Mempublikasikan',
   'feed.create.publishFailedBody': 'Terjadi kesalahan jaringan saat mempublikasikan postingan.',
   'feed.create.placeholder': 'Apa yang sedang terjadi di komunitasmu hari ini?...',
@@ -97,7 +99,7 @@ export const feed = {
   'feed.comments.charLimitBody': 'Maksimal komentar adalah {{max}} karakter.',
   'feed.comments.sendFailedBody': 'Tidak dapat mengirim komentar saat ini.',
   'feed.comments.reportLabel': 'komentar',
-  'feed.share.snippetLabel': 'Cuplikan yang akan dikirim:',
+  'feed.share.snippetLabel': 'Hanya tautan yang dikirim. Penerima perlu izin untuk membukanya.',
   'feed.share.searchPlaceholder': 'Cari kontak atau grup...',
   'feed.share.loadingChats': 'Memuat daftar obrolan...',
   'feed.share.emptyChats': 'Tidak ada obrolan ditemukan',
@@ -111,7 +113,7 @@ export const feed = {
   'feed.share.failedBody': 'Terjadi kesalahan saat membagikan.',
   'feed.sharedCard.postBy': 'Postingan @{{name}}',
   'feed.sharedCard.communityPost': 'Postingan Komunitas',
-  'feed.sharedCard.deleted': 'Postingan sudah dihapus',
+  'feed.sharedCard.deleted': 'Postingan tidak tersedia',
   'feed.sharedCard.tapToRead': 'Ketuk untuk membaca',
 
   // UserProfileScreen

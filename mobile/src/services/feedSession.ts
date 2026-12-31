@@ -14,6 +14,7 @@ type TimelineQuery = {
 };
 
 type FeedSessionIO = {
+  access: (ids: string[], signal: AbortSignal) => Promise<{ ids: string[] }>;
   read: (tab: FeedTabKey) => Promise<FeedPost[]>;
   write: (tab: FeedTabKey, posts: FeedPost[], replace: boolean) => Promise<void>;
   timeline: (query: TimelineQuery, signal: AbortSignal) => Promise<FeedTimelineResponse>;
@@ -69,8 +70,18 @@ export function createFeedSession(io: FeedSessionIO | null) {
   const deleted = new Set<string>();
   let activeTab: FeedTabKey = 'latest';
   let visit = 0;
+  let policy = {};
+  let foreground = true;
+  let timelineFocused = false;
+  let lastFocus = Date.now();
+  let checking: AbortController | undefined;
+  const previews = new Map<string, number>();
   tabs.latest.visited = true;
   let session: AbortController | undefined;
+  // Publishing and deleting are owned by the account. A policy refresh must not
+  // cancel an acknowledged write or put a stale post back into the visible tabs.
+  let writes: AbortController | undefined;
+  let lifecycle = 0;
   let request: {
     controller: AbortController;
     kind: 'initial' | 'refresh' | 'more';
@@ -107,6 +118,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
     };
     return {
       ...tabViews[activeTab],
+      policy, foreground,
       tabViews,
       activeTab,
       visit,
@@ -135,7 +147,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
   }
 
   async function load(kind: 'initial' | 'refresh' | 'more') {
-    if (!io || !session) return;
+    if (!io || !session || (!foreground && activeTab !== 'official')) return;
     const key = activeTab;
     const tab = tabs[key];
     const more = kind === 'more';
@@ -159,7 +171,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
 
     const cache = !more && !tab.loaded ? io.read(key).then((cached) => {
       if (!isCurrent() || networkAccepted) return;
-      const valid = filterFeedTab(key, cached)
+      const valid = filterFeedTab(key, key === 'official' ? cached : [])
         .filter((post) => !deleted.has(post.id))
         .map((post) => current.patches.has(post.id) ? { ...post, ...current.patches.get(post.id) } : post);
       if (!valid.length) return;
@@ -206,9 +218,10 @@ export function createFeedSession(io: FeedSessionIO | null) {
       tab.offset = offset;
       latestOfficialAt = newestTimestamp(latestOfficialAt, res.latest_official_at);
       if (key === 'official') markOfficialSeen();
-      void io.write(key, more ? newPosts : tab.posts, !more);
+      if (key === 'official') void io.write(key, more ? newPosts : tab.posts, !more);
     } catch {
-      // The first page may still be available offline.
+      if (isCurrent() && key !== 'official') invalidate(false);
+      // Only announcements are available offline.
       await cache;
     } finally {
       if (isCurrent()) {
@@ -225,7 +238,80 @@ export function createFeedSession(io: FeedSessionIO | null) {
     }
   }
 
+  // Rotate the scope before publishing. Requests and mutations from a previous
+  // relationship snapshot cannot repopulate either personal tab.
+  function invalidate(reload = true) {
+    if (!session) return;
+    checking?.abort();
+    checking = undefined;
+    policy = {};
+    if (activeTab !== 'official') cancelRequest();
+    session.abort();
+    session = new AbortController();
+    liking.clear();
+    previews.clear();
+    for (const tab of [tabs.latest, tabs.explore]) {
+      Object.assign(tab, newTab(), { visited: tab.visited, scrollY: tab.scrollY });
+    }
+    if (reload && foreground && timelineFocused && activeTab !== 'official') void load('initial');
+    else publish();
+  }
+
+  function ensureTimeline() {
+    if (timelineFocused && foreground && !tabs[activeTab].loaded && !request) void load('initial');
+  }
+
+  async function checkAccess() {
+    if (!io || !session || !foreground || checking) return;
+    const ids = new Set(previews.keys());
+    if (!timelineFocused && !ids.size && Date.now() - lastFocus > 30000) {
+      if (tabs.latest.loaded || tabs.explore.loaded) invalidate(false);
+      return;
+    }
+    for (const tab of [tabs.latest, tabs.explore]) for (const post of tab.posts) ids.add(post.id);
+    if (!ids.size) return;
+    const current = new AbortController();
+    checking = current;
+    try {
+      const result = await io.access([...ids], current.signal);
+      if (current !== checking) return;
+      const allowed = new Set(result.ids);
+      if ([...ids].some(id => !allowed.has(id))) invalidate();
+    } catch {
+      if (current === checking) invalidate(false);
+    } finally {
+      if (checking === current) checking = undefined;
+    }
+  }
+
   return {
+    invalidate,
+    checkAccess,
+    denyPost(id: string, scope: object) {
+      if (policy === scope && [tabs.latest, tabs.explore].some(tab => tab.posts.some(post => post.id === id))) {
+        invalidate();
+      }
+    },
+    watchPost(id: string) {
+      const scope = policy;
+      previews.set(id, (previews.get(id) || 0) + 1);
+      return () => {
+        if (scope !== policy) return;
+        const remaining = (previews.get(id) || 1) - 1;
+        if (remaining) previews.set(id, remaining);
+        else previews.delete(id);
+      };
+    },
+    setFocused(focused: boolean) {
+      timelineFocused = focused;
+      lastFocus = Date.now();
+      ensureTimeline();
+    },
+    setForeground(active: boolean) {
+      if (foreground === active) return;
+      foreground = active;
+      invalidate(active);
+    },
     getSnapshot: () => snapshot,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -235,8 +321,10 @@ export function createFeedSession(io: FeedSessionIO | null) {
       if (!io || session) return;
       const current = new AbortController();
       session = current;
+      writes = new AbortController();
+      const started = ++lifecycle;
       void io.readSeen().catch(() => null).then((seen) => {
-        if (session !== current) return;
+        if (lifecycle !== started) return;
         seenReady = true;
         if (lastSeenAt && hasUnreadOfficialAnnouncement(lastSeenAt, seen)) {
           void io.writeSeen(lastSeenAt);
@@ -247,9 +335,14 @@ export function createFeedSession(io: FeedSessionIO | null) {
       if (!tabs[activeTab].loaded) void load('initial');
     },
     stop() {
+      lifecycle++;
+      checking?.abort();
+      checking = undefined;
       cancelRequest();
       session?.abort();
       session = undefined;
+      writes?.abort();
+      writes = undefined;
       liking.clear();
       deleting.clear();
     },
@@ -276,18 +369,24 @@ export function createFeedSession(io: FeedSessionIO | null) {
       if (currentVisit === visit) await load('more');
     },
     async createPost(data: CreateFeedPostRequest) {
-      if (!io || !session) return;
+      if (!io || !session || !writes) return;
+      const account = writes;
       const current = session;
       const source = activeTab;
       let post: FeedPost;
       try {
-        post = await io.create(data, current.signal);
+        post = await io.create(data, account.signal);
       } catch (error) {
-        if (session === current) throw error;
-        return;
+        if (account !== writes) return;
+        if ((error as { status?: number })?.status === 404) invalidate();
+        throw error;
       }
-      if (session !== current) return;
+      if (account !== writes) return;
       const target = post.post_type === 'announcement' ? 'official' : source === 'official' ? 'latest' : source;
+      if (session !== current) {
+        if (timelineFocused && foreground && target === activeTab) void load('initial');
+        return true;
+      }
       if (filterFeedTab(target, [post]).length && !deleted.has(post.id)) {
         const tab = tabs[target];
         tab.posts = insertCreated(tab.posts, post).slice(0, MAX_POSTS);
@@ -296,26 +395,30 @@ export function createFeedSession(io: FeedSessionIO | null) {
           latestOfficialAt = newestTimestamp(latestOfficialAt, post.created_at);
           if (activeTab === 'official') markOfficialSeen();
         }
-        void io.write(target, [post], false);
+        if (target === 'official') void io.write(target, [post], false);
         publish();
       }
-      return post;
+      return true;
     },
     async deletePost(id: string) {
-      if (!io || !session || deleting.has(id) || deleted.has(id)) return;
-      const current = session;
+      if (!io || !session || !writes || deleting.has(id)) return false;
+      if (deleted.has(id)) return true;
+      const account = writes;
       deleting.add(id);
       publish();
       try {
-        await io.delete(id, current.signal);
-        if (session !== current) return;
+        await io.delete(id, account.signal);
+        if (account !== writes) return false;
         deleted.add(id);
         for (const tab of Object.values(tabs)) tab.posts = tab.posts.filter((post) => post.id !== id);
         void io.deleteStored(id);
+        return true;
       } catch (error) {
-        if (session === current) throw error;
+        if (account !== writes) return false;
+        if ((error as { status?: number })?.status === 404) invalidate();
+        throw error;
       } finally {
-        if (session === current) {
+        if (account === writes) {
           deleting.delete(id);
           publish();
         }
@@ -340,7 +443,10 @@ export function createFeedSession(io: FeedSessionIO | null) {
         patchPost(id, { is_liked: result.liked, likes_count: result.likes_count });
         void io.writeLike(id, result.liked, result.likes_count);
       } catch (error) {
-        if (session === current) throw error;
+        if (session === current) {
+          if ((error as { status?: number })?.status === 404) invalidate();
+          throw error;
+        }
       } finally {
         if (session === current) {
           liking.delete(id);

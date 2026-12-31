@@ -1,5 +1,9 @@
 # 📱 Mobile Domain Context Primer — Wuzz Chat
 
+## Hapus Pengikut · Fase 1 lokal
+
+`FollowListScreen` menampilkan Hapus untuk pengikut accepted dengan `follow_id`. Konfirmasi memanggil `followsApi.removeFollower` pada sesi yang membuka daftar. `invalidateContacts` menyegarkan data.
+
 ## Follow dan Maintenance di Android
 
 `/api/config` mengarahkan alur legacy atau Follow dari konfigurasi server.
@@ -151,9 +155,12 @@ Dokumen ini adalah acuan konteks utama untuk pengembangan aplikasi mobile (**Rea
 - **Jebakan:** rilis memakai `mobile/android/` hasil `expo prebuild` yang di-gitignore dan **tidak** di-prebuild ulang oleh skrip rilis. Prefiks baru wajib ditambahkan di `app.json` (sumber kebenaran) **dan** di `android/app/src/main/AndroidManifest.xml` lokal, atau jalankan prebuild; kalau tidak, tautan https terbuka di browser.
 
 ### G. Community Social Feed & Viral Share Loop (Milestone M-Mobile-9)
-- **SWR dan isolasi Feed**: `FeedContext.tsx` mengikat `services/feedSession.ts` ke akun terautentikasi. Snapshot per tab mengendalikan daftar, status dan pagination. `sqliteStorage.ts` memakai `local_feed_posts` dengan batas 50 postingan cache per tab dan akun. Halaman pertama mengganti cache tab dalam satu transaksi, dan tab menyimpan sampai 150 postingan di memori.
+
+- `services/feedSession.ts` memisahkan pembatalan pembacaan saat izin berubah dari pembatalan terbit dan hapus saat akun berganti. Kedua operasi tulis mengembalikan konfirmasi tanpa menyalurkan objek lama ke UI.
+- `LinkPreviewCard` untuk postingan pribadi memakai `fetchPersonalPreview` tanpa cache melalui POST. Pertahankan batas konkurensi bersama tiga permintaan dan pembatalan saat komponen dilepas.
+- **Isolasi Feed Fase 1.** `FeedContext.tsx` mengikat `services/feedSession.ts` ke akun dan sesi. Hanya Resmi memakai disk (50 item). Dua tab lainnya menyimpan hingga 150 item per tab di memori, dibersihkan saat hak bisa berubah. Revalidasi berkala memeriksa ID bersamaan, tanpa isi postingan.
 - **Transisi daftar dan media**: `FeedScreen.tsx` mempertahankan FlatList terukur dan posisi gulir native per tab yang pernah dibuka dalam akun tersebut. Hanya daftar aktif yang terlihat dan menerima input. Tab tujuan yang masih kosong saat dimuat menampilkan skeleton. Pemutar inline dilepas saat meninggalkan Resmi. Like terkunci per ID selama permintaan aktif, dan penghapusan optimistis hanya menyembunyikan item selama permintaan berjalan.
-- **Viral Share Loop**: Meneruskan postingan (`SharePostToChatModal.tsx`) ke 1–5 ruang obrolan via WebSocket. Isi pesan berupa teks terbaca + baris penanda `wuzzchat://post/<id>` (`utils/feedShare.ts`). Klien baru merender penanda itu sebagai `SharedPostCard` di `MessageBubble` (thumbnail & status dari `GET /api/feed/:id`, di-cache; 404 → "Postingan sudah dihapus"), ketuk membuka `PostReader`. Klien lama hanya melihat teks biasa.
+- **Berbagi Feed.** `utils/feedShare.ts` mengirim referensi saja. `hooks/useFeedPost.ts` memeriksa sesi dan fokus untuk kartu chat dan pembaca. `utils/feedImage.ts` membatasi header JWT ke jalur gambar API, dengan cache gambar pribadi dimatikan. [Kontrak dan batas offline](../domains/COMMUNITY_FEED.md).
 
 ---
 

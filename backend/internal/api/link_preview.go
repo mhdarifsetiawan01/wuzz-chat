@@ -92,12 +92,29 @@ func NewLinkPreviewHandler(b broker.MessageBroker) *LinkPreviewHandler {
 
 // ServeHTTP menangani request GET /api/link-preview?url=...
 func (h *LinkPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
+	// Personal Feed previews never enter the shared URL cache or query string.
+	personal := r.Method == http.MethodPost
+	var rawURL string
+	switch r.Method {
+	case http.MethodPost:
+		w.Header().Set("Cache-Control", "private, no-store")
+		var input struct {
+			URL string `json:"url"`
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+		dec.DisallowUnknownFields()
+		if r.URL.RawQuery != "" || dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF {
+			http.Error(w, "Invalid preview request", http.StatusBadRequest)
+			return
+		}
+		rawURL = strings.TrimSpace(input.URL)
+	case http.MethodGet:
+		rawURL = strings.TrimSpace(r.URL.Query().Get("url"))
+	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	rawURL := strings.TrimSpace(r.URL.Query().Get("url"))
 	if rawURL == "" {
 		http.Error(w, "Query parameter 'url' is required", http.StatusBadRequest)
 		return
@@ -119,7 +136,7 @@ func (h *LinkPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	if h.broker != nil {
+	if !personal && h.broker != nil {
 		if cachedJSON, err := h.broker.Get(ctx, cacheKey); err == nil && cachedJSON != "" {
 			var cachedPreview LinkPreview
 			if err := json.Unmarshal([]byte(cachedJSON), &cachedPreview); err == nil && cachedPreview.Title != "" {
@@ -157,12 +174,16 @@ func (h *LinkPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// 6. Simpan hasil ke Cache hanya jika Title valid (TTL 24 jam)
 	previewJSON, err := json.Marshal(preview)
-	if err == nil && preview.Title != "" && h.broker != nil {
+	if !personal && err == nil && preview.Title != "" && h.broker != nil {
 		_ = h.broker.Set(ctx, cacheKey, string(previewJSON), 24*time.Hour)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Cache", "MISS")
+	if personal {
+		w.Header().Set("X-Cache", "BYPASS")
+	} else {
+		w.Header().Set("X-Cache", "MISS")
+	}
 	_, _ = w.Write(previewJSON)
 }
 

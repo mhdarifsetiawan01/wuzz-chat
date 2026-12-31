@@ -55,17 +55,17 @@ type SignedUploadURLResponse struct {
 // AppConfigResponse adalah struktur JSON konfigurasi publik untuk frontend (server-driven UI & media).
 // Didesain ekstensibel: field tema chat/grup atau konfigurasi UI masa depan dapat ditambahkan di sini tanpa endpoint baru.
 type AppConfigResponse struct {
-	FollowContactEnabled  bool                   `json:"follow_contact_enabled"`
-	ContactPolicyEnforced bool                   `json:"contact_policy_enforced"`
-	MediaUploadEnabled    bool                   `json:"media_upload_enabled"`
-	MaxFileSizeMB         int64                  `json:"max_file_size_mb"`
-	MaxVideoSizeMB        int64                  `json:"max_video_size_mb"`
-	MaxVideoDurationSec   int                    `json:"max_video_duration_seconds"`
-	StorageDriver         string                 `json:"storage_driver"`
-	MediaRetentionDays    int                    `json:"media_retention_days"`
-	AutoDeleteOnDownload  bool                   `json:"auto_delete_on_download"`
-	ConfigVersion         string                        `json:"config_version,omitempty"`
-	GroupRoleLabels       []store.GroupRoleLabel        `json:"group_role_labels,omitempty"`
+	FollowContactEnabled  bool                            `json:"follow_contact_enabled"`
+	ContactPolicyEnforced bool                            `json:"contact_policy_enforced"`
+	MediaUploadEnabled    bool                            `json:"media_upload_enabled"`
+	MaxFileSizeMB         int64                           `json:"max_file_size_mb"`
+	MaxVideoSizeMB        int64                           `json:"max_video_size_mb"`
+	MaxVideoDurationSec   int                             `json:"max_video_duration_seconds"`
+	StorageDriver         string                          `json:"storage_driver"`
+	MediaRetentionDays    int                             `json:"media_retention_days"`
+	AutoDeleteOnDownload  bool                            `json:"auto_delete_on_download"`
+	ConfigVersion         string                          `json:"config_version,omitempty"`
+	GroupRoleLabels       []store.GroupRoleLabel          `json:"group_role_labels,omitempty"`
 	Verification          *store.VerificationPublicConfig `json:"verification,omitempty"`
 }
 
@@ -179,7 +179,7 @@ func (h *MediaHandler) checkDailyUploadQuota(w http.ResponseWriter, r *http.Requ
 	count, totalBytes, err := h.quotaStore.GetUserUsageSince(r.Context(), claims.UserID, since)
 	if err != nil {
 		// Fail-open pada galat baca DB sementara agar upload sah tidak lumpuh total, tetap tercatat di log.
-		log.Printf("⚠️ [UploadQuota] Gagal membaca pemakaian harian user=%s: %v", claims.UserID, err)
+		log.Print("[UploadQuota] Gagal membaca pemakaian harian")
 		return true
 	}
 	if settings.DailyMaxFiles > 0 && count+1 > settings.DailyMaxFiles {
@@ -205,17 +205,26 @@ func (h *MediaHandler) checkDailyUploadQuota(w http.ResponseWriter, r *http.Requ
 	return true
 }
 
-func (h *MediaHandler) recordTicket(ctx context.Context, publicURL, tenantID, userID, purpose string, fileSize int64) {
+// Feed relies on a durable ownership record before the client receives a PUT URL.
+// Other upload paths keep their existing best-effort behavior.
+func (h *MediaHandler) recordTicket(ctx context.Context, publicURL, tenantID, userID, purpose string, fileSize int64) bool {
 	if h.tickets == nil {
-		return
+		return false
 	}
 	if sized, ok := h.tickets.(interface {
-		RecordSized(ctx context.Context, publicURL, tenantID, userID, purpose string, fileSize int64)
+		RecordSized(ctx context.Context, publicURL, tenantID, userID, purpose string, fileSize int64) error
 	}); ok {
-		sized.RecordSized(ctx, publicURL, tenantID, userID, purpose, fileSize)
-		return
+		if err := sized.RecordSized(ctx, publicURL, tenantID, userID, purpose, fileSize); err != nil {
+			log.Print("[UploadTicket] Pencatatan gagal")
+			return false
+		}
+		return true
+	}
+	if purpose == uploadPurposeFeed {
+		return false
 	}
 	h.tickets.Record(ctx, publicURL, tenantID, userID, purpose)
+	return true
 }
 
 // SetGroupRoleLabelStore memasang store label role grup untuk diekspos melalui GET /api/config.
@@ -351,6 +360,10 @@ func (h *MediaHandler) Config(w http.ResponseWriter, r *http.Request) {
 
 // Upload menerima multipart/form-data ("file") dan mengunggahnya ke storage engine.
 func (h *MediaHandler) Upload(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("purpose") == uploadPurposeFeed {
+		writeFeedError(w, 410, "Gunakan unggahan Feed langsung")
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 		return
@@ -467,9 +480,9 @@ func (h *MediaHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 4b. Lampiran feed (purpose=feed, klien baru): hanya gambar asli, divalidasi via magic bytes.
+	// 4b. Gambar Resmi. Lampiran Feed pribadi hanya lewat direct upload.
 	// Klien lama tidak mengirim purpose sehingga perilakunya tidak berubah.
-	if r.URL.Query().Get("purpose") == uploadPurposeFeed && !validateFeedImage(ext, buffer[:n]) {
+	if r.URL.Query().Get("purpose") == "official" && !validateFeedImage(ext, buffer[:n]) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{
@@ -572,6 +585,9 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 
 	// 3. Validasi batas ukuran file (MAX_UPLOAD_SIZE_MB; video: MAX_VIDEO_UPLOAD_MB; avatar: maks 5 MB)
 	purpose := r.URL.Query().Get("purpose")
+	if purpose == uploadPurposeFeed {
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
 	isVideo := purpose == uploadPurposeVideo
 	isAvatar := purpose == uploadPurposeAvatar
 	limitMB := h.maxFileSizeMB
@@ -646,7 +662,7 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if r.URL.Query().Get("purpose") == uploadPurposeFeed &&
+	if (purpose == uploadPurposeFeed || purpose == "official") &&
 		(!feedImageExts[ext] || !strings.HasPrefix(strings.ToLower(req.MIMEType), "image/")) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
@@ -679,12 +695,25 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 		res *storage.SignedUploadResult
 		err error
 	)
-	if sized, ok := h.storage.(interface {
+	signer := h.storage
+	if purpose == uploadPurposeFeed {
+		if r.Header.Get("X-Feed-Privacy") != "1" {
+			writeFeedError(w, 400, "Perbarui aplikasi untuk mengunggah foto Feed")
+			return
+		}
+		r2, ok := h.storage.(*storage.R2Storage)
+		if !ok || r2.PrivateFeed() == nil || h.tickets == nil {
+			writeFeedError(w, 503, "Penyimpanan Feed belum tersedia")
+			return
+		}
+		signer = r2.PrivateFeed()
+	}
+	if sized, ok := signer.(interface {
 		CreateSignedUploadURLSized(ctx context.Context, filename, contentType string, size int64) (*storage.SignedUploadResult, error)
 	}); ok {
 		res, err = sized.CreateSignedUploadURLSized(r.Context(), req.FileName, req.MIMEType, req.FileSize)
 	} else {
-		res, err = h.storage.CreateSignedUploadURL(r.Context(), req.FileName, req.MIMEType)
+		res, err = signer.CreateSignedUploadURL(r.Context(), req.FileName, req.MIMEType)
 	}
 	if err != nil {
 		if err == storage.ErrSignedUploadNotSupported {
@@ -697,8 +726,7 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 			return
 		}
 
-		log.Printf("[MediaHandler] Gagal membuat signed upload URL (ext=%s, size=%d, mime=%s): %v", ext, req.FileSize, req.MIMEType, err)
-		log.Printf("[Media] gagal membuat signed upload URL: %v", err)
+		log.Print("[MediaHandler] Gagal membuat signed upload URL")
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_ = json.NewEncoder(w).Encode(map[string]string{
@@ -726,25 +754,25 @@ func (h *MediaHandler) CreateSignedUploadURL(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	// 6. Respon sukses dengan tiket upload
-	userTag := "anonymous"
-	if claims, ok := auth.GetUserFromContext(r.Context()); ok && claims != nil && claims.Username != "" {
-		userTag = fmt.Sprintf("%s (%s)", claims.Username, claims.UserID)
+	ticketUser, tenantID := "", ""
+	if claims, ok := auth.GetUserFromContext(r.Context()); ok && claims != nil {
+		ticketUser, tenantID = claims.UserID, claims.TenantID
 	}
-
-	if h.tickets != nil {
-		ticketUser, tenantID := "", ""
-		if claims, ok := auth.GetUserFromContext(r.Context()); ok && claims != nil {
-			ticketUser = claims.UserID
+	if t, ok := tenantshared.FromContext(r.Context()); ok {
+		if purpose == uploadPurposeFeed && tenantID != "" && tenantID != t.TenantID() {
+			writeFeedError(w, 403, "Akses ditolak")
+			return
 		}
-		if t, ok := tenantshared.FromContext(r.Context()); ok {
-			tenantID = t.TenantID()
-		}
-		h.recordTicket(r.Context(), res.PublicURL, tenantID, ticketUser, r.URL.Query().Get("purpose"), quotaBytes)
+		tenantID = t.TenantID()
 	}
-
-	log.Printf("🎟️ [DirectUpload] Tiket signed upload diterbitkan untuk user=%s | ext=%s (%d bytes, %s) | key=%s | provider=%s",
-		userTag, ext, req.FileSize, req.MIMEType, res.ObjectKey, h.storage.DriverName())
+	if purpose == uploadPurposeFeed && (ticketUser == "" || !storage.ValidFeedHandle(res.PublicURL)) {
+		writeFeedError(w, 503, "Tiket Feed tidak tersedia")
+		return
+	}
+	if recorded := h.recordTicket(r.Context(), res.PublicURL, tenantID, ticketUser, purpose, quotaBytes); !recorded && purpose == uploadPurposeFeed {
+		writeFeedError(w, 503, "Tiket Feed tidak tersedia")
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

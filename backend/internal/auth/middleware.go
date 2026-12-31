@@ -77,7 +77,10 @@ func ExtractRequestToken(r *http.Request) (token string, conflict bool) {
 // CheckClaimsRevocation memeriksa apakah token atau seluruh sesi user telah dicabut.
 // Galat database dikembalikan langsung agar pemanggil sensitif (mis. /ws) dapat berlaku fail-closed.
 func CheckClaimsRevocation(claims *UserClaims) (RevocationReason, error) {
-	checker := GetTokenChecker()
+	return checkRevocation(GetTokenChecker(), claims)
+}
+
+func checkRevocation(checker TokenRevocationChecker, claims *UserClaims) (RevocationReason, error) {
 	if checker == nil || claims == nil {
 		return NotRevoked, nil
 	}
@@ -113,6 +116,11 @@ func CheckClaimsRevocation(claims *UserClaims) (RevocationReason, error) {
 func RequireJWT() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			strictFeed := r.URL.Path == "/api/feed" || strings.HasPrefix(r.URL.Path, "/api/feed/")
+			if strictFeed && r.URL.Query().Has("token") {
+				http.Error(w, "Gunakan Authorization", 401)
+				return
+			}
 			tokenStr, conflict := ExtractRequestToken(r)
 			if conflict {
 				http.Error(w, `{"error":"Akses ditolak: token autentikasi konflik"}`, http.StatusUnauthorized)
@@ -131,7 +139,16 @@ func RequireJWT() func(http.Handler) http.Handler {
 			}
 
 			// Cek apakah token masuk dalam daftar revocation
-			if reason, err := CheckClaimsRevocation(claims); err == nil {
+			path := r.URL.Path
+			strictSession := strictFeed || path == "/api/auth/me/contact-privacy" ||
+				strings.HasPrefix(path, "/api/follows/") || path == "/api/media/signed-upload-url" ||
+				(path == "/api/link-preview" && r.Method == http.MethodPost) ||
+				(r.Method != http.MethodGet && (path == "/api/connections" || strings.HasPrefix(path, "/api/connections/")))
+			checker := GetTokenChecker()
+			if reason, err := checkRevocation(checker, claims); strictSession && (checker == nil || err != nil) {
+				http.Error(w, "Validasi sesi gagal", 503)
+				return
+			} else if err == nil {
 				switch reason {
 				case TokenRevoked:
 					http.Error(w, `{"error":"Token telah dicabut atau kadaluarsa"}`, http.StatusUnauthorized)

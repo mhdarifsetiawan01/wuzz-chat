@@ -16,6 +16,11 @@ import {
 } from './types';
 
 export const feedApi = {
+  access(ids: string[], signal: AbortSignal) {
+    return apiClient<{ ids: string[] }>('/api/feed/access', {
+      method: 'POST', signal, body: JSON.stringify({ ids }), timeoutMs: 6000,
+    });
+  },
   /**
    * GET /api/feed?tab=<tab>&seed=<seed>&before=<timestamp>&offset=<offset>&limit=<limit>
    * Mengambil linimasa postingan komunitas (tab 'latest' atau 'explore').
@@ -56,8 +61,9 @@ export const feedApi = {
    * GET /api/feed/:id
    * Mengambil satu postingan (404 bila sudah dihapus atau beda tenant).
    */
-  async getPost(postId: string): Promise<FeedPost> {
+  async getPost(postId: string, signal?: AbortSignal): Promise<FeedPost> {
     return apiClient<FeedPost>(`/api/feed/${encodeURIComponent(postId)}`, {
+      signal,
       method: 'GET',
     });
   },
@@ -97,7 +103,7 @@ export const feedApi = {
    */
   async getComments(
     postId: string,
-    params?: { before?: string; limit?: number }
+    params?: { before?: string; limit?: number }, signal?: AbortSignal
   ): Promise<FeedCommentsResponse> {
     const queryParams = new URLSearchParams();
     if (params?.before) {
@@ -110,6 +116,7 @@ export const feedApi = {
     const endpoint = queryStr ? `/api/feed/${postId}/comments?${queryStr}` : `/api/feed/${postId}/comments`;
 
     return apiClient<FeedCommentsResponse>(endpoint, {
+      signal,
       method: 'GET',
     });
   },
@@ -118,8 +125,9 @@ export const feedApi = {
    * POST /api/feed/:id/comments
    * Menambahkan komentar baru pada postingan.
    */
-  async createComment(postId: string, content: string): Promise<FeedComment> {
+  async createComment(postId: string, content: string, signal?: AbortSignal): Promise<FeedComment> {
     return apiClient<FeedComment>(`/api/feed/${postId}/comments`, {
+      signal,
       method: 'POST',
       body: JSON.stringify({ content }),
     });

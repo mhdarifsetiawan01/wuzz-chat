@@ -271,7 +271,7 @@ export async function uploadAnnouncementMedia(
   const token = getAdminToken()
   if (!token) return { error: 'Sesi admin berakhir. Silakan masuk ulang.' }
 
-  const purpose = kind === 'image' ? 'feed' : 'video'
+  const purpose = kind === 'image' ? 'official' : 'video'
   const thumbBlob = kind === 'video' ? await generateVideoThumbnailBlob(file) : null
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 90000)

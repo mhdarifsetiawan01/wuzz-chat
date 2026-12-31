@@ -3,7 +3,7 @@
  * Milestone M-Mobile-9.3: Real Production Community Social Feed
  * 
  * Features:
- * - Real timeline powered by SWR FeedContext & SQLite local cache (< 50ms cold start)
+ * - Account-scoped FeedContext, SQLite only for official announcements
  * - Sticky Pinned posts & official badges (Announcement, Article, Sponsored)
  * - Image media grid previews
  * - Moderation controls (Delete Post) for Author, wuzz_admin, and wuzz_moderator
@@ -63,8 +63,9 @@ const AccountFeedScreen: React.FC = () => {
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const {
+    policy, setFocused,
     activeTab,
     visit,
     tabViews,
@@ -90,6 +91,12 @@ const AccountFeedScreen: React.FC = () => {
   const [viewerState, setViewerState] = useState<{ urls: string[]; index: number } | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [activeMediaPostId, setActiveMediaPostId] = useState<string | null>(null);
+  React.useLayoutEffect(() => {
+    setActiveCommentsPost(null);
+    setActiveSharePost(null);
+    setReportTarget(null);
+    setViewerState(null);
+  }, [policy]);
   const activeMediaPostIdRef = useRef<string | null>(null);
   activeMediaPostIdRef.current = activeMediaPostId;
 
@@ -117,16 +124,18 @@ const AccountFeedScreen: React.FC = () => {
 
   useFocusEffect(
     useCallback(() => {
+      setFocused(true);
       return () => {
+        setFocused(false);
         setActiveMediaPostId(null);
       };
-    }, [])
+    }, [setFocused])
   );
 
   const openGame = useCallback(() => navigation.navigate('Game'), [navigation]);
 
   const openReader = useCallback(
-    (post: FeedPost) => navigation.navigate('PostReader', { postId: post.id, initialPost: post }),
+    (post: FeedPost) => navigation.navigate('PostReader', { postId: post.id }),
     [navigation]
   );
 
@@ -186,9 +195,9 @@ const AccountFeedScreen: React.FC = () => {
     return null;
   };
 
-  const renderLinkPreview = (content: string) => {
-    const url = extractFirstUrl(content);
-    return url ? <LinkPreviewCard url={url} /> : null;
+  const renderLinkPreview = (post: FeedPost) => {
+    const url = extractFirstUrl(post.content);
+    return url ? <LinkPreviewCard key={url} url={url} personalFeed={post.post_type !== 'announcement'} /> : null;
   };
 
   const renderPostItem = ({ item }: { item: FeedPost }) => {
@@ -286,8 +295,8 @@ const AccountFeedScreen: React.FC = () => {
           onExpand={() => openReader(item)}
         />
 
-        {/* Link preview untuk URL pertama (di-throttle & di-cache di fetchLinkPreview) */}
-        {renderLinkPreview(item.content)}
+        {/* Link preview untuk URL pertama */}
+        {renderLinkPreview(item)}
 
         {/* Attached Media Grid (ketuk untuk zoom & geser galeri) */}
         <PostMedia
@@ -532,6 +541,7 @@ const AccountFeedScreen: React.FC = () => {
 
       {/* Modals */}
       <MediaViewerModal
+        feedToken={activeTab === 'official' ? undefined : token}
         visible={Boolean(viewerState)}
         mediaUrl={viewerState ? viewerState.urls[viewerState.index] ?? null : null}
         mediaUrls={viewerState?.urls}

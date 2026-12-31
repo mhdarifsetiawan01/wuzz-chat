@@ -24,7 +24,7 @@ Untuk mengerjakan rencana ini per paket, gunakan [panduan eksekusi](FOLLOW_IMPLE
 | B follow A | Arah B → A diproses dengan aturan akun A sendiri. |
 | Kedua arah aktif | Keduanya menjadi Teman. Dua permintaan pending tetap menunggu persetujuan masing-masing. |
 | A unfollow B | Arah A → B berakhir. Arah B → A tetap mengikuti statusnya sendiri. |
-| B menghapus A dari daftar follower | Usulan kontrol pemilik akun. Arah A → B dihapus. Jika B privat, A perlu meminta persetujuan baru untuk mengikuti lagi. |
+| B menghapus A dari daftar follower | Disetujui untuk Fase 1 Feed. Hanya A → B dihapus, tanpa notifikasi, blokir atau perubahan riwayat chat. Jika B privat, A perlu meminta persetujuan baru untuk mengikuti lagi. |
 | B mengubah visibilitas akun | Usulan untuk rilis pertama. Follow aktif dipertahankan. Permintaan yang sudah antre tetap memerlukan keputusan eksplisit. Follow baru langsung aktif ketika B publik. |
 | Salah satu pihak memblokir | Tolak follow, persetujuan, DM baru, dan panggilan dari kedua arah. Hapus follow dan permintaan di kedua arah. Unblock memungkinkan tindakan baru sesuai kebijakan saat itu. |
 
@@ -98,7 +98,7 @@ Contoh penerimaan produk. B mengatur DM **Hanya Teman** lalu follow dan mengirim
 | Follow dan unfollow atau batal | `PUT /api/follows/{target_id}` dan `DELETE /api/follows/{target_id}`. Respons follow menyatakan pending atau accepted. |
 | Terima atau tolak permintaan | `PATCH /api/follows/requests/{request_id}`. Hanya pemilik akun tujuan boleh memutuskan permintaan yang masih pending. |
 | Daftar permintaan dan relasi sendiri | `GET /api/follows/requests?direction=incoming\|outgoing`, `GET /api/follows/followers`, dan `GET /api/follows/following`. Semua berhalaman. |
-| Hapus follower sendiri jika disertakan | `DELETE /api/follows/followers/{user_id}`. Mutasi hanya berlaku pada arah ke akun pemanggil. |
+| Hapus pengikut | `DELETE /api/follows/followers/{user_id}?follow_id={follow_id}`. Hanya relasi masuk accepted sesuai ID pada daftar pemilik. |
 | Ringkasan profil | Tambahkan jumlah follower pada respons profil yang boleh dilihat. Jumlah following dan tautan daftar tersedia untuk pemilik. |
 | Status antara dua pengguna | Respons terautentikasi memuat status kedua arah, `is_mutual`, `can_start_dm`, `can_send_dm`, dan `can_call`. Kembalikan data yang diperlukan untuk tindakan pemanggil. Hitung ulang di server sebelum tindakan dijalankan. |
 | Ubah privasi | Perluas endpoint profil pemilik dengan dua enum tervalidasi. Simpan hanya field yang diubah agar pembaruan dari klien lain tidak menimpa pilihan. |
@@ -187,7 +187,7 @@ Pantau jumlah kegagalan backfill, error izin internal, penolakan panggilan dan D
 ## 10. Keputusan teknis yang masih perlu ditetapkan
 
 - Pemetaan preferensi historis lokal sudah ditetapkan P0; verifikasi agregat data representatif sebelum cutover dan copy penjelasan arsip permintaan pertemanan lama masih terbuka.
-- Apakah kontrol **Hapus follower** dan push follow publik masuk rilis pertama. Persetujuan follow privat dan tampilan daftar pemilik sudah termasuk cakupan.
+- Cakupan push follow publik. Persetujuan follow privat dan tampilan daftar pemilik sudah termasuk cakupan.
 - Copy penghapusan chat dan pencabutan izin per penerima, serta daftar aksi klien lama yang memerlukan upgrade.
 - Cara rollout dan durasi kompatibilitas berdasarkan versi aktif. Jika ditemukan akun yang memiliki DM historis tanpa bukti pesan karena retensi lama, ukur jumlahnya sebelum menetapkan pengecualian.
 - Format persetujuan lokasi, izin perangkat, siapa yang dapat tampil, dan data yang boleh diungkap Nearby dibahas dalam rencana tersendiri.

@@ -1,5 +1,20 @@
 # 🌐 Domain: Community Social Feed (`COMMUNITY_FEED`)
 
+## Privasi postingan Fase 1 · 31 Desember 2026 · lokal
+
+- Pemeriksa pencabutan sesi yang hilang atau gagal menghasilkan 503 sebelum operasi Feed, Follow, privasi kontak, perubahan koneksi, tiket unggah langsung dan POST pratinjau. Sesi yang tercatat dicabut menghasilkan 401.
+- Terbit dan hapus mengikuti masa sesi akun. Penyegaran izin membatalkan pembacaan lama tanpa menghilangkan hasil tulis. Setelah perubahan kebijakan, terbit yang dikonfirmasi memicu pembacaan baru bila tab tujuan terlihat. Saat berganti akun, batalkan operasi tertunda dan abaikan hasilnya. Bila status terbit tidak pasti, periksa Feed sebelum mengirim ulang.
+- Pratinjau tautan pribadi memakai POST tanpa cache bersama. Komponen membatalkan permintaan saat dilepas. Gambar pratinjau dan favicon memakai kebijakan cache Expo Image `none`. Situs eksternal tetap menerima permintaan untuk mengambil metadata atau gambar.
+- Detail laporan staf menyamarkan lampiran postingan pribadi, termasuk URL lama. Gunakan `content.note` saat tersedia. Teks moderasi dan lampiran Resmi tetap mengikuti hak yang sudah ada.
+
+- Satu kebijakan SQL di `feed/infra/sql_repository.go` memakai tenant dan identitas JWT. Semua postingan selain `announcement`, lama dan baru termasuk sematan, mengikuti status akun penulis saat dibaca. Pemilik dan pengikut dengan `user_follows.status='accepted'` dari pembaca ke penulis dapat membaca akun privat. Tanpa seal P7, akses pengikut tidak diberikan. Recovery tetap menegakkan pembatasan. Publik hanya dalam tenant. Blokir dua arah mengalahkan izin Follow. Tidak ada izin dari DM, grup, pertemanan lama atau telepon.
+- Hapus Pengikut memakai [relasi masuk pemilik](USER_CONNECTIONS.md#hapus-pengikut--fase-1-lokal). Begitu transaksi berhasil, permintaan baru mantan pengikut untuk konten privat ditolak. Android menyegarkan izin lewat WS dan pemeriksaan berkala saat aktif. Salinan yang sudah keluar dari aplikasi tidak dapat ditarik.
+- Kebijakan berlaku sebelum pengurutan dan pagination Terbaru/Jelajah, serta pada detail, daftar komentar, mutasi like/komentar dalam transaksi, pemeriksaan beberapa ID dan setiap GET gambar. Akses tersembunyi dan objek hilang memberi 404. Penghapusan staf tetap terpisah dari akses baca. Pengumuman Resmi mempertahankan masking, aturan komentar, CMS dan push. Belum ada pencarian postingan atau daftar postingan profil. Keduanya wajib memakai filter yang sama bila dibuat.
+- Klien baru mengirim `X-Feed-Privacy: 1`. Penanda hanya menyatakan kemampuan klien. Tanpa penanda, pembacaan Feed menahan postingan privat dan jalur foto pribadi. Klien lama masih menerima teks publik dan Resmi pada implementasi lokal. Pembaruan wajib direncanakan saat rilis gabungan setelah Fase 2.
+- Respons Feed memakai `private, no-store`. Android membersihkan baris non-Resmi semua akun saat membuka SQLite. Hanya pengumuman dapat dibaca dari disk. Saat perubahan relasi, privasi, sesi, jaringan atau status aplikasi, hentikan pembacaan lama, kosongkan data pribadi dan periksa ulang. Event `contact_policy_changed` dikirim ke pihak terkait. Event `feed_policy_changed` tanpa isi atau identitas menjangkau sesi lokal satu tenant setelah status privat berubah. Pemeriksaan ID berkala 30 detik di foreground menangani frame hilang dan node lain. Ada jeda sampai pemeriksaan berikutnya bila event terlewat.
+- [Migrasi operator](../OPERATIONS.md#migrasi-feed-ke-r2-privat) mempertahankan urutan gambar, pemilik dan tenant. Pemeriksaan awal `feedinventory migrate check` hanya membaca sumber, memeriksa referensi dan menghitung SHA-256 di memori. Laporan agregat tidak menyimpan rencana dan tidak membuktikan penutupan jalur publik. Sebelum migrasi, operator menyimpan salinan terenkripsi skema aplikasi PostgreSQL `public` dan berkas asli untuk setiap lampiran batch. Peta privat mengikat berkas ke postingan, tenant, penulis, urutan, URL asal, ukuran dan SHA-256. Uji pemulihan hanya pada PostgreSQL lokal terisolasi. Handle hasil migrasi tidak memperoleh tiket unggah baru. Pemulihan referensi lama dibatasi sebelum aktivasi, selama maintenance dan saat backend menahan URL publik lama.
+- Share mengirim satu baris `wuzzchat://post/<id>`. Kartu chat dan pembaca mengambil detail ulang sebagai penerima. Kegagalan tidak memulihkan cuplikan. Pesan biasa, salinan eksternal dan data yang pernah diterima APK lama tidak bisa ditarik. [Batas migrasi dan aktivasi](../OPERATIONS.md#privasi-feed-fase-1).
+
 Dokumen ini adalah spesifikasi definitif untuk domain **Community Social Feed & User Acquisition Engine** pada Wuzz Chat.
 
 ---
@@ -12,9 +27,9 @@ Dokumen ini adalah spesifikasi definitif untuk domain **Community Social Feed & 
 2. **Validasi Konten Postingan**:
    - `content`: Teks wajib berisi 1–1.000 karakter (setelah proses *trim whitespace*). Postingan hanya spasi kosong akan ditolak (`ErrContentEmpty`).
    - `media_urls`: Opsional, berupa array JSON berisi maksimal **4 tautan URL media** (gambar/video yang sudah diunggah via storage API).
-   - Setiap URL media divalidasi server: wajib `http/https` berhost (tanpa `user:pass@`) atau path `/uploads/…`, maks 2048 karakter, tanpa karakter kontrol, dan **ekstensi harus gambar** (`.jpg .jpeg .png .webp .gif .heic .heif`). Selain itu ditolak `400` (`ErrInvalidMediaURL`). Body request dibatasi 64 KB.
+   - Gambar pribadi berasal dari tiket `purpose=feed` milik penulis dan tenant yang sama pada bucket privat. POST menerima handle tiket. GET mengembalikan jalur API relatif. URL eksternal, publik, handle yang diubah atau tanpa tiket ditolak. Resmi memakai jalur publik terpisah.
    - **Verifikasi magic-bytes pasca-upload R2 (`B1`, 23 Des 2026):** untuk setiap URL milik bucket R2 (`OwnsURL`), `FeedService.CreatePost` membaca 512 byte pertama objek via presigned GET S3 (`Range: bytes=0-511`, timeout 3 dtk/URL, paralel maks 4) dan memvalidasi kecocokan magic bytes gambar (`ValidateFeedImageMagicBytes`). Objek palsu (mis. HTML disamarkan `.jpg`) atau 404 ditolak `400` (`ErrInvalidMediaURL`) dan dilepas via `MediaReleaser` (best-effort); galat jaringan sementara R2 mengembalikan `503` (`ErrMediaVerificationUnavailable`).
-   - Upload lampiran feed dari klien baru memakai `?purpose=feed` pada `/api/media/upload` dan `/api/media/signed-upload-url` (hanya gambar asli, divalidasi magic bytes). Klien lama tanpa parameter ini tetap diterima di endpoint upload, namun ditolak saat `POST /api/feed` bila bukan gambar.
+   - Unggahan langsung R2 memakai PUT bertanda tangan dengan ukuran terkunci. Relay Feed pribadi ditolak. GET asli dan pratinjau memakai pemeriksaan yang sama tanpa redirect atau URL GET bertanda tangan di klien.
    - `post_type`: Mendukung tipe `'standard'`, `'announcement'`, `'article'`, dan `'sponsored'`. Default adalah `'standard'`.
    - `is_pinned`: Menentukan apakah postingan disematkan di puncak linimasa (`true` / `false`).
    - `metadata`: Objek JSON fleksibel untuk informasi tambahan (misal CTA button, deep-link external, banner styling, atau sponsor badge). Default `{}`.
@@ -35,13 +50,13 @@ Dokumen ini adalah spesifikasi definitif untuk domain **Community Social Feed & 
    - Penghapusan postingan memicu pembersihan menyeluruh (*cascade delete*) pada `feed_likes` dan `feed_comments` terkait.
    - Berkas lampiran (`media_urls`) ikut dijadwalkan dihapus dari storage lewat `media_purge_queue` (sejak 5 Nov 2026), kecuali masih dirujuk tempat lain. Detail dan batasannya: `docs/domains/MEDIA_LIFECYCLE.md`.
 6. **Performa & Cursor-Based Pagination**:
-   - Linimasa feed publik menggunakan pagination berbasis kursor waktu (`before` timestamp/ID, default `limit=20`, maks `50`).
+   - Linimasa sesuai izin pembaca menggunakan pagination berbasis kursor waktu (`before` timestamp/ID, default `limit=20`, maks `50`).
    - Pengurutan linimasa: `is_pinned DESC, created_at DESC` yang didukung indeks komposit `(tenant_id, is_pinned DESC, created_at DESC)`. Postingan yang di-pin akan selalu berada di urutan teratas.
    - Mengeliminasi *pagination drift* dan duplikasi item saat pengguna melakukan *infinite scroll*.
 7. **Isolasi Multi-Tenant Ketat**:
    - Setiap transaksi dan query linimasa, like, maupun komentar dikunci oleh `tenant_id` pemanggil. Data antar tenant terisolasi 100%.
 
-### Isolasi tiga tab di Android (Fase 0 / R1)
+### Isolasi tiga tab di Android (baseline Fase 0, cache pribadi dinonaktifkan sejak Fase 1)
 
 - Resmi hanya menerima `announcement`. Terbaru dan Jelajah menerima `standard`, `article`, dan `sponsored`. Klien memeriksa jenis konten dari cache SQLite lama, respons jaringan, dan hasil pembuatan postingan.
 - Sesi Feed memiliki daftar, kursor, seed Jelajah dan posisi gulir per tab. Saat berpindah, layar memakai snapshot tab tujuan atau cache lokal yang sesuai. Selama keduanya kosong dan pemuatan berjalan, tampil skeleton. Tab yang sudah memperoleh halaman pertama mempertahankan daftar dan pagination ketika dibuka kembali dalam sesi. Tarik untuk memuat ulang dan memperoleh seed Jelajah baru.
@@ -103,8 +118,11 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS system_role VARCHAR(32) NOT NULL DEFA
 
 | Method | Endpoint | Akses | Keterangan |
 |---|---|---|---|
-| `GET` | `/api/feed?before={timestamp}&limit=20` | Terproteksi (JWT) | Linimasa feed publik ber-cursor, sticky pinned di atas, menyertakan flag `is_liked` untuk user login |
+| `GET` | `/api/feed?before={timestamp}&limit=20` | Terproteksi (JWT) | Linimasa sesuai izin ber-cursor, sticky pinned di atas, menyertakan flag `is_liked` untuk user login |
 | `POST` | `/api/feed` | Terproteksi (JWT) | Membuat postingan baru. Khusus `wuzz_admin` dapat mem-pin (`is_pinned: true`), mengatur `post_type`, dan menyertakan `metadata` |
+| `GET` | `/api/feed/:id` | JWT | Detail untuk pembaca aktif |
+| `POST` | `/api/feed/access` | JWT | Subset ID yang masih diizinkan |
+| `GET` | `/api/feed/:id/media/:index` | JWT | Gambar pribadi untuk grid, kartu dan layar penuh |
 | `POST` | `/api/feed/:id/like` | Terproteksi (JWT) | Toggle atomic like/unlike (mengembalikan `liked: bool`, `likes_count: int`) |
 | `GET` | `/api/feed/:id/comments?before={timestamp}&limit=20` | Terproteksi (JWT) | Mengambil daftar komentar pada postingan terurut kronologis |
 | `POST` | `/api/feed/:id/comments` | Terproteksi (JWT) | Menambahkan komentar baru (maks 500 karakter) |
@@ -133,7 +151,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS system_role VARCHAR(32) NOT NULL DEFA
   "id": "post-uuid-1234",
   "tenant_id": "default",
   "content": "Halo komunitas WuzzChat! Fitur Community Social Feed resmi aktif 🚀",
-  "media_urls": ["https://.../photo1.webp"],
+  "media_urls": ["/api/feed/post-uuid-1234/media/0"],
   "post_type": "standard",
   "is_pinned": false,
   "metadata": {},

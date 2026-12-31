@@ -68,7 +68,6 @@ export type RootStackParamList = {
   /** Mode baca layar penuh untuk postingan feed */
   PostReader: {
     postId: string;
-    initialPost?: import('../api/types').FeedPost;
   };
   /** Game harian Wuzz Grid (layar penuh) */
   Game: undefined;

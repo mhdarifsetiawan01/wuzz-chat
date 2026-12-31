@@ -307,21 +307,13 @@ func (s *FeedService) CreateComment(ctx context.Context, tenantID, postID, userI
 		return nil, err
 	}
 
-	// Ambil daftar komentar untuk mengambil objek komentar yang baru dibuat beserta data author
-	comments, err := s.repo.ListComments(ctx, tenantID, postID, time.Time{}, 50)
-	if err == nil {
-		for _, c := range comments {
-			if c.ID == commentID {
-				return c, nil
-			}
-		}
-	}
-
+	// The interaction query already loaded the caller. Avoid fetching 50
+	// unrelated comments, which also missed the author on longer threads.
 	return comment, nil
 }
 
 // ListComments mengambil daftar komentar suatu postingan dengan cursor pagination.
-func (s *FeedService) ListComments(ctx context.Context, tenantID, postID, beforeStr string, limit int) (*FeedCommentsResponse, error) {
+func (s *FeedService) ListComments(ctx context.Context, tenantID, postID, viewer, beforeStr string, limit int) (*FeedCommentsResponse, error) {
 	if tenantID == "" {
 		tenantID = "default"
 	}
@@ -343,7 +335,7 @@ func (s *FeedService) ListComments(ctx context.Context, tenantID, postID, before
 		}
 	}
 
-	comments, err := s.repo.ListComments(ctx, tenantID, postID, before, limit+1)
+	comments, err := s.repo.ListComments(ctx, tenantID, postID, viewer, before, limit+1)
 	if err != nil {
 		return nil, err
 	}
@@ -378,7 +370,13 @@ func (s *FeedService) DeletePost(ctx context.Context, tenantID, postID, callerUs
 		tenantID = "default"
 	}
 
-	post, err := s.repo.GetPostByID(ctx, tenantID, postID, callerUserID)
+	var post *FeedPost
+	var err error
+	if callerSystemRole == SystemRoleWuzzAdmin || callerSystemRole == SystemRoleWuzzModerator {
+		post, err = s.repo.GetPostForModeration(ctx, tenantID, postID)
+	} else {
+		post, err = s.repo.GetPostByID(ctx, tenantID, postID, callerUserID)
+	}
 	if err != nil {
 		return err
 	}
@@ -901,4 +899,11 @@ func (s *FeedService) verifyMediaBatch(ctx context.Context, urls []string) error
 		return ErrMediaVerificationUnavailable
 	}
 	return nil
+}
+
+func (s *FeedService) VisibleIDs(ctx context.Context, tenant, viewer string, ids []string) ([]string, error) {
+	if tenant == "" {
+		tenant = "default"
+	}
+	return s.repo.VisibleIDs(ctx, tenant, viewer, ids)
 }

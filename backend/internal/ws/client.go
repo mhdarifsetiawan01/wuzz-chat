@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/bms-del112/wuzz-chat/internal/feed"
 	"github.com/bms-del112/wuzz-chat/internal/maintenance"
 	"github.com/bms-del112/wuzz-chat/internal/store"
 	"github.com/google/uuid"
@@ -513,7 +514,10 @@ func (c *Client) onMessage(msg Message) {
 	}
 
 	// Validasi Konten Pesan: Harus memiliki teks ATAU berkas media terlampir
-	content := strings.TrimSpace(msg.Content)
+	content := feed.ShareReference(strings.TrimSpace(msg.Content))
+	if msg.ReplyTo != nil {
+		msg.ReplyTo.Content = feed.ShareReference(msg.ReplyTo.Content)
+	}
 	if content == "" && msg.MediaURL == "" {
 		c.sendError("Isi pesan atau lampiran media tidak boleh kosong")
 		c.sendAck(msg.RequestID, "error", "Konten kosong")

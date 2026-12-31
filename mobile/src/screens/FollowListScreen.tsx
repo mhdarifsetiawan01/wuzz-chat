@@ -10,7 +10,7 @@ import { Button } from '../components/Button';
 import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { GroupedRow, GroupedSection } from '../components/ui/GroupedList';
-import { FollowFeedback } from '../components/follow/FollowFeedback';
+import { contactError, FollowFeedback } from '../components/follow/FollowFeedback';
 import { showAlert } from '../services/dialog';
 
 const REQUEST_TABS = [
@@ -36,6 +36,7 @@ export function FollowListScreen({ initialList = 'followers', onBack, onOpenUser
   const resource = useFollowResource(`list:${kind}`, options => followsApi.list(kind, null, options));
   const [extra, setExtra] = useState<{ base: FollowPage; page: FollowPage } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
   const lock = useRef(false);
   const [error, setError] = useState<{ base: FollowPage | null; value: unknown } | null>(null);
   const baseRef = useRef(resource.data);
@@ -43,8 +44,9 @@ export function FollowListScreen({ initialList = 'followers', onBack, onOpenUser
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const page = extra?.base === resource.data ? extra?.page : resource.data;
+  const items = Array.isArray(page?.items) ? page.items : [];
   const action = async (operation: () => Promise<unknown>, paginate = false) => {
-    if (lock.current || !resource.isCurrent()) return;
+    if (!mounted.current || lock.current || !resource.isCurrent()) return;
     const base = resource.data;
     lock.current = true; setBusy(true); setError(null);
     try { await operation(); }
@@ -65,7 +67,25 @@ export function FollowListScreen({ initialList = 'followers', onBack, onOpenUser
     const { id, username, display_name, avatar_url } = item.user;
     const name = display_name || username;
     const openProfile = () => onOpenUserProfile(id);
-    const remove = () => action(() => followsApi.unfollow(id, resource.options));
+    const unfollow = () => action(() => followsApi.unfollow(id, resource.options));
+    // Older servers omit follow_id. Never substitute unfollow (the opposite direction).
+    const followId = kind === 'followers' && item.status === 'accepted' ? item.follow_id : undefined;
+    const confirmRemoval = () => {
+      if (!followId || lock.current || !resource.isCurrent()) return;
+      showAlert(t('follow.removeTitle'), t('follow.removeConfirm', { username }), [
+        { text: t('follow.cancelAction'), style: 'cancel' },
+        { text: t('follow.remove'), style: 'destructive', onPress: () => action(async () => {
+          setRemoving(followId);
+          try {
+            await followsApi.removeFollower(id, followId, resource.options);
+          } catch (failure) {
+            if (mounted.current && resource.isCurrent()) showAlert(t('follow.removeFailed'), contactError(failure, t));
+          } finally {
+            if (mounted.current) setRemoving(null);
+          }
+        }) },
+      ]);
+    };
     if (!isRequests) return <View style={styles.connectionRow}>
       <Pressable style={styles.account} onPress={openProfile} accessibilityRole="button"
         accessibilityLabel={`${name}, @${username}`}>
@@ -75,12 +95,17 @@ export function FollowListScreen({ initialList = 'followers', onBack, onOpenUser
           <Text numberOfLines={1} style={styles.username}>@{username}</Text>
         </View>
       </Pressable>
+      {!!followId && <Pressable style={styles.followingButton}
+        accessibilityRole="button" accessibilityLabel={`${t('follow.remove')} @${username}`}
+        accessibilityState={{ disabled: busy }} disabled={busy} onPress={confirmRemoval}>
+        <Text style={[styles.followingLabel, busy && styles.followingDisabled]}>{t('follow.remove')}</Text>
+      </Pressable>}
       {kind === 'following' && <Pressable style={styles.followingButton}
         accessibilityRole="button" accessibilityLabel={`${t('follow.following')}, @${username}`}
         accessibilityState={{ disabled: busy }} disabled={busy}
         onPress={() => showAlert(t('follow.unfollow'), `@${username}`, [
           { text: t('follow.cancelAction'), style: 'cancel' },
-          { text: t('follow.unfollow'), style: 'destructive', onPress: remove },
+          { text: t('follow.unfollow'), style: 'destructive', onPress: unfollow },
         ])}>
         <Text style={[styles.followingLabel, busy && styles.followingDisabled]}>{t('follow.following')}</Text>
       </Pressable>}
@@ -97,7 +122,7 @@ export function FollowListScreen({ initialList = 'followers', onBack, onOpenUser
         <Button title={t('follow.accept')} style={styles.requestButton} disabled={busy}
           onPress={() => action(() => followsApi.review(requestId, 'accept', resource.options))} />
       </View> : kind === 'outgoing' ? <GroupedRow icon="close" title={t('follow.cancel')}
-        disabled={busy} onPress={remove} isLast /> : null}
+        disabled={busy} onPress={unfollow} isLast /> : null}
     </GroupedSection>;
   };
   return <SafeAreaView style={styles.screen}>
@@ -122,9 +147,9 @@ export function FollowListScreen({ initialList = 'followers', onBack, onOpenUser
       </Pressable>)}
     </View>
     <FollowFeedback loading={resource.loading || busy} error={resource.error || (error?.base === resource.data ? error?.value : null)} retry={() => { setError(null); void resource.refresh(); }} />
-    <FlatList data={page?.items || []} renderItem={render} keyExtractor={item => item.user.id}
+    <FlatList data={removing ? items.filter(item => item.follow_id !== removing) : items} renderItem={render} keyExtractor={item => item.user.id}
       contentContainerStyle={isRequests ? styles.list : styles.connectionList} refreshing={resource.loading} onRefresh={resource.refresh}
-      ListEmptyComponent={!resource.loading && !resource.error ? <View style={styles.empty}>
+      ListEmptyComponent={!busy && !resource.loading && !resource.error ? <View style={styles.empty}>
         <View style={styles.emptyIcon}><Icon name={isRequests ? 'userPlus' : 'user'} size={23} color={colors.accentPrimary} /></View>
         <Text style={styles.emptyLabel}>{t(kind === 'incoming' ? 'follow.emptyIncoming' : kind === 'outgoing' ? 'follow.emptyOutgoing' : 'follow.empty')}</Text>
       </View> : null}

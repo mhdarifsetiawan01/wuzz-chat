@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bms-del112/wuzz-chat/internal/feed"
 	tenantshared "github.com/bms-del112/wuzz-chat/internal/shared/tenant"
 	"github.com/bms-del112/wuzz-chat/internal/store"
 	"github.com/bms-del112/wuzz-chat/internal/ws"
@@ -97,7 +98,7 @@ func (s *MessageService) EditMessage(ctx context.Context, input EditMessageInput
 	if msgID == "" {
 		return nil, ErrMissingMessageID
 	}
-	newContent := strings.TrimSpace(input.Content)
+	newContent := feed.ShareReference(strings.TrimSpace(input.Content))
 	if newContent == "" {
 		return nil, ErrEmptyContent
 	}

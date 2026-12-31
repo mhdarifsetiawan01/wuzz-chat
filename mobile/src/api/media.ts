@@ -52,7 +52,7 @@ export const mediaApi = {
     fileName?: string,
     mimeType?: string,
     base64?: string,
-    purpose?: 'feed' | 'avatar'
+    purpose?: 'feed' | 'official' | 'avatar'
   ): Promise<MediaUploadResponse> {
     const purposeQuery = purpose ? `?purpose=${purpose}` : '';
     const fallbackPrefix = purpose === 'feed' ? 'feed' : purpose === 'avatar' ? 'avatar' : 'media';
@@ -85,7 +85,8 @@ export const mediaApi = {
           }),
           timeoutMs: 15000,
         });
-        if (!ticket?.signed_url || !ticket?.public_url) {
+        if (!ticket?.signed_url || !ticket?.public_url ||
+          (purpose === 'feed' && !ticket.public_url.startsWith('https://feed.invalid/'))) {
           throw new Error(tStatic('common.error.uploadFailed'));
         }
         const task = FileSystem.createUploadTask(
@@ -191,7 +192,8 @@ export const mediaApi = {
       timeoutMs: 15000,
     });
 
-    if (!ticket?.signed_url || !ticket?.public_url) {
+    if (!ticket?.signed_url || !ticket?.public_url ||
+          (purpose === 'feed' && !ticket.public_url.startsWith('https://feed.invalid/'))) {
       throw new Error(tStatic('common.error.uploadFailed'));
     }
 

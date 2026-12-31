@@ -28,13 +28,13 @@ func TestMediaHandler_SignedUploadURL_RecordsTicket(t *testing.T) {
 	h.SetUploadTicketRecorder(rec)
 
 	body, _ := json.Marshal(SignedUploadURLRequest{FileName: "a.png", FileSize: 1024, MIMEType: "image/png"})
-	req := httptest.NewRequest(http.MethodPost, "/api/media/signed-upload-url?purpose=feed", bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/api/media/signed-upload-url?purpose=official", bytes.NewReader(body))
 	rr := httptest.NewRecorder()
 	h.CreateSignedUploadURL(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d: %s", rr.Code, rr.Body.String())
 	}
-	if len(rec.got) != 1 || rec.got[0].url != "https://m.id/uuid.png" || rec.got[0].purpose != "feed" {
+	if len(rec.got) != 1 || rec.got[0].url != "https://m.id/uuid.png" || rec.got[0].purpose != "official" {
 		t.Fatalf("tiket tidak tercatat benar: %+v", rec.got)
 	}
 

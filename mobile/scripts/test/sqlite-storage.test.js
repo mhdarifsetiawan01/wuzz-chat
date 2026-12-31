@@ -12,9 +12,14 @@ const { state, loadFresh, sleep } = require('./_harness');
 
 const store = { rows: new Map(), upserts: 0, txns: 0, failNext: false }; // key `user|id`
 
+const feedMigration = [];
 const fakeDb = {
-  async execAsync() {},
+  async execAsync(sql) {
+    if (sql.includes('idx_feed_tab_sort')) feedMigration.push('index');
+  },
   async runAsync(sql, p = []) {
+    if (sql.includes('ALTER TABLE local_feed_posts ADD COLUMN feed_tab')) feedMigration.push('column');
+    if (sql.includes('DELETE FROM local_feed_posts WHERE feed_tab')) feedMigration.push('purge');
     if (/^\s*INSERT INTO local_messages/.test(sql)) {
       store.upserts++;
       const [user, id, room, , , , , , , , , created, raw] = p;
@@ -104,6 +109,7 @@ const reset = () => {
 
   // 1. penulisan pertama
   await st.saveStoredMessages(U, R, msgs);
+  assert.deepStrictEqual(feedMigration, ['column', 'purge', 'index']);
   assert.equal(store.upserts, 50);
   assert.equal(store.rows.size, 50);
   console.log('1. simpan 50 pesan baru               : 50 baris ditulis');

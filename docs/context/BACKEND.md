@@ -1,5 +1,19 @@
 # ⚙️ Backend Domain Context Primer — Wuzz Chat
 
+## Hapus Pengikut · Fase 1 lokal
+
+`FollowHandler` meneruskan Hapus Pengikut ke `FollowService.RemoveFollower`. Di `connection/infra/follow_repository.go`, `contactTx` memeriksa kedua akun lalu menghapus satu relasi masuk accepted sesuai ID dan tenant. WS hanya setelah commit.
+
+## Feed Fase 1 · lokal
+
+`auth/middleware.go` menolak sesi yang tak dapat diverifikasi untuk jalur sensitif. `store/upload_tickets.go` mengembalikan hasil INSERT ke `api/media_handler.go`. POST di `api/link_preview.go` melewati cache bersama. `store/moderation_store.go` membatasi lampiran di detail laporan.
+
+`feed/infra/sql_repository.go` memusatkan filter pembaca. `app/wire.go` mengikatnya ke seal P7 dan invalidasi Hub. `api/feed_private.go` memeriksa tiket dan melayani gambar melalui `storage/feed_private.go`. [Kontrak](../domains/COMMUNITY_FEED.md) dan [prasyarat aktivasi](../OPERATIONS.md#privasi-feed-fase-1).
+
+Alat lokal `cmd/feedinventory` menjalankan inventaris baca-saja secara bawaan. Subperintah [migrate](../OPERATIONS.md#migrasi-feed-ke-r2-privat) menyediakan `check` baca-saja untuk memeriksa gambar asli tanpa manifest serta tahap tulis eksplisit khusus operator, tanpa rute API atau perubahan skema.
+
+[Backup lokal Feed](../OPERATIONS.md#backup-lokal-feed-sebelum-migrasi) memakai `ops/feed-backup.py` dan ekspor privat `cmd/feedinventory/backup.go`. Preflight dan create untuk operator. Rehearse memakai klaster sementara lokal, tanpa URL tujuan eksternal.
+
 ## Status penyimpanan
 
 `api/storage_status_handler.go` memakai pemeriksaan sesi dan peran yang sama

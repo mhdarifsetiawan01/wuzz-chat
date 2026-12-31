@@ -56,7 +56,7 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
   const { language, t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
-  const { updatePostCommentsCount } = useFeed();
+  const { updatePostCommentsCount, invalidate } = useFeed();
   const { user: currentUser } = useAuth();
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
 
@@ -75,8 +75,20 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
   // Reset & load pertama kali saat modal dibuka
   const [loadError, setLoadError] = useState<string | null>(null);
   const loadGenRef = useRef(0);
+  const request = useRef<AbortController | null>(null);
+  function denied(err: unknown) {
+    if ((err as { status?: number })?.status !== 404) return false;
+    setComments([]);
+    onClose();
+    invalidate();
+    return true;
+  }
 
   useEffect(() => {
+    request.current = new AbortController();
+    isLoadingMoreRef.current = false;
+    setIsLoadingMore(false);
+    setIsSubmitting(false);
     loadGenRef.current += 1;
     if (visible && post?.id) {
       setComments([]);
@@ -91,6 +103,10 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
       setHasMore(false);
       nextCursorRef.current = undefined;
     }
+    return () => {
+      loadGenRef.current += 1;
+      request.current?.abort();
+    };
   }, [visible, post?.id]);
 
   const loadFirstPage = async (postId: string) => {
@@ -98,13 +114,14 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
     setIsLoading(true);
     setLoadError(null);
     try {
-      const res = await feedApi.getComments(postId, { limit: 20 });
+      const res = await feedApi.getComments(postId, { limit: 20 }, request.current?.signal);
       if (gen !== loadGenRef.current) return;
       setComments(res.comments || []);
       setHasMore(res.has_more ?? false);
       nextCursorRef.current = res.next_cursor;
     } catch (err) {
       if (gen !== loadGenRef.current) return;
+      if (gen !== loadGenRef.current || denied(err)) return;
       console.warn('[PostCommentsModal] Error loading comments:', err);
       setLoadError(getUserErrorMessage(err, t('common.error.network')));
     } finally {
@@ -120,13 +137,15 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
   const loadMoreComments = async () => {
     if (!post?.id || !hasMore || isLoadingMoreRef.current) return;
 
+    const gen = loadGenRef.current;
     isLoadingMoreRef.current = true;
     setIsLoadingMore(true);
     try {
       const res = await feedApi.getComments(post.id, {
         before: nextCursorRef.current,
         limit: 20,
-      });
+      }, request.current?.signal);
+      if (gen !== loadGenRef.current) return;
       // Deduplicate: hindari komentar yang sudah ada (edge case network retry)
       const existingIds = new Set(comments.map((c) => c.id));
       const fresh = (res.comments || []).filter((c) => !existingIds.has(c.id));
@@ -134,8 +153,10 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
       setHasMore(res.has_more ?? false);
       nextCursorRef.current = res.next_cursor;
     } catch (err) {
+      if (gen !== loadGenRef.current || denied(err)) return;
       console.warn('[PostCommentsModal] Error loading more comments:', err);
     } finally {
+      if (gen !== loadGenRef.current) return;
       setIsLoadingMore(false);
       isLoadingMoreRef.current = false;
     }
@@ -151,9 +172,11 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
       return;
     }
 
+    const gen = loadGenRef.current;
     setIsSubmitting(true);
     try {
-      const newComment = await feedApi.createComment(post.id, trimmed);
+      const newComment = await feedApi.createComment(post.id, trimmed, request.current?.signal);
+      if (gen !== loadGenRef.current) return;
       // Tampilkan komentar baru di paling bawah (kronologis)
       setComments((prev) => [...prev, newComment]);
       setCommentText('');
@@ -162,10 +185,11 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
       const newTotal = (post.comments_count || 0) + 1;
       updatePostCommentsCount(post.id, newTotal);
     } catch (err: any) {
+      if (gen !== loadGenRef.current || denied(err)) return;
       console.warn('[PostCommentsModal] Error creating comment:', err);
       showAlert(t('feed.report.failedTitle'), getUserErrorMessage(err, t('feed.comments.sendFailedBody')));
     } finally {
-      setIsSubmitting(false);
+      if (gen === loadGenRef.current) setIsSubmitting(false);
     }
   };
 
@@ -195,6 +219,7 @@ export const PostCommentsModal: React.FC<PostCommentsModalProps> = ({
 
   return (
     <Modal
+      statusBarTranslucent
       visible={visible}
       animationType="slide"
       transparent={true}

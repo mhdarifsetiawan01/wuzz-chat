@@ -289,7 +289,17 @@ func TestModeration_DetailContentByTargetType(t *testing.T) {
 		return d
 	}
 
+	e.exec(`UPDATE feed_posts SET media_urls = ? WHERE id = 'p1'`, `["https://feed.invalid/private.png","https://media.example/legacy.png"]`)
 	post := get(e.report(rep, "post", "p1", author.ID, "spam", ""))
+	if post.Content.MediaURLs != "" || post.Content.Note == "" {
+		t.Fatal("personal media must be withheld from reports")
+	}
+	e.post("official", author.ID, "pengumuman")
+	e.exec(`UPDATE feed_posts SET post_type='announcement', media_urls = ? WHERE id='official'`, `["https://media.example/official.png"]`)
+	official := get(e.report(rep, "post", "official", author.ID, "spam", ""))
+	if !strings.Contains(official.Content.MediaURLs, "official.png") {
+		t.Fatal("official attachment missing")
+	}
 	if !post.Content.Available || !strings.Contains(post.Content.Text, "isi postingan") {
 		t.Fatalf("post harus terbaca: %+v", post.Content)
 	}

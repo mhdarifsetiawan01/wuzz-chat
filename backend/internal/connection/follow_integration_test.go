@@ -546,3 +546,90 @@ func TestFollowRollbackCancelRaceAndErasure(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoveFollower(t *testing.T) {
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			e := newFollowEnv(t, driver)
+			h := &api.FollowHandler{Service: e.svc, Ready: true}
+			request := func(actor, method, path string, want int) string {
+				t.Helper()
+				req := httptest.NewRequest(method, "/api/follows/"+path, nil)
+				if actor != "" {
+					req = req.WithContext(auth.SetUserContext(e.ctx, &auth.UserClaims{UserID: actor, TenantID: "default"}))
+				}
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, req)
+				if w.Code != want {
+					t.Fatalf("%s %s as %s got %d, want %d: %s", method, path, actor, w.Code, want, w.Body)
+				}
+				return w.Body.String()
+			}
+			e.mutate("b", "a", "follow")
+			e.private("b", true)
+			pending := e.mutate("a", "b", "follow").OutgoingRequestID
+			path := "followers/a?follow_id=" + pending
+			request("b", "DELETE", path, 404)
+			e.review("b", pending, "accept")
+			var page connection.FollowPage
+			if err := json.Unmarshal([]byte(request("b", "GET", "followers", 200)), &page); err != nil || len(page.Items) != 1 || page.Items[0].FollowID != pending || page.Items[0].RequestID != "" {
+				t.Fatal("missing accepted edge identifier")
+			}
+			if strings.Contains(request("a", "GET", "following", 200), "follow_id") {
+				t.Fatal("id exposed outside follower list")
+			}
+			room := dmRoom(t, e, "a", "b")
+			dmSave(t, e, "existing-chat", room, "a")
+			e.exec("UPDATE conversation_members SET reply_permission='allowed' WHERE conversation_id=?", room)
+			var events []string
+			e.svc.SetNotifier(func(tenant, user, peer string) { events = append(events, tenant+"/"+user+"/"+peer) })
+			request("", "DELETE", path, 401)
+			request("b", "GET", path, 405)
+			request("b", "DELETE", "followers/a", 400)
+			request("b", "DELETE", path+"&owner_id=c", 400)
+			request("b", "DELETE", path+"&follow_id=other", 400)
+			request("a", "DELETE", path, 400)
+			request("c", "DELETE", path, 404)
+			request("b", "DELETE", "followers/x?follow_id="+pending, 404)
+			request("b", "DELETE", "followers/a?follow_id=expired", 404)
+			h.Ready = false
+			request("b", "DELETE", path, 503)
+			h.Ready = true
+			if len(events) != 0 {
+				t.Fatal("failed mutation emitted events")
+			}
+			if request("b", "DELETE", path, 204) != "" {
+				t.Fatal("unexpected payload")
+			}
+			request("b", "DELETE", path, 404)
+			if strings.Join(events, ",") != "default/b/a,default/a/b" {
+				t.Fatalf("unexpected invalidations: %v", events)
+			}
+			e.count("SELECT COUNT(*) FROM messages WHERE id='existing-chat'", 1)
+			dmPerm(t, e, room, "a", "allowed")
+			dmPerm(t, e, room, "b", "allowed")
+			e.count("SELECT COUNT(*) FROM user_connections WHERE status='blocked'", 0)
+			e.count("SELECT COUNT(*) FROM follow_attempts", 2)
+			counts, err := e.svc.Counts(e.ctx, "b", "b")
+			if err != nil || counts.Followers != 0 || counts.Following == nil || *counts.Following != 1 {
+				t.Fatalf("counts: %+v %v", counts, err)
+			}
+			r, err := e.svc.Status(e.ctx, "a", "b")
+			if err != nil || r.Outgoing != "none" || r.Incoming != "accepted" || r.IsMutual || r.BlockedByMe || r.CanCall {
+				t.Fatalf("unexpected relationship: %+v %v", r, err)
+			}
+			again := e.mutate("a", "b", "follow")
+			if again.Outgoing != "pending" || again.OutgoingRequestID == pending {
+				t.Fatal("private follow must request approval again")
+			}
+			e.review("b", again.OutgoingRequestID, "accept")
+			request("b", "DELETE", path, 404)
+			e.count("SELECT COUNT(*) FROM user_follows WHERE status='accepted'", 2)
+			e.private("b", false)
+			request("b", "DELETE", "followers/a?follow_id="+again.OutgoingRequestID, 204)
+			if e.mutate("a", "b", "follow").Outgoing != "accepted" {
+				t.Fatal("public refollow failed")
+			}
+		})
+	}
+}

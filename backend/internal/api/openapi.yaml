@@ -56,6 +56,157 @@ tags:
     description: Exclusive Group Live Streaming (V1) — private group broadcasts, stage guests, Star tickets/gifts, paused slots, Creator dashboard & admin controls
 
 paths:
+  /api/feed:
+    parameters:
+      - $ref: '#/components/parameters/FeedPrivacy'
+    get:
+      summary: List authorized posts before pagination
+      security: [{BearerAuth: []}]
+      parameters:
+        - {in: query, name: tab, schema: {type: string, enum: [latest, explore, official]}}
+        - {in: query, name: seed, schema: {type: string, maxLength: 128}}
+        - {in: query, name: offset, schema: {type: integer, minimum: 0}}
+        - {in: query, name: before, schema: {type: string}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
+      responses:
+        '200':
+          description: Tenant timeline filtered by current follows and blocks, private no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  posts: {type: array, items: {$ref: '#/components/schemas/FeedPost'}}
+                  has_more: {type: boolean}
+                  next_cursor: {type: string}
+                  latest_official_at: {type: string}
+    post:
+      summary: Publish a post using owned private upload handles for personal images
+      security: [{BearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: {type: string, minLength: 1, maxLength: 1000}
+                media_urls: {type: array, maxItems: 4, items: {type: string}}
+                post_type: {type: string, enum: [standard, article, sponsored, announcement]}
+                is_pinned: {type: boolean}
+                metadata: {type: object}
+      responses:
+        '201':
+          description: Post with viewer-safe attachment paths
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FeedPost'}
+        '400': {description: Invalid post or attachment}
+        '503': {description: Storage verification unavailable}
+  /api/feed/access:
+    parameters:
+      - $ref: '#/components/parameters/FeedPrivacy'
+    post:
+      summary: Revalidate mounted post IDs for the current viewer
+      security: [{BearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: {type: array, minItems: 1, maxItems: 400, items: {type: string, minLength: 1, maxLength: 64}}
+      responses:
+        '200':
+          description: Only currently visible IDs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ids: {type: array, items: {type: string}}
+        '400': {description: Invalid ID list}
+        '429': {description: Rate limited}
+        '503': {description: Cannot verify visibility}
+  /api/feed/{id}:
+    parameters:
+      - $ref: '#/components/parameters/FeedPrivacy'
+      - $ref: '#/components/parameters/FeedID'
+    get:
+      summary: Resolve a post or shared chat reference for the recipient
+      security: [{BearerAuth: []}]
+      responses:
+        '200':
+          description: Authorized post
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FeedPost'}
+        '404': {description: Hidden or absent}
+    delete:
+      summary: Delete own post or moderate within tenant
+      security: [{BearerAuth: []}]
+      responses:
+        '200': {description: Deleted}
+        '403': {description: Insufficient permissions}
+        '404': {description: Hidden or absent}
+  /api/feed/{id}/media/{index}:
+    parameters:
+      - $ref: '#/components/parameters/FeedPrivacy'
+      - $ref: '#/components/parameters/FeedID'
+      - {in: path, name: index, required: true, schema: {type: integer, minimum: 0, maximum: 3}}
+    get:
+      summary: Stream an authorized personal image for preview or full view
+      security: [{BearerAuth: []}]
+      responses:
+        '200':
+          description: Private no-store image, no redirect
+          content:
+            'image/*':
+              schema: {type: string, format: binary}
+        '404': {description: Hidden or absent}
+        '429': {description: Rate limited}
+  /api/feed/{id}/like:
+    parameters:
+      - $ref: '#/components/parameters/FeedPrivacy'
+      - $ref: '#/components/parameters/FeedID'
+    post:
+      summary: Toggle a like after a transactional access check
+      security: [{BearerAuth: []}]
+      responses:
+        '200': {description: Updated like flag and count}
+        '404': {description: Hidden or absent}
+  /api/feed/{id}/comments:
+    parameters:
+      - $ref: '#/components/parameters/FeedPrivacy'
+      - $ref: '#/components/parameters/FeedID'
+    get:
+      summary: List comments on a currently visible post
+      security: [{BearerAuth: []}]
+      parameters:
+        - {in: query, name: before, schema: {type: string}}
+        - {in: query, name: limit, schema: {type: integer, maximum: 50}}
+      responses:
+        '200': {description: Chronological comment page}
+        '404': {description: Hidden or absent}
+    post:
+      summary: Add a comment after checking current access
+      security: [{BearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '201': {description: Created comment}
+        '403': {description: Comments disabled}
+        '404': {description: Hidden or absent}
   /api/calls/prepare:
     post:
       tags:
@@ -451,9 +602,8 @@ paths:
       tags:
       - Connections
       summary: List own followers (accepted only)
-      description: Implemented locally in P2. Application gate remains closed until
-        P3/P4 enforcement and P7 cutover. User and tenant come from the authenticated
-        session.
+      description: Only the authenticated owner's accepted followers in this tenant.
+        Use the returned follow_id to remove that specific relationship.
       security:
       - BearerAuth: []
       responses:
@@ -506,8 +656,7 @@ paths:
               description: Seconds before retry; pending quota can also require recipient
                 action.
         '503':
-          description: CONTACT_POLICY_UNAVAILABLE; P2 application wiring keeps the rollout
-            closed
+          description: CONTACT_POLICY_UNAVAILABLE
           content:
             application/json:
               schema:
@@ -526,6 +675,69 @@ paths:
           type: integer
           minimum: 1
           description: CONNECTION_PAGE_DEFAULT_LIMIT / CONNECTION_PAGE_MAX_LIMIT apply.
+  /api/follows/followers/{user_id}:
+    delete:
+      tags:
+      - Connections
+      summary: Remove an accepted follower from the authenticated owner's account
+      description: |
+        Removes only the incoming relationship identified by follow_id within the
+        session tenant. No request body, block, push notification or change to
+        chat history or the reverse relationship. A new follow requires approval
+        if the owner is private. Refresh the list on a stale relationship.
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 64
+      - name: follow_id
+        in: query
+        required: true
+        description: Exact relationship ID from GET /api/follows/followers.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 64
+      responses:
+        '204':
+          description: Follower removed
+        '405':
+          description: Method not allowed
+        '400':
+          description: Invalid parameters or self
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '404':
+          description: No matching accepted follower or stale follow_id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '429':
+          description: Rate limited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
+        '503':
+          description: Contact policy unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowError'
   /api/follows/following:
     get:
       tags:
@@ -3058,10 +3270,10 @@ paths:
         - name: purpose
           in: query
           required: false
-          description: 'feed = image only (JPG, PNG, WebP, GIF, HEIC; magic bytes checked); video = MP4/MOV/M4V/WebM, uses the video size limit and returns a thumbnail ticket; avatar = static image only (JPG, PNG, WebP, HEIC; max 5 MB; no GIF/SVG). Recorded on the upload ticket.'
+          description: 'feed requires X-Feed-Privacy 1 and direct signed upload to private R2 (relay returns 410). public_url is a non-downloadable handle. official = public announcement image only (JPG, PNG, WebP, GIF, HEIC). video = MP4/MOV/M4V/WebM, uses the video size limit and returns a thumbnail ticket; avatar = static image only (JPG, PNG, WebP, HEIC; max 5 MB; no GIF/SVG). Recorded on the upload ticket.'
           schema:
             type: string
-            enum: [feed, video, avatar]
+            enum: [feed, official, video, avatar]
       requestBody:
         required: true
         content:
@@ -3123,10 +3335,10 @@ paths:
         - name: purpose
           in: query
           required: false
-          description: 'feed = image only (JPG, PNG, WebP, GIF, HEIC; magic bytes checked); video = MP4/MOV/M4V/WebM, uses the video size limit and returns a thumbnail ticket; avatar = static image only (JPG, PNG, WebP, HEIC; max 5 MB; no GIF/SVG). Recorded on the upload ticket.'
+          description: 'feed requires X-Feed-Privacy 1 and direct signed upload to private R2 (relay returns 410). public_url is a non-downloadable handle. official = public announcement image only (JPG, PNG, WebP, GIF, HEIC). video = MP4/MOV/M4V/WebM, uses the video size limit and returns a thumbnail ticket; avatar = static image only (JPG, PNG, WebP, HEIC; max 5 MB; no GIF/SVG). Recorded on the upload ticket.'
           schema:
             type: string
-            enum: [feed, video, avatar]
+            enum: [feed, official, video, avatar]
       requestBody:
         required: true
         content:
@@ -3197,6 +3409,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Session verification unavailable or personal Feed ticket could not be recorded. No upload URL returned.
 
   /api/media/ack:
     post:
@@ -6292,6 +6506,42 @@ paths:
           description: Not found
 
   /api/link-preview:
+    post:
+      tags:
+        - Utility & Diagnostics
+      summary: Fetch a personal Feed link preview without shared caching
+      description: Authenticated request with no query string. Same host checks and scrape rate limit as GET. Responses use private, no-store.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [url]
+              properties:
+                url: {type: string, maxLength: 2048}
+      responses:
+        '200':
+          description: Uncached metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkPreview'
+        '400':
+          description: Invalid preview request
+        '401':
+          description: Missing or revoked session
+        '403':
+          description: Host not permitted
+        '429':
+          description: Preview rate limit
+        '502':
+          description: Cannot retrieve preview
+        '503':
+          description: Session verification unavailable
     get:
       tags:
         - Utility & Diagnostics
@@ -7125,6 +7375,16 @@ paths:
 
 components:
   parameters:
+    FeedPrivacy:
+      in: header
+      name: X-Feed-Privacy
+      description: Set to 1 for reference-only sharing, revocable previews and authorized image paths. Legacy clients cannot receive private posts or personal image paths. Never grants access.
+      schema: {type: string, enum: ['1']}
+    FeedID:
+      in: path
+      name: id
+      required: true
+      schema: {type: string, maxLength: 64}
     HeaderTenantID:
       name: X-Tenant-ID
       in: header
@@ -7193,6 +7453,20 @@ components:
       description: Third-party tenant secret key.
 
   schemas:
+    FeedPost:
+      type: object
+      properties:
+        id: {type: string}
+        content: {type: string}
+        post_type: {type: string}
+        author: {type: object}
+        media_urls:
+          type: array
+          description: Personal images use authenticated relative paths. Official media retains its public format.
+          items: {type: string}
+        likes_count: {type: integer}
+        comments_count: {type: integer}
+        is_liked: {type: boolean}
     VPSUsage:
       type: object
       required: [total_bytes, available_bytes]
@@ -7497,6 +7771,9 @@ components:
         request_id:
           type: string
           description: Present only in request lists.
+        follow_id:
+          type: string
+          description: Present only in the owner's accepted followers list. Identifies the exact relationship for removal.
         created_at:
           type: string
           format: date-time

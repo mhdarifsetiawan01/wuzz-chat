@@ -83,8 +83,8 @@ export const AppNavigator: React.FC = () => {
             onOpenUserProfile={(peerUserId, peerUsername) => {
               navigation.navigate('UserProfile', { userId: peerUserId || undefined, username: peerUsername });
             }}
-            onOpenPost={(postId, post) => {
-              navigation.navigate('PostReader', { postId, initialPost: post });
+            onOpenPost={(postId) => {
+              navigation.navigate('PostReader', { postId });
             }}
             onOpenGroupInfo={(grp) => {
               const targetGroupId = grp.id || (grp as any).room_id || '';
@@ -292,7 +292,6 @@ export const AppNavigator: React.FC = () => {
         {({ route, navigation }) => (
           <PostReaderScreen
             postId={route.params.postId}
-            initialPost={route.params.initialPost}
             onBack={() => navigation.goBack()}
           />
         )}

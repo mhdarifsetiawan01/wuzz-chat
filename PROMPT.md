@@ -95,13 +95,13 @@ Sebelum mengeksekusi tugas, AI **HANYA PERLU MEMBACA** dokumen primer yang relev
 
 ## 📌 5. Status Terakhir & Rencana Kerja Sesi Berikutnya (Session Handover)
 
-**31 Desember 2026 · Fase 0 lulus uji teknis · Persiapan rilis Android R1**
+**31 Desember 2026 · Fase 0 selesai · Fase 1 di dev · R1 digabung ke R2**
 
-- **Status Git.** Fase 0 dikembangkan di `dev` dan digabungkan ke `main` lokal untuk R1. APK uji tanpa bump `1.59.0 (95)` terpasang di RMX3506. Uji ulang transisi dan pemulihan posisi gulir ketiga tab lulus.
-- **Rilis.** Pengguna mengonfirmasi persetujuan Google Play untuk `1.59.0 (95)`. Verifikasi VPS terakhir pada sesi ini mencatat `LATEST_MOBILE_VERSION=1.59.0`, `LATEST_MOBILE_BUILD=95` dan `MIN_MOBILE_BUILD=93`. Pertahankan versi dan konfigurasi selama Fase 0.
-- **Prioritas.** Pengguna menyiapkan AAB R1 dengan versionCode baru sesuai [runbook](docs/OPERATIONS.md) dan [Master Plan](docs/plans/active/SOCIAL_NETWORK_MASTER_PLAN.md) bagian 6. Periksa ketersediaan di Play Store sebelum menyesuaikan versi terbaru di VPS. Redesain, privasi baru dan usulan batas teks 500 karakter ada di fase selanjutnya. Reels ditunda.
+- **Status Git.** Fase 0 dikembangkan di `dev` dan digabungkan ke `main` lokal di `b9a02a4`. APK uji tanpa bump `1.59.0 (95)` terpasang di RMX3506. Uji ulang transisi dan pemulihan posisi gulir ketiga tab lulus.
+- **Rilis.** Pengguna mengonfirmasi persetujuan Google Play untuk `1.59.0 (95)`. Verifikasi VPS terakhir pada sesi ini mencatat `LATEST_MOBILE_VERSION=1.59.0`, `LATEST_MOBILE_BUILD=95` dan `MIN_MOBILE_BUILD=93`. Pertahankan versi dan konfigurasi hingga ada instruksi baru.
+- **Prioritas.** R1 terpisah dilewati. Play Store setelah Fase 1 dan 2 lulus sebagai R2. Pembaruan wajib direncanakan saat R2 tersedia untuk semua pengguna sasaran. Jangan ubah VPS tanpa instruksi. [Master Plan](docs/plans/active/SOCIAL_NETWORK_MASTER_PLAN.md) dan [QA R2](docs/plans/active/SOCIAL_NETWORK_R2_QA.md) mencatat keputusan yang tertunda, migrasi media dan uji perangkat. Fase 2 menunggu instruksi. Batas 500 karakter dan Reels tetap ditunda.
 - **Baseline dan perbaikan.** Gejala terulang di RMX3506 pada APK `1.58.1 (94)` setelah refresh Resmi lalu pindah ke Terbaru atau Jelajah. Pada APK pertama `1.59.0 (95)`, pemeriksaan frame online dan putus-sambung tidak menemukan konten lintas jenis tab. Posisi gulir Jelajah bergeser saat kembali. [Catatan QA R1](docs/plans/active/SOCIAL_NETWORK_R1_QA.md).
-- **Uji pemutar dan jaringan.** MP4 dan audio aktif berhenti saat meninggalkan Resmi untuk Terbaru atau Jelajah. Pengumuman QA sementara sudah dihapus. Uji latensi terkontrol sekitar 650 ms tambahan lulus. Pagination di RMX3506 lulus dengan APK QA ukuran halaman 5. Terbaru dan Jelajah memuat 5 + 3 kartu unik dan membatalkan permintaan ketika pindah tab pada jaringan lambat. APK normal berukuran halaman 20 sudah kembali terpasang. Build dan instalasi APK hanya atas instruksi pengguna. Fase 1 menunggu instruksi terpisah.
+- **Uji pemutar dan jaringan.** MP4 dan audio aktif berhenti saat meninggalkan Resmi untuk Terbaru atau Jelajah. Pengumuman QA sementara sudah dihapus. Uji latensi terkontrol sekitar 650 ms tambahan lulus. Pagination di RMX3506 lulus dengan APK QA ukuran halaman 5. Terbaru dan Jelajah memuat 5 + 3 kartu unik dan membatalkan permintaan ketika pindah tab pada jaringan lambat. APK normal berukuran halaman 20 sudah kembali terpasang. Build dan instalasi APK hanya atas instruksi pengguna. Fase 1 baru diuji lokal.
 
 <details>
 <summary>Riwayat hingga 28 Desember 2026 dan pekerjaan lain yang ditunda</summary>

@@ -42,9 +42,10 @@ type Relationship struct {
 }
 
 type ContactPrivacy struct {
-	IsPrivate bool   `json:"is_private_account"`
-	DM        string `json:"dm_privacy"`
-	Call      string `json:"call_privacy"`
+	AudienceChanged bool   `json:"-"`
+	IsPrivate       bool   `json:"is_private_account"`
+	DM              string `json:"dm_privacy"`
+	Call            string `json:"call_privacy"`
 }
 
 type PrivacyPatch struct {
@@ -75,6 +76,7 @@ type FollowItem struct {
 	User      FollowUser `json:"user"`
 	Status    string     `json:"status"`
 	RequestID string     `json:"request_id,omitempty"`
+	FollowID  string     `json:"follow_id,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 	ID        string     `json:"-"`
 }
@@ -97,6 +99,7 @@ type FollowCursor struct {
 
 // Implementations commit every mutation, including quotas, before returning changed=true.
 type FollowRepository interface {
+	RemoveFollower(ctx context.Context, tenant, owner, follower, followID string) error
 	MutateFollow(context.Context, string, string, string, string, config.ConfigConnection) (*Relationship, bool, error)
 	ReviewFollow(context.Context, string, string, string, string) (*Relationship, bool, error)
 	Relationship(context.Context, string, string, string) (*Relationship, error)
@@ -106,10 +109,11 @@ type FollowRepository interface {
 }
 
 type FollowService struct {
-	recovery bool
-	repo     FollowRepository
-	cfg      config.ConfigConnection
-	notify   func(tenant, user, peer string)
+	recovery    bool
+	repo        FollowRepository
+	cfg         config.ConfigConnection
+	notify      func(tenant, user, peer string)
+	feedChanged func(string)
 }
 
 func NewFollowService(repo FollowRepository, cfg config.ConfigConnection) *FollowService {
@@ -133,6 +137,7 @@ func NewFollowService(repo FollowRepository, cfg config.ConfigConnection) *Follo
 	}
 	return &FollowService{repo: repo, cfg: cfg}
 }
+func (s *FollowService) SetFeedInvalidator(fn func(string))             { s.feedChanged = fn }
 func (s *FollowService) SetNotifier(fn func(tenant, user, peer string)) { s.notify = fn }
 func (s *FollowService) changed(t, a, b string) {
 	if s.notify != nil {
@@ -159,6 +164,23 @@ func (s *FollowService) Mutate(ctx context.Context, actor, target, op string) (*
 	}
 	return r, err
 }
+
+// RemoveFollower only invalidates existing policy snapshots. No push or inbox event.
+func (s *FollowService) RemoveFollower(ctx context.Context, actor, follower, followID string) error {
+	if s.recovery {
+		return ErrContactUnavailable
+	}
+	if actor == "" || follower == "" || actor == follower || followID == "" || len(followID) > 64 || len(follower) > 64 {
+		return ErrInvalidFollow
+	}
+	tenant := tenantshared.MustFromContext(ctx).TenantID()
+	if err := s.repo.RemoveFollower(ctx, tenant, actor, follower, followID); err != nil {
+		return err
+	}
+	s.changed(tenant, actor, follower)
+	return nil
+}
+
 func (s *FollowService) Review(ctx context.Context, actor, id, decision string) (*Relationship, error) {
 	if s.recovery {
 		return nil, ErrContactUnavailable
@@ -190,6 +212,9 @@ func (s *FollowService) Privacy(ctx context.Context, actor string, patch *Privac
 	p, err := s.repo.ContactPrivacy(ctx, t, actor, patch)
 	if err == nil && patch != nil {
 		s.changed(t, actor, "")
+		if p != nil && p.AudienceChanged && s.feedChanged != nil {
+			s.feedChanged(t)
+		}
 	}
 	return p, err
 }

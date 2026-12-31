@@ -44,6 +44,24 @@ function releaseSlot(): void {
   else active--;
 }
 
+// Share the concurrency budget, never the URL cache or an in-flight chat request.
+export async function fetchPersonalPreview(targetUrl: string, signal: AbortSignal): Promise<LinkPreview | null> {
+  const url = sanitizeUrl(targetUrl);
+  if (!url || !isSafeHttpUrl(url) || signal.aborted) return null;
+  await acquireSlot();
+  try {
+    if (signal.aborted) return null;
+    const data = await apiClient<LinkPreview>('/api/link-preview', {
+      method: 'POST', body: JSON.stringify({ url }), signal, timeoutMs: 8000,
+    });
+    return !signal.aborted && data?.title ? data : null;
+  } catch {
+    return null;
+  } finally {
+    releaseSlot();
+  }
+}
+
 /**
  * Mengambil metadata OpenGraph / oEmbed dari backend WuzzChat (/api/link-preview).
  * Dilengkapi in-memory cache ber-TTL (1 jam) dan proteksi timeout 8 detik agar performa FlatList tetap lancar.

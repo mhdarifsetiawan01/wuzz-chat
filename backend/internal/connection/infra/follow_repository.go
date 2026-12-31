@@ -285,6 +285,24 @@ func (r *SQLConnectionRepository) MutateFollow(ctx context.Context, t, a, b, op 
 	return
 }
 
+func (r *SQLConnectionRepository) RemoveFollower(ctx context.Context, tenant, owner, follower, followID string) error {
+	return r.contactTx(ctx, tenant, owner, follower, func(tx *sql.Tx) error {
+		// Match the exact generation shown to the owner, even after unfollow/refollow.
+		res, err := tx.ExecContext(ctx, r.q(`DELETE FROM user_follows WHERE tenant_id=? AND followee_id=? AND follower_id=? AND id=? AND status='accepted'`), tenant, owner, follower, followID)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return connection.ErrConnectionNotFound
+		}
+		return nil
+	})
+}
+
 func (r *SQLConnectionRepository) ReviewFollow(ctx context.Context, t, actor, id, decision string) (out *connection.Relationship, changed bool, err error) {
 	// Discovery is not authorization: recheck ID, recipient and status after locks.
 	var from, to, tenant string
@@ -332,6 +350,7 @@ func (r *SQLConnectionRepository) ReviewFollow(ctx context.Context, t, actor, id
 
 func (r *SQLConnectionRepository) ContactPrivacy(ctx context.Context, t, actor string, patch *connection.PrivacyPatch) (out *connection.ContactPrivacy, err error) {
 	err = r.contactTx(ctx, t, actor, actor, func(tx *sql.Tx) error {
+		var audienceChanged bool
 		if patch != nil {
 			if !patch.Valid() {
 				return connection.ErrInvalidFollow
@@ -344,8 +363,22 @@ func (r *SQLConnectionRepository) ContactPrivacy(ctx context.Context, t, actor s
 				{"is_private_account", patch.IsPrivate, patch.IsPrivate != nil}, {"dm_privacy", patch.DM, patch.DM != nil}, {"call_privacy", patch.Call, patch.Call != nil},
 			} {
 				if f.present {
-					if _, e := tx.ExecContext(ctx, r.q(`UPDATE users SET `+f.col+`=? WHERE tenant_id=? AND id=?`), f.value, t, actor); e != nil {
+					q := `UPDATE users SET ` + f.col + `=? WHERE tenant_id=? AND id=?`
+					args := []any{f.value, t, actor}
+					if f.col == "is_private_account" {
+						q += " AND (is_private_account IS NULL OR is_private_account<>?)"
+						args = append(args, f.value)
+					}
+					res, e := tx.ExecContext(ctx, r.q(q), args...)
+					if e != nil {
 						return e
+					}
+					changed, e := res.RowsAffected()
+					if e != nil {
+						return e
+					}
+					if f.col == "is_private_account" {
+						audienceChanged = changed == 1
 					}
 				}
 			}
@@ -357,7 +390,7 @@ func (r *SQLConnectionRepository) ContactPrivacy(ctx context.Context, t, actor s
 		if !u.dm.Valid || !u.call.Valid {
 			return connection.ErrContactUnavailable
 		}
-		out = &connection.ContactPrivacy{IsPrivate: u.private, DM: u.dm.String, Call: u.call.String}
+		out = &connection.ContactPrivacy{AudienceChanged: audienceChanged, IsPrivate: u.private, DM: u.dm.String, Call: u.call.String}
 		return nil
 	})
 	return
@@ -409,6 +442,8 @@ func (r *SQLConnectionRepository) ListFollows(ctx context.Context, t, actor, kin
 		}
 		if status == "pending" {
 			it.RequestID = it.ID
+		} else if kind == "followers" {
+			it.FollowID = it.ID
 		}
 		items = append(items, it)
 	}

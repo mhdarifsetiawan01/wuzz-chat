@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bms-del112/wuzz-chat/internal/feed"
 	"github.com/google/uuid"
 )
 
@@ -519,6 +520,7 @@ func (s *MemoryMessageStore) ForwardMessage(srcMsgID, senderID, senderNickname s
 		forwardContent = strings.TrimSpace(plaintextContent)
 	}
 
+	forwardContent = feed.ShareReference(forwardContent)
 	var forwardedMessages []StoredMessage
 	now := time.Now().UTC()
 

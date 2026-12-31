@@ -1,5 +1,17 @@
 # 💻 Frontend Progress Log — Wuzz Chat
 
+## Perbaikan audit Fase 1 · 31 Desember 2026 · tes saja
+
+Detail laporan menampilkan keterangan lampiran dan menyaring referensi internal. Fungsi penyaring URL, uji Follow, TypeScript dan build 33 halaman lulus. Tampilan belum diuji di browser. [QA R2](../plans/active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1).
+
+## Hapus Pengikut · 31 Desember 2026 · tes saja
+
+Konfirmasi pada daftar pemilik dan metode API tersedia di balik sakelar Follow web yang tetap nonaktif. Uji follow-contact, follow-clear, TypeScript dan build lulus. Dialog belum diuji di browser.
+
+## CMS Resmi · 31 Desember 2026 · tes saja
+
+`lib/adminAnnouncements.ts` meminta tiket gambar dengan `purpose=official` untuk memisahkan dari foto Feed privat. Typecheck dan build lulus. Belum diuji pada CMS produksi. [QA R2](../plans/active/SOCIAL_NETWORK_R2_QA.md).
+
 ## Panel Penyimpanan Admin Utama
 
 Halaman `/admin/storage` menampilkan komponen Docker, riwayat R2 dan status

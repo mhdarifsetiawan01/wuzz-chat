@@ -1,11 +1,19 @@
 # Backlog Wuzz Chat — Indeks dan Sisa Pekerjaan
 
-> Diperbarui 30 Des 2026. Serah terima 21 Nov ada di bagian 0a dan sesi 14–15 Nov di bagian 0. Sumber kebenaran sisa pekerjaan untuk sesi AI mana pun. Berkas selesai ada di `../archived/28-10-2026-backlog-selesai/`. Aturan kerja ada di `PROMPT.md`; runbook operasional di `docs/OPERATIONS.md`.
+> Diperbarui 31 Des 2026. Serah terima 21 Nov ada di bagian 0a dan sesi 14–15 Nov di bagian 0. Sumber kebenaran sisa pekerjaan untuk sesi AI mana pun. Berkas selesai ada di `../archived/28-10-2026-backlog-selesai/`. Aturan kerja ada di `PROMPT.md`; runbook operasional di `docs/OPERATIONS.md`.
 > **Kerjakan hanya yang diminta pengguna.** Memiliki item di sini bukan izin implementasi.
 
 ## Prioritas Feed dan profil sosial — 31 Des 2026
 
-- [ ] [WuzzChat Social Network](../active/SOCIAL_NETWORK_MASTER_PLAN.md) — Uji transisi, posisi gulir, dan penghentian MP4 aktif pada APK terbaru lulus. Uji latensi terkontrol dan pagination dengan APK QA ukuran halaman 5 lulus. Gerbang rilis tetap mengikuti Master Plan. [Catatan QA R1](../active/SOCIAL_NETWORK_R1_QA.md) memuat bukti baseline dan gerbang rilis.
+- [x] [Perbaikan audit Fase 1](../active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1) lulus lokal. Verifikasi perangkat, laporan web dan migrasi tetap di gerbang QA R2.
+
+- [ ] [WuzzChat Social Network](../active/SOCIAL_NETWORK_MASTER_PLAN.md) — [Fase 0 lulus](../active/SOCIAL_NETWORK_R1_QA.md), masuk main lokal `b9a02a4`. R1 ikut R2, tetap `1.59.0 (95)`. Fase 1 termasuk Hapus Pengikut diuji lokal, masih ada [gerbang QA](../active/SOCIAL_NETWORK_R2_QA.md). Fase 2 belum dimulai. Play sesudah keduanya lulus.
+
+- [ ] Backup awal dan [uji pemulihan arsip asli](../../OPERATIONS.md#backup-lokal-feed-sebelum-migrasi) lulus. Simpan salinan terenkripsi terpisah, periksa binding Worker di environment lain bila ada dan ulangi backup serta pemulihan saat penulisan berhenti sebelum migrasi. Transformations zona `wuzzhub.id` nonaktif. Record A API berstatus DNS only. Verifikasi cache origin saat QA. Bypass yang terlihat hanya mencakup media lama. Worker Production yang terlihat tidak memiliki binding R2. Operator berhasil membaca [lima sumber Feed](../../OPERATIONS.md#pemeriksaan-sumber-sebelum-maintenance). Simulasi pemulihan lokal lulus dengan data sintetis.
+
+## Tinjauan token R2 Semantic Academy
+
+- [ ] **Ditunda atas keputusan pengguna, 31 Des 2026.** Token build `semantic-academy-web` masih memiliki izin `Workers R2 Storage — Edit` untuk seluruh akun, termasuk bucket privat WuzzChat. Pengguna menerima risiko ini sementara. Peninjauan tidak menghalangi Fase 1 atau migrasi media. Saat pengguna membuka kembali tugas ini, periksa binding dan kebutuhan R2 pada proses build serta deploy Semantic Academy sebelum menyesuaikan izin. Belum ada perubahan token.
 
 ## Selesai terbaru — Obrolan suara grup, polish gelembung chat, identitas akun & foto grup
 

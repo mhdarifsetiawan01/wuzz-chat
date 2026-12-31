@@ -70,6 +70,7 @@ func NewMediaStorageFromEnv() (MediaStorage, error) {
 			AccessKeyID:     os.Getenv("R2_ACCESS_KEY_ID"),
 			SecretAccessKey: os.Getenv("R2_SECRET_ACCESS_KEY"),
 			Bucket:          os.Getenv("R2_BUCKET"),
+			FeedBucket:      os.Getenv("R2_FEED_BUCKET"),
 			PublicBaseURL:   os.Getenv("R2_PUBLIC_BASE_URL"),
 			Endpoint:        os.Getenv("R2_ENDPOINT"),
 		})

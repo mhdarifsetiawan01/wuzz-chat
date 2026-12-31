@@ -98,7 +98,7 @@ func (m *mockFeedRepository) CreateComment(ctx context.Context, comment *feed.Fe
 	return nil
 }
 
-func (m *mockFeedRepository) ListComments(ctx context.Context, tenantID, postID string, before time.Time, limit int) ([]*feed.FeedComment, error) {
+func (m *mockFeedRepository) ListComments(ctx context.Context, tenantID, postID, viewer string, before time.Time, limit int) ([]*feed.FeedComment, error) {
 	p, ok := m.posts[postID]
 	if !ok || p.TenantID != tenantID {
 		return nil, feed.ErrPostNotFound
@@ -536,4 +536,12 @@ func TestOfficialPost_MaskingCommentLockAndMediaRelease(t *testing.T) {
 	if _, err := service.CreateComment(ctx, "default", created.ID, "u-regular", feed.CreateCommentInput{Content: "Mantap!"}); err != nil {
 		t.Fatalf("comment should succeed when comments_enabled=true: %v", err)
 	}
+}
+
+func (m *mockFeedRepository) GetPostForModeration(ctx context.Context, t, id string) (*feed.FeedPost, error) {
+	return m.GetPostByID(ctx, t, id, "")
+}
+
+func (*mockFeedRepository) VisibleIDs(context.Context, string, string, []string) ([]string, error) {
+	return nil, nil
 }

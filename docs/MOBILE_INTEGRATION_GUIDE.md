@@ -1,5 +1,9 @@
 # Panduan Integrasi Klien Mobile (Android & iOS) — Wuzz Chat
 
+## Hapus Pengikut · Fase 1 lokal
+
+Tampilkan aksi hanya di daftar Pengikut dengan `status=accepted` dan `follow_id`. Konfirmasi nama akun lalu panggil `followsApi.removeFollower(user.id, follow_id, options)` dengan sesi yang sama. Server lama tanpa ID relasi tetap bisa menampilkan daftar. Setelah 404, segarkan daftar dan minta konfirmasi ulang sebelum menghapus relasi baru. Unfollow menghapus arah keluar. [Kontrak Follow](domains/USER_CONNECTIONS.md).
+
 ## Follow dan Maintenance di produksi
 
 Android membaca `follow_contact_enabled` dan `contact_policy_enforced` dari

@@ -19,7 +19,7 @@ export interface Relationship {
   can_send_dm: boolean
   can_call: boolean
 }
-export interface FollowItem { user: User; status: 'pending' | 'accepted'; request_id?: string; created_at: string }
+export interface FollowItem { user: User; status: 'pending' | 'accepted'; request_id?: string; follow_id?: string; created_at: string }
 export interface FollowPage { items: FollowItem[]; next_cursor: string | null; has_more: boolean }
 export class ContactError extends Error {
   constructor(public code: string, public status: number, public retryAfter?: string | null) {
@@ -74,6 +74,8 @@ export const followsApi = {
   status: (target: string, o: ContactOptions) => contactRequest<Relationship>(`/api/follows/status/${id(target)}`, o),
   follow: (target: string, o: ContactOptions) => contactRequest<Relationship>(`/api/follows/${id(target)}`, o, 'PUT', {}),
   unfollow: (target: string, o: ContactOptions) => contactRequest<void>(`/api/follows/${id(target)}`, o, 'DELETE'),
+  removeFollower: (userId: string, followId: string, o: ContactOptions) =>
+    contactRequest<void>(`/api/follows/followers/${id(userId)}?follow_id=${id(followId)}`, o, 'DELETE'),
   review: (request: string, decision: 'accept' | 'decline', o: ContactOptions) => contactRequest<Relationship>(`/api/follows/requests/${id(request)}`, o, 'PATCH', { decision }),
   list: (kind: FollowList, cursor: string | null, o: ContactOptions, limit = 50) => contactRequest<FollowPage>(followListPath(kind, cursor, limit), o),
   privacy: (o: ContactOptions) => contactRequest<ContactPrivacy>('/api/auth/me/contact-privacy', o),

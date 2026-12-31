@@ -126,6 +126,9 @@ func TestFollowCompatibilityRecoveryPreservesEnforcement(t *testing.T) {
 			if _, err := modern.Mutate(e.ctx, "a", "b", "follow"); !errors.Is(err, connection.ErrContactUnavailable) {
 				t.Fatal(err)
 			}
+			if err := modern.RemoveFollower(e.ctx, "b", "a", "old"); !errors.Is(err, connection.ErrContactUnavailable) {
+				t.Fatal(err)
+			}
 			if _, err := modern.Review(e.ctx, "b", "stale", "accept"); !errors.Is(err, connection.ErrContactUnavailable) {
 				t.Fatal(err)
 			}

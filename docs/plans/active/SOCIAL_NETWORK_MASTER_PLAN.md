@@ -1,10 +1,15 @@
 # WuzzChat Social Network — rencana pengembangan dan rilis Android
 
-**31 Desember 2026 · Fase 0 di dev · Uji teknis Fase 0 lulus di RMX3506**
+**31 Desember 2026 · Fase 0 lulus dan digabung ke main lokal di `b9a02a4` · perbaikan Fase 1 lulus uji lokal, migrasi dan QA perangkat tertunda**
 
-Acuan awal repo adalah `838bebe`, versi Android `1.59.0 (95)`. Perbaikan Fase 0 dan hasil reproduksi dicatat di [catatan QA R1](SOCIAL_NETWORK_R1_QA.md). Angka R1–R8 menunjukkan urutan paket rilis. Versi dan build aktual mengikuti skrip rilis.
+[Audit akhir Fase 1](SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1) mencatat perbaikan validasi sesi, tiket privat, konfirmasi mutasi, pratinjau eksternal, lampiran moderasi dan migrasi SQLite. Belum ada aktivasi produksi.
+
+Versi tetap **1.59.0 (95)**. R1 terpisah dilewati. Paket R2 membawa Fase 0, 1 dan 2. Unggah Google Play sesudah Fase 1 dan 2 selesai serta seluruh gerbang QA lulus. Nomor versi dan build AAB berikutnya ditentukan saat rilis oleh pengguna. [Catatan QA Fase 0](SOCIAL_NETWORK_R1_QA.md).
 
 ## 1. Keputusan produk
+
+- Pembaruan wajib untuk pengguna lama direncanakan pada rilis gabungan setelah Fase 2. Siapkan saat pengajuan AAB. Aktifkan hanya setelah build baru tersedia bagi semua pengguna sasaran di Play Store dan ada instruksi pengubahan VPS. Selama QA pertahankan versi dan ambang VPS yang ada.
+- [Inventaris produksi dari operator](SOCIAL_NETWORK_R2_QA.md#inventaris-media-lama--31-desember-2026) mencatat 4 lampiran R2 dan 1 Supabase. Pemeriksaan kelima gambar asli (5.758.532 byte), backup awal dan pemulihan lokal lulus. Pertahankan kelimanya melalui migrasi terverifikasi. Akses URL lama dan turunannya masih harus ditutup. Belum ada instruksi migrasi atau penghapusan.
 
 - WuzzChat menggabungkan komunikasi komunitas ala Telegram dengan profil sosial ala Instagram. Postingan mendukung teks seperti Threads serta foto, video dan carousel dengan caption opsional.
 - Setiap postingan pribadi punya satu ID. Feed dan profil menampilkan postingan yang sama, termasuk postingan lama. Like, komentar dan penghapusan berlaku di kedua tempat. Pengumuman WuzzChat Official tetap di Resmi dan tidak masuk profil atau hitungan postingan admin.
@@ -18,8 +23,8 @@ Unggah satu AAB setelah seluruh fase dalam satu baris lulus uji dan pemeriksaan 
 
 | Paket | Fase | Perubahan untuk pengguna | Bukti khusus sebelum unggah |
 |---|---|---|---|
-| R1 | 0 | Stabilitas tiga tab Feed yang ada | Rekaman perpindahan tab dan tes urutan respons di bagian 3 lulus. |
-| R2 | 1–2 | Privasi postingan, profil sosial dan navigasi baru | Matriks akses di bagian 4 lulus di server dan perangkat, termasuk klien lama. |
+| R1 | 0 | Tidak ada unggahan terpisah | Seluruh uji Fase 0 lulus. Perbaikan ikut R2. |
+| R2 | 0–2 | Stabilitas Feed, privasi postingan, profil sosial dan navigasi | Regresi Fase 0, migrasi media, matriks akses server dan perangkat termasuk APK lama, serta seluruh uji Fase 2 lulus. |
 | R3 | 3 | Empat tab Feed dan rekomendasi awal | Uji akun baru, pengikut, akun privat dan blokir di setiap tab. |
 | R4 | 4 | Teks, foto tanpa caption, carousel dan video | Uji unggah gagal, akses media, penggunaan data dan pemutaran di HP fisik. |
 | R5 | 5 | Aktivitas sosial, mention dan balasan komentar | Uji penerima notifikasi, penggabungan aktivitas dan pencabutan akses. |
@@ -49,11 +54,11 @@ Unggah satu AAB setelah seluruh fase dalam satu baris lulus uji dan pemeriksaan 
 - [x] Uji jaringan terkontrol pada RMX3506 dengan tambahan sekitar 650 ms pulang-pergi. Refresh dan respons terlambat tidak menampilkan kartu Resmi pada tab lain dalam rekaman.
 - [x] Konfirmasi halaman kedua di RMX3506 memakai APK QA dengan ukuran halaman 5 dan API produksi. Terbaru dan Jelajah masing-masing memuat 5 + 3 kartu unik, mempertahankan posisi gulir dan membatalkan permintaan halaman kedua ketika pindah tab. Ukuran halaman normal 20 tetap tercakup tes otomatis.
 
-R1 mempertahankan tampilan tiga tab dan aturan audiens yang berlaku. Kasus gagal harus direkam sebagai tes regresi untuk empat tab R3 dan profil R2.
+Fase 0 mempertahankan tampilan tiga tab. Pertahankan tes regresi saat privasi dan profil R2 serta empat tab R3 dikerjakan. Cache offline postingan pribadi ditiadakan di Fase 1 karena izin dapat berubah.
 
 ## 4. R2 — privasi dan profil sosial
 
-Saat ini [Feed komunitas](../../domains/COMMUNITY_FEED.md) masih publik dalam tenant, termasuk postingan akun privat. [Follow](FOLLOW_RELATIONSHIPS_AND_CONTACT_PRIVACY.md) mengatur relasi dan komunikasi. Tabel berikut adalah **target R2** untuk pengguna aplikasi dalam tenant yang sama.
+Aturan [Feed komunitas](../../domains/COMMUNITY_FEED.md) menggunakan [Follow](FOLLOW_RELATIONSHIPS_AND_CONTACT_PRIVACY.md). Matriks ini berlaku untuk postingan pribadi lama dan baru dalam tenant yang sama. Resmi tetap terpisah. Implementasi lokal belum diaktifkan di produksi.
 
 | Pengunjung | Postingan akun publik | Postingan akun privat |
 |---|---|---|
@@ -64,10 +69,41 @@ Saat ini [Feed komunitas](../../domains/COMMUNITY_FEED.md) masih publik dalam te
 
 ### Fase 1 — akses di server dan klien
 
+**Tes saja di dev.** [Hasil dan gerbang QA R2](SOCIAL_NETWORK_R2_QA.md). Perubahan SQL, media, invalidasi akses, chat dan notifikasi diuji lokal. Tidak ada daftar profil, pencarian postingan atau navigasi baru. Fase 2 menunggu instruksi tersendiri.
+
+- [x] Uji filter sebelum pagination dan pencabutan izin di SQLite serta PostgreSQL 16 dengan simulasi penyimpanan privat. Uji detail, komentar, like, gambar, tenant, pembaca lama, blokir, moderasi dan Resmi.
+- [x] Uji pergantian sesi, pencabutan saat pagination, cache offline, pembatalan mutasi, format share dan pembatasan header gambar. Pertahankan regresi tiga tab.
+- [x] Siapkan dan uji [simulasi migrasi baca-saja](../../OPERATIONS.md#simulasi-migrasi-lampiran-feed) dengan data sintetis.
+- [x] Tinjau JSON simulasi operator. Empat kandidat R2, satu postingan ditahan dan `NeedsReview=true`.
+- [x] [Periksa metadata Supabase](../../OPERATIONS.md#pemeriksaan-metadata-supabase-lama). Operator mengonfirmasi satu kecocokan pada bucket publik sebesar 1.473.700 byte.
+- [x] Siapkan [alat migrasi dan rollback](../../OPERATIONS.md#migrasi-feed-ke-r2-privat). Skenario transaksi dan salinan diuji lokal dengan PostgreSQL sementara dan penyimpanan tiruan.
+- [x] Operator membuat bucket privat dan token akun yang ditujukan untuk kedua bucket WuzzChat.
+- [x] Operator mengonfirmasi PASS LIST pada `wuzzchat` dan `wuzzchat-feed-private` dengan token baru.
+- [x] Operator mengonfirmasi PUT privat, GET bertanda tangan dengan isi identik dan pembersihan objek uji.
+- [x] [Uji ulang objek sintetis privat](../../OPERATIONS.md#uji-token-dua-bucket-feed) lulus. Endpoint S3 menolak GET anonim dengan HTTP 400 dan XML `InvalidArgument/Authorization`.
+- [Tinjauan token R2 Semantic Academy](../backlog/README.md#tinjauan-token-r2-semantic-academy) ditunda atas keputusan pengguna. Risiko akses lintas proyek diterima sementara dan tidak menghalangi Fase 1 atau migrasi.
+- [x] Simulasi lokal lima lampiran sintetis dengan total sesuai inventaris. Pemeriksaan baca-saja, salin, verifikasi dan pemulihan referensi lulus di PostgreSQL sementara dengan penyimpanan tiruan.
+- [x] [Pemeriksaan sumber](../../OPERATIONS.md#pemeriksaan-sumber-sebelum-maintenance) oleh operator lulus. Lima gambar asli terbaca dengan total 5.758.532 byte sesuai inventaris.
+- [x] Operator menunjukkan satu aplikasi Workers & Pages. Production hanya menyajikan aset statis tanpa binding R2.
+- [x] Tinjau Cache Rules zona. Bypass aktif hanya untuk media lama di `media.wuzzhub.id`.
+- [x] Record A API berstatus DNS only menurut dashboard operator. Tidak perlu menambah Cache Rule Cloudflare untuk jalur ini.
+- [x] Operator menunjukkan Transformations nonaktif untuk zona `wuzzhub.id`.
+- [x] [Backup lokal Feed](../../OPERATIONS.md#backup-lokal-feed-sebelum-migrasi) dan simulasi restore data sintetis lulus. Operator mengonfirmasi preflight PostgreSQL 17, pg_dump 17 dan Docker lokal postgres:17.
+- [x] Operator membuat arsip awal terenkripsi skema `public` dan lima gambar asli. Pemeriksaan dump dan 5.758.532 byte media lulus.
+- [x] Uji pemulihan lokal arsip asli lulus. Kelima postingan berlampiran cocok dengan lima gambar, total 5.758.532 byte.
+- [ ] Simpan salinan terenkripsi terpisah. Ulangi backup dan uji pemulihan saat penulisan sudah dihentikan.
+- [ ] Periksa binding Worker di environment lain bila ada. Verifikasi cache Nginx dan respons API Feed saat QA.
+- [ ] Saat maintenance, verifikasi ulang sumber, tujuan privat, pemulihan dan pencabutan akses URL lama dari kedua penyedia. Migrasi produksi memerlukan instruksi terpisah.
+
+- [x] Hapus Pengikut disetujui dan diuji lokal. Pemilik mengonfirmasi penghapusan relasi masuk tanpa pemberitahuan. Akses privat dicabut, follow ulang akun privat perlu persetujuan baru. Arah balik dan riwayat chat tetap utuh.
+- [ ] Uji transisi APK lama ke pembaruan wajib. Lakukan migrasi dan pengujian fisik sebelum menyatakan fase lulus.
+
+**Gerbang menyeluruh dari rencana awal.** Centang hanya sesudah seluruh bagian per butir terbukti.
+
 - [ ] Terapkan aturan yang sama pada postingan lama dan baru, profil, daftar, pencarian, detail, like, komentar, berbagi, notifikasi, thumbnail dan media asli. Pertahankan isolasi tenant dan izin moderasi. Izin DM dan telepon tetap mengikuti kebijakan kontak.
 - [ ] Uji perubahan publik ↔ privat, persetujuan, unfollow, penghapusan pengikut dan blokir dua arah saat halaman terbuka. Cabut akses di server, bersihkan tampilan serta cache terkait dan tolak hasil lama. Bila hak atas konten terbatas belum dapat dipastikan, jangan tampilkan konten dari cache.
 - [ ] Uji akses langsung ke URL media dan turunannya. Tentukan cara melindungi objek lama, masa berlaku tautan dan pembersihan cache CDN sebelum mengaktifkan privasi. Menyembunyikan kartu saja tidak melindungi berkas.
-- [ ] Ubah [format berbagi ke chat](../../../mobile/src/utils/feedShare.ts) agar tidak menyalin isi yang bisa menjadi privat. Format lama menyertakan hingga 250 karakter. Gunakan referensi dan periksa hak penerima saat membuka pratinjau. [Cache kartu chat](../../../mobile/src/components/SharedPostCard.tsx) saat ini memakai ID post saja. Uji pindah akun, grup dengan hak akses berbeda dan perubahan privasi setelah pesan dikirim.
+- [ ] Ubah [format berbagi ke chat](../../../mobile/src/utils/feedShare.ts) agar tidak menyalin isi yang bisa menjadi privat. Format lama menyertakan hingga 250 karakter. Gunakan referensi dan periksa hak penerima saat membuka pratinjau. [Cache kartu chat](../../../mobile/src/components/SharedPostCard.tsx) pada baseline memakai ID post saja. Uji pindah akun, grup dengan hak akses berbeda dan perubahan privasi setelah pesan dikirim.
 - [ ] Uji klien lama, pembaruan tanpa membersihkan data dan perangkat offline. Catat batas pencabutan akses untuk kutipan yang sudah terkirim, berkas yang sudah diunduh dan cache lama. Tentukan mitigasi serta komunikasi ke pengguna sebelum aktivasi. Jangan menjanjikan penarikan salinan yang sudah diterima.
 
 ### Fase 2 — profil dan navigasi
@@ -105,5 +141,5 @@ Salin checklist ini ke catatan rilis paket terkait. Ikuti [PROMPT.md](../../../P
 - [ ] Uji APK tanpa bump sesuai permintaan pada HP fisik. Catat versi, perangkat, jaringan, hasil, bukti dan bagian yang belum teruji. Tahan rilis bila konten salah terlihat, akses privat gagal atau ada crash yang belum ditangani.
 - [ ] Sinkronkan spesifikasi, progres dan kontrak terdampak. Commit setelah pengguna menyatakan selesai. Merge dan push mengikuti instruksi eksplisit. Jadwalkan deploy server kompatibel sebelum klien membutuhkannya.
 - [ ] Pengguna membangun AAB dengan versionCode baru, mengarsipkan simbol, memeriksa deklarasi Play yang terdampak dan mengunggah ke Play Console. Catat versi, build, commit dan status review.
-- [ ] Setelah disetujui, periksa publikasi dan ketersediaan aktual di Play Store, termasuk langkah publikasi manual bila aktif. Baru sesuaikan `LATEST_MOBILE_VERSION` dan `LATEST_MOBILE_BUILD` di VPS sesuai otorisasi. Verifikasi endpoint versi. Perubahan `MIN_MOBILE_BUILD` memerlukan keputusan terpisah.
+- [ ] Setelah disetujui, periksa publikasi dan ketersediaan aktual di Play Store, termasuk langkah publikasi manual bila aktif. Baru sesuaikan `LATEST_MOBILE_VERSION` dan `LATEST_MOBILE_BUILD` di VPS sesuai otorisasi. Verifikasi endpoint versi. Untuk R2, naikkan `MIN_MOBILE_BUILD` ke build rilis gabungan setelah tersedia dan diotorisasi. Verifikasi build lama mendapat 426 dan build rilis dapat masuk.
 - [ ] Pantau Crashlytics, laporan pengguna, kegagalan API, waktu muat dan biaya media. Jika muncul masalah privasi, hentikan perluasan rilis dan tutup akses yang terdampak. Catat keputusan lanjut atau perbaiki sebelum memulai paket berikutnya.

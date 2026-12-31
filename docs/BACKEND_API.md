@@ -1112,9 +1112,9 @@ Mengunggah berkas gambar, audio, dokumen, atau video.
 ---
 
 #### 24. `POST /api/media/signed-upload-url`
-Menerbitkan tiket URL upload bertanda tangan (*pre-signed upload URL*) berbatas waktu untuk unggah berkas langsung ke Supabase Storage (0 MB Egress VPS).
+Menerbitkan tiket PUT berbatas waktu untuk unggah langsung ke penyimpanan objek. Pada Fase 1, Feed pribadi memakai R2 privat dan `public_url` hanya referensi internal. Jika sesi tidak bisa diperiksa atau tiket pribadi tidak berhasil disimpan, respons 503 tidak menyertakan URL unggah.
 - **Autentikasi**: `Bearer <token>`
-- **Query Optional**: `?purpose=feed` (gambar lampiran feed), `?purpose=video` (video pesan + tiket thumbnail), atau `?purpose=avatar` (gambar statis JPG/PNG/WebP/HEIC maks 5 MB, tanpa GIF/SVG).
+- **Query Optional**: `?purpose=feed` (gambar pribadi privat dengan header `X-Feed-Privacy: 1`, hanya direct upload), `?purpose=official` (gambar publik Resmi), `?purpose=video` (video pesan + tiket thumbnail), atau `?purpose=avatar` (gambar statis JPG/PNG/WebP/HEIC maks 5 MB, tanpa GIF/SVG).
 - **Content-Type**: `application/json`
 - **Request Body**:
   ```json
@@ -1173,6 +1173,8 @@ Mengirim konfirmasi unduhan berkas oleh penerima pesan.
 ### 3.6 Link Preview (OpenGraph)
 
 #### 25. `GET /api/link-preview?url=<target_url>`
+
+**Varian Feed pribadi lokal** memakai `POST /api/link-preview` dengan JWT dan JSON `{"url":"https://example.org/path"}` tanpa query. Batas badan 16 KiB dan URL 2.048 byte. Format sukses sama seperti GET dengan `Cache-Control: private, no-store` dan `X-Cache: BYPASS`. Berlaku validasi host dan kuota pengambilan yang sama. Jangan beralih ke GET saat POST gagal. GET berikut tetap dipakai chat dan pengumuman.
 Mengambil metadata judul, deskripsi, favicon, dan cover image dari tautan web. Backend dilengkapi proteksi **Anti-SSRF** (Anti Private IP & DNS Rebinding Guard) dan Redis/Memory cache.
 - **Autentikasi**: `Bearer <token>`
 - **Success Response (200 OK)**:
@@ -2088,7 +2090,14 @@ Mengambil detail memori grup terkurasi lengkap beserta butir keputusan, bukti ku
 
 ### 3.11 Community Social Feed
 
-Modul linimasa sosial komunitas publik yang mendukung cursor pagination, reaksi suka (*atomic toggle*), komentar, pengumuman resmi disematkan (*sticky pinning*), serta otorisasi berjenjang berbasis prefix `wuzz_` (`wuzz_admin`, `wuzz_moderator`, `user`).
+Modul linimasa sosial komunitas sesuai izin pembaca mendukung cursor pagination, reaksi suka (*atomic toggle*), komentar, pengumuman resmi disematkan (*sticky pinning*), serta otorisasi berjenjang berbasis prefix `wuzz_` (`wuzz_admin`, `wuzz_moderator`, `user`).
+
+**Privasi Fase 1 · lokal.** JWT wajib melalui header Authorization. Jika status pencabutan sesi tak dapat dipastikan, Feed, Follow, privasi kontak, mutasi koneksi, tiket unggah dan POST pratinjau mengembalikan 503. Token yang diketahui sudah dicabut tetap menghasilkan 401. Detail laporan staf untuk postingan pribadi dengan lampiran menghilangkan `content.media_urls` dan memberi keterangan melalui `content.note`. `X-Feed-Privacy: 1` menyatakan dukungan akses yang bisa dicabut dan berbagi referensi. Tanpa header ini klien tidak memperoleh postingan privat atau gambar pribadi. Selain Resmi, berlaku tenant, blokir dua arah, lalu pemilik, publik atau Follow accepted pembaca ke penulis. Respons memakai `private, no-store`. Post hilang atau tidak diizinkan memberi 404 pada detail, interaksi dan gambar.
+
+- `GET /api/feed/{id}` mengembalikan detail termasuk tautan relatif gambar. Setiap penerima share memeriksa dengan sesinya sendiri.
+- `POST /api/feed/access` menerima `{"ids":["id1","id2"]}` (1–400 ID, 1–64 byte per ID, body maksimum 32 KiB) dan mengembalikan hanya ID yang diizinkan, misalnya `{"ids":["id1"]}`. Maksimum 30 permintaan per menit per pengguna/tenant.
+- `GET /api/feed/{id}/media/{index}` untuk gambar pribadi termasuk thumbnail dan tampilan penuh, indeks 0–3, tanpa redirect, maksimum 240 per menit per pengguna/tenant.
+- Unggah langsung `POST /api/media/signed-upload-url?purpose=feed` dengan header yang sama. `public_url` adalah handle privat untuk dikirim kembali saat membuat post. Relay ditolak 410. Gambar pengumuman CMS memakai `purpose=official`. [Prasyarat migrasi](OPERATIONS.md#privasi-feed-fase-1).
 
 #### 1. `GET /api/feed?tab=<latest|explore|official>&before=<timestamp|unpinned>&offset=<offset>&seed=<seed>&limit=<limit>`
 Mengambil linimasa postingan komunitas dalam tenant aktif dengan dukungan 3 tab: `latest` (Terbaru, khusus post user `post_type != 'announcement'`), `explore` (Jelajah, khusus post user `post_type != 'announcement'`), dan `official` (Resmi WuzzChat, khusus `post_type = 'announcement'`).
@@ -2149,7 +2158,7 @@ Membuat postingan komunitas baru.
   ```json
   {
     "content": "Halo Komunitas WuzzChat! Ini postingan pertama saya 🚀",
-    "media_urls": ["https://example.com/image.jpg"],
+    "media_urls": ["https://feed.invalid/00000000-0000-4000-8000-000000000001.jpg"],
     "post_type": "standard",
     "is_pinned": false,
     "metadata": {}
@@ -2408,6 +2417,7 @@ ID bersifat opaque dan timestamp RFC3339 UTC. Semua PUT follow memakai body `{}`
 |---|---|---|
 | Follow | `PUT /api/follows/{target_id}` `{}` | 200 Relationship; publik accepted, privat pending. Retry arah yang masih aktif tidak menulis atau menerbitkan event lagi. |
 | Unfollow/cancel | `DELETE /api/follows/{target_id}` | 204 idempoten, arah keluar saja; tidak menghapus blokir/cooldown decline. |
+| Hapus pengikut | `DELETE /api/follows/followers/{user_id}?follow_id={follow_id}` tanpa body | 204 untuk relasi masuk accepted yang cocok. 404 jika relasi hilang, pending, milik pihak lain atau sudah berganti. 400 untuk diri sendiri, body, parameter tambahan, ID relasi kosong atau ganda. |
 | Review privat | `PATCH /api/follows/requests/{request_id}` `{"decision":"accept"}` atau decline | 200 Relationship dilihat reviewer terhadap requester. Hanya followee dan ID pending aktif. |
 | Status | `GET /api/follows/status/{target_id}` | 200 Relationship. |
 | Daftar sendiri | `GET /api/follows/followers` atau `/following` | 200 FollowPage accepted saja. |
@@ -2430,7 +2440,7 @@ Content-Type: application/json
 ```
 
 Contoh ini memakai B yang mengatur DM dan call menjadi followers. Pending belum
-memenuhi izin follower. `is_private_account` sendiri hanya mengatur approval.
+memenuhi izin follower. `is_private_account` mengatur persetujuan Follow dan akses postingan pribadi di Fase 1.
 `outgoing_status/incoming_status` adalah none/pending/accepted; request ID hanya
 hadir pada arah pending terkait aktor. Dua accepted membentuk mutual. Declined
 menjadi none pada wire. Blokir pihak lain menjadi none, tanpa ID, mutual=false,
@@ -2444,7 +2454,15 @@ Contoh daftar masuk milik B (`GET /api/follows/requests?direction=incoming&limit
 {"items":[{"request_id":"req-new","user":{"id":"A","username":"alice","display_name":"Alice","avatar_url":"","is_verified":false},"status":"pending","created_at":"2026-12-24T00:00:00Z"}],"next_cursor":null,"has_more":false}
 ```
 
-List accepted memakai bentuk item yang sama tanpa request_id. Cursor opaque
+Daftar accepted memakai bentuk item yang sama tanpa `request_id`. Hanya
+`GET /api/follows/followers` menambahkan `follow_id` pada setiap item.
+Gunakan `user.id` dan `follow_id` dari baris yang dikonfirmasi. Server
+mencocokkan keduanya dengan pemilik sesi dan tenant dalam satu transaksi.
+Jika ID sudah berubah, muat ulang daftar dan minta konfirmasi baru.
+Penghapusan tidak mengubah arah balik, blokir, chat atau izin membalas.
+Akses privat dicabut setelah commit. Follow ulang ke akun privat kembali pending.
+
+Cursor opaque
 ber-scope tenant/pemilik/jenis/arah; invalid atau salah scope → 400. Seek
 created_at DESC,id DESC, limit+1, default/maksimum mengikuti CONNECTION_PAGE_*.
 Saat habis, items=[], next_cursor=null, has_more=false. Parameter owner_id/user_id
@@ -2484,8 +2502,9 @@ Setelah commit, pihak terkait menerima invalidasi WS:
 `{"type":"contact_policy_changed","target_user_id":"B"}` (peer relatif terhadap
 penerima, tenant transport tetap disertakan). Patch privasi mengirim ke perangkat
 pemilik tanpa target_user_id. Event tidak membawa alasan blokir atau preferensi.
-Klien perlu refresh status/profile/list saat event/fokus/resume; push follow publik
-dan hapus follower tidak ditambahkan. Daftar file dan bukti:
+Klien menyegarkan status, profil dan daftar saat event, fokus atau resume.
+Hapus Pengikut di Fase 1 memakai invalidasi internal kedua pihak tanpa push.
+Push follow publik tetap di luar cakupan. Riwayat P2 ada di
 [serah terima P2](plans/active/FOLLOW_P2_HANDOVER.md).
 
 ### 3.13 Wuzz Grid (Game Harian)

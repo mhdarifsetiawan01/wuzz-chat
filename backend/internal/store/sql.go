@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bms-del112/wuzz-chat/internal/feed"
 	"github.com/google/uuid"
 	_ "github.com/lib/pq"
 	_ "modernc.org/sqlite"
@@ -735,6 +736,7 @@ func (s *SQLMessageStore) autoMigrate() error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_conn_requester_cursor ON user_connections(tenant_id, requester_id, status, updated_at DESC, id DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_conn_receiver_cursor ON user_connections(tenant_id, receiver_id, status, updated_at DESC, id DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_conn_blocked_pair ON user_connections(tenant_id, requester_id, receiver_id) WHERE status = 'blocked';`,
 		`CREATE INDEX IF NOT EXISTS idx_conn_blocked_receiver ON user_connections(receiver_id) WHERE status = 'blocked';`,
 		`CREATE INDEX IF NOT EXISTS idx_conn_receiver_pending ON user_connections(tenant_id, receiver_id, status, created_at DESC) WHERE status = 'pending';`,
 
@@ -2469,6 +2471,7 @@ func (s *SQLMessageStore) ForwardMessageForTenant(tenant, srcMsgID, senderID, se
 		forwardContent = strings.TrimSpace(plaintextContent)
 	}
 
+	forwardContent = feed.ShareReference(forwardContent)
 	var forwardedMessages []StoredMessage
 	now := time.Now().UTC()
 

@@ -196,15 +196,19 @@ func (s *SQLTokenStore) CheckRevocation(jti, userID string, issuedAt time.Time) 
 }
 
 // checkRevocationSequential adalah jalur lama (dua pemeriksaan terpisah), dipakai driver selain PostgreSQL.
-// Galat pada satu pemeriksaan diabaikan (gagal terbuka) dan pemeriksaan berikutnya tetap jalan, persis perilaku middleware lama.
+// Teruskan galat agar jalur sensitif dapat menolak sesi yang belum terverifikasi.
 func (s *SQLTokenStore) checkRevocationSequential(jti, userID string, issuedAt time.Time) (auth.RevocationReason, error) {
 	if jti != "" {
-		if revoked, err := s.IsTokenRevoked(jti); err == nil && revoked {
+		if revoked, err := s.IsTokenRevoked(jti); err != nil {
+			return auth.NotRevoked, err
+		} else if revoked {
 			return auth.TokenRevoked, nil
 		}
 	}
 	if userID != "" && !issuedAt.IsZero() {
-		if revoked, err := s.IsUserRevokedBefore(userID, issuedAt); err == nil && revoked {
+		if revoked, err := s.IsUserRevokedBefore(userID, issuedAt); err != nil {
+			return auth.NotRevoked, err
+		} else if revoked {
 			return auth.AllSessionsRevoked, nil
 		}
 	}

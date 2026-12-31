@@ -183,6 +183,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
     }
 
     setIsSubmitting(true);
+    let publishing = false;
 
     try {
       // 1. Kompres, hapus EXIF/GPS & upload media files if any
@@ -199,7 +200,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
             prepared.fileName,
             prepared.mimeType,
             undefined,
-            'feed'
+            isAdmin && postType === 'announcement' ? 'official' : 'feed'
           );
           if (uploadRes?.url) {
             uploadedUrls.push(uploadRes.url);
@@ -217,6 +218,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         is_pinned: isAdmin ? isPinned : false,
       };
 
+      publishing = true;
       const created = await createPost(payload);
       if (!created) return;
 
@@ -224,7 +226,10 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
       onClose();
       onPostCreated?.();
     } catch (err: any) {
-      console.warn('[CreatePostModal] Error creating post:', err);
+      if (publishing && (err?.status === 0 || err?.status === 408 || err?.status >= 500)) {
+        showAlert(t('feed.create.unconfirmedTitle'), t('feed.create.unconfirmedBody'));
+        return;
+      }
       showAlert(
         t('feed.create.publishFailedTitle'),
         err?.message || t('feed.create.publishFailedBody')
@@ -238,8 +243,10 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
   const isCharWarning = remainingChars <= 100 && remainingChars > 0;
   const isCharLimitReached = remainingChars <= 0;
 
+  if (!visible) return null;
   return (
     <Modal
+      statusBarTranslucent
       visible={visible}
       animationType="slide"
       transparent={true}

@@ -27,11 +27,13 @@ function fixture(account) {
   const reads = [];
   const requests = [];
   const writes = [];
+  const access = deferred();
   const creation = deferred();
   const deletion = deferred();
   const seen = deferred();
   const writtenSeen = [];
   const session = createFeedSession({
+    access(ids, signal) { access.ids = ids; access.signal = signal; return access.promise; },
     read(tab) {
       const task = deferred();
       reads.push({ tab, ...task });
@@ -45,8 +47,8 @@ function fixture(account) {
     },
     readSeen: () => seen.promise,
     async writeSeen(value) { writtenSeen.push(value); },
-    create: () => creation.promise,
-    delete: () => deletion.promise,
+    create: (_, signal) => { creation.signal = signal; return creation.promise; },
+    delete: (_, signal) => { deletion.signal = signal; return deletion.promise; },
     async deleteStored() {},
     async like() { return { liked: true, likes_count: 1 }; },
     async writeLike() {},
@@ -65,7 +67,7 @@ function fixture(account) {
   }
   session.subscribe(capture);
   capture();
-  return { session, reads, requests, writes, creation, deletion, seen, writtenSeen, updates };
+  return { session, reads, requests, writes, access, creation, deletion, seen, writtenSeen, updates };
 }
 
 async function raceAcrossTabs() {
@@ -98,7 +100,7 @@ async function raceAcrossTabs() {
   assert.deepEqual(session.getSnapshot().posts, [official]);
   assert.equal(session.getSnapshot().hasUnreadOfficial, false);
   assert.deepEqual(writtenSeen, [official.created_at]);
-  assert.equal(writes.length, 2);
+  assert.deepEqual(writes.map(w => w.tab), ['official']);
 
   const refresh = session.refreshFeed(3);
   session.setActiveTab('latest');
@@ -118,13 +120,13 @@ async function raceAcrossTabs() {
   reads[4].resolve([official, post('a-offline', 'article'), post('a-sponsored', 'sponsored')]);
   await secondRefresh;
   await flush();
-  assert.deepEqual(session.getSnapshot().posts.map(({ id }) => id), ['a-offline', 'a-sponsored']);
+  assert.deepEqual(session.getSnapshot().posts.map(({ id }) => id), []);
 
   const retry = session.refreshFeed(6);
   requests[7].resolve(page([]));
   await retry;
   assert.deepEqual(session.getSnapshot().posts, []);
-  assert.deepEqual(writes.at(-1), { tab: 'explore', posts: [], replace: true });
+  assert.ok(writes.every(w => w.tab === 'official'));
   session.setActiveTab('latest');
   assert.equal(session.getSnapshot().scrollY, 125);
 }
@@ -173,7 +175,7 @@ async function paginationAndAccountSwitch() {
   await lateRefresh;
   await flush();
   assert.equal(a.updates.length, updateCount);
-  assert.deepEqual(b.session.getSnapshot().posts.map(({ id }) => id), ['b-cache']);
+  assert.deepEqual(b.session.getSnapshot().posts.map(({ id }) => id), []);
   assert.equal(b.session.getSnapshot().scrollY, 0);
 }
 
@@ -224,7 +226,81 @@ async function creationThroughRefreshAndLogout() {
   assert.deepEqual(old.writes, []);
 }
 
+async function revokedWhileOpen() {
+  const f = fixture('a-');
+  f.session.start();
+  f.session.setFocused(true);
+  f.requests[0].resolve(page([post('a-secret')], { has_more: true, next_cursor: 'more' }));
+  await flush();
+  const pending = f.session.loadMore(0);
+  const creating = f.session.createPost({content:'sample'});
+  const before = f.session.getSnapshot().policy;
+  const release = f.session.watchPost('chat');
+  const check = f.session.checkAccess();
+  assert.deepEqual(f.access.ids.sort(), ['a-secret','chat']);
+  f.access.resolve({ids:['chat']});
+  await check;
+  release();
+  assert.notEqual(f.session.getSnapshot().policy, before);
+  assert.ok(f.requests[1].signal.aborted);
+  f.requests[1].resolve(page([post('a-stale')]));
+  f.creation.resolve(post('a-stale-create'));
+  await Promise.all([pending,creating]);
+  assert.deepEqual(f.session.getSnapshot().posts, []);
+  assert.equal(await creating, true);
+  assert.equal(f.requests[2].signal.aborted, true);
+  f.requests[3].resolve(page([post('a-valid')]));
+  await flush();
+  f.session.setForeground(false);
+  assert.deepEqual(f.session.getSnapshot().posts, []);
+  f.session.setForeground(true);
+  assert.equal(f.requests.length,5);
+  f.session.setActiveTab('official');
+  f.reads.at(-1).resolve([post('a-secret'),official]);
+  f.requests.at(-1).reject(new Error('offline'));
+  await flush();
+  assert.deepEqual(f.session.getSnapshot().posts,[official]);
+  f.session.invalidate();
+  assert.deepEqual(f.session.getSnapshot().posts,[official]);
+  f.session.stop();
+}
+
+async function writesAcrossPolicyRefresh() {
+  const f = fixture('a-');
+  f.session.start();
+  const creating = f.session.createPost({content:'new'});
+  const deleting = f.session.deletePost('a-old');
+  f.session.invalidate(false);
+  assert.equal(f.creation.signal.aborted, false);
+  assert.equal(f.deletion.signal.aborted, false);
+  assert.equal(await f.session.deletePost('a-old'), false);
+  f.creation.resolve(post('a-post'));
+  f.deletion.reject(new Error('delete failed'));
+  await assert.rejects(deleting, /delete failed/);
+  assert.equal(await creating, true);
+  assert.deepEqual(f.session.getSnapshot().posts, []);
+  const other = fixture('b-');
+  other.session.start();
+  const pending = other.session.deletePost('b-old');
+  other.session.stop();
+  assert.equal(other.deletion.signal.aborted, true);
+  other.deletion.resolve({});
+  assert.equal(await pending, false);
+  const success = fixture('c-');
+  success.session.start();
+  const confirmed = success.session.deletePost('c-old');
+  success.session.invalidate(false);
+  success.deletion.resolve({});
+  assert.equal(await confirmed, true);
+  success.session.setFocused(true);
+  success.requests.at(-1).resolve(page([post('c-old')]));
+  await flush();
+  assert.deepEqual(success.session.getSnapshot().posts, []);
+}
+
 (async () => {
+  await writesAcrossPolicyRefresh();
+  await revokedWhileOpen();
   const screen = fs.readFileSync(path.join(SRC_ROOT, 'screens/FeedScreen.tsx'), 'utf8');
   assert.match(screen, /key=\{tab\.key\}/);
   assert.doesNotMatch(screen, /key=\{visit\}/);

@@ -6,9 +6,9 @@
  */
 
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { FeedPost } from '../api/types';
+import { useFeedPost } from '../hooks/useFeedPost';
 import { Avatar } from '../components/Avatar';
 import { LinkifiedText } from '../components/LinkifiedText';
 import { LinkPreviewCard } from '../components/LinkPreviewCard';
@@ -32,27 +32,32 @@ import { useI18n } from '../i18n';
 
 export interface PostReaderScreenProps {
   postId: string;
-  /** Snapshot saat dibuka; dipakai bila postingan belum/tidak lagi ada di linimasa */
-  initialPost?: FeedPost;
   onBack: () => void;
 }
 
-export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, initialPost, onBack }) => {
+export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, onBack }) => {
   const styles = useThemedStyles(makeStyles);
   const { language, t } = useI18n();
   const insets = useSafeAreaInsets();
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const { posts, toggleLike, deletePost } = useFeed();
 
-  const post = useMemo(
-    () => posts.find((p) => p.id === postId) ?? initialPost ?? null,
-    [posts, postId, initialPost]
-  );
+  const detail = useFeedPost(postId);
+  const local = posts.find(p => p.id === postId);
+  const post = detail?.post && local ? { ...detail.post, is_liked: local.is_liked,
+    likes_count: local.likes_count, comments_count: local.comments_count } : detail?.post;
 
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [viewerState, setViewerState] = useState<{ urls: string[]; index: number } | null>(null);
   const [playerActive, setPlayerActive] = useState(false);
+
+  React.useLayoutEffect(() => {
+    setCommentsOpen(false);
+    setShareOpen(false);
+    setViewerState(null);
+    setPlayerActive(false);
+  }, [postId, detail?.scope]);
 
   const official = isOfficialPost(post);
   const officialMeta = useMemo(
@@ -67,7 +72,7 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, init
       <View style={[styles.container, { paddingTop: insets.top }]}>
         <Header onBack={onBack} />
         <View style={styles.missing}>
-          <Text style={styles.missingText}>{t('feed.reader.missing')}</Text>
+          {detail ? <Text style={styles.missingText}>{t('feed.reader.missing')}</Text> : <ActivityIndicator />}
         </View>
       </View>
     );
@@ -89,8 +94,7 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, init
         style: 'destructive',
         onPress: async () => {
           try {
-            await deletePost(post.id);
-            onBack();
+            if (await deletePost(post.id)) onBack();
           } catch (err) {
             console.warn('[PostReader] Delete error:', err);
           }
@@ -168,7 +172,7 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, init
           <>
             <LinkifiedText text={post.content} style={styles.body} selectable />
 
-            {previewUrl ? <LinkPreviewCard url={previewUrl} /> : null}
+            {previewUrl ? <LinkPreviewCard key={previewUrl} url={previewUrl} personalFeed /> : null}
 
             <PostMedia
               urls={post.media_urls}
@@ -202,6 +206,7 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, init
       </ScrollView>
 
       <MediaViewerModal
+        feedToken={official ? undefined : token}
         visible={Boolean(viewerState)}
         mediaUrl={viewerState ? viewerState.urls[viewerState.index] ?? null : null}
         mediaUrls={viewerState?.urls}

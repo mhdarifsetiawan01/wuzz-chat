@@ -77,6 +77,8 @@ export const feed: Record<keyof typeof idFeed, string> = {
   'feed.create.emptyBody': 'Please write something to share a post.',
   'feed.create.tooLongTitle': 'Content Too Long',
   'feed.create.tooLongBody': 'Maximum length is {{max}} characters.',
+  'feed.create.unconfirmedTitle': 'Post status unknown',
+  'feed.create.unconfirmedBody': 'Refresh your feed and check whether the post was published before trying again.',
   'feed.create.publishFailedTitle': 'Failed to Publish',
   'feed.create.publishFailedBody': 'A network error occurred while publishing your post.',
   'feed.create.placeholder': "What's happening in your community today?...",
@@ -99,7 +101,7 @@ export const feed: Record<keyof typeof idFeed, string> = {
   'feed.comments.charLimitBody': 'Maximum comment length is {{max}} characters.',
   'feed.comments.sendFailedBody': 'Unable to send comment right now.',
   'feed.comments.reportLabel': 'comment',
-  'feed.share.snippetLabel': 'Snippet to send:',
+  'feed.share.snippetLabel': 'Only a link is sent. Recipients need permission to open it.',
   'feed.share.searchPlaceholder': 'Search contacts or groups...',
   'feed.share.loadingChats': 'Loading chats...',
   'feed.share.emptyChats': 'No chats found',
@@ -113,7 +115,7 @@ export const feed: Record<keyof typeof idFeed, string> = {
   'feed.share.failedBody': 'An error occurred while sharing.',
   'feed.sharedCard.postBy': 'Post by @{{name}}',
   'feed.sharedCard.communityPost': 'Community Post',
-  'feed.sharedCard.deleted': 'Post has been deleted',
+  'feed.sharedCard.deleted': 'Post unavailable',
   'feed.sharedCard.tapToRead': 'Tap to read',
 
   // UserProfileScreen

@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { LinkPreview } from '../api/types';
-import { fetchLinkPreview } from '../api/linkPreview';
+import { fetchLinkPreview, fetchPersonalPreview } from '../api/linkPreview';
 import { safeOpenUrl } from '../utils/linkUtils';
 import { useTheme, useThemedStyles, ColorTokens, ResolvedScheme } from '../theme';
 import { useI18n } from '../i18n';
@@ -24,12 +24,13 @@ import { spacing } from '../theme/spacing';
 
 interface LinkPreviewCardProps {
   url: string;
+  personalFeed?: boolean;
   isSelf?: boolean;
   /** Tekan lama diteruskan ke bubble (menu aksi pesan); tanpa ini TouchableOpacity menelannya. */
   onLongPress?: () => void;
 }
 
-export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({ url, isSelf = false, onLongPress }) => {
+export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({ url, personalFeed = false, isSelf = false, onLongPress }) => {
   const { colors, scheme } = useTheme();
   const { t } = useI18n();
   const bubblePalette = getBubblePalette(scheme);
@@ -43,7 +44,10 @@ export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({ url, isSelf = 
     setLoading(true);
     setImageError(false);
 
-    fetchLinkPreview(url)
+    setPreview(null);
+    const controller = new AbortController();
+    const request = personalFeed ? fetchPersonalPreview(url, controller.signal) : fetchLinkPreview(url);
+    request
       .then((data) => {
         if (isMounted) {
           setPreview(data);
@@ -60,8 +64,9 @@ export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({ url, isSelf = 
 
     return () => {
       isMounted = false;
+      controller.abort();
     };
-  }, [url]);
+  }, [url, personalFeed]);
 
   // Jika sedang memuat pertama kali, tampilkan skeleton ringkas
   if (loading) {
@@ -104,6 +109,7 @@ export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({ url, isSelf = 
         <View style={styles.imageWrapper}>
           <Image
             source={{ uri: preview.image }}
+            cachePolicy={personalFeed ? 'none' : undefined}
             style={styles.thumbnail}
             contentFit="cover"
             onError={() => setImageError(true)}
@@ -117,6 +123,7 @@ export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({ url, isSelf = 
           {preview.favicon ? (
             <Image
               source={{ uri: preview.favicon }}
+              cachePolicy={personalFeed ? 'none' : undefined}
               style={styles.favicon}
               contentFit="contain"
             />

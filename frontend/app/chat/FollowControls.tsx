@@ -168,8 +168,9 @@ export function FollowActions({ target, onCall, onClose, menuOpen, onCloseMenu }
 
 function OwnerList({ kind, onProfile }: { kind: FollowList; onProfile: (user: User) => void }) {
   const [pageCount, setPageCount] = useState(1)
+  const [confirmID, setConfirmID] = useState<string | null>(null)
   useEffect(() => {
-    const reset = () => setPageCount(1)
+    const reset = () => { setPageCount(1); setConfirmID(null) }
     window.addEventListener(CONTACTS_CHANGED, reset)
     return () => window.removeEventListener(CONTACTS_CHANGED, reset)
   }, [])
@@ -185,17 +186,32 @@ function OwnerList({ kind, onProfile }: { kind: FollowList; onProfile: (user: Us
     try { await action() } catch (e) { if (alive.current && resource.isCurrent()) setError(contactErrorText(e)) }
     finally { invalidateContacts(); if (alive.current) setBusy(false) }
   }
+  const selected = kind === 'followers' && confirmID
+    ? resource.data?.items.find(item => item.status === 'accepted' && item.follow_id === confirmID) : undefined
   return <section className="follow-stack" aria-label={listLabels[kind]} aria-busy={busy || resource.loading}>
     <ContactLoadState error={error || resource.error} loading={resource.loading} retry={() => { setPageCount(1); void resource.refresh() }} />
     {resource.data && !resource.data.items.length && <p role="status">Belum ada {listLabels[kind].toLowerCase()}.</p>}
     <ul className="follow-list">{resource.data?.items.map(item => <li key={item.user.id} className="follow-box follow-stack">
       <button type="button" className="btn-ghost text-accent" onClick={() => onProfile(item.user)}>{item.user.display_name || item.user.username} · @{item.user.username}</button>
+      {kind === 'followers' && item.status === 'accepted' && item.follow_id &&
+        <button type="button" className="btn btn-secondary" disabled={busy}
+          aria-label={`Hapus @${item.user.username} dari pengikut`} onClick={() => setConfirmID(item.follow_id!)}>Hapus pengikut</button>}
       {kind === 'incoming' && item.request_id && <div className="follow-actions">
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(() => followsApi.review(item.request_id!, 'accept', resource.options))}>Terima</button>
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void run(() => followsApi.review(item.request_id!, 'decline', resource.options))}>Tolak</button>
       </div>}
       {(kind === 'outgoing' || kind === 'following') && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void run(() => followsApi.unfollow(item.user.id, resource.options))}>{kind === 'outgoing' ? 'Batalkan' : 'Berhenti mengikuti'}</button>}
     </li>)}</ul>
+    {selected && confirmID && <FollowDialog title="Hapus pengikut?" onClose={() => setConfirmID(null)}>
+      <p>@{selected.user.username} tidak akan menerima notifikasi. Jika akun Anda privat, mereka perlu persetujuan baru untuk melihat postingan Anda.</p>
+      <div className="follow-actions">
+        <button type="button" className="btn btn-secondary" onClick={() => setConfirmID(null)}>Batal</button>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => {
+          setConfirmID(null)
+          void run(() => followsApi.removeFollower(selected.user.id, confirmID, resource.options))
+        }}>Hapus</button>
+      </div>
+    </FollowDialog>}
     {resource.data?.has_more && resource.data.next_cursor && <button type="button" className="btn btn-secondary" disabled={busy || resource.loading} onClick={() => setPageCount(previous => previous + 1)}>Muat lebih banyak</button>}
   </section>
 }

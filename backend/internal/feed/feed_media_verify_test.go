@@ -32,10 +32,12 @@ func (noopFeedRepo) GetPostByID(context.Context, string, string, string) (*FeedP
 func (noopFeedRepo) ListTimeline(context.Context, string, string, string, string, time.Time, int, int) ([]*FeedPost, error) {
 	return nil, nil
 }
-func (noopFeedRepo) DeletePost(context.Context, string, string) error                      { return nil }
-func (noopFeedRepo) ToggleLike(context.Context, string, string, string) (bool, int, error) { return false, 0, nil }
-func (noopFeedRepo) CreateComment(context.Context, *FeedComment) error                     { return nil }
-func (noopFeedRepo) ListComments(context.Context, string, string, time.Time, int) ([]*FeedComment, error) {
+func (noopFeedRepo) DeletePost(context.Context, string, string) error { return nil }
+func (noopFeedRepo) ToggleLike(context.Context, string, string, string) (bool, int, error) {
+	return false, 0, nil
+}
+func (noopFeedRepo) CreateComment(context.Context, *FeedComment) error { return nil }
+func (noopFeedRepo) ListComments(context.Context, string, string, string, time.Time, int) ([]*FeedComment, error) {
 	return nil, nil
 }
 func (noopFeedRepo) UpdatePost(context.Context, *FeedPost) error { return nil }
@@ -77,4 +79,12 @@ func TestFeedService_CreatePost_MediaVerification(t *testing.T) {
 	}); !errors.Is(err, ErrMediaVerificationUnavailable) {
 		t.Fatalf("expected ErrMediaVerificationUnavailable, got %v", err)
 	}
+}
+
+func (noopFeedRepo) GetPostForModeration(context.Context, string, string) (*FeedPost, error) {
+	return nil, ErrPostNotFound
+}
+
+func (noopFeedRepo) VisibleIDs(context.Context, string, string, []string) ([]string, error) {
+	return nil, nil
 }

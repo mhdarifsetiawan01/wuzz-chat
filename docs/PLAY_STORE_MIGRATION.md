@@ -1,5 +1,9 @@
 # PLAY_STORE_MIGRATION.md — Persiapan Rilis Play Store & Play In-App Updates
 
+### Keputusan 31 Desember 2026
+
+Pengguna mengonfirmasi persetujuan Play untuk `1.59.0 (95)`. Pertahankan versi itu selama pengembangan. Fase 0 lulus dan sudah digabung ke main lokal di `b9a02a4`. R1 terpisah dilewati. Unggah AAB gabungan R2 hanya setelah Fase 1 dan 2 selesai, [gerbang QA R2](plans/active/SOCIAL_NETWORK_R2_QA.md) lulus dan pengguna menyiapkan build rilis baru. Pengguna memutuskan pembaruan wajib untuk rilis gabungan. Siapkan saat pengajuan. Setelah ketersediaan bagi seluruh pengguna sasaran terverifikasi, ubah batas minimum sesuai instruksi operator. Tidak ada perubahan MIN/LATEST saat ini.
+
 > **Status 27 Desember 2026.** AAB **`1.55.0 (90)`** sudah **LIVE di Google Play Production** untuk Indonesia, Malaysia, Singapura, dan Thailand (termasuk aset poster baru `04-obrolan-suara.png` / `04-group-voice.png`). Produk one-time product **`star_verified_30d`** sudah **Active** di Play Console untuk keempat negara. VPS memakai `MIN_MOBILE_BUILD=90`, `LATEST_MOBILE_BUILD=90`, dan `LATEST_MOBILE_VERSION=1.55.0` (terverifikasi live: `GET /health` `200`, probe Android build `89` → `426 APP_UPDATE_REQUIRED`, build `90` → `200`). [Runbook Play Console](OPERATIONS.md#4-play-console).
 
 ### Rilis Android 1.55.0 (90)

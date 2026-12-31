@@ -5,12 +5,16 @@
  */
 
 import React from 'react';
+import { getBaseApiUrl } from '../api/config';
+import { useAuth } from '../context/AuthContext';
+import { feedImageSource, isFeedImagePath } from '../utils/feedImage';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useThemedStyles, ColorTokens } from '../theme';
 
 export interface PostMediaProps {
   urls?: string[];
+  official?: boolean;
   onPressImage: (url: string, index: number, allUrls: string[]) => void;
   /** Mode baca: gambar penuh selebar layar, bukan grid kecil */
   large?: boolean;
@@ -18,9 +22,11 @@ export interface PostMediaProps {
 
 const isHttpUrl = (u: string) => /^https?:\/\//i.test(u);
 
-export const PostMedia: React.FC<PostMediaProps> = React.memo(({ urls, onPressImage, large }) => {
+export const PostMedia: React.FC<PostMediaProps> = React.memo(({ urls, onPressImage, large, official = false }) => {
   const styles = useThemedStyles(makeStyles);
-  const safe = (urls ?? []).filter(isHttpUrl).slice(0, 4);
+  const { token } = useAuth();
+  const safe = (Array.isArray(urls) ? urls : []).filter(official ? isHttpUrl : isFeedImagePath).slice(0, 4);
+  const source = (url: string) => official ? { uri: url } : feedImageSource(url, getBaseApiUrl(), token);
   if (safe.length === 0) return null;
 
   if (large || safe.length === 1) {
@@ -35,7 +41,7 @@ export const PostMedia: React.FC<PostMediaProps> = React.memo(({ urls, onPressIm
             accessibilityRole="imagebutton"
             accessibilityLabel="Perbesar gambar"
           >
-            <Image source={{ uri: url }} style={styles.fill} contentFit={large ? 'contain' : 'cover'} />
+            <Image source={source(url)} cachePolicy={official ? undefined : "none"} recyclingKey={url} style={styles.fill} contentFit={large ? 'contain' : 'cover'} />
           </TouchableOpacity>
         ))}
       </View>
@@ -53,7 +59,7 @@ export const PostMedia: React.FC<PostMediaProps> = React.memo(({ urls, onPressIm
           accessibilityRole="imagebutton"
           accessibilityLabel="Perbesar gambar"
         >
-          <Image source={{ uri: url }} style={styles.fill} contentFit="cover" />
+          <Image source={source(url)} cachePolicy={official ? undefined : "none"} recyclingKey={url} style={styles.fill} contentFit="cover" />
           {idx === 3 && (urls?.length ?? 0) > 4 && (
             <View style={styles.moreOverlay}>
               <Text style={styles.moreText}>+{(urls?.length ?? 0) - 4}</Text>

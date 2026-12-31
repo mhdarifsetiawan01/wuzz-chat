@@ -77,6 +77,7 @@ export async function apiClient<T>(
     'X-App-Build': String(appInfo.buildNumber),
     'X-App-Channel': APP_CHANNEL,
     'X-Client-ID': appInfo.clientId,
+    ...(/^\/api\/feed(?:[/?]|$)/.test(cleanEndpoint) || cleanEndpoint === '/api/media/signed-upload-url?purpose=feed' ? { 'X-Feed-Privacy': '1' } : {}),
     ...(headers as Record<string, string>),
   };
 

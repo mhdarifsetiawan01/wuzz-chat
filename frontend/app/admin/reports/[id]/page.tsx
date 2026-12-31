@@ -32,7 +32,7 @@ function parseMediaUrls(raw?: string): string[] {
   if (!raw) return []
   try {
     const v = JSON.parse(raw)
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x !== '') : []
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x !== '' && !x.toLowerCase().includes('feed.invalid')) : []
   } catch {
     return []
   }
@@ -213,6 +213,7 @@ export default function ReportDetailPage() {
         {detail.content.available ? (
           <>
             <pre className="adm-content">{detail.content.text || '(tanpa teks)'}</pre>
+            {detail.content.note ? <p className="adm-muted">{detail.content.note}</p> : null}
             {mediaUrls.length > 0 ? (
               <div style={{ marginTop: 12 }}>
                 <p className="adm-muted">Lampiran (tidak dimuat otomatis demi keamanan):</p>

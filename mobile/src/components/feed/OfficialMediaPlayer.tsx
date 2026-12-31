@@ -73,7 +73,7 @@ export const OfficialMediaPlayer: React.FC<Props> = React.memo(
     }, [postId, youtubeId, isActivePlayer]);
 
     if (mediaKind === 'images') {
-      return <PostMedia urls={mediaUrls} onPressImage={onPressImage} />;
+      return <PostMedia official urls={mediaUrls} onPressImage={onPressImage} />;
     }
 
     if (mediaKind === 'video' && videoUrl) {

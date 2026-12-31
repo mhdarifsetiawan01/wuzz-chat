@@ -1,5 +1,15 @@
 # 🤝 Domain: User Connections & Private Profile Shield (`USER_CONNECTIONS`)
 
+## Akses Feed Fase 1 · lokal
+
+`is_private_account` juga membatasi postingan lama dan baru. Hanya relasi accepted pembaca → penulis membuka akses privat selain bagi pemilik. Hilangnya relasi mencabut akses privat. Blokir membatasi kedua arah termasuk konten publik. Izin DM dan telepon tetap independen. [Spesifikasi Feed](COMMUNITY_FEED.md).
+
+## Hapus Pengikut · Fase 1 lokal
+
+Pemilik daftar Pengikut dapat menghapus relasi masuk yang sudah diterima. `GET /api/follows/followers` menyertakan `follow_id` untuk setiap relasi. Klien yang mendukungnya meminta konfirmasi lalu mengirim `DELETE /api/follows/followers/{user_id}?follow_id=...`. Pemilik dan tenant berasal dari sesi. Transaksi mengunci kedua akun dan mencocokkan ID relasi sehingga konfirmasi lama tidak menghapus follow yang baru. Penghapusan tidak menyentuh arah balik, permintaan tertunda, blokir, riwayat chat, izin membalas atau kuota.
+
+Sesudah commit, kedua pihak menerima sinyal internal `contact_policy_changed` untuk memperbarui tampilan serta izin tanpa push atau pemberitahuan penghapusan. Postingan privat dan media tertutup bagi mantan pengikut. Ia harus meminta persetujuan baru. Postingan publik tetap terlihat dan dapat diikuti kembali. DM baru dan panggilan tetap mengikuti kebijakan masing-masing.
+
 ## Kontrak Follow setelah cutover P7
 
 Sumber hubungan sesudah seal adalah follow untuk semua versi; Teman legacy dan game hanya mutual accepted. Status legacy memproyeksikan mutual=accepted, satu pending=direction/ID aktif bila sisi lain none, dan accepted satu arah/pending silang=none. Grant DM/call tetap field kebijakan server. Request/respond/unfriend dan daftar pending lama memberi 426 UPGRADE_REQUIRED dengan penjelasan arsip; tidak membuat approval arah balik. Block/unblock tetap kompatibel tanpa memulihkan follow/izin.
@@ -141,7 +151,7 @@ proyeksi legacy dan aktivasi serentak sebelum gate ini dibuka.
      - Postingan feed komunitas publik.
      - DM dan Panggilan terbuka untuk siapa saja (`allow_direct_messages = 'everyone'`, `allow_calls = 'everyone'`).
    - **Akun Privat (`is_private_account: true`)**:
-     - Profil dan postingan feed tetap publik (menjaga discovery komunitas).
+     - Aturan lama tentang Feed publik digantikan oleh kebijakan Fase 1 di atas.
      - DM dan Panggilan **HANYA** dapat diinisiasi oleh pengguna yang berstatus `accepted` di `user_connections` (`allow_direct_messages = 'friends'`, `allow_calls = 'friends'`).
      - Jika bukan teman, inisiasi DM atau panggilan ditolak di level API backend (HTTP 403 / Call Rejected).
 

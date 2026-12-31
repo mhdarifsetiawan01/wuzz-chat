@@ -1,9 +1,11 @@
 package auth
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestJWTGenerationAndValidation(t *testing.T) {
@@ -54,5 +56,40 @@ func TestRequireJWTMiddleware(t *testing.T) {
 	}
 	if extractedUser == nil || extractedUser.Username != "bob" {
 		t.Errorf("expected extracted user bob, got %+v", extractedUser)
+	}
+}
+
+type policyChecker struct {
+	revoked bool
+	err     error
+}
+
+func (c policyChecker) IsTokenRevoked(string) (bool, error)                 { return c.revoked, c.err }
+func (c policyChecker) IsUserRevokedBefore(string, time.Time) (bool, error) { return false, nil }
+
+func TestFeedSessionGuard(t *testing.T) {
+	prev := GetTokenChecker()
+	t.Cleanup(func() { SetTokenChecker(prev) })
+	token, err := GenerateToken("local-user", "tester", "tester")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := RequireJWT()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }))
+	for _, tc := range []struct {
+		checker TokenRevocationChecker
+		want    int
+	}{
+		{nil, 503}, {policyChecker{err: context.DeadlineExceeded}, 503}, {policyChecker{revoked: true}, 401}, {policyChecker{}, 204},
+	} {
+		SetTokenChecker(tc.checker)
+		for _, route := range [][2]string{{"GET", "/api/feed"}, {"GET", "/api/feed/p/media/0"}, {"PATCH", "/api/auth/me/contact-privacy"}, {"POST", "/api/follows/requests/id"}, {"DELETE", "/api/follows/followers/id?follow_id=row"}, {"POST", "/api/connections/block/id"}, {"POST", "/api/media/signed-upload-url?purpose=feed"}, {"POST", "/api/link-preview"}} {
+			r := httptest.NewRequest(route[0], route[1], nil)
+			r.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			if w.Code != tc.want {
+				t.Errorf("%v: status %d, want %d", route, w.Code, tc.want)
+			}
+		}
 	}
 }

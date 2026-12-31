@@ -4,7 +4,7 @@
  * 
  * Features:
  * - Select 1 to 5 target conversations (DM or Groups)
- * - Formats post preview card into conversation message
+ * - Sends a post reference only. Each recipient resolves it independently.
  * - Broadcasts to target rooms via websocketClient with fallback
  * - Drives virality & engagement from community social feed into conversations
  */
@@ -146,7 +146,7 @@ export const SharePostToChatModal: React.FC<SharePostToChatModalProps> = ({
         <View style={styles.previewBox}>
           <Text style={styles.previewLabel}>{t('feed.share.snippetLabel')}</Text>
           <IconText style={styles.previewContent} numberOfLines={2}>
-            📢 @{post.author?.username || post.author?.display_name}: {post.content}
+            {t('feed.sharedCard.communityPost')}
           </IconText>
         </View>
 

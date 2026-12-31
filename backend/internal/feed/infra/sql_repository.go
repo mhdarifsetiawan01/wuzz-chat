@@ -13,8 +13,9 @@ import (
 
 // SQLFeedRepository mengimplementasikan feed.FeedRepository menggunakan database SQL (PostgreSQL & SQLite).
 type SQLFeedRepository struct {
-	db         *sql.DB
-	driverName string
+	followActive bool
+	db           *sql.DB
+	driverName   string
 }
 
 // NewSQLFeedRepository membuat instance baru SQLFeedRepository.
@@ -74,201 +75,160 @@ func (r *SQLFeedRepository) CreatePost(ctx context.Context, post *feed.FeedPost)
 	return nil
 }
 
-// GetPostByID mengambil satu postingan beserta info author dan status like pemanggil.
-func (r *SQLFeedRepository) GetPostByID(ctx context.Context, tenantID, postID, currentUserID string) (*feed.FeedPost, error) {
-	var query string
-	if r.isPostgres() {
-		query = `SELECT 
-			p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
-			u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false),
-			(CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked
-		FROM feed_posts p
-		JOIN users u ON p.user_id = u.id
-		LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = $3
-		WHERE p.tenant_id = $1 AND p.id = $2
-		LIMIT 1`
-	} else {
-		query = `SELECT 
-			p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
-			u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false),
-			(CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked
-		FROM feed_posts p
-		JOIN users u ON p.user_id = u.id
-		LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = ?
-		WHERE p.tenant_id = ? AND p.id = ?
-		LIMIT 1`
-	}
+// SetFollowActive uses the P7 seal, including recovery. Before cutover the
+// follow table may be absent and no follower grants are trusted.
+func (r *SQLFeedRepository) SetFollowActive(active bool) { r.followActive = active }
 
-	var row *sql.Row
+// Numbered parameters can be reused in correlated lookups in both dialects.
+func (r *SQLFeedRepository) bind(q string) string {
 	if r.isPostgres() {
-		row = r.db.QueryRowContext(ctx, query, tenantID, postID, currentUserID)
-	} else {
-		row = r.db.QueryRowContext(ctx, query, currentUserID, tenantID, postID)
+		return strings.ReplaceAll(q, "?", "$")
 	}
+	return q
+}
 
+const postFrom = ` FROM feed_posts p JOIN users u ON u.id=p.user_id AND u.tenant_id=p.tenant_id `
+const postSelect = `SELECT p.id,p.tenant_id,p.user_id,p.content,p.media_urls,p.post_type,p.is_pinned,p.metadata,
+ p.likes_count,p.comments_count,p.created_at,p.updated_at,
+ u.username,u.display_name,COALESCE(u.avatar_url,''),COALESCE(u.role,''),COALESCE(u.is_verified,FALSE),
+ CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END` + postFrom +
+	`LEFT JOIN feed_likes l ON l.tenant_id=p.tenant_id AND l.post_id=p.id AND l.user_id=?2 `
+
+// ?1 = JWT tenant, ?2 = viewer. Never apply LIMIT, OFFSET or ranking before this predicate.
+func (r *SQLFeedRepository) visible(ctx context.Context) string {
+	audience := `u.is_private_account=FALSE`
+	if !feed.LegacyClient(ctx) {
+		audience += " OR p.user_id=?2"
+	}
+	if r.followActive && !feed.LegacyClient(ctx) {
+		audience += ` OR EXISTS (SELECT 1 FROM user_follows f WHERE f.tenant_id=p.tenant_id
+ AND f.follower_id=?2 AND f.followee_id=p.user_id AND f.status='accepted')`
+	}
+	return `p.tenant_id=?1 AND (p.post_type='announcement' OR (
+ ?2<>'' AND NOT (u.username=SUBSTR('deleted_' || REPLACE(u.id,'-',''),1,60) AND u.password_hash='')
+ AND NOT EXISTS (SELECT 1 FROM user_connections b WHERE b.tenant_id=p.tenant_id AND b.status='blocked'
+ AND b.requester_id=?2 AND b.receiver_id=p.user_id)
+ AND NOT EXISTS (SELECT 1 FROM user_connections b WHERE b.tenant_id=p.tenant_id AND b.status='blocked'
+ AND b.receiver_id=?2 AND b.requester_id=p.user_id)
+ AND (` + audience + `)))`
+}
+
+func scanPost(row interface{ Scan(...any) error }) (*feed.FeedPost, error) {
 	var p feed.FeedPost
-	var mediaRaw string
-	var metaRaw string
-	var isLikedInt int
-	err := row.Scan(
-		&p.ID, &p.TenantID, &p.UserID, &p.Content, &mediaRaw, &p.PostType, &p.IsPinned, &metaRaw, &p.LikesCount, &p.CommentsCount, &p.CreatedAt, &p.UpdatedAt,
-		&p.Author.Username, &p.Author.DisplayName, &p.Author.AvatarURL, &p.Author.Role, &p.Author.IsVerified,
-		&isLikedInt,
-	)
+	var mediaRaw, metaRaw string
+	var liked int
+	err := row.Scan(&p.ID, &p.TenantID, &p.UserID, &p.Content, &mediaRaw, &p.PostType, &p.IsPinned, &metaRaw,
+		&p.LikesCount, &p.CommentsCount, &p.CreatedAt, &p.UpdatedAt,
+		&p.Author.Username, &p.Author.DisplayName, &p.Author.AvatarURL, &p.Author.Role, &p.Author.IsVerified, &liked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, feed.ErrPostNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("gagal query post by id: %w", err)
+		return nil, err
 	}
-
 	p.Author.ID = p.UserID
 	p.MediaURLs = feed.ParseMediaURLs(mediaRaw)
 	if metaRaw == "" || metaRaw == "null" {
-		p.Metadata = []byte("{}")
-	} else {
-		p.Metadata = []byte(metaRaw)
+		metaRaw = "{}"
 	}
-	p.IsLiked = (isLikedInt == 1)
+	p.Metadata = []byte(metaRaw)
+	p.IsLiked = liked == 1
 	return &p, nil
 }
 
-// ListTimeline mengambil linimasa postingan publik ber-cursor (terurut is_pinned DESC, created_at DESC) atau random jika tab == "explore".
+func (r *SQLFeedRepository) GetPostByID(ctx context.Context, tenantID, postID, currentUserID string) (*feed.FeedPost, error) {
+	q := postSelect + "WHERE p.id=?3 AND " + r.visible(ctx)
+	return scanPost(r.db.QueryRowContext(ctx, r.bind(q), tenantID, currentUserID, postID))
+}
+
+// Only the staff deletion service uses this lookup. Never return the row to the caller.
+func (r *SQLFeedRepository) GetPostForModeration(ctx context.Context, tenantID, postID string) (*feed.FeedPost, error) {
+	q := postSelect + "WHERE p.tenant_id=?1 AND p.id=?3"
+	return scanPost(r.db.QueryRowContext(ctx, r.bind(q), tenantID, "", postID))
+}
+
 func (r *SQLFeedRepository) ListTimeline(ctx context.Context, tenantID, currentUserID, tab, seed string, before time.Time, offset, limit int) ([]*feed.FeedPost, error) {
 	if limit <= 0 {
 		limit = 20
 	}
-	if offset < 0 {
-		offset = 0
-	}
-	if seed == "" {
-		seed = "explore_seed"
-	}
-
-	var query string
-	var rows *sql.Rows
-	var err error
-
-	tabLower := strings.ToLower(strings.TrimSpace(tab))
-	if tabLower == "explore" {
-		if r.isPostgres() {
-			query = `SELECT 
-				p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
-				u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false),
-				(CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked
-			FROM feed_posts p
-			JOIN users u ON p.user_id = u.id
-			LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = $2
-			WHERE p.tenant_id = $1 AND p.post_type != 'announcement'
-			ORDER BY p.is_pinned DESC, md5(p.id || $3)
-			LIMIT $4 OFFSET $5`
-			rows, err = r.db.QueryContext(ctx, query, tenantID, currentUserID, seed, limit, offset)
-		} else {
-			query = `SELECT 
-				p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
-				u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false),
-				(CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked
-			FROM feed_posts p
-			JOIN users u ON p.user_id = u.id
-			LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = ?
-			WHERE p.tenant_id = ? AND p.post_type != 'announcement'
-			ORDER BY p.is_pinned DESC, (p.id || ?)
-			LIMIT ? OFFSET ?`
-			rows, err = r.db.QueryContext(ctx, query, currentUserID, tenantID, seed, limit, offset)
-		}
+	args := []any{tenantID, currentUserID, limit}
+	q := postSelect + "WHERE "
+	tab = strings.ToLower(strings.TrimSpace(tab))
+	if tab == "official" {
+		q += "p.tenant_id=?1 AND p.post_type='announcement'"
 	} else {
-		typeFilter := "p.post_type != 'announcement'"
-		if tabLower == "official" {
-			typeFilter = "p.post_type = 'announcement'"
-		}
-		if before.IsZero() {
-			if r.isPostgres() {
-				query = `SELECT 
-					p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
-					u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false),
-					(CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked
-				FROM feed_posts p
-				JOIN users u ON p.user_id = u.id
-				LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = $2
-				WHERE p.tenant_id = $1 AND ` + typeFilter + `
-				ORDER BY p.is_pinned DESC, p.created_at DESC
-				LIMIT $3`
-				rows, err = r.db.QueryContext(ctx, query, tenantID, currentUserID, limit)
-			} else {
-				query = `SELECT 
-					p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
-					u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false),
-					(CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked
-				FROM feed_posts p
-				JOIN users u ON p.user_id = u.id
-				LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = ?
-				WHERE p.tenant_id = ? AND ` + typeFilter + `
-				ORDER BY p.is_pinned DESC, p.created_at DESC
-				LIMIT ?`
-				rows, err = r.db.QueryContext(ctx, query, currentUserID, tenantID, limit)
-			}
-		} else {
-			if r.isPostgres() {
-				query = `SELECT 
-					p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
-					u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false),
-					(CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked
-				FROM feed_posts p
-				JOIN users u ON p.user_id = u.id
-				LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = $2
-				WHERE p.tenant_id = $1 AND ` + typeFilter + ` AND p.is_pinned = FALSE AND p.created_at < $3
-				ORDER BY p.is_pinned DESC, p.created_at DESC
-				LIMIT $4`
-				rows, err = r.db.QueryContext(ctx, query, tenantID, currentUserID, before, limit)
-			} else {
-				query = `SELECT 
-					p.id, p.tenant_id, p.user_id, p.content, p.media_urls, p.post_type, p.is_pinned, p.metadata, p.likes_count, p.comments_count, p.created_at, p.updated_at,
-					u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false),
-					(CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked
-				FROM feed_posts p
-				JOIN users u ON p.user_id = u.id
-				LEFT JOIN feed_likes l ON p.id = l.post_id AND l.user_id = ?
-				WHERE p.tenant_id = ? AND ` + typeFilter + ` AND p.is_pinned = 0 AND p.created_at < ?
-				ORDER BY p.is_pinned DESC, p.created_at DESC
-				LIMIT ?`
-				rows, err = r.db.QueryContext(ctx, query, currentUserID, tenantID, before, limit)
-			}
-		}
+		q += "p.post_type<>'announcement' AND " + r.visible(ctx)
 	}
-
+	if tab == "explore" {
+		if seed == "" {
+			seed = "explore_seed"
+		}
+		rank := "(p.id || ?4)"
+		if r.isPostgres() {
+			rank = "md5" + rank
+		}
+		q += " ORDER BY p.is_pinned DESC," + rank + " LIMIT ?3 OFFSET ?5"
+		args = append(args, seed, max(0, offset))
+	} else {
+		if !before.IsZero() {
+			q += " AND p.is_pinned=FALSE AND p.created_at<?4"
+			args = append(args, before)
+		}
+		q += " ORDER BY p.is_pinned DESC,p.created_at DESC LIMIT ?3"
+	}
+	rows, err := r.db.QueryContext(ctx, r.bind(q), args...)
 	if err != nil {
-		return nil, fmt.Errorf("gagal query linimasa: %w", err)
+		return nil, err
 	}
 	defer rows.Close()
-
 	var posts []*feed.FeedPost
 	for rows.Next() {
-		var p feed.FeedPost
-		var mediaRaw string
-		var metaRaw string
-		var isLikedInt int
-		if err := rows.Scan(
-			&p.ID, &p.TenantID, &p.UserID, &p.Content, &mediaRaw, &p.PostType, &p.IsPinned, &metaRaw, &p.LikesCount, &p.CommentsCount, &p.CreatedAt, &p.UpdatedAt,
-			&p.Author.Username, &p.Author.DisplayName, &p.Author.AvatarURL, &p.Author.Role, &p.Author.IsVerified,
-			&isLikedInt,
-		); err != nil {
-			return nil, fmt.Errorf("gagal scan baris postingan: %w", err)
+		post, err := scanPost(rows)
+		if err != nil {
+			return nil, err
 		}
-		p.Author.ID = p.UserID
-		p.MediaURLs = feed.ParseMediaURLs(mediaRaw)
-		if metaRaw == "" || metaRaw == "null" {
-			p.Metadata = []byte("{}")
-		} else {
-			p.Metadata = []byte(metaRaw)
-		}
-		p.IsLiked = (isLikedInt == 1)
-		posts = append(posts, &p)
+		posts = append(posts, post)
 	}
-
-	return posts, nil
+	return posts, rows.Err()
 }
 
-// ToggleLike melakukan switch suka / batal suka secara atomic dalam satu database transaction.
+func (r *SQLFeedRepository) checkInteraction(ctx context.Context, tx *sql.Tx, tenant, viewer, id string, author *feed.FeedAuthor) error {
+	// P7 mutations lock both user rows before changing a grant. A shared lock
+	// on the author waits for earlier mutations before taking a fresh snapshot
+	// and allows concurrent interactions on distinct posts. SQLite upgrades a
+	// stale read transaction to a writer only if no intervening commit occurred.
+	if r.isPostgres() {
+		var locked string
+		err := tx.QueryRowContext(ctx, `SELECT u.id`+postFrom+`WHERE p.id=$1 AND p.tenant_id=$2 FOR SHARE OF u`, id, tenant).Scan(&locked)
+		if errors.Is(err, sql.ErrNoRows) {
+			return feed.ErrPostNotFound
+		}
+		if err != nil {
+			return err
+		}
+	}
+	columns := "1"
+	var one int
+	var kind, meta string
+	dest := []any{&one}
+	if author != nil {
+		columns = `v.id,v.username,v.display_name,COALESCE(v.avatar_url,''),COALESCE(v.role,''),COALESCE(v.is_verified,FALSE),p.post_type,p.metadata`
+		dest = []any{&author.ID, &author.Username, &author.DisplayName, &author.AvatarURL, &author.Role, &author.IsVerified, &kind, &meta}
+	}
+	q := "SELECT " + columns + postFrom + "JOIN users v ON v.tenant_id=p.tenant_id AND v.id=?2 WHERE p.id=?3 AND " + r.visible(ctx)
+	if r.isPostgres() {
+		q += " FOR UPDATE OF p"
+	}
+	err := tx.QueryRowContext(ctx, r.bind(q), tenant, viewer, id).Scan(dest...)
+	if err == nil && kind == feed.PostTypeAnnouncement && !feed.ParseOfficialMetadata([]byte(meta)).CommentsEnabled {
+		return feed.ErrCommentsDisabled
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return feed.ErrPostNotFound
+	}
+	return err
+}
+
 func (r *SQLFeedRepository) ToggleLike(ctx context.Context, tenantID, postID, userID string) (bool, int, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -276,30 +236,19 @@ func (r *SQLFeedRepository) ToggleLike(ctx context.Context, tenantID, postID, us
 	}
 	defer tx.Rollback()
 
-	// 1. Cek apakah post ada di tenant ini
-	var checkPostQuery string
-	if r.isPostgres() {
-		checkPostQuery = `SELECT 1 FROM feed_posts WHERE id = $1 AND tenant_id = $2 LIMIT 1`
-	} else {
-		checkPostQuery = `SELECT 1 FROM feed_posts WHERE id = ? AND tenant_id = ? LIMIT 1`
-	}
-	var dummy int
-	if err := tx.QueryRowContext(ctx, checkPostQuery, postID, tenantID).Scan(&dummy); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, 0, feed.ErrPostNotFound
-		}
+	if err := r.checkInteraction(ctx, tx, tenantID, userID, postID, nil); err != nil {
 		return false, 0, err
 	}
 
 	// 2. Cek apakah user sudah menyukai postingan ini
 	var checkLikeQuery string
 	if r.isPostgres() {
-		checkLikeQuery = `SELECT COUNT(1) FROM feed_likes WHERE post_id = $1 AND user_id = $2`
+		checkLikeQuery = `SELECT COUNT(1) FROM feed_likes WHERE post_id = $1 AND user_id = $2 AND tenant_id=$3`
 	} else {
-		checkLikeQuery = `SELECT COUNT(1) FROM feed_likes WHERE post_id = ? AND user_id = ?`
+		checkLikeQuery = `SELECT COUNT(1) FROM feed_likes WHERE post_id = ? AND user_id = ? AND tenant_id=?`
 	}
 	var count int
-	if err := tx.QueryRowContext(ctx, checkLikeQuery, postID, userID).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, checkLikeQuery, postID, userID, tenantID).Scan(&count); err != nil {
 		return false, 0, err
 	}
 
@@ -310,14 +259,14 @@ func (r *SQLFeedRepository) ToggleLike(ctx context.Context, tenantID, postID, us
 		var deleteLikeQuery string
 		var decrementPostQuery string
 		if r.isPostgres() {
-			deleteLikeQuery = `DELETE FROM feed_likes WHERE post_id = $1 AND user_id = $2`
+			deleteLikeQuery = `DELETE FROM feed_likes WHERE post_id = $1 AND user_id = $2 AND tenant_id=$3`
 			decrementPostQuery = `UPDATE feed_posts SET likes_count = GREATEST(likes_count - 1, 0) WHERE id = $1 AND tenant_id = $2`
 		} else {
-			deleteLikeQuery = `DELETE FROM feed_likes WHERE post_id = ? AND user_id = ?`
+			deleteLikeQuery = `DELETE FROM feed_likes WHERE post_id = ? AND user_id = ? AND tenant_id=?`
 			decrementPostQuery = `UPDATE feed_posts SET likes_count = MAX(likes_count - 1, 0) WHERE id = ? AND tenant_id = ?`
 		}
 
-		if _, err := tx.ExecContext(ctx, deleteLikeQuery, postID, userID); err != nil {
+		if _, err := tx.ExecContext(ctx, deleteLikeQuery, postID, userID, tenantID); err != nil {
 			return false, 0, err
 		}
 		if _, err := tx.ExecContext(ctx, decrementPostQuery, postID, tenantID); err != nil {
@@ -372,18 +321,7 @@ func (r *SQLFeedRepository) CreateComment(ctx context.Context, comment *feed.Fee
 	}
 	defer tx.Rollback()
 
-	// 1. Cek apakah post ada di tenant ini
-	var checkPostQuery string
-	if r.isPostgres() {
-		checkPostQuery = `SELECT 1 FROM feed_posts WHERE id = $1 AND tenant_id = $2 LIMIT 1`
-	} else {
-		checkPostQuery = `SELECT 1 FROM feed_posts WHERE id = ? AND tenant_id = ? LIMIT 1`
-	}
-	var dummy int
-	if err := tx.QueryRowContext(ctx, checkPostQuery, comment.PostID, comment.TenantID).Scan(&dummy); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return feed.ErrPostNotFound
-		}
+	if err := r.checkInteraction(ctx, tx, comment.TenantID, comment.UserID, comment.PostID, &comment.Author); err != nil {
 		return err
 	}
 
@@ -413,79 +351,50 @@ func (r *SQLFeedRepository) CreateComment(ctx context.Context, comment *feed.Fee
 }
 
 // ListComments mengambil daftar komentar terurut kronologis (created_at ASC).
-func (r *SQLFeedRepository) ListComments(ctx context.Context, tenantID, postID string, before time.Time, limit int) ([]*feed.FeedComment, error) {
-	if limit <= 0 {
-		limit = 20
+func (r *SQLFeedRepository) ListComments(ctx context.Context, tenantID, postID, viewer string, before time.Time, limit int) ([]*feed.FeedComment, error) {
+	// LEFT JOIN distinguishes a visible empty thread from a missing or hidden post.
+	q := `SELECT c.id,p.tenant_id,p.id,COALESCE(c.user_id,''),COALESCE(c.content,''),c.created_at,
+ COALESCE(a.username,''),COALESCE(a.display_name,''),COALESCE(a.avatar_url,''),COALESCE(a.role,''),COALESCE(a.is_verified,FALSE)` + postFrom +
+		`LEFT JOIN feed_comments c ON c.post_id=p.id AND c.tenant_id=p.tenant_id`
+	args := []any{tenantID, viewer, postID, limit}
+	if !before.IsZero() {
+		q += " AND c.created_at>?5"
+		args = append(args, before)
 	}
-
-	var query string
-	var rows *sql.Rows
-	var err error
-
-	if before.IsZero() {
-		if r.isPostgres() {
-			query = `SELECT 
-				c.id, c.tenant_id, c.post_id, c.user_id, c.content, c.created_at,
-				u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false)
-			FROM feed_comments c
-			JOIN users u ON c.user_id = u.id
-			WHERE c.tenant_id = $1 AND c.post_id = $2
-			ORDER BY c.created_at ASC
-			LIMIT $3`
-			rows, err = r.db.QueryContext(ctx, query, tenantID, postID, limit)
-		} else {
-			query = `SELECT 
-				c.id, c.tenant_id, c.post_id, c.user_id, c.content, c.created_at,
-				u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false)
-			FROM feed_comments c
-			JOIN users u ON c.user_id = u.id
-			WHERE c.tenant_id = ? AND c.post_id = ?
-			ORDER BY c.created_at ASC
-			LIMIT ?`
-			rows, err = r.db.QueryContext(ctx, query, tenantID, postID, limit)
-		}
-	} else {
-		if r.isPostgres() {
-			query = `SELECT 
-				c.id, c.tenant_id, c.post_id, c.user_id, c.content, c.created_at,
-				u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false)
-			FROM feed_comments c
-			JOIN users u ON c.user_id = u.id
-			WHERE c.tenant_id = $1 AND c.post_id = $2 AND c.created_at > $3
-			ORDER BY c.created_at ASC
-			LIMIT $4`
-			rows, err = r.db.QueryContext(ctx, query, tenantID, postID, before, limit)
-		} else {
-			query = `SELECT 
-				c.id, c.tenant_id, c.post_id, c.user_id, c.content, c.created_at,
-				u.username, u.display_name, COALESCE(u.avatar_url, ''), COALESCE(u.role, ''), COALESCE(u.is_verified, false)
-			FROM feed_comments c
-			JOIN users u ON c.user_id = u.id
-			WHERE c.tenant_id = ? AND c.post_id = ? AND c.created_at > ?
-			ORDER BY c.created_at ASC
-			LIMIT ?`
-			rows, err = r.db.QueryContext(ctx, query, tenantID, postID, before, limit)
-		}
-	}
-
+	q += " LEFT JOIN users a ON a.id=c.user_id AND a.tenant_id=c.tenant_id WHERE p.id=?3 AND " + r.visible(ctx) + " ORDER BY c.created_at ASC LIMIT ?4"
+	rows, err := r.db.QueryContext(ctx, r.bind(q), args...)
 	if err != nil {
-		return nil, fmt.Errorf("gagal query komentar: %w", err)
+		return nil, err
 	}
 	defer rows.Close()
-
+	found := false
 	var comments []*feed.FeedComment
 	for rows.Next() {
+		found = true
 		var c feed.FeedComment
+		var id sql.NullString
+		var created sql.NullTime
 		if err := rows.Scan(
-			&c.ID, &c.TenantID, &c.PostID, &c.UserID, &c.Content, &c.CreatedAt,
+			&id, &c.TenantID, &c.PostID, &c.UserID, &c.Content, &created,
 			&c.Author.Username, &c.Author.DisplayName, &c.Author.AvatarURL, &c.Author.Role, &c.Author.IsVerified,
 		); err != nil {
 			return nil, fmt.Errorf("gagal scan baris komentar: %w", err)
 		}
+		if !id.Valid {
+			continue
+		}
+		c.CreatedAt = created.Time
+		c.ID = id.String
 		c.Author.ID = c.UserID
 		comments = append(comments, &c)
 	}
 
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, feed.ErrPostNotFound
+	}
 	return comments, nil
 }
 
@@ -499,19 +408,19 @@ func (r *SQLFeedRepository) DeletePost(ctx context.Context, tenantID, postID str
 
 	var delLikesQuery, delCommentsQuery, delPostQuery string
 	if r.isPostgres() {
-		delLikesQuery = `DELETE FROM feed_likes WHERE post_id = $1`
-		delCommentsQuery = `DELETE FROM feed_comments WHERE post_id = $1`
+		delLikesQuery = `DELETE FROM feed_likes WHERE post_id = $1 AND tenant_id=$2`
+		delCommentsQuery = `DELETE FROM feed_comments WHERE post_id = $1 AND tenant_id=$2`
 		delPostQuery = `DELETE FROM feed_posts WHERE id = $1 AND tenant_id = $2`
 	} else {
-		delLikesQuery = `DELETE FROM feed_likes WHERE post_id = ?`
-		delCommentsQuery = `DELETE FROM feed_comments WHERE post_id = ?`
+		delLikesQuery = `DELETE FROM feed_likes WHERE post_id = ? AND tenant_id=?`
+		delCommentsQuery = `DELETE FROM feed_comments WHERE post_id = ? AND tenant_id=?`
 		delPostQuery = `DELETE FROM feed_posts WHERE id = ? AND tenant_id = ?`
 	}
 
-	if _, err := tx.ExecContext(ctx, delLikesQuery, postID); err != nil {
+	if _, err := tx.ExecContext(ctx, delLikesQuery, postID, tenantID); err != nil {
 		return fmt.Errorf("gagal hapus likes post: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, delCommentsQuery, postID); err != nil {
+	if _, err := tx.ExecContext(ctx, delCommentsQuery, postID, tenantID); err != nil {
 		return fmt.Errorf("gagal hapus komentar post: %w", err)
 	}
 	res, err := tx.ExecContext(ctx, delPostQuery, postID, tenantID)
@@ -579,4 +488,29 @@ func (r *SQLFeedRepository) LatestOfficialPostAt(ctx context.Context, tenantID s
 		return time.Time{}, err
 	}
 	return latest, nil
+}
+
+// VisibleIDs rechecks mounted cards in one indexed query, without returning post bodies.
+func (r *SQLFeedRepository) VisibleIDs(ctx context.Context, tenant, viewer string, ids []string) ([]string, error) {
+	args := []any{tenant, viewer}
+	params := make([]string, len(ids))
+	for i, id := range ids {
+		args = append(args, id)
+		params[i] = fmt.Sprintf("?%d", i+3)
+	}
+	q := "SELECT p.id" + postFrom + "WHERE p.id IN (" + strings.Join(params, ",") + ") AND " + r.visible(ctx)
+	rows, err := r.db.QueryContext(ctx, r.bind(q), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }

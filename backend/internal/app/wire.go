@@ -38,12 +38,12 @@ import (
 	"github.com/bms-del112/wuzz-chat/internal/push"
 	"github.com/bms-del112/wuzz-chat/internal/shared/config"
 	"github.com/bms-del112/wuzz-chat/internal/shared/cors"
-	"github.com/bms-del112/wuzz-chat/internal/voice"
 	"github.com/bms-del112/wuzz-chat/internal/shared/ratelimit"
 	"github.com/bms-del112/wuzz-chat/internal/storage"
 	"github.com/bms-del112/wuzz-chat/internal/store"
 	"github.com/bms-del112/wuzz-chat/internal/tenant"
 	tenantinfra "github.com/bms-del112/wuzz-chat/internal/tenant/infra"
+	"github.com/bms-del112/wuzz-chat/internal/voice"
 	"github.com/bms-del112/wuzz-chat/internal/worker"
 	"github.com/bms-del112/wuzz-chat/internal/ws"
 )
@@ -204,7 +204,7 @@ func New(cfg *config.Config) (*Application, error) {
 	var suspension *authz.SuspensionPolicy
 	var rolePolicy *authz.RolePolicy
 	var roleResolver auth.RoleResolver // peran istimewa diverifikasi ke database; nil bila alat moderasi tidak aktif
-	var feedRepo feed.FeedRepository
+	var feedRepo *feedinfra.SQLFeedRepository
 	var gameRepo game.Repository
 	var connRepo connection.ConnectionRepository
 	var entitlementStore store.EntitlementStore
@@ -799,6 +799,7 @@ func New(cfg *config.Config) (*Application, error) {
 
 	// Inisialisasi Community Social Feed Engine (Milestone M-Mobile-9.2)
 	if feedRepo != nil {
+		feedRepo.SetFollowActive(contactActive)
 		feedSvc := feed.NewFeedService(feedRepo)
 		if mediaReleaser != nil {
 			feedSvc.SetMediaReleaser(mediaReleaser)
@@ -809,6 +810,9 @@ func New(cfg *config.Config) (*Application, error) {
 			feedSvc.SetVideoVerifier(verifier)
 		}
 		app.FeedHandler = api.NewFeedHandlerWithService(feedSvc)
+		if r2, ok := mediaStorage.(*storage.R2Storage); ok && r2.PrivateFeed() != nil {
+			app.FeedHandler.SetPrivateMedia(r2.PrivateFeed(), uploadTickets)
+		}
 		app.AdminAnnouncementsHandler = api.NewAdminAnnouncementsHandler(feedSvc, pushService)
 	}
 
@@ -990,6 +994,7 @@ func New(cfg *config.Config) (*Application, error) {
 		})
 	}
 	if app.FollowHandler != nil && app.FollowHandler.Service != nil {
+		app.FollowHandler.Service.SetFeedInvalidator(hub.InvalidateFeed)
 		app.FollowHandler.Service.SetNotifier(func(tenant, user, peer string) {
 			hub.NotifyUsers([]string{user}, ws.Message{Type: ws.MessageType("contact_policy_changed"), TenantID: tenant, TargetUserID: peer})
 		})

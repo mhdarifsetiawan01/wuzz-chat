@@ -8,34 +8,39 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/bms-del112/wuzz-chat/internal/auth"
 	"github.com/bms-del112/wuzz-chat/internal/feed"
 	feedinfra "github.com/bms-del112/wuzz-chat/internal/feed/infra"
+	"github.com/bms-del112/wuzz-chat/internal/shared/ratelimit"
+	"github.com/bms-del112/wuzz-chat/internal/storage"
 )
 
 // FeedHandler menangani request HTTP untuk linimasa sosial komunitas.
 type FeedHandler struct {
 	feedService *feed.FeedService
+	media       *storage.R2Storage
+	tickets     uploadTicketOwnerLookup
+	mediaLimit  *ratelimit.IPRateLimiter
+	accessLimit *ratelimit.IPRateLimiter
 }
 
 // NewFeedHandler membuat instance baru FeedHandler menggunakan SQL database dan driver.
 func NewFeedHandler(db *sql.DB, driverName string) *FeedHandler {
 	repo := feedinfra.NewSQLFeedRepository(db, driverName)
-	service := feed.NewFeedService(repo)
-	return &FeedHandler{
-		feedService: service,
-	}
+	return NewFeedHandlerWithService(feed.NewFeedService(repo))
 }
 
 // NewFeedHandlerWithService membuat instance FeedHandler dengan FeedService yang telah diinjeksi.
 func NewFeedHandlerWithService(service *feed.FeedService) *FeedHandler {
 	return &FeedHandler{
-		feedService: service,
+		feedService: service, accessLimit: ratelimit.NewIPRateLimiter(30, time.Minute),
 	}
 }
 
 func writeFeedJSON(w http.ResponseWriter, code int, data interface{}) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(data)
@@ -47,6 +52,9 @@ func writeFeedError(w http.ResponseWriter, code int, message string) {
 
 // HandleFeedRoot menangani endpoint /api/feed (GET: timeline linimasa, POST: buat postingan baru).
 func (h *FeedHandler) HandleFeedRoot(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("X-Feed-Privacy") != "1" {
+		r = r.WithContext(feed.WithLegacyClient(r.Context()))
+	}
 	claims, ok := auth.GetUserFromContext(r.Context())
 	if !ok {
 		writeFeedError(w, http.StatusUnauthorized, "Sesi tidak valid atau telah berakhir")
@@ -65,6 +73,9 @@ func (h *FeedHandler) HandleFeedRoot(w http.ResponseWriter, r *http.Request) {
 
 // RouteFeedRequest mengarahkan sub-path /api/feed/{id}... ke handler aksi yang sesuai.
 func (h *FeedHandler) RouteFeedRequest(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("X-Feed-Privacy") != "1" {
+		r = r.WithContext(feed.WithLegacyClient(r.Context()))
+	}
 	claims, ok := auth.GetUserFromContext(r.Context())
 	if !ok {
 		writeFeedError(w, http.StatusUnauthorized, "Sesi tidak valid atau telah berakhir")
@@ -78,6 +89,32 @@ func (h *FeedHandler) RouteFeedRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if rawPath == "access" && r.Method == http.MethodPost {
+		if !h.accessLimit.Allow(claims.TenantID + ":" + claims.UserID) {
+			writeFeedError(w, 429, "Coba lagi nanti")
+			return
+		}
+		var input struct {
+			IDs []string `json:"ids"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&input) != nil || len(input.IDs) == 0 || len(input.IDs) > 400 {
+			writeFeedError(w, 400, "Daftar tidak valid")
+			return
+		}
+		for _, id := range input.IDs {
+			if id == "" || len(id) > 64 {
+				writeFeedError(w, 400, "ID tidak valid")
+				return
+			}
+		}
+		ids, err := h.feedService.VisibleIDs(r.Context(), claims.TenantID, claims.UserID, input.IDs)
+		if err != nil {
+			writeFeedError(w, 503, "Akses belum dapat diperiksa")
+			return
+		}
+		writeFeedJSON(w, 200, map[string]any{"ids": ids})
+		return
+	}
 	parts := strings.Split(rawPath, "/")
 	postID := parts[0]
 
@@ -95,6 +132,14 @@ func (h *FeedHandler) RouteFeedRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. /api/feed/{id}/{action}
+	if len(parts) == 3 && parts[1] == "media" && r.Method == http.MethodGet {
+		h.serveImage(w, r, claims, postID, parts[2])
+		return
+	}
+	if len(parts) != 2 {
+		writeFeedError(w, 404, "Endpoint tidak ditemukan")
+		return
+	}
 	action := parts[1]
 	switch action {
 	case "like":
@@ -121,6 +166,10 @@ func (h *FeedHandler) RouteFeedRequest(w http.ResponseWriter, r *http.Request) {
 func (h *FeedHandler) listTimeline(w http.ResponseWriter, r *http.Request, claims *auth.UserClaims) {
 	tab := r.URL.Query().Get("tab")
 	seed := r.URL.Query().Get("seed")
+	if len(seed) > 128 {
+		writeFeedError(w, 400, "Seed tidak valid")
+		return
+	}
 	before := r.URL.Query().Get("before")
 	limitStr := r.URL.Query().Get("limit")
 	offsetStr := r.URL.Query().Get("offset")
@@ -146,6 +195,9 @@ func (h *FeedHandler) listTimeline(w http.ResponseWriter, r *http.Request, claim
 		return
 	}
 
+	for _, post := range resp.Posts {
+		h.projectMedia(r, post)
+	}
 	writeFeedJSON(w, http.StatusOK, resp)
 }
 
@@ -163,6 +215,16 @@ func (h *FeedHandler) createPost(w http.ResponseWriter, r *http.Request, claims 
 		systemRole = "user"
 	}
 
+	if len(input.MediaURLs) > 0 && !(systemRole == feed.SystemRoleWuzzAdmin && input.PostType == feed.PostTypeAnnouncement) {
+		if feed.LegacyClient(r.Context()) {
+			writeFeedError(w, 400, "Perbarui aplikasi untuk mengunggah foto Feed")
+			return
+		}
+		if !h.ownsImages(r, claims, input.MediaURLs) {
+			writeFeedError(w, 400, "Lampiran Feed tidak valid")
+			return
+		}
+	}
 	post, err := h.feedService.CreatePost(r.Context(), claims.TenantID, claims.UserID, systemRole, input)
 	if err != nil {
 		switch {
@@ -177,6 +239,7 @@ func (h *FeedHandler) createPost(w http.ResponseWriter, r *http.Request, claims 
 		return
 	}
 
+	h.projectMedia(r, post)
 	writeFeedJSON(w, http.StatusCreated, post)
 }
 
@@ -192,6 +255,7 @@ func (h *FeedHandler) getPost(w http.ResponseWriter, r *http.Request, claims *au
 		writeFeedError(w, http.StatusInternalServerError, "Gagal mengambil postingan")
 		return
 	}
+	h.projectMedia(r, post)
 	writeFeedJSON(w, http.StatusOK, post)
 }
 
@@ -240,6 +304,7 @@ func (h *FeedHandler) toggleLike(w http.ResponseWriter, r *http.Request, claims 
 
 // createComment menambahkan komentar baru pada postingan.
 func (h *FeedHandler) createComment(w http.ResponseWriter, r *http.Request, claims *auth.UserClaims, postID string) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8192)
 	var input feed.CreateCommentInput
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeFeedError(w, http.StatusBadRequest, "Payload request tidak valid")
@@ -277,7 +342,7 @@ func (h *FeedHandler) listComments(w http.ResponseWriter, r *http.Request, claim
 		}
 	}
 
-	resp, err := h.feedService.ListComments(r.Context(), claims.TenantID, postID, before, limit)
+	resp, err := h.feedService.ListComments(r.Context(), claims.TenantID, postID, claims.UserID, before, limit)
 	if err != nil {
 		if errors.Is(err, feed.ErrPostNotFound) {
 			writeFeedError(w, http.StatusNotFound, "Postingan tidak ditemukan")

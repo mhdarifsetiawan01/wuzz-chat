@@ -26,6 +26,7 @@ export interface FollowItem {
   user: { id: string; username: string; display_name: string; avatar_url?: string; is_verified: boolean };
   status: 'accepted' | 'pending';
   request_id?: string;
+  follow_id?: string;
   created_at: string;
 }
 export interface FollowPage { items: FollowItem[]; next_cursor: string | null; has_more: boolean }
@@ -36,6 +37,8 @@ export const followsApi = {
   status: (target: string, options?: RequestOptions) => apiClient<Relationship>(`/api/follows/status/${id(target)}`, options),
   follow: (target: string, options?: RequestOptions) => apiClient<Relationship>(`/api/follows/${id(target)}`, { ...options, method: 'PUT', body: '{}' }),
   unfollow: (target: string, options?: RequestOptions) => apiClient<void>(`/api/follows/${id(target)}`, { ...options, method: 'DELETE' }),
+  removeFollower: (userId: string, followId: string, options?: RequestOptions) =>
+    apiClient<void>(`/api/follows/followers/${id(userId)}?follow_id=${id(followId)}`, { ...options, method: 'DELETE' }),
   review: (request: string, decision: 'accept' | 'decline', options?: RequestOptions) =>
     apiClient<Relationship>(`/api/follows/requests/${id(request)}`, { ...options, method: 'PATCH', body: JSON.stringify({ decision }) }),
   list: (kind: FollowList, cursor?: string | null, options?: RequestOptions, limit = 50) => {

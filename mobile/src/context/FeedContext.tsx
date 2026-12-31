@@ -1,4 +1,7 @@
 import React, { createContext, useContext, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
+import { onContactsChanged } from '../utils/followState';
+import { websocketClient } from '../services/websocket';
 import { feedApi } from '../api/feedApi';
 import { createFeedSession, FeedSessionView } from '../services/feedSession';
 import {
@@ -14,7 +17,7 @@ import { showAlert } from '../services/dialog';
 import { useAuth } from './AuthContext';
 
 type FeedActions = Pick<ReturnType<typeof createFeedSession>,
-  'setActiveTab' | 'saveScroll' | 'refreshFeed' | 'loadMore' | 'toggleLike' |
+  'invalidate' | 'denyPost' | 'watchPost' | 'setFocused' | 'setActiveTab' | 'saveScroll' | 'refreshFeed' | 'loadMore' | 'toggleLike' |
   'createPost' | 'deletePost' | 'updatePostCommentsCount'>;
 
 export interface FeedContextType extends FeedSessionView, FeedActions {
@@ -24,11 +27,12 @@ export interface FeedContextType extends FeedSessionView, FeedActions {
 const FeedContext = createContext<FeedContextType | undefined>(undefined);
 
 export const FeedProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, isAuthenticated } = useAuth();
+  const { user, token, isAuthenticated } = useAuth();
   const accountId = isAuthenticated ? user?.id ?? '' : '';
   const session = useMemo(() => createFeedSession(accountId ? {
     read: (tab) => getStoredFeedPosts(accountId, tab),
     write: (tab, posts, replace) => saveStoredFeedPosts(accountId, posts, tab, replace),
+    access: feedApi.access,
     timeline: feedApi.getTimeline,
     readSeen: () => getLocalMeta(`feed_official_seen_at_${accountId}`),
     writeSeen: (value) => setLocalMeta(`feed_official_seen_at_${accountId}`, value),
@@ -38,18 +42,42 @@ export const FeedProvider: React.FC<{ children: React.ReactNode }> = ({ children
     like: feedApi.toggleLike,
     writeLike: (id, liked, count) => updateStoredFeedPostLike(accountId, id, liked, count),
     writeCommentsCount: (id, count) => updateStoredFeedPostCommentsCount(accountId, id, count),
-  } : null), [accountId]);
+  } : null), [accountId, token]);
 
   const view = useSyncExternalStore(session.subscribe, session.getSnapshot);
 
   useLayoutEffect(() => {
     session.start();
-    return session.stop;
+    if (!accountId) return session.stop;
+    const invalidate = () => session.invalidate();
+    const offLocal = onContactsChanged(invalidate);
+    const offContact = websocketClient.on('contact_policy_changed', invalidate);
+    const offPrivacy = websocketClient.on('feed_policy_changed', invalidate);
+    const app = AppState.addEventListener('change', state => session.setForeground(state === 'active'));
+    let initial = true;
+    const offSocket = websocketClient.onStateChange(state => {
+      if (initial) { initial = false; return; }
+      if (state !== 'connecting') session.invalidate(state === 'connected');
+    });
+    const interval = setInterval(() => { void session.checkAccess(); }, 30000);
+    return () => {
+      session.stop();
+      clearInterval(interval);
+      app.remove();
+      offLocal();
+      offContact();
+      offPrivacy();
+      offSocket();
+    };
   }, [session]);
 
   const value: FeedContextType = {
     ...view,
     accountId,
+    setFocused: session.setFocused,
+    invalidate: session.invalidate,
+    watchPost: session.watchPost,
+    denyPost: session.denyPost,
     setActiveTab: session.setActiveTab,
     saveScroll: session.saveScroll,
     refreshFeed: session.refreshFeed,
@@ -65,7 +93,7 @@ export const FeedProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
     async deletePost(id) {
       try {
-        await session.deletePost(id);
+        return await session.deletePost(id);
       } catch (error) {
         showAlert(
           'Gagal Menghapus Postingan',

@@ -26,7 +26,10 @@ func (v *R2FeedMediaVerifier) VerifyFeedImage(ctx context.Context, mediaURL stri
 	if v == nil || v.r2 == nil {
 		return true, nil
 	}
-	if !v.r2.OwnsURL(mediaURL) {
+	if v.r2.PrivateFeed().IsFeedObject(mediaURL) {
+		return NewR2FeedMediaVerifier(v.r2.PrivateFeed()).VerifyFeedImage(ctx, mediaURL)
+	}
+	if _, ok := v.r2.KeyFromURL(mediaURL); !ok {
 		return false, nil
 	}
 	u, err := url.Parse(mediaURL)
@@ -49,7 +52,7 @@ func (v *R2FeedMediaVerifier) VerifyFeedVideo(ctx context.Context, mediaURL stri
 	if v == nil || v.r2 == nil {
 		return true, nil
 	}
-	if !v.r2.OwnsURL(mediaURL) {
+	if _, ok := v.r2.KeyFromURL(mediaURL); !ok {
 		return false, nil
 	}
 	u, err := url.Parse(mediaURL)

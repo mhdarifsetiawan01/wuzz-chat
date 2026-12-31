@@ -1,6 +1,8 @@
 # Catatan QA Fase 0 (R1) — isolasi tiga tab Feed Android
 
-**31 Desember 2026 · dev · uji teknis Fase 0 lulus**
+**31 Desember 2026 · Fase 0 selesai, seluruh uji lulus · main lokal `b9a02a4`**
+
+R1 dilewati. Perbaikan ikut R2 setelah Fase 1 dan 2 selesai. Versi tetap `1.59.0 (95)`. Bukti offline di bawah merupakan baseline sebelum penerapan privasi. [Gerbang gabungan R2](SOCIAL_NETWORK_R2_QA.md).
 
 ## Baseline terbukti di perangkat
 
@@ -74,7 +76,7 @@ Tidak ada crash pada log pengujian. Konfigurasi proxy dan APK normal `e04d32fa38
 - Pemindai stabilitas lulus dengan **6 PASS, 1 WARN, 0 FAIL**. Peringatan sudah ada pada Modal tanpa `statusBarTranslucent`.
 - Tes otomatis mencakup respons yang sengaja diperlambat dan pergantian sesi saat pemuatan, serta pagination dengan ukuran halaman 20. Regresi Feed dijalankan ulang setelah sumber normal dipulihkan.
 
-## Checklist paket Play Store R1
+## Checklist Fase 0 untuk paket gabungan R2
 
 Mengikuti [Master Plan bagian 6](SOCIAL_NETWORK_MASTER_PLAN.md#6-checklist-setiap-paket-play-store), [runbook](../../OPERATIONS.md) dan [alur Play Store](../../PLAY_STORE_MIGRATION.md).
 
@@ -86,6 +88,5 @@ Mengikuti [Master Plan bagian 6](SOCIAL_NETWORK_MASTER_PLAN.md#6-checklist-setia
 - [x] Uji halaman lanjutan terhadap API produksi di RMX3506 dengan APK QA ukuran halaman 5. Pulihkan APK normal dengan ukuran halaman 20. Tahan rilis bila ada konten salah, akses privat gagal atau crash.
 - [x] Sinkronkan spesifikasi, progres dan catatan QA dengan hasil APK.
 - [x] Simpan perubahan Fase 0 di `dev` dan gabungkan ke `main` lokal sesuai instruksi pengguna. Push memerlukan instruksi terpisah.
-- [ ] Pengguna membangun AAB dengan versionCode baru, mengarsipkan simbol, memeriksa deklarasi Play yang terdampak dan mengunggahnya. Catat versi, build, commit dan status review.
-- [ ] Periksa publikasi dan ketersediaan aktual setelah disetujui, termasuk publikasi manual bila aktif. Sesuaikan `LATEST_MOBILE_VERSION` dan `LATEST_MOBILE_BUILD` hanya setelah otorisasi dan verifikasi endpoint versi. Perubahan `MIN_MOBILE_BUILD` memerlukan keputusan tersendiri.
-- [ ] Pantau Crashlytics, laporan pengguna, kegagalan API, waktu muat dan biaya media. Jika ada masalah privasi, tahan perluasan rilis dan tutup akses yang terdampak. Catat keputusan sebelum memulai paket berikutnya.
+
+Langkah AAB, publikasi dan pemantauan dipindahkan ke [checklist R2](SOCIAL_NETWORK_R2_QA.md).

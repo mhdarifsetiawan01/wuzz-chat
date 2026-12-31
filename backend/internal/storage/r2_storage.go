@@ -31,6 +31,7 @@ type R2Config struct {
 	AccessKeyID     string
 	SecretAccessKey string
 	Bucket          string
+	FeedBucket      string
 	PublicBaseURL   string // basis URL publik bucket, mis. https://media.contoh.id (tanpa garis miring akhir)
 	Endpoint        string // opsional; bawaan https://<AccountID>.r2.cloudflarestorage.com (dipakai tes)
 }
@@ -38,6 +39,7 @@ type R2Config struct {
 // R2Storage mengimplementasikan MediaStorage untuk Cloudflare R2. Unggah SELALU langsung dari klien lewat URL presigned;
 // server tidak pernah menjadi perantara berkas (tidak ada fallback VPS).
 type R2Storage struct {
+	privateFeed   *R2Storage
 	host          string
 	scheme        string
 	bucket        string
@@ -85,7 +87,7 @@ func NewR2Storage(cfg R2Config) (*R2Storage, error) {
 		return nil, fmt.Errorf("R2_PUBLIC_BASE_URL tidak valid: %q", cfg.PublicBaseURL)
 	}
 
-	return &R2Storage{
+	s := &R2Storage{
 		host:          u.Host,
 		scheme:        u.Scheme,
 		bucket:        cfg.Bucket,
@@ -94,7 +96,18 @@ func NewR2Storage(cfg R2Config) (*R2Storage, error) {
 		publicBaseURL: base,
 		httpClient:    &http.Client{Timeout: 30 * time.Second},
 		now:           time.Now,
-	}, nil
+	}
+	if cfg.FeedBucket != "" {
+		if cfg.FeedBucket == cfg.Bucket || strings.ContainsAny(cfg.FeedBucket, "/\\?# ") || base == privateFeedOrigin {
+			return nil, errors.New("R2_FEED_BUCKET harus bucket privat terpisah")
+		}
+		private := *s
+		private.bucket = cfg.FeedBucket
+		private.publicBaseURL = privateFeedOrigin
+		private.httpClient = &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		s.privateFeed = &private
+	}
+	return s, nil
 }
 
 // SetLegacyDeleter mendaftarkan driver lama untuk menghapus berkas yang URL-nya bukan milik R2.
@@ -210,7 +223,7 @@ func (s *R2Storage) keyFromURL(fileURL string) (string, bool) {
 // lama Supabase, dianggap bukan milik sehingga tidak pernah dihapus lewat jalur pelepasan otomatis.
 func (s *R2Storage) OwnsURL(fileURL string) bool {
 	_, ok := s.keyFromURL(fileURL)
-	return ok
+	return ok || s.privateFeed.IsFeedObject(fileURL)
 }
 
 // ReadObjectHead membaca byte awal objek R2 (maks maxBytes, biasanya 512 byte untuk sniff magic bytes)
@@ -244,7 +257,7 @@ func (s *R2Storage) ReadObjectHead(ctx context.Context, fileURL string, maxBytes
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("gagal menghubungi R2 untuk verifikasi objek: %w", err)
+		return nil, errors.New("gagal menghubungi R2 untuk verifikasi objek")
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
@@ -266,6 +279,9 @@ func (s *R2Storage) ReadObjectHead(ctx context.Context, fileURL string, maxBytes
 
 // Delete menghapus objek R2 (404 dianggap sukses). URL yang bukan milik R2 diteruskan ke driver lama bila ada.
 func (s *R2Storage) Delete(ctx context.Context, fileKey string) error {
+	if s.privateFeed.IsFeedObject(fileKey) {
+		return s.privateFeed.Delete(ctx, fileKey)
+	}
 	key, ok := s.keyFromURL(fileKey)
 	if !ok {
 		if s.legacy != nil {

@@ -96,8 +96,7 @@ func TestFeedHandler_FullFlow(t *testing.T) {
 
 	// 2. Author membuat postingan baru (POST /api/feed)
 	postPayload := feed.CreatePostInput{
-		Content:   "Halo Komunitas WuzzChat! Ini postingan pertama saya 🚀",
-		MediaURLs: []string{"https://example.com/media1.jpg"},
+		Content: "Halo Komunitas WuzzChat! Ini postingan pertama saya 🚀",
 	}
 	body, _ := json.Marshal(postPayload)
 	req := httptest.NewRequest(http.MethodPost, "/api/feed", bytes.NewReader(body))
