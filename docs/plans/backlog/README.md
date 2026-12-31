@@ -3,6 +3,10 @@
 > Diperbarui 30 Des 2026. Serah terima 21 Nov ada di bagian 0a dan sesi 14–15 Nov di bagian 0. Sumber kebenaran sisa pekerjaan untuk sesi AI mana pun. Berkas selesai ada di `../archived/28-10-2026-backlog-selesai/`. Aturan kerja ada di `PROMPT.md`; runbook operasional di `docs/OPERATIONS.md`.
 > **Kerjakan hanya yang diminta pengguna.** Memiliki item di sini bukan izin implementasi.
 
+## Prioritas Feed dan profil sosial — 31 Des 2026
+
+- [ ] [WuzzChat Social Network](../active/SOCIAL_NETWORK_MASTER_PLAN.md) — mulai dari Fase 0, reproduksi dan cegah pengumuman Resmi terlihat sesaat di Terbaru atau Jelajah. Ikuti urutan rilis dan checklist pada rencana aktif.
+
 ## Selesai terbaru — Obrolan suara grup, polish gelembung chat, identitas akun & foto grup
 
 ### Obrolan suara di dalam grup (Audio-Only Voice Room — Meeting & Podcast)

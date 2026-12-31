@@ -1,6 +1,6 @@
 # Rencana aktif
 
-> **Standby:** Tidak ada rencana fitur baru yang sedang dikerjakan.
+> **Rencana disepakati, implementasi belum dimulai.** [WuzzChat Social Network](SOCIAL_NETWORK_MASTER_PLAN.md) dimulai dengan isolasi tab Feed pada Fase 0. Setiap paket memiliki kriteria uji dan jadwal unggah berdasarkan kelulusan fase. Reels ditunda.
 
 - Rencana terakhir **WS Room Leave & Media-Safe Background Idle Disconnect** telah diarsipkan ke [31-12-2026-ws-room-leave-bg-idle](../archived/31-12-2026-ws-room-leave-bg-idle/HANDOVER.md) (*`backend/internal/ws/` + `mobile/src/`, `Hub.LeaveRoom` + `TypeLeave` per-room backward-compatible, `wsBackgroundPolicy.ts` melindungi Call/Podcast/Meeting/Live via `mediaSessionGuard` + `activeMediaLock`, `leaveRoom` t=0ms + 5s background idle disconnect + wake instan `ensureConnected()` + auto-resync `ConversationContext` saat reconnect, lulus audit 2-pass `DEC-04`/`DEC-05`, backend `go vet`/`go test -race ./internal/ws/...` 100% PASS, mobile `tsc` 0 error & `101/101` unit test PASS, `stability-scan.sh` `PASS=6 WARN=1 FAIL=0`, `security-scan.sh` `PASS=10 WARN=1 FAIL=0`*).
 

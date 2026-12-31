@@ -1,5 +1,9 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Rencana Feed dan profil sosial (31 Des 2026)
+
+[Rencana pengembangan dan rilis](plans/active/SOCIAL_NETWORK_MASTER_PLAN.md) telah disusun. **Belum teruji di perangkat** — pengguna melaporkan konten Resmi muncul sesaat di Terbaru atau Jelajah. Pemeriksaan kode menemukan jalur pemuatan cache dan refresh yang perlu diuji pada Fase 0. Penyebab belum dipastikan. Belum ada perubahan aplikasi, API atau privasi.
+
 ## Perbaikan Lifecycle Reset Kunci E2EE Mobile, Kebijakan Step-Up HIGH-04 & Single-Flight Cold Start (30 Des 2026 — di branch `dev`)
 
 Menyelesaikan bug di mana pengguna akun hybrid (password + Google) yang mereset kunci E2EE di HP seolah-olah berhasil masuk ke Home padahal server menolak HTTP 401 (`E2EE: error`), sehingga diminta reset kunci berulang kali setiap kali aplikasi di-kill dan dibuka ulang — **`mobile/` only, 0 perubahan backend/web/skema DB, lulus audit 5-sumbu & remedi `DEC-04`, terverifikasi langsung di perangkat fisik `RMX3506`**. Arsip rencana: [`docs/plans/archived/30-12-2026-mobile-e2ee-reset-lifecycle/HANDOVER.md`](plans/archived/30-12-2026-mobile-e2ee-reset-lifecycle/HANDOVER.md).
