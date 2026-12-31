@@ -1,8 +1,8 @@
 # WuzzChat Social Network — rencana pengembangan dan rilis Android
 
-**31 Desember 2026 · Rencana disepakati · Implementasi belum dimulai**
+**31 Desember 2026 · Fase 0 di dev · Uji teknis Fase 0 lulus di RMX3506**
 
-Acuan awal repo adalah `838bebe`, versi Android `1.59.0 (95)`. Pekerjaan pertama saat diminta adalah mereproduksi masalah perpindahan tab di Fase 0. Angka R1–R8 menunjukkan urutan paket rilis. Versi dan build aktual mengikuti skrip rilis.
+Acuan awal repo adalah `838bebe`, versi Android `1.59.0 (95)`. Perbaikan Fase 0 dan hasil reproduksi dicatat di [catatan QA R1](SOCIAL_NETWORK_R1_QA.md). Angka R1–R8 menunjukkan urutan paket rilis. Versi dan build aktual mengikuti skrip rilis.
 
 ## 1. Keputusan produk
 
@@ -29,9 +29,9 @@ Unggah satu AAB setelah seluruh fase dalam satu baris lulus uji dan pemeriksaan 
 
 ## 3. R1 — isolasi tab lama sebelum redesain
 
-**Laporan pengguna.** Setelah membuka Resmi lalu pindah ke Terbaru atau Jelajah, pengumuman sempat terlihat di tab tujuan. Durasi dan penyebab persis belum diverifikasi pada perangkat. Laporan ini belum membuktikan akses lintas akun.
+**Laporan pengguna.** Setelah membuka Resmi lalu pindah ke Terbaru atau Jelajah, pengumuman sempat terlihat di tab tujuan. Gejala terulang di RMX3506 dengan APK terpasang `1.58.1 (94)` setelah menarik untuk menyegarkan Resmi. Rekaman menunjukkan dampak lintas tab. Akses lintas akun belum diuji di perangkat.
 
-**Hasil baca kode pada versi acuan**
+**Jalur yang diperiksa pada versi acuan**
 
 - [Query server](../../../backend/internal/feed/infra/sql_repository.go) membedakan `announcement` di Resmi dari konten Terbaru dan Jelajah. [SQLite](../../../mobile/src/services/sqliteStorage.ts) sudah memisahkan baris berdasarkan pengguna, tab dan ID postingan. Periksa juga cache lama setelah upgrade.
 - [FeedContext](../../../mobile/src/context/FeedContext.tsx) memakai satu daftar `posts`. Penggantian tab dan efek inisialisasi sama-sama memulai pemuatan. Pembacaan cache dan refresh dapat memperbarui daftar setelah pengguna berpindah. Uji pula pembuatan post dan pemulihan setelah gagal menghapus.
@@ -39,12 +39,15 @@ Unggah satu AAB setelah seluruh fase dalam satu baris lulus uji dan pemeriksaan 
 
 **Checklist Fase 0**
 
-- [ ] Rekam kondisi awal di RMX3506 atau perangkat setara. Catat tab, urutan permintaan, sumber data, jenis konten dan waktu render tanpa mencatat isi postingan atau identitas pengguna.
-- [ ] Pisahkan daftar, status, kursor, seed Jelajah dan posisi gulir per akun dan tab. Tampilkan cache yang valid untuk tujuan atau skeleton sejak frame pertama. Hentikan media yang ditinggalkan.
-- [ ] Satukan jalur muat awal dan pindah tab. Abaikan hasil usang dari SQLite, jaringan, refresh, pagination dan pemulihan mutasi. Batalkan permintaan bila memungkinkan. Periksa sesi, tab dan urutan permintaan termasuk saat kembali ke tab semula.
-- [ ] Uji otomatis dengan hasil cache dan jaringan yang diselesaikan terbalik. Periksa **setiap pembaruan tampilan**, termasuk respons kosong, cache salah jenis, kegagalan jaringan dan logout saat memuat.
-- [ ] Uji semua arah perpindahan, terutama Resmi → Terbaru, Resmi → Jelajah dan Resmi → Jelajah → Resmi. Ulangi saat refresh, gulir lanjut, buka ulang, jaringan lambat, offline dan ganti akun. Pastikan satu aksi tidak memicu dua permintaan awal identik.
-- [ ] Tinjau rekaman per frame. Tidak boleh ada satu frame berisi postingan, thumbnail atau video dari tab atau akun yang salah. Pastikan posisi gulir pulih, tanda belum dibaca benar, dan tidak ada crash atau audio tertinggal.
+- [x] Rekam kondisi awal di RMX3506. Catat urutan tab dan aksi, jenis konten dan waktu frame. Urutan penyelesaian SQLite dan jaringan diperiksa lewat tes terkontrol karena APK terpasang tidak menyediakan jejak sumber data per render.
+- [x] Pisahkan daftar, status, kursor, seed Jelajah dan posisi gulir per akun dan tab. Tampilkan cache yang valid untuk tujuan atau skeleton sejak frame pertama. Hentikan media yang ditinggalkan.
+- [x] Satukan jalur muat awal dan pindah tab. Abaikan hasil usang dari SQLite, jaringan, refresh, pagination dan pemulihan mutasi. Batalkan permintaan bila memungkinkan. Periksa sesi, tab dan urutan permintaan termasuk saat kembali ke tab semula.
+- [x] Uji otomatis dengan hasil cache dan jaringan yang diselesaikan terbalik. Periksa **setiap snapshot yang diberikan ke tampilan**, termasuk respons kosong, cache salah jenis, kegagalan jaringan dan logout saat memuat.
+- [x] Uji APK terbaru pada semua arah perpindahan, terutama Resmi → Terbaru, Resmi → Jelajah dan Resmi → Jelajah → Resmi. Uji refresh, gulir, buka ulang, dan putus-sambung. Ganti akun serta penanda Resmi diuji pada APK perbaikan pertama. Tes otomatis memeriksa satu permintaan awal dan pagination.
+- [x] Tinjau rekaman APK terbaru setelah perbaikan posisi gulir. Kartu Resmi yang dilacak hanya terdeteksi di Resmi. Posisi gulir ketiga tab pulih.
+- [x] Uji penutupan MP4 dan audio yang sedang diputar saat berpindah dari Resmi ke Terbaru atau Jelajah. Pengumuman QA sementara sudah dihapus.
+- [x] Uji jaringan terkontrol pada RMX3506 dengan tambahan sekitar 650 ms pulang-pergi. Refresh dan respons terlambat tidak menampilkan kartu Resmi pada tab lain dalam rekaman.
+- [x] Konfirmasi halaman kedua di RMX3506 memakai APK QA dengan ukuran halaman 5 dan API produksi. Terbaru dan Jelajah masing-masing memuat 5 + 3 kartu unik, mempertahankan posisi gulir dan membatalkan permintaan halaman kedua ketika pindah tab. Ukuran halaman normal 20 tetap tercakup tes otomatis.
 
 R1 mempertahankan tampilan tiga tab dan aturan audiens yang berlaku. Kasus gagal harus direkam sebagai tes regresi untuk empat tab R3 dan profil R2.
 

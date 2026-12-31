@@ -1323,15 +1323,22 @@ export async function getStoredFeedPosts(
 export function saveStoredFeedPosts(
   userId: string,
   posts: FeedPost[],
-  tab: string = 'latest'
+  tab: string = 'latest',
+  replace = false
 ): Promise<void> {
   return runExclusive(async () => {
-    if (!userId || !posts || posts.length === 0) return;
+    if (!userId || (!replace && posts.length === 0)) return;
 
     try {
       const db = await getDatabase();
 
       await db.withTransactionAsync(async () => {
+        if (replace) {
+          await db.runAsync(
+            'DELETE FROM local_feed_posts WHERE user_id = ? AND feed_tab = ?',
+            [userId, tab]
+          );
+        }
         for (const p of posts) {
           if (!p.id) continue;
 

@@ -151,8 +151,8 @@ Dokumen ini adalah acuan konteks utama untuk pengembangan aplikasi mobile (**Rea
 - **Jebakan:** rilis memakai `mobile/android/` hasil `expo prebuild` yang di-gitignore dan **tidak** di-prebuild ulang oleh skrip rilis. Prefiks baru wajib ditambahkan di `app.json` (sumber kebenaran) **dan** di `android/app/src/main/AndroidManifest.xml` lokal, atau jalankan prebuild; kalau tidak, tautan https terbuka di browser.
 
 ### G. Community Social Feed & Viral Share Loop (Milestone M-Mobile-9)
-- **SWR FeedContext & Local SQLite Persistensi**: Linimasa postingan dikelola melalui `FeedContext.tsx` dengan SQLite cache lokal (`local_feed_posts`) untuk cold start < 50ms dan rolling cap 50 posts per tab ("⏱️ Terbaru" & "🎲 Jelajah").
-- **Optimistic Interactions**: Like instan 0ms dengan locking per-post (`likeInFlightRef`) dan rollback otomatis jika gagal. Thread komentar ber-pagination kursor waktu (`PostCommentsModal.tsx`).
+- **SWR dan isolasi Feed**: `FeedContext.tsx` mengikat `services/feedSession.ts` ke akun terautentikasi. Snapshot per tab mengendalikan daftar, status dan pagination. `sqliteStorage.ts` memakai `local_feed_posts` dengan batas 50 postingan cache per tab dan akun. Halaman pertama mengganti cache tab dalam satu transaksi, dan tab menyimpan sampai 150 postingan di memori.
+- **Transisi daftar dan media**: `FeedScreen.tsx` mempertahankan FlatList terukur dan posisi gulir native per tab yang pernah dibuka dalam akun tersebut. Hanya daftar aktif yang terlihat dan menerima input. Tab tujuan yang masih kosong saat dimuat menampilkan skeleton. Pemutar inline dilepas saat meninggalkan Resmi. Like terkunci per ID selama permintaan aktif, dan penghapusan optimistis hanya menyembunyikan item selama permintaan berjalan.
 - **Viral Share Loop**: Meneruskan postingan (`SharePostToChatModal.tsx`) ke 1–5 ruang obrolan via WebSocket. Isi pesan berupa teks terbaca + baris penanda `wuzzchat://post/<id>` (`utils/feedShare.ts`). Klien baru merender penanda itu sebagai `SharedPostCard` di `MessageBubble` (thumbnail & status dari `GET /api/feed/:id`, di-cache; 404 → "Postingan sudah dihapus"), ketuk membuka `PostReader`. Klien lama hanya melihat teks biasa.
 
 ---
@@ -190,7 +190,7 @@ mobile/
 │   │   ├── RegisterScreen.tsx      # Pendaftaran akun baru
 │   │   ├── RecentChatsScreen.tsx   # Fullscreen chat list, debounced search, pill filters, FAB (+ Chat)
 │   │   ├── ChatScreen.tsx          # Fullscreen active chat room, timeline, voice notes, attachments
-│   │   ├── FeedScreen.tsx          # Community Social Feed timeline (Terbaru & Jelajah)
+│   │   ├── FeedScreen.tsx          # Community Social Feed timeline (Terbaru, Jelajah, Resmi)
 │   │   ├── InviteScreen.tsx        # Undangan grup privat dari /join/<token>: pratinjau, Ajukan Bergabung, status menunggu/ditolak; mode paid: Bayar N Star & Masuk
 │   │   ├── StarsScreen.tsx         # Saldo Star, Star diterima (mitra kreator), Riwayat Star (route Stars; pintu dari Pengaturan bila STARS_ENABLED)
 │   │   ├── CallsHistoryScreen.tsx  # Riwayat panggilan WebRTC tersimpan di SQLite & dialer

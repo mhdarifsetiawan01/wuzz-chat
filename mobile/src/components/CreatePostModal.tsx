@@ -217,7 +217,8 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         is_pinned: isAdmin ? isPinned : false,
       };
 
-      await createPost(payload);
+      const created = await createPost(payload);
+      if (!created) return;
 
       resetForm();
       onClose();

@@ -5,7 +5,7 @@
 
 ## Prioritas Feed dan profil sosial — 31 Des 2026
 
-- [ ] [WuzzChat Social Network](../active/SOCIAL_NETWORK_MASTER_PLAN.md) — mulai dari Fase 0, reproduksi dan cegah pengumuman Resmi terlihat sesaat di Terbaru atau Jelajah. Ikuti urutan rilis dan checklist pada rencana aktif.
+- [ ] [WuzzChat Social Network](../active/SOCIAL_NETWORK_MASTER_PLAN.md) — Uji transisi, posisi gulir, dan penghentian MP4 aktif pada APK terbaru lulus. Uji latensi terkontrol dan pagination dengan APK QA ukuran halaman 5 lulus. Gerbang rilis tetap mengikuti Master Plan. [Catatan QA R1](../active/SOCIAL_NETWORK_R1_QA.md) memuat bukti baseline dan gerbang rilis.
 
 ## Selesai terbaru — Obrolan suara grup, polish gelembung chat, identitas akun & foto grup
 

@@ -26,7 +26,7 @@ export const feedApi = {
     before?: string;
     offset?: number;
     limit?: number;
-  }): Promise<FeedTimelineResponse> {
+  }, signal?: AbortSignal): Promise<FeedTimelineResponse> {
     const queryParams = new URLSearchParams();
     if (params?.tab) {
       queryParams.append('tab', params.tab);
@@ -48,6 +48,7 @@ export const feedApi = {
 
     return apiClient<FeedTimelineResponse>(endpoint, {
       method: 'GET',
+      signal,
     });
   },
 
@@ -65,8 +66,9 @@ export const feedApi = {
    * POST /api/feed
    * Membuat postingan komunitas baru.
    */
-  async createPost(data: CreateFeedPostRequest): Promise<FeedPost> {
+  async createPost(data: CreateFeedPostRequest, signal?: AbortSignal): Promise<FeedPost> {
     return apiClient<FeedPost>('/api/feed', {
+      signal,
       method: 'POST',
       body: JSON.stringify({
         content: data.content,
@@ -82,8 +84,9 @@ export const feedApi = {
    * POST /api/feed/:id/like
    * Toggle atomic suka / batal suka pada postingan tertentu.
    */
-  async toggleLike(postId: string): Promise<FeedLikeResponse> {
+  async toggleLike(postId: string, signal?: AbortSignal): Promise<FeedLikeResponse> {
     return apiClient<FeedLikeResponse>(`/api/feed/${postId}/like`, {
+      signal,
       method: 'POST',
     });
   },
@@ -126,8 +129,9 @@ export const feedApi = {
    * DELETE /api/feed/:id
    * Menghapus postingan komunitas oleh pemilik atau admin/moderator.
    */
-  async deletePost(postId: string): Promise<{ status: string; message: string }> {
+  async deletePost(postId: string, signal?: AbortSignal): Promise<{ status: string; message: string }> {
     return apiClient<{ status: string; message: string }>(`/api/feed/${postId}`, {
+      signal,
       method: 'DELETE',
     });
   },

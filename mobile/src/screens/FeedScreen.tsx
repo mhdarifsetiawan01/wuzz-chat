@@ -26,7 +26,7 @@ import {
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { FeedPost } from '../api/types';
+import { FeedPost, FeedTabKey } from '../api/types';
 import { Avatar } from '../components/Avatar';
 import { ReportModal, ReportTarget } from '../components/ReportModal';
 import { CreatePostModal } from '../components/CreatePostModal';
@@ -53,6 +53,11 @@ import { useI18n } from '../i18n';
 const COLLAPSED_LINES = 6;
 
 export const FeedScreen: React.FC = () => {
+  const { accountId } = useFeed();
+  return accountId ? <AccountFeedScreen key={accountId} /> : null;
+};
+
+const AccountFeedScreen: React.FC = () => {
   const { colors } = useTheme();
   const { language, t } = useI18n();
   const styles = useThemedStyles(makeStyles);
@@ -61,18 +66,22 @@ export const FeedScreen: React.FC = () => {
   const { user } = useAuth();
   const {
     activeTab,
+    visit,
+    tabViews,
+    saveScroll,
     setActiveTab,
-    posts,
-    isLoading,
-    isRefreshing,
-    isLoadingMore,
-    hasMore,
     hasUnreadOfficial,
     refreshFeed,
     loadMore,
     toggleLike,
     deletePost,
   } = useFeed();
+
+  const initialOffsets = useRef({
+    latest: { x: 0, y: tabViews.latest.scrollY },
+    explore: { x: 0, y: tabViews.explore.scrollY },
+    official: { x: 0, y: tabViews.official.scrollY },
+  });
 
   // Modal states
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -187,7 +196,7 @@ export const FeedScreen: React.FC = () => {
       return (
         <OfficialPostCard
           post={item}
-          isActivePlayer={activeMediaPostId === item.id}
+          isActivePlayer={activeTab === 'official' && activeMediaPostId === item.id}
           onActivatePlayer={handleActivatePlayer}
           onToggleLike={toggleLike}
           onOpenComments={setActiveCommentsPost}
@@ -331,17 +340,20 @@ export const FeedScreen: React.FC = () => {
     );
   };
 
-  const renderEmptyComponent = () => {
+  const renderEmptyComponent = (tab: FeedTabKey, isLoading: boolean) => {
     if (isLoading) {
       return (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={colors.accentPrimary} />
-          <Text style={styles.centerText}>{t('feed.loading')}</Text>
+        <View accessible accessibilityLabel={t('feed.loading')} accessibilityRole="progressbar">
+          <View style={[styles.postCard, styles.loadingCard]}>
+            <View style={[styles.loadingLine, styles.loadingTitle]} />
+            <View style={styles.loadingLine} />
+            <View style={[styles.loadingLine, styles.loadingLastLine]} />
+          </View>
         </View>
       );
     }
 
-    if (activeTab === 'official') {
+    if (tab === 'official') {
       return (
         <View style={styles.emptyContainer}>
           <IconText style={styles.emptyIcon}>📢</IconText>
@@ -447,43 +459,62 @@ export const FeedScreen: React.FC = () => {
         </TouchableOpacity>
       </View>
 
-      {/* Feed List */}
-      <FlatList
-        data={posts}
-        keyExtractor={(item) => item.id}
-        renderItem={renderPostItem}
-        extraData={activeMediaPostId}
-        contentContainerStyle={[
-          styles.listContent,
-          { paddingBottom: Math.max(insets.bottom + 112, 124) },
-        ]}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={refreshFeed}
-            tintColor={colors.accentPrimary}
-            colors={[colors.accentPrimary]}
-          />
-        }
-        initialNumToRender={5}
-        maxToRenderPerBatch={5}
-        windowSize={5}
-        updateCellsBatchingPeriod={50}
-        removeClippedSubviews={activeTab !== 'official'}
-        viewabilityConfig={viewabilityConfigRef.current}
-        onViewableItemsChanged={onViewableItemsChangedRef.current}
-        onEndReached={loadMore}
-        onEndReachedThreshold={0.4}
-        ListHeaderComponent={activeTab === 'official' ? null : <GameEntryCard onPress={openGame} />}
-        ListEmptyComponent={renderEmptyComponent}
-        ListFooterComponent={
-          isLoadingMore ? (
-            <View style={styles.footerLoader}>
-              <ActivityIndicator size="small" color={colors.accentPrimary} />
+      {/* Keep measured cell heights and native scroll position when changing tabs. */}
+      <View style={styles.listViewport}>
+        {Object.values(tabViews).filter((tab) => tab.visited).map((tab) => {
+          const selected = tab.key === activeTab;
+          const official = tab.key === 'official';
+          return (
+            <View
+              key={tab.key}
+              collapsable={false}
+              style={[StyleSheet.absoluteFill, styles.listLayer, !selected && styles.hiddenList]}
+              pointerEvents={selected ? 'auto' : 'none'}
+              accessibilityElementsHidden={!selected}
+              importantForAccessibility={selected ? 'auto' : 'no-hide-descendants'}
+            >
+              <FlatList
+                data={tab.posts}
+                contentOffset={initialOffsets.current[tab.key]}
+                onScroll={selected ? ({ nativeEvent }) => saveScroll(visit, nativeEvent.contentOffset.y) : undefined}
+                scrollEventThrottle={16}
+                keyExtractor={(item) => item.id}
+                renderItem={renderPostItem}
+                extraData={official && selected ? activeMediaPostId : null}
+                contentContainerStyle={[
+                  styles.listContent,
+                  { paddingBottom: Math.max(insets.bottom + 112, 124) },
+                ]}
+                refreshControl={
+                  <RefreshControl
+                    enabled={selected}
+                    refreshing={tab.isRefreshing}
+                    onRefresh={selected ? () => refreshFeed(visit) : undefined}
+                    tintColor={colors.accentPrimary}
+                    colors={[colors.accentPrimary]}
+                  />
+                }
+                initialNumToRender={5}
+                maxToRenderPerBatch={5}
+                windowSize={5}
+                updateCellsBatchingPeriod={50}
+                removeClippedSubviews={!official}
+                viewabilityConfig={official ? viewabilityConfigRef.current : undefined}
+                onViewableItemsChanged={official ? onViewableItemsChangedRef.current : undefined}
+                onEndReached={selected ? () => loadMore(visit) : undefined}
+                onEndReachedThreshold={0.4}
+                ListHeaderComponent={official ? null : <GameEntryCard onPress={openGame} />}
+                ListEmptyComponent={renderEmptyComponent(tab.key, tab.isLoading)}
+                ListFooterComponent={tab.isLoadingMore ? (
+                  <View style={styles.footerLoader}>
+                    <ActivityIndicator size="small" color={colors.accentPrimary} />
+                  </View>
+                ) : null}
+              />
             </View>
-          ) : null
-        }
-      />
+          );
+        })}
+      </View>
 
       {/* Floating Action Button (FAB +) */}
       {activeTab !== 'official' && (
@@ -513,9 +544,6 @@ export const FeedScreen: React.FC = () => {
       <CreatePostModal
         visible={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
-        onPostCreated={() => {
-          refreshFeed();
-        }}
       />
 
       <PostCommentsModal
@@ -619,6 +647,15 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     borderRadius: 4,
     backgroundColor: '#ef4444',
     marginLeft: 6,
+  },
+  listViewport: {
+    flex: 1,
+  },
+  listLayer: {
+    backgroundColor: colors.bgBase,
+  },
+  hiddenList: {
+    opacity: 0,
   },
   listContent: {
     paddingHorizontal: 16,
@@ -784,15 +821,20 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     fontWeight: '600',
     color: colors.accentPrimary,
   },
-  centerContainer: {
-    paddingVertical: 60,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
+  loadingCard: {
+    gap: 12,
   },
-  centerText: {
-    fontSize: 13,
-    color: colors.textSecondary,
+  loadingLine: {
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: colors.bgSurfaceHover,
+  },
+  loadingTitle: {
+    width: '40%',
+    height: 16,
+  },
+  loadingLastLine: {
+    width: '70%',
   },
   emptyContainer: {
     paddingVertical: 60,

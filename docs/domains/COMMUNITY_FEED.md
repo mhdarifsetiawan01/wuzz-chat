@@ -41,6 +41,13 @@ Dokumen ini adalah spesifikasi definitif untuk domain **Community Social Feed & 
 7. **Isolasi Multi-Tenant Ketat**:
    - Setiap transaksi dan query linimasa, like, maupun komentar dikunci oleh `tenant_id` pemanggil. Data antar tenant terisolasi 100%.
 
+### Isolasi tiga tab di Android (Fase 0 / R1)
+
+- Resmi hanya menerima `announcement`. Terbaru dan Jelajah menerima `standard`, `article`, dan `sponsored`. Klien memeriksa jenis konten dari cache SQLite lama, respons jaringan, dan hasil pembuatan postingan.
+- Sesi Feed memiliki daftar, kursor, seed Jelajah dan posisi gulir per tab. Saat berpindah, layar memakai snapshot tab tujuan atau cache lokal yang sesuai. Selama keduanya kosong dan pemuatan berjalan, tampil skeleton. Tab yang sudah memperoleh halaman pertama mempertahankan daftar dan pagination ketika dibuka kembali dalam sesi. Tarik untuk memuat ulang dan memperoleh seed Jelajah baru.
+- Hasil cache, refresh dan pagination hanya diterima selama permintaan dan kunjungan tab masih aktif. Halaman pertama yang berhasil mengganti cache SQLite untuk akun dan tab tersebut, termasuk ketika kosong. Mutasi memakai sesi asal. Post baru hanya masuk tab yang sesuai jenisnya. Penghapusan yang gagal memunculkan kembali item di daftar asal tempat item masih tersedia.
+- Setiap tab yang sudah dibuka mempertahankan FlatList dan posisi gulir native. Saat tab ditinggalkan, daftarnya disembunyikan dari tampilan, interaksi dan aksesibilitas, lalu pemutar inline dilepas. Pergantian akun membuat sesi Feed baru beserta posisi gulir dan status belum dibaca yang terpisah.
+
 ---
 
 ## 🗄️ 2. Skema Basis Data Relasional

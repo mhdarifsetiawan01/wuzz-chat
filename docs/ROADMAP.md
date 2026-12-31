@@ -2,7 +2,7 @@
 
 ### Feed dan profil sosial — rencana 31 Des 2026
 
-[WuzzChat Social Network](plans/active/SOCIAL_NETWORK_MASTER_PLAN.md) membagi pengembangan menjadi rilis stabilitas Feed, privasi dan profil, empat tab Feed, konten campuran, aktivitas sosial, Story 24 jam, lalu pengelolaan postingan dan Highlights. Reels masuk rencana jangka panjang. Implementasi belum dimulai.
+[WuzzChat Social Network](plans/active/SOCIAL_NETWORK_MASTER_PLAN.md) membagi pengembangan menjadi rilis stabilitas Feed, privasi dan profil, empat tab Feed, konten campuran, aktivitas sosial, Story 24 jam, lalu pengelolaan postingan dan Highlights. Reels masuk rencana jangka panjang. Uji transisi dan pemulihan posisi gulir Fase 0 lulus pada APK `1.59.0 (95)` terbaru di RMX3506. Penghentian MP4 aktif saat meninggalkan Resmi juga teruji. Uji latensi terkontrol dan pagination perangkat dengan APK QA ukuran halaman 5 lulus. Gerbang rilis Play masih tertunda.
 
 ### Tab Pengumuman Resmi (`Resmi`), Web Admin CMS & Polish Obrolan Suara (28 Des 2026)
 

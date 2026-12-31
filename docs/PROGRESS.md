@@ -2,7 +2,7 @@
 
 ## Rencana Feed dan profil sosial (31 Des 2026)
 
-[Rencana pengembangan dan rilis](plans/active/SOCIAL_NETWORK_MASTER_PLAN.md) telah disusun. **Belum teruji di perangkat** — pengguna melaporkan konten Resmi muncul sesaat di Terbaru atau Jelajah. Pemeriksaan kode menemukan jalur pemuatan cache dan refresh yang perlu diuji pada Fase 0. Penyebab belum dipastikan. Belum ada perubahan aplikasi, API atau privasi.
+**Terbukti di perangkat pada baseline.** RMX3506 dengan APK `1.58.1 (94)` menampilkan pengumuman Resmi di Terbaru dan Jelajah setelah refresh Resmi. **Perbaikan yang diuji otomatis.** Perbaikan Fase 0 di `dev` memisahkan snapshot tab dan akun, membatalkan permintaan lama, serta memvalidasi cache dan respons per tab. **Perangkat:** APK uji pertama `1.59.0 (95)` lulus pemeriksaan kartu antar-tab dalam rekaman, tetapi posisi gulir Jelajah bergeser. APK terbaru dengan daftar native per tab lulus uji pemulihan posisi gulir dan transisi di tiga tab. **Terbukti saat memutar MP4:** video dan track audio berhenti saat pindah dari Resmi ke Terbaru atau Jelajah. Pengumuman QA dihapus dan hilang setelah refresh. **Latensi terkontrol lulus:** tambahan sekitar 650 ms pulang-pergi di RMX3506. **Pagination perangkat lulus** pada APK QA dengan ukuran halaman 5. API produksi mengembalikan 5 + 3 kartu unik di masing-masing Terbaru dan Jelajah. Pembatalan, percobaan ulang, dan pemulihan posisi gulir lulus. APK normal dengan ukuran halaman 20 dipasang kembali. [Rencana pengembangan](plans/active/SOCIAL_NETWORK_MASTER_PLAN.md) · [Catatan QA R1](plans/active/SOCIAL_NETWORK_R1_QA.md).
 
 ## Perbaikan Lifecycle Reset Kunci E2EE Mobile, Kebijakan Step-Up HIGH-04 & Single-Flight Cold Start (30 Des 2026 — di branch `dev`)
 
