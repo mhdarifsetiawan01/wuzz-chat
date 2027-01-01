@@ -20,6 +20,10 @@ terlama).
 dibaca bernilai `null`. Riwayat R2 berisi hingga 30 sampel harian. Riwayat purge
 mencakup jumlah kejadian 30 hari dan hingga 50 kejadian terbaru. HTTP dibatasi
 30 permintaan/menit per IP dan respons sukses memakai `private, no-store`.
+Jika bucket Feed privat dikonfigurasi, `feed.bucket` memuat riwayat terpisah.
+`feed.traffic` memuat `requests`, `failures`, `bytes_served` dan `mean_ms`
+untuk pengiriman gambar melalui backend sejak proses dimulai. Angka mencakup
+permintaan ke R2 setelah izin gambar lolos, termasuk pengiriman yang gagal.
 
 ## Kompatibilitas kontak P7 — aktif di produksi
 
@@ -1174,7 +1178,7 @@ Mengirim konfirmasi unduhan berkas oleh penerima pesan.
 
 #### 25. `GET /api/link-preview?url=<target_url>`
 
-**Varian Feed pribadi lokal** memakai `POST /api/link-preview` dengan JWT dan JSON `{"url":"https://example.org/path"}` tanpa query. Batas badan 16 KiB dan URL 2.048 byte. Format sukses sama seperti GET dengan `Cache-Control: private, no-store` dan `X-Cache: BYPASS`. Berlaku validasi host dan kuota pengambilan yang sama. Jangan beralih ke GET saat POST gagal. GET berikut tetap dipakai chat dan pengumuman.
+**Varian Feed pribadi** memakai `POST /api/link-preview` dengan JWT dan JSON `{"url":"https://example.org/path"}` tanpa query. Batas badan 16 KiB dan URL 2.048 byte. Respons sukses hanya memuat metadata teks tanpa `image` dan `favicon`, dengan `Cache-Control: private, no-store` dan `X-Cache: BYPASS`. Berlaku validasi host dan kuota pengambilan yang sama. Jangan beralih ke GET saat POST gagal. GET berikut tetap dipakai chat dan pengumuman.
 Mengambil metadata judul, deskripsi, favicon, dan cover image dari tautan web. Backend dilengkapi proteksi **Anti-SSRF** (Anti Private IP & DNS Rebinding Guard) dan Redis/Memory cache.
 - **Autentikasi**: `Bearer <token>`
 - **Success Response (200 OK)**:
@@ -2099,12 +2103,12 @@ Modul linimasa sosial komunitas sesuai izin pembaca mendukung cursor pagination,
 - `GET /api/feed/{id}/media/{index}` untuk gambar pribadi termasuk thumbnail dan tampilan penuh, indeks 0–3, tanpa redirect, maksimum 240 per menit per pengguna/tenant.
 - Unggah langsung `POST /api/media/signed-upload-url?purpose=feed` dengan header yang sama. `public_url` adalah handle privat untuk dikirim kembali saat membuat post. Relay ditolak 410. Gambar pengumuman CMS memakai `purpose=official`. [Prasyarat migrasi](OPERATIONS.md#privasi-feed-fase-1).
 
-#### 1. `GET /api/feed?tab=<latest|explore|official>&before=<timestamp|unpinned>&offset=<offset>&seed=<seed>&limit=<limit>`
+#### 1. `GET /api/feed?tab=<latest|explore|official>&before=<cursor>&offset=<offset>&seed=<seed>&limit=<limit>`
 Mengambil linimasa postingan komunitas dalam tenant aktif dengan dukungan 3 tab: `latest` (Terbaru, khusus post user `post_type != 'announcement'`), `explore` (Jelajah, khusus post user `post_type != 'announcement'`), dan `official` (Resmi WuzzChat, khusus `post_type = 'announcement'`).
 - **Autentikasi**: `Bearer <token>`
 - **Query Params**:
   - `tab`: *(Opsional)* Mode linimasa: `latest` (default), `explore`, atau `official`.
-  - `before`: *(Opsional)* ISO8601 string / timestamp kursor waktu atau sentinel `"unpinned"` (untuk tab `latest` & `official`).
+  - `before`: *(Opsional)* Kirim kembali nilai `next_cursor` apa adanya untuk tab `latest` dan `official`. Server masih menerima timestamp RFC3339 dan sentinel `"unpinned"` lama.
   - `offset`: *(Opsional)* Integer offset pagination (default `0`, untuk tab `explore`).
   - `seed`: *(Opsional)* Seed acak (misal Unix timestamp) untuk stabilitas pseudo-random discovery pada tab `explore` agar kartu tidak terduplikasi saat infinite scroll.
   - `limit`: *(Opsional)* Jumlah item (default 20, max 50).
@@ -2112,7 +2116,7 @@ Mengambil linimasa postingan komunitas dalam tenant aktif dengan dukungan 3 tab:
   - Seluruh item `post_type = "announcement"` otomatis melewati `MaskOfficialAuthor` (identitas publik selalu `WuzzChat Official` / `@wuzzchat` / `role: "wuzz_official"`, dan field audit internal `edited_by`, `edited_by_username`, `push_sent_at` dibersihkan dari `metadata` publik).
   - Halaman pertama menyertakan `latest_official_at` (RFC3339Nano) untuk indikator titik unread lokal tanpa ekstra request API.
 - **Pengurutan**:
-  - `latest` & `official`: `is_pinned DESC, created_at DESC` (post disematkan di atas, tanpa duplikasi pada halaman berikutnya).
+  - `latest` & `official`: `is_pinned DESC, created_at DESC, id DESC`. Izin pembaca diperiksa ulang pada setiap halaman.
   - `explore`: `is_pinned DESC, md5(id || seed) ASC` (random ordering stabil per sesi).
 - **Success Response (200 OK)**:
   ```json
@@ -2141,7 +2145,7 @@ Mengambil linimasa postingan komunitas dalam tenant aktif dengan dukungan 3 tab:
         "updated_at": "2026-09-30T14:00:00Z"
       }
     ],
-    "next_cursor": "2026-09-30T13:45:00Z",
+    "next_cursor": "v1|1|2026-09-30T13:45:00Z|post-uuid-1",
     "has_more": false
   }
   ```

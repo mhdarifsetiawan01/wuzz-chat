@@ -1,15 +1,17 @@
 # WuzzChat Social Network — rencana pengembangan dan rilis Android
 
-**31 Desember 2026 · Fase 0 lulus dan digabung ke main lokal di `b9a02a4` · perbaikan Fase 1 lulus uji lokal, migrasi dan QA perangkat tertunda**
+**1 Januari 2027 · Fase 0 lulus di `b9a02a4` · backend Fase 1 aktif di `3b0170cd` · QA dua perangkat tertunda**
 
-[Audit akhir Fase 1](SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1) mencatat perbaikan validasi sesi, tiket privat, konfirmasi mutasi, pratinjau eksternal, lampiran moderasi dan migrasi SQLite. Belum ada aktivasi produksi.
+[Audit akhir Fase 1](SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1) mencatat perbaikan sebelum aktivasi. [Audit setelah kembali Normal](SOCIAL_NETWORK_R2_QA.md#audit-lanjutan-setelah-kembali-normal) mencatat verifikasi publik, temuan terbuka dan batas pengujian.
+
+[Tindak lanjut Fase 1](SOCIAL_NETWORK_R2_QA.md#perbaikan-audit-lanjutan-fase-1) memuat perbaikan lokal dan dampaknya pada QA rilis.
 
 Versi tetap **1.59.0 (95)**. R1 terpisah dilewati. Paket R2 membawa Fase 0, 1 dan 2. Unggah Google Play sesudah Fase 1 dan 2 selesai serta seluruh gerbang QA lulus. Nomor versi dan build AAB berikutnya ditentukan saat rilis oleh pengguna. [Catatan QA Fase 0](SOCIAL_NETWORK_R1_QA.md).
 
 ## 1. Keputusan produk
 
 - Pembaruan wajib untuk pengguna lama direncanakan pada rilis gabungan setelah Fase 2. Siapkan saat pengajuan AAB. Aktifkan hanya setelah build baru tersedia bagi semua pengguna sasaran di Play Store dan ada instruksi pengubahan VPS. Selama QA pertahankan versi dan ambang VPS yang ada.
-- [Inventaris produksi dari operator](SOCIAL_NETWORK_R2_QA.md#inventaris-media-lama--31-desember-2026) mencatat 4 lampiran R2 dan 1 Supabase. Pemeriksaan kelima gambar asli (5.758.532 byte), backup awal dan pemulihan lokal lulus. Pertahankan kelimanya melalui migrasi terverifikasi. Akses URL lama dan turunannya masih harus ditutup. Belum ada instruksi migrasi atau penghapusan.
+- [Migrasi produksi](SOCIAL_NETWORK_R2_QA.md#kesiapan-vps-dan-migrasi) memindahkan 4 lampiran R2 dan 1 Supabase ke bucket privat. Backup dan restore, apply, verify serta pemeriksaan penolakan lima URL lama lulus. Total media yang dipertahankan 5.758.532 byte.
 
 - WuzzChat menggabungkan komunikasi komunitas ala Telegram dengan profil sosial ala Instagram. Postingan mendukung teks seperti Threads serta foto, video dan carousel dengan caption opsional.
 - Setiap postingan pribadi punya satu ID. Feed dan profil menampilkan postingan yang sama, termasuk postingan lama. Like, komentar dan penghapusan berlaku di kedua tempat. Pengumuman WuzzChat Official tetap di Resmi dan tidak masuk profil atau hitungan postingan admin.
@@ -69,7 +71,7 @@ Aturan [Feed komunitas](../../domains/COMMUNITY_FEED.md) menggunakan [Follow](FO
 
 ### Fase 1 — akses di server dan klien
 
-**Tes saja di dev.** [Hasil dan gerbang QA R2](SOCIAL_NETWORK_R2_QA.md). Perubahan SQL, media, invalidasi akses, chat dan notifikasi diuji lokal. Tidak ada daftar profil, pencarian postingan atau navigasi baru. Fase 2 menunggu instruksi tersendiri.
+Backend aktif. Perubahan SQL, media, invalidasi akses, chat dan notifikasi diuji lokal. [Gerbang QA R2](SOCIAL_NETWORK_R2_QA.md#gerbang-sebelum-play) memuat skenario perangkat dan produksi yang masih terbuka. Fase 2 menunggu instruksi tersendiri.
 
 - [x] Uji filter sebelum pagination dan pencabutan izin di SQLite serta PostgreSQL 16 dengan simulasi penyimpanan privat. Uji detail, komentar, like, gambar, tenant, pembaca lama, blokir, moderasi dan Resmi.
 - [x] Uji pergantian sesi, pencabutan saat pagination, cache offline, pembatalan mutasi, format share dan pembatasan header gambar. Pertahankan regresi tiga tab.
@@ -91,12 +93,28 @@ Aturan [Feed komunitas](../../domains/COMMUNITY_FEED.md) menggunakan [Follow](FO
 - [x] [Backup lokal Feed](../../OPERATIONS.md#backup-lokal-feed-sebelum-migrasi) dan simulasi restore data sintetis lulus. Operator mengonfirmasi preflight PostgreSQL 17, pg_dump 17 dan Docker lokal postgres:17.
 - [x] Operator membuat arsip awal terenkripsi skema `public` dan lima gambar asli. Pemeriksaan dump dan 5.758.532 byte media lulus.
 - [x] Uji pemulihan lokal arsip asli lulus. Kelima postingan berlampiran cocok dengan lima gambar, total 5.758.532 byte.
-- [ ] Simpan salinan terenkripsi terpisah. Ulangi backup dan uji pemulihan saat penulisan sudah dihentikan.
+- [x] [Persiapan VPS](SOCIAL_NETWORK_R2_QA.md#kesiapan-vps-dan-migrasi) dalam mode Normal. Nama bucket privat disiapkan di env tanpa restart.
+- [x] Kedua akun penguji tersimpan di mode Normal. Daftar pada VPS dan container backend cocok setelah panel dimuat ulang.
+- [x] Pasangan S3 v2 dipasang di konfigurasi laptop dan Compose VPS. LIST kedua bucket lulus.
+- [x] Preflight baca-saja operator lulus setelah pemasangan v2. Lima gambar dengan total 5.758.532 byte sesuai inventaris awal.
+- [x] Push lima commit ke GitHub. SHA `main` lokal dan remote sama di `3b0170cd`.
+- [x] Operator mengaktifkan Penuh pada 1 Januari 2027. Nginx mengembalikan 503 dan backend lama berhenti normal. Jeda lebih dari 10 menit sejak penghentian terverifikasi.
+- [x] Backend `3b0170cd` terpasang. Health dan readiness 200. LIST dua bucket lulus dengan konfigurasi container. Backend dihentikan kembali dalam Penuh.
+- [x] Operator mengonfirmasi pascadeploy bahwa Follow aktif, indeks blokir siap, LIST kedua bucket lulus dan 5 gambar sumber berjumlah 5.758.532 byte.
+- [x] Operator melaporkan rencana lokal cocok dengan backup final. Lima postingan, lima gambar dan 5.758.532 byte.
+- [x] Operator melaporkan apply lulus untuk 5 postingan dan 5 gambar, total 5.758.532 byte.
+- [x] Operator melaporkan `PASS Mode=verify Posts=5 Images=5 Bytes=5758532` menggunakan ID rencana yang sama.
+- [x] Operator melaporkan backup final dan uji pemulihan lokal lulus saat Penuh. Lima postingan berlampiran dan lima gambar cocok dengan inventaris awal (5.758.532 byte).
+- [x] Simpan salinan terenkripsi arsip final di penyimpanan terpisah (dikonfirmasi operator 1 Januari 2027).
+- [x] Penghapusan tepat 5 objek publik lama (`4 R2` di `wuzzchat` + `1 Supabase` di `chat-media`) dan verifikasi pasca-hapus lulus pada 1 Januari 2027: seluruh 10 endpoint anonim (`4 R2-lama` HTTP 404, `1 Supabase-lama` HTTP 400 `not_found`, `5 R2-privat` HTTP 400) `DITOLAK`, serta `verify` ulang lulus (`Posts=5 Images=5 Bytes=5758532`). Mode Penuh masih aktif dan backend berhenti.
+- [x] Backend `3b0170cd` dinyalakan kembali dalam Maintenance Penuh (1 Januari 2027 pukul 02.33.31 WIB). `/health` 200, `/internal/maintenance/ready` 200, whitelist 2 akun penguji siap, dan API publik tetap 503.
+- [x] Maintenance Fitur terverifikasi, lalu pengguna mengembalikan mode Normal. Probe publik memastikan health dan konfigurasi kembali tersedia.
+- [ ] Lengkapi QA dua akun dan konfirmasi versi web/CMS yang tayang.
 - [ ] Periksa binding Worker di environment lain bila ada. Verifikasi cache Nginx dan respons API Feed saat QA.
-- [ ] Saat maintenance, verifikasi ulang sumber, tujuan privat, pemulihan dan pencabutan akses URL lama dari kedua penyedia. Migrasi produksi memerlukan instruksi terpisah.
 
 - [x] Hapus Pengikut disetujui dan diuji lokal. Pemilik mengonfirmasi penghapusan relasi masuk tanpa pemberitahuan. Akses privat dicabut, follow ulang akun privat perlu persetujuan baru. Arah balik dan riwayat chat tetap utuh.
-- [ ] Uji transisi APK lama ke pembaruan wajib. Lakukan migrasi dan pengujian fisik sebelum menyatakan fase lulus.
+- [x] Build dan instal [APK Fase 1 di RMX3506](SOCIAL_NETWORK_R2_QA.md#apk-fase-1-di-rmx3506) tanpa bump. Verifikasi paket dan tanda tangan lulus.
+- [ ] Uji transisi APK lama ke pembaruan wajib dan lengkapi pengujian fisik.
 
 **Gerbang menyeluruh dari rencana awal.** Centang hanya sesudah seluruh bagian per butir terbukti.
 

@@ -28,6 +28,7 @@ type DockerStorage = {
 }
 type BucketSample = { collected_at: string; used_bytes: number; object_count: number }
 type BucketStorage = { history: BucketSample[]; stale: boolean }
+type FeedTraffic = { requests: number; failures: number; bytes_served: number; mean_ms: number }
 type PurgeFailure = { id: string; attempts: number; category: string; failed_at: string }
 type PurgeStatus = {
   waiting: number
@@ -40,6 +41,7 @@ type StorageStatus = {
   docker: DockerStorage | null
   bucket_configured: boolean
   bucket: BucketStorage | null
+  feed?: { bucket: BucketStorage | null; traffic: FeedTraffic }
   purge: PurgeStatus | null
 }
 
@@ -95,12 +97,17 @@ function DockerPanel({ docker }: { docker: DockerStorage | null }) {
   )
 }
 
-function BucketPanel({ bucket, configured }: { bucket: BucketStorage | null; configured: boolean }) {
+function BucketPanel({ bucket, configured, title, traffic }: {
+  bucket: BucketStorage | null
+  configured: boolean
+  title: string
+  traffic?: FeedTraffic
+}) {
   const latest = bucket?.history[0]
   const history = bucket?.history ?? []
   return (
     <section className="adm-card">
-      <h2 className="adm-h2">Bucket media Cloudflare R2</h2>
+      <h2 className="adm-h2">{title}</h2>
       {latest ? (
         <>
           <dl className="adm-vps-rows">
@@ -131,6 +138,17 @@ function BucketPanel({ bucket, configured }: { bucket: BucketStorage | null; con
         <p className="adm-muted">
           {!configured ? 'Penyimpanan R2 belum dikonfigurasi.' : bucket ? 'Menunggu pengukuran bucket pertama.' : 'Pengukuran bucket sedang tidak tersedia.'}
         </p>
+      )}
+      {traffic && (
+        <>
+          <h3 className="adm-h2 adm-vps-section">Pengiriman gambar sejak backend dimulai</h3>
+          <dl className="adm-vps-rows">
+            <div><dt>Permintaan ke R2</dt><dd>{number.format(traffic.requests)}</dd></div>
+            <div><dt>Pengiriman gagal</dt><dd>{number.format(traffic.failures)}</dd></div>
+            <div><dt>Data gambar dikirim</dt><dd>{bytes(traffic.bytes_served)}</dd></div>
+            <div><dt>Rata-rata waktu pengiriman</dt><dd>{traffic.requests ? `${number.format(traffic.mean_ms)} ms` : '—'}</dd></div>
+          </dl>
+        </>
       )}
     </section>
   )
@@ -231,7 +249,8 @@ export default function AdminStoragePage() {
         <>
           <div className="adm-storage-grid adm-vps-section">
             <DockerPanel docker={data.docker} />
-            <BucketPanel bucket={data.bucket} configured={data.bucket_configured} />
+            <BucketPanel bucket={data.bucket} configured={data.bucket_configured} title="Bucket media Cloudflare R2" />
+            {data.feed && <BucketPanel bucket={data.feed.bucket} configured title="Bucket Feed privat" traffic={data.feed.traffic} />}
           </div>
           <PurgePanel purge={data.purge} />
         </>

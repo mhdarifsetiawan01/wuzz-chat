@@ -54,6 +54,11 @@
     "babel-plugin-transform-remove-console": "^6.9.4",
     "typescript": "~6.0.3"
   },
+  "overrides": {
+    "cross-spawn": "7.1.1",
+    "shell-quote": "1.11.0",
+    "websocket-driver": "0.8.3"
+  },
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",

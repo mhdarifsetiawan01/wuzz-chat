@@ -3,13 +3,17 @@
 > Diperbarui 31 Des 2026. Serah terima 21 Nov ada di bagian 0a dan sesi 14–15 Nov di bagian 0. Sumber kebenaran sisa pekerjaan untuk sesi AI mana pun. Berkas selesai ada di `../archived/28-10-2026-backlog-selesai/`. Aturan kerja ada di `PROMPT.md`; runbook operasional di `docs/OPERATIONS.md`.
 > **Kerjakan hanya yang diminta pengguna.** Memiliki item di sini bukan izin implementasi.
 
-## Prioritas Feed dan profil sosial — 31 Des 2026
+## Prioritas Feed dan profil sosial — 1 Jan 2027
 
-- [x] [Perbaikan audit Fase 1](../active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1) lulus lokal. Verifikasi perangkat, laporan web dan migrasi tetap di gerbang QA R2.
+- [x] [Aktivasi Fase 1 dan migrasi](../active/SOCIAL_NETWORK_R2_QA.md#kesiapan-vps-dan-migrasi) lulus. Backend `3b0170cd` kembali Normal. Lima gambar terverifikasi pada R2 privat dan URL publik lama sudah dicabut.
+- [ ] [Perbaikan audit lanjutan Fase 1](../active/SOCIAL_NETWORK_R2_QA.md#perbaikan-audit-lanjutan-fase-1) lulus lokal. Promosi dan deploy menunggu instruksi. QA dua akun pada perangkat serta verifikasi CMS yang tayang masih terbuka.
+
+- [x] [Perbaikan audit sebelum aktivasi Fase 1](../active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1) lulus lokal. Verifikasi perangkat dan laporan web tetap di gerbang QA R2.
 
 - [ ] [WuzzChat Social Network](../active/SOCIAL_NETWORK_MASTER_PLAN.md) — [Fase 0 lulus](../active/SOCIAL_NETWORK_R1_QA.md), masuk main lokal `b9a02a4`. R1 ikut R2, tetap `1.59.0 (95)`. Fase 1 termasuk Hapus Pengikut diuji lokal, masih ada [gerbang QA](../active/SOCIAL_NETWORK_R2_QA.md). Fase 2 belum dimulai. Play sesudah keduanya lulus.
 
-- [ ] Backup awal dan [uji pemulihan arsip asli](../../OPERATIONS.md#backup-lokal-feed-sebelum-migrasi) lulus. Simpan salinan terenkripsi terpisah, periksa binding Worker di environment lain bila ada dan ulangi backup serta pemulihan saat penulisan berhenti sebelum migrasi. Transformations zona `wuzzhub.id` nonaktif. Record A API berstatus DNS only. Verifikasi cache origin saat QA. Bypass yang terlihat hanya mencakup media lama. Worker Production yang terlihat tidak memiliki binding R2. Operator berhasil membaca [lima sumber Feed](../../OPERATIONS.md#pemeriksaan-sumber-sebelum-maintenance). Simulasi pemulihan lokal lulus dengan data sintetis.
+- [x] Backup awal, backup final, dan [uji pemulihan arsip asli](../../OPERATIONS.md#backup-lokal-feed-sebelum-migrasi) lulus. Operator mengonfirmasi salinan final terenkripsi tersimpan terpisah.
+- [ ] Uji header cache origin pada respons Feed dan gambar yang diizinkan saat QA. Periksa binding R2 di environment Worker lain bila ada.
 
 ## Tinjauan token R2 Semantic Academy
 

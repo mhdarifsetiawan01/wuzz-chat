@@ -1,5 +1,17 @@
 # 📱 Mobile Progress Log — Wuzz Chat
 
+## Perbaikan audit lanjutan Feed Fase 1 · lokal
+
+Pratinjau personal berbentuk teks. Feed membuang konten saat izin tidak pasti, memakai percobaan ulang terbatas, dan menampilkan tombol **Coba lagi** apabila permintaan gagal. Perubahan dependensi transitif mempertahankan versi aplikasi dan versi framework native. [Bukti dan batas QA](../plans/active/SOCIAL_NETWORK_R2_QA.md#perbaikan-audit-lanjutan-fase-1).
+
+## Audit mobile Feed Fase 1 setelah kembali Normal · 1 Januari 2027
+
+Audit mencatat pratinjau personal memuat aset eksternal dan pemeriksaan akses berkala yang gagal dapat mengosongkan Feed sampai pengguna memuat ulang. QA ulang dua akun pada perangkat produksi masih terbuka. [Bukti, hasil tes dan batas](../plans/active/SOCIAL_NETWORK_R2_QA.md#audit-lanjutan-setelah-kembali-normal).
+
+## APK Fase 1 · 1 Januari 2027
+
+**Terbukti.** APK ARM64 dan ARM 32-bit `1.59.0 (95)` lulus verifikasi. Pembaruan di tempat ARM64 pada RMX3506 berhasil. [Bukti instalasi dan batas pengujian](../plans/active/SOCIAL_NETWORK_R2_QA.md#apk-fase-1-di-rmx3506). Tidak ada perubahan kode mobile.
+
 ## Perbaikan audit Fase 1 · 31 Desember 2026 · tes saja
 
 `feedSession.ts` mempertahankan hasil tulis saat izin berubah. UI menunggu konfirmasi hapus dan menangani hasil terbit yang belum pasti. Pratinjau personal tidak memakai cache chat. SQLite membersihkan data sebelum membuat indeks. TypeScript dan 106 berkas uji lulus. Belum diuji pada dua perangkat. [QA R2](../plans/active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1).

@@ -251,7 +251,8 @@ func TestValidateIP_ExtraRanges(t *testing.T) {
 type previewTransport struct{}
 
 func (previewTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader("<html><head><title>personal</title></head></html>")), Request: r}, nil
+	html := `<html><head><title>personal</title><meta property="og:image" content="/photo.jpg"><link rel="icon" href="/icon.png"></head></html>`
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader(html)), Request: r}, nil
 }
 func TestFeedPreviewCacheIsolation(t *testing.T) {
 	b := broker.NewInMemoryBroker()
@@ -281,8 +282,16 @@ func TestFeedPreviewCacheIsolation(t *testing.T) {
 		if tc.code == 200 && (w.Header().Get("X-Cache") != "BYPASS" || !strings.Contains(w.Body.String(), "personal")) {
 			t.Error("personal preview reused shared data")
 		}
+		if strings.Contains(w.Body.String(), "photo.jpg") || strings.Contains(w.Body.String(), "icon.png") {
+			t.Error("personal preview exposed an external asset")
+		}
 	}
 	if v, err := b.Get(ctx, key); err != nil || v != shared {
 		t.Error("shared entry changed")
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/api/link-preview?url="+target+"-chat", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "photo.jpg") || !strings.Contains(w.Body.String(), "icon.png") {
+		t.Fatal("chat preview should retain its assets")
 	}
 }

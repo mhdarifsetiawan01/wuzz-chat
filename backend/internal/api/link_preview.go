@@ -172,6 +172,12 @@ func (h *LinkPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Existing clients must also receive a text-only personal preview.
+	if personal {
+		preview.Image = ""
+		preview.Favicon = ""
+	}
+
 	// 6. Simpan hasil ke Cache hanya jika Title valid (TTL 24 jam)
 	previewJSON, err := json.Marshal(preview)
 	if !personal && err == nil && preview.Title != "" && h.broker != nil {

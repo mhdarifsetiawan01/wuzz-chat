@@ -27,6 +27,7 @@ export const feed = {
   'feed.deletePostBody': 'Apakah Anda yakin ingin menghapus postingan ini dari linimasa komunitas?',
   'feed.shareToChat': 'Bagikan ke Obrolan',
   'feed.loading': 'Memuat linimasa komunitas...',
+  'feed.loadFailed': 'Linimasa belum bisa dimuat',
   'feed.emptyTitle': 'Belum Ada Postingan',
   'feed.emptySubtitle': 'Jadilah yang pertama membagikan pembaruan atau ide di Komunitas WuzzChat!',
   'feed.emptyCreateBtn': '+ Buat Postingan',

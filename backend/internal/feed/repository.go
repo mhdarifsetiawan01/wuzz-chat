@@ -19,7 +19,7 @@ type FeedRepository interface {
 	VisibleIDs(ctx context.Context, tenant, viewer string, ids []string) ([]string, error)
 
 	// ListTimeline mengambil daftar postingan linimasa ber-cursor atau acak/explore.
-	ListTimeline(ctx context.Context, tenantID, currentUserID, tab, seed string, before time.Time, offset, limit int) ([]*FeedPost, error)
+	ListTimeline(ctx context.Context, tenantID, currentUserID, tab, seed string, before TimelineCursor, offset, limit int) ([]*FeedPost, error)
 
 	// ToggleLike melakukan switch suka/batal suka secara atomic dan mengembalikan state terkini.
 	ToggleLike(ctx context.Context, tenantID, postID, userID string) (liked bool, likesCount int, err error)

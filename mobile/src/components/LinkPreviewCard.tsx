@@ -105,11 +105,10 @@ export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({ url, personalF
       delayLongPress={280}
     >
       {/* Thumbnail Gambar Web */}
-      {preview.image && !imageError ? (
+      {!personalFeed && preview.image && !imageError ? (
         <View style={styles.imageWrapper}>
           <Image
             source={{ uri: preview.image }}
-            cachePolicy={personalFeed ? 'none' : undefined}
             style={styles.thumbnail}
             contentFit="cover"
             onError={() => setImageError(true)}
@@ -120,10 +119,9 @@ export const LinkPreviewCard: React.FC<LinkPreviewCardProps> = ({ url, personalF
       <View style={styles.contentCol}>
         {/* Header: Favicon & Domain */}
         <View style={styles.headerRow}>
-          {preview.favicon ? (
+          {!personalFeed && preview.favicon ? (
             <Image
               source={{ uri: preview.favicon }}
-              cachePolicy={personalFeed ? 'none' : undefined}
               style={styles.favicon}
               contentFit="contain"
             />

@@ -349,7 +349,7 @@ const AccountFeedScreen: React.FC = () => {
     );
   };
 
-  const renderEmptyComponent = (tab: FeedTabKey, isLoading: boolean) => {
+  const renderEmptyComponent = (tab: FeedTabKey, isLoading: boolean, loadFailed: boolean) => {
     if (isLoading) {
       return (
         <View accessible accessibilityLabel={t('feed.loading')} accessibilityRole="progressbar">
@@ -358,6 +358,21 @@ const AccountFeedScreen: React.FC = () => {
             <View style={styles.loadingLine} />
             <View style={[styles.loadingLine, styles.loadingLastLine]} />
           </View>
+        </View>
+      );
+    }
+
+    if (loadFailed) {
+      return (
+        <View style={styles.emptyContainer}>
+          <Text style={styles.emptyTitle}>{t('feed.loadFailed')}</Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={styles.emptyCreateBtn}
+            onPress={() => { void refreshFeed(visit); }}
+          >
+            <Text style={styles.emptyCreateBtnText}>{t('common.retry')}</Text>
+          </TouchableOpacity>
         </View>
       );
     }
@@ -513,7 +528,7 @@ const AccountFeedScreen: React.FC = () => {
                 onEndReached={selected ? () => loadMore(visit) : undefined}
                 onEndReachedThreshold={0.4}
                 ListHeaderComponent={official ? null : <GameEntryCard onPress={openGame} />}
-                ListEmptyComponent={renderEmptyComponent(tab.key, tab.isLoading)}
+                ListEmptyComponent={renderEmptyComponent(tab.key, tab.isLoading || (tab.key !== 'official' && tab.isRefreshing), tab.loadFailed)}
                 ListFooterComponent={tab.isLoadingMore ? (
                   <View style={styles.footerLoader}>
                     <ActivityIndicator size="small" color={colors.accentPrimary} />

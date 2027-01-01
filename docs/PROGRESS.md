@@ -1,6 +1,28 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Perbaikan audit lanjutan Feed Fase 1 · lokal
+
+Pratinjau personal berbentuk teks, pagination memakai batas stabil, dan Feed mencoba pulih setelah timeout dengan konten lama tetap dibuang. Dashboard mendapat pengukuran bucket privat dan pengiriman gambar. Toolchain Go, Next.js dan dependensi transitif diperbarui. [Bukti dan batas QA](plans/active/SOCIAL_NETWORK_R2_QA.md#perbaikan-audit-lanjutan-fase-1).
+
+## Feed Fase 1 kembali Normal · 1 Januari 2027
+
+**Dilaporkan operator.** Apply dan verify lulus untuk lima gambar dengan total 5.758.532 byte dan URL publik lama telah dicabut. Aplikasi kembali bekerja dalam mode Normal. **Terbukti melalui probe publik.** Health dan konfigurasi 200, Follow aktif, Feed anonim 401 dengan `no-store`. [Audit lanjutan dan batas bukti](plans/active/SOCIAL_NETWORK_R2_QA.md#audit-lanjutan-setelah-kembali-normal) mencatat pagination terlewat, risiko pratinjau eksternal, pemulihan jaringan, advisori dan pemantauan biaya. Gerbang QA dua perangkat masih terbuka.
+
+## Maintenance Penuh Fase 1 · 1 Januari 2027
+
+Operator mengaktifkan Penuh pukul 00.58.05 WIB. Backend lama berhenti normal pukul 00.59.36 WIB. Panel tetap aktif. Setelah jeda tiket 10 menit, backend tetap berhenti dan API publik mengembalikan 503. [Backup final dan uji restore](plans/active/SOCIAL_NETWORK_R2_QA.md#kesiapan-vps-dan-migrasi) dilaporkan lulus oleh operator. Lima postingan berlampiran dan lima gambar cocok, total 5.758.532 byte. Backend `3b0170cd` lulus pemeriksaan health, readiness dan LIST dua bucket dengan konfigurasi runtime. Container dihentikan kembali pukul 01.22.17 WIB. Penuh tetap aktif. Operator mengonfirmasi Follow aktif, indeks blokir siap, kedua bucket dapat diakses dan lima gambar sumber cocok setelah deployment. Operator melaporkan rencana lokal berisi lima postingan dan lima gambar berjumlah 5.758.532 byte. Operator melaporkan apply lulus dengan jumlah dan ukuran yang sama. Pemeriksaan ulang VPS mengonfirmasi Penuh, API 503 dan backend berhenti. Verifikasi terpisah dan pencabutan URL lama belum dilakukan.
+
+## Persiapan VPS Fase 1 · 1 Januari 2027
+
+**Terbukti.** [Pemeriksaan VPS](plans/active/SOCIAL_NETWORK_R2_QA.md#kesiapan-vps-dan-migrasi) memperbarui catatan sebelumnya. Kedua penguji tersimpan setelah panel dimuat ulang. Daftar pada VPS dan container backend cocok. Nama bucket privat ditambahkan ke env, validasi Compose lulus dan backend tetap sehat tanpa restart. Mode Normal. Setelah pemasangan pasangan S3 v2, LIST kedua bucket lulus dari laptop dan konfigurasi Compose VPS. Container berjalan masih memakai kunci lama. Preflight operator lulus, 5 gambar berjumlah 5.758.532 byte sesuai inventaris awal. Lima commit sudah di-push sesuai instruksi pengguna. GitHub `main` cocok dengan `main` lokal di `3b0170cd`. VPS tetap di `a18c72cf` dengan health dan readiness 200. Publikasi frontend otomatis belum terkonfirmasi. Belum ada deployment backend, perubahan DB atau migrasi.
+
+## APK QA Fase 1 · 1 Januari 2027
+
+**Terbukti.** [APK ARM64 Fase 1](plans/active/SOCIAL_NETWORK_R2_QA.md#apk-fase-1-di-rmx3506) terpasang melalui profil utama RMX3506 tanpa bump. SHA-256 cocok di kedua profil. Uji buka dan pengujian dua HP masih tertunda. Belum ada aktivasi produksi.
+
 ## Privasi Feed dan paket R2 · 31 Desember 2026
+
+**Serah terima.** Commit Fase 1 `3b0170c` sudah digabungkan ke `main` lokal dari `dev` tanpa push. Pengguna mengonfirmasi dua akun sudah masuk whitelist Maintenance Fitur. Nama akun ada di `docs/local/FEED_QA_ACCOUNTS.md` pada mesin operator. Build APK uji Fase 1 tanpa bump versi dan langkah produksi ditunda.
 
 **Perbaikan audit Fase 1 · tes saja.** Pemeriksaan sesi, tiket privat, hasil mutasi, pratinjau personal, moderasi dan SQLite diuji ulang. Go 879 lulus dan 3 dilewati, 19 tes dengan `-race` lulus, mobile 106/106, TypeScript dan build web lulus. [Bukti dan batas pengujian](plans/active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1).
 

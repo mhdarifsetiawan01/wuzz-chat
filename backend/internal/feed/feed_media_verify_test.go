@@ -29,7 +29,7 @@ func (noopFeedRepo) CreatePost(context.Context, *FeedPost) error { return nil }
 func (noopFeedRepo) GetPostByID(context.Context, string, string, string) (*FeedPost, error) {
 	return nil, nil
 }
-func (noopFeedRepo) ListTimeline(context.Context, string, string, string, string, time.Time, int, int) ([]*FeedPost, error) {
+func (noopFeedRepo) ListTimeline(context.Context, string, string, string, string, TimelineCursor, int, int) ([]*FeedPost, error) {
 	return nil, nil
 }
 func (noopFeedRepo) DeletePost(context.Context, string, string) error { return nil }

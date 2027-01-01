@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { mock } = require('node:test');
 const { loadFresh, SRC_ROOT } = require('./_harness');
 
 const { feedSession: { createFeedSession } } = loadFresh([
@@ -298,7 +299,72 @@ async function writesAcrossPolicyRefresh() {
   assert.deepEqual(success.session.getSnapshot().posts, []);
 }
 
+async function recoverAfterAccessTimeout() {
+  const { session, requests, access, reads } = fixture('a-');
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    session.setFocused(true);
+    session.start();
+    requests[0].resolve(page([post('a-before')]));
+    await flush();
+    const checking = session.checkAccess();
+    access.reject(new Error('timeout'));
+    await checking;
+    assert.deepEqual(session.getSnapshot().posts, []);
+    assert.equal(session.getSnapshot().loadFailed, true);
+
+    mock.timers.tick(3000);
+    assert.equal(requests.length, 2);
+    assert.deepEqual(session.getSnapshot().posts, []);
+    requests[1].reject(new Error('still offline'));
+    await flush();
+    mock.timers.tick(6000);
+    assert.equal(requests.length, 3);
+    requests[2].reject(new Error('still offline'));
+    await flush();
+    mock.timers.tick(13000);
+    assert.equal(requests.length, 4);
+    requests[3].reject(new Error('still offline'));
+    await flush();
+    mock.timers.tick(60000);
+    assert.equal(requests.length, 4, 'persistent failure must stop automatic retries');
+
+    const manual = session.refreshFeed(session.getSnapshot().visit);
+    assert.equal(requests.length, 5);
+    requests[4].resolve(page([post('a-recovered')]));
+    await manual;
+    assert.equal(session.getSnapshot().loadFailed, false);
+    assert.deepEqual(session.getSnapshot().posts, [post('a-recovered')]);
+
+    const rateLimited = session.refreshFeed(session.getSnapshot().visit);
+    requests[5].reject({ status: 429 });
+    await rateLimited;
+    mock.timers.tick(60000);
+    assert.equal(requests.length, 6, 'rate limiting must not start an automatic retry');
+
+    const failing = session.refreshFeed(session.getSnapshot().visit);
+    reads.at(-1).resolve([]);
+    requests[6].reject(new Error('connection dropped'));
+    await failing;
+    session.stop();
+    mock.timers.tick(60000);
+    assert.equal(requests.length, 7, 'logout cancels the retry timer');
+  } finally {
+    session.stop();
+    mock.timers.reset();
+  }
+}
+
+let completed = false;
+process.once('beforeExit', () => {
+  if (!completed && !process.exitCode) {
+    console.error('feed-session: tests exited before all assertions completed');
+    process.exitCode = 1;
+  }
+});
+
 (async () => {
+  await recoverAfterAccessTimeout();
   await writesAcrossPolicyRefresh();
   await revokedWhileOpen();
   const screen = fs.readFileSync(path.join(SRC_ROOT, 'screens/FeedScreen.tsx'), 'utf8');
@@ -310,5 +376,6 @@ async function writesAcrossPolicyRefresh() {
   await paginationAndAccountSwitch();
   await mutationsStayScoped();
   await creationThroughRefreshAndLogout();
+  completed = true;
   console.log('feed-session: PASS');
 })().catch((error) => { console.error(error); process.exitCode = 1; });

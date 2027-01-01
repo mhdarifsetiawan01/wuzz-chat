@@ -1,5 +1,25 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
+## Perbaikan audit lanjutan Feed Fase 1 · lokal
+
+Cursor Terbaru dan Resmi memakai kombinasi sematan, waktu dan ID dengan kompatibilitas cursor lama. POST pratinjau menghilangkan URL aset. Kolektor menambah riwayat bucket privat dan API admin menyajikan penghitung pengiriman agregat. Builder dan toolchain menggunakan Go 1.26.12. [Bukti dan batas QA](../plans/active/SOCIAL_NETWORK_R2_QA.md#perbaikan-audit-lanjutan-fase-1).
+
+## Status terkini Feed Fase 1 · 1 Januari 2027
+
+Backend `3b0170cd` beroperasi dalam mode Normal. Operator melaporkan migrasi dan verify lulus serta sumber lama dicabut. Probe publik mengonfirmasi API dan Follow aktif. Uji SQLite mengulangi bug pagination saat seluruh halaman tersemat atau batas halaman memiliki waktu terbit identik. [Audit lanjutan](../plans/active/SOCIAL_NETWORK_R2_QA.md#audit-lanjutan-setelah-kembali-normal).
+
+## Deployment Fase 1 · 1 Januari 2027
+
+**Terbukti di VPS.** Backend `3b0170cd` terpasang, sehat saat diuji dan dihentikan kembali dalam Maintenance Penuh. LIST kedua bucket lulus dengan konfigurasi container. **Tes lokal.** Lima kasus pemeriksaan Follow dan indeks blokir lulus pada PostgreSQL sementara. **Dilaporkan operator.** Pemeriksaan baca-saja pascadeploy mengonfirmasi Follow aktif, indeks blokir siap, LIST dua bucket serta kelima gambar cocok. **Tes lokal.** Tujuh simulasi pintasan plan dan dua belas simulasi apply atau verify lulus dengan data sintetis. Pemeriksaan baca-saja mode Penuh dan status container lulus di VPS. **Dilaporkan operator.** Plan tersimpan lokal untuk lima gambar dengan total 5.758.532 byte. Operator melaporkan `Mode=apply Posts=5 Images=5 Bytes=5758532`. Verifikasi terpisah masih menunggu. Sumber lama belum dicabut. [Bukti dan batas](../plans/active/SOCIAL_NETWORK_R2_QA.md#kesiapan-vps-dan-migrasi).
+
+## Maintenance Penuh · 1 Januari 2027
+
+**Terbukti.** Operator mengaktifkan Penuh. Container lama berhenti dengan exit 0. Panel tetap aktif dan ketiga jalur publik yang diuji menampilkan 503. **Hasil operator.** Backup final dan pemulihan lokal skema `public` lulus untuk lima postingan berlampiran dan lima gambar (5.758.532 byte). **Tes lokal.** Sebelas simulasi alur backup final dan tiga uji arsip serta pemulihan sintetis lulus. [Bukti dan batas](../plans/active/SOCIAL_NETWORK_R2_QA.md#kesiapan-vps-dan-migrasi).
+
+## Persiapan Fase 1 · 1 Januari 2027
+
+**Terbukti di VPS.** Variabel bucket privat tersedia di berkas env untuk deployment mendatang. Container lama belum memuatnya. Setelah pasangan S3 v2 dipasang di konfigurasi standar laptop dan VPS, LIST kedua bucket lulus pada keduanya. Token lama masih diperlukan container berjalan. **Dilaporkan operator.** Preflight baca-saja dengan v2 lulus untuk PostgreSQL 17 dan lima gambar sesuai inventaris awal. **Tes saja.** Kompilasi target Linux, suite Go, race terarah, backup, pemulihan dan migrasi sintetis lulus. [Bukti dan batas](../plans/active/SOCIAL_NETWORK_R2_QA.md#kesiapan-vps-dan-migrasi).
+
 ## Perbaikan audit Fase 1 · 31 Desember 2026 · tes saja
 
 `auth/middleware.go` dan `store/token_store.go` menahan sesi yang tak dapat diperiksa. Tiket Feed memerlukan INSERT berhasil. POST pratinjau melewati cache dan laporan staf tidak memuat referensi gambar pribadi. Suite 879 lulus, 3 dilewati, vet dan uji race terarah lulus. Belum diuji di VPS. [QA R2](../plans/active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1).

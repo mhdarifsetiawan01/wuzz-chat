@@ -66,7 +66,7 @@ paths:
         - {in: query, name: tab, schema: {type: string, enum: [latest, explore, official]}}
         - {in: query, name: seed, schema: {type: string, maxLength: 128}}
         - {in: query, name: offset, schema: {type: integer, minimum: 0}}
-        - {in: query, name: before, schema: {type: string}}
+        - {in: query, name: before, description: Opaque next_cursor for the chronological tabs. Legacy RFC3339 timestamps and unpinned are accepted., schema: {type: string, maxLength: 256}}
         - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
       responses:
         '200':
@@ -78,7 +78,7 @@ paths:
                 properties:
                   posts: {type: array, items: {$ref: '#/components/schemas/FeedPost'}}
                   has_more: {type: boolean}
-                  next_cursor: {type: string}
+                  next_cursor: {type: string, description: Pass back unchanged as before for latest and official.}
                   latest_official_at: {type: string}
     post:
       summary: Publish a post using owned private upload handles for personal images
@@ -6510,7 +6510,7 @@ paths:
       tags:
         - Utility & Diagnostics
       summary: Fetch a personal Feed link preview without shared caching
-      description: Authenticated request with no query string. Same host checks and scrape rate limit as GET. Responses use private, no-store.
+      description: Authenticated request with no query string. Same host checks and scrape rate limit as GET. Responses are text-only and use private, no-store.
       security:
         - BearerAuth: []
       requestBody:
@@ -6525,7 +6525,7 @@ paths:
                 url: {type: string, maxLength: 2048}
       responses:
         '200':
-          description: Uncached metadata
+          description: Uncached metadata without image or favicon URLs
           content:
             application/json:
               schema:
@@ -7572,6 +7572,30 @@ components:
           $ref: '#/components/schemas/DockerDiskCategory'
         build_cache:
           $ref: '#/components/schemas/DockerDiskCategory'
+    BucketStorageStatus:
+      type: object
+      required: [history, stale]
+      properties:
+        history:
+          type: array
+          description: Complete daily samples, newest first.
+          maxItems: 30
+          items:
+            type: object
+            required: [collected_at, used_bytes, object_count]
+            properties:
+              collected_at:
+                type: string
+                format: date-time
+              used_bytes:
+                type: integer
+                minimum: 0
+              object_count:
+                type: integer
+                minimum: 0
+        stale:
+          type: boolean
+          description: The newest sample is more than 26 hours old.
     AdminStorageStatus:
       type: object
       required: [docker, bucket_configured, bucket, purge]
@@ -7598,29 +7622,24 @@ components:
         bucket:
           oneOf:
             - type: 'null'
-            - type: object
-              required: [history, stale]
+            - $ref: '#/components/schemas/BucketStorageStatus'
+        feed:
+          type: object
+          description: Private Feed storage and sending totals since backend startup, when private media is configured.
+          required: [bucket, traffic]
+          properties:
+            bucket:
+              oneOf:
+                - type: 'null'
+                - $ref: '#/components/schemas/BucketStorageStatus'
+            traffic:
+              type: object
+              required: [requests, failures, bytes_served, mean_ms]
               properties:
-                history:
-                  type: array
-                  description: Complete daily samples, newest first.
-                  maxItems: 30
-                  items:
-                    type: object
-                    required: [collected_at, used_bytes, object_count]
-                    properties:
-                      collected_at:
-                        type: string
-                        format: date-time
-                      used_bytes:
-                        type: integer
-                        minimum: 0
-                      object_count:
-                        type: integer
-                        minimum: 0
-                stale:
-                  type: boolean
-                  description: The newest sample is more than 26 hours old.
+                requests: {type: integer, minimum: 0}
+                failures: {type: integer, minimum: 0}
+                bytes_served: {type: integer, minimum: 0}
+                mean_ms: {type: number, minimum: 0}
         purge:
           oneOf:
             - type: 'null'

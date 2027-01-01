@@ -6,7 +6,7 @@
 
 ## Feed Fase 1 · lokal
 
-`auth/middleware.go` menolak sesi yang tak dapat diverifikasi untuk jalur sensitif. `store/upload_tickets.go` mengembalikan hasil INSERT ke `api/media_handler.go`. POST di `api/link_preview.go` melewati cache bersama. `store/moderation_store.go` membatasi lampiran di detail laporan.
+`auth/middleware.go` menolak sesi yang tak dapat diverifikasi untuk jalur sensitif. `store/upload_tickets.go` mengembalikan hasil INSERT ke `api/media_handler.go`. POST di `api/link_preview.go` melewati cache bersama dan hanya mengembalikan metadata teks. `store/moderation_store.go` membatasi lampiran di detail laporan.
 
 `feed/infra/sql_repository.go` memusatkan filter pembaca. `app/wire.go` mengikatnya ke seal P7 dan invalidasi Hub. `api/feed_private.go` memeriksa tiket dan melayani gambar melalui `storage/feed_private.go`. [Kontrak](../domains/COMMUNITY_FEED.md) dan [prasyarat aktivasi](../OPERATIONS.md#privasi-feed-fase-1).
 

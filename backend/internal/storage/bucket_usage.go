@@ -49,7 +49,7 @@ func (s *R2Storage) CollectBucketUsage(ctx context.Context) (store.BucketUsageSa
 }
 
 // RunStorageHistory records one complete scan per UTC day, retrying later on failure.
-func RunStorageHistory(ctx context.Context, queue *store.SQLMediaPurgeQueue, bucket *R2Storage) {
+func RunStorageHistory(ctx context.Context, queue *store.SQLMediaPurgeQueue, buckets ...*R2Storage) {
 	timer := time.NewTimer(20 * time.Second)
 	defer timer.Stop()
 	for {
@@ -57,13 +57,13 @@ func RunStorageHistory(ctx context.Context, queue *store.SQLMediaPurgeQueue, buc
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-			runStorageHistory(ctx, queue, bucket)
+			runStorageHistory(ctx, queue, buckets...)
 			timer.Reset(time.Hour)
 		}
 	}
 }
 
-func runStorageHistory(ctx context.Context, queue *store.SQLMediaPurgeQueue, bucket *R2Storage) {
+func runStorageHistory(ctx context.Context, queue *store.SQLMediaPurgeQueue, buckets ...*R2Storage) {
 	now := time.Now().UTC()
 	cleanupCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	err := queue.TrimStorageHistory(cleanupCtx, now)
@@ -71,10 +71,14 @@ func runStorageHistory(ctx context.Context, queue *store.SQLMediaPurgeQueue, buc
 	if err != nil && ctx.Err() == nil {
 		log.Print("[StorageHistory] Gagal merawat riwayat penyimpanan")
 	}
-	if bucket == nil {
-		return
+	for _, bucket := range buckets {
+		if bucket != nil && ctx.Err() == nil {
+			scanDailyBucket(ctx, queue, bucket, now)
+		}
 	}
+}
 
+func scanDailyBucket(ctx context.Context, queue *store.SQLMediaPurgeQueue, bucket *R2Storage, now time.Time) {
 	scanCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	scope := bucket.BucketUsageScope()

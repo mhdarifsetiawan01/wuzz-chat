@@ -41,11 +41,11 @@ func (m *mockFeedRepository) GetPostByID(ctx context.Context, tenantID, postID, 
 	return &cp, nil
 }
 
-func (m *mockFeedRepository) ListTimeline(ctx context.Context, tenantID, currentUserID, tab, seed string, before time.Time, offset, limit int) ([]*feed.FeedPost, error) {
+func (m *mockFeedRepository) ListTimeline(ctx context.Context, tenantID, currentUserID, tab, seed string, before feed.TimelineCursor, offset, limit int) ([]*feed.FeedPost, error) {
 	var res []*feed.FeedPost
 	for _, p := range m.posts {
 		if p.TenantID == tenantID {
-			if before.IsZero() || p.CreatedAt.Before(before) {
+			if before.CreatedAt.IsZero() || p.CreatedAt.Before(before.CreatedAt) {
 				cp := *p
 				if m.likes[p.ID] != nil && m.likes[p.ID][currentUserID] {
 					cp.IsLiked = true

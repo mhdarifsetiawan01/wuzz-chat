@@ -156,7 +156,7 @@ func (s *FeedService) GetPostByID(ctx context.Context, tenantID, postID, current
 	return post, nil
 }
 
-// ListTimeline mengambil linimasa postingan dengan pagination berbasis cursor waktu (tab latest) atau seed-based explore (tab explore).
+// ListTimeline mengambil linimasa postingan dengan cursor sematan, waktu dan ID (tab latest dan official) atau seed-based explore (tab explore).
 func (s *FeedService) ListTimeline(ctx context.Context, tenantID, currentUserID, tab, seed, beforeStr string, offset, limit int) (*FeedTimelineResponse, error) {
 	if tenantID == "" {
 		tenantID = "default"
@@ -175,20 +175,7 @@ func (s *FeedService) ListTimeline(ctx context.Context, tenantID, currentUserID,
 		tab = "latest"
 	}
 
-	var before time.Time
-	trimmedBefore := strings.TrimSpace(beforeStr)
-	if trimmedBefore == "unpinned" {
-		// Sentinel untuk mulai dari post unpinned terbaru saat halaman 1 hanya berisi pinned posts.
-		before = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
-	} else if trimmedBefore != "" {
-		t, err := time.Parse(time.RFC3339Nano, trimmedBefore)
-		if err != nil {
-			t, err = time.Parse(time.RFC3339, trimmedBefore)
-		}
-		if err == nil {
-			before = t
-		}
-	}
+	before := parseTimelineCursor(beforeStr)
 
 	// Query limit + 1 untuk mengetahui ketersediaan halaman berikutnya (has_more)
 	posts, err := s.repo.ListTimeline(ctx, tenantID, currentUserID, tab, seed, before, offset, limit+1)
@@ -205,12 +192,7 @@ func (s *FeedService) ListTimeline(ctx context.Context, tenantID, currentUserID,
 	}
 
 	if len(posts) > 0 {
-		lastPost := posts[len(posts)-1]
-		if lastPost.IsPinned {
-			nextCursor = "unpinned"
-		} else {
-			nextCursor = lastPost.CreatedAt.Format(time.RFC3339Nano)
-		}
+		nextCursor = timelineCursor(posts[len(posts)-1])
 	}
 
 	if posts == nil {
@@ -223,7 +205,7 @@ func (s *FeedService) ListTimeline(ctx context.Context, tenantID, currentUserID,
 	// Hemat beban DB: hanya ambil latest_official_at di halaman pertama tab non-official;
 	// pada tab official halaman 1 cukup hitung dari hasil halaman itu sendiri (0 query ekstra).
 	var latestOfficialAt string
-	if before.IsZero() && offset == 0 {
+	if before.CreatedAt.IsZero() && offset == 0 {
 		if tab == "official" {
 			var newest time.Time
 			for _, p := range posts {
@@ -659,19 +641,7 @@ func (s *FeedService) ListOfficialAdmin(ctx context.Context, tenantID, beforeStr
 	if limit > 50 {
 		limit = 50
 	}
-	var before time.Time
-	trimmedBefore := strings.TrimSpace(beforeStr)
-	if trimmedBefore == "unpinned" {
-		before = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
-	} else if trimmedBefore != "" {
-		t, err := time.Parse(time.RFC3339Nano, trimmedBefore)
-		if err != nil {
-			t, err = time.Parse(time.RFC3339, trimmedBefore)
-		}
-		if err == nil {
-			before = t
-		}
-	}
+	before := parseTimelineCursor(beforeStr)
 	posts, err := s.repo.ListTimeline(ctx, tenantID, "", "official", "", before, 0, limit+1)
 	if err != nil {
 		return nil, err
@@ -683,12 +653,7 @@ func (s *FeedService) ListOfficialAdmin(ctx context.Context, tenantID, beforeStr
 		posts = posts[:limit]
 	}
 	if len(posts) > 0 {
-		lastPost := posts[len(posts)-1]
-		if lastPost.IsPinned {
-			nextCursor = "unpinned"
-		} else {
-			nextCursor = lastPost.CreatedAt.Format(time.RFC3339Nano)
-		}
+		nextCursor = timelineCursor(posts[len(posts)-1])
 	}
 	if posts == nil {
 		posts = []*FeedPost{}

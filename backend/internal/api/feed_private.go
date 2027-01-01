@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/bms-del112/wuzz-chat/internal/auth"
@@ -13,6 +14,41 @@ import (
 	"github.com/bms-del112/wuzz-chat/internal/shared/ratelimit"
 	"github.com/bms-del112/wuzz-chat/internal/storage"
 )
+
+type feedImageSample struct {
+	Requests    uint64  `json:"requests"`
+	Failures    uint64  `json:"failures"`
+	BytesServed uint64  `json:"bytes_served"`
+	MeanMS      float64 `json:"mean_ms"`
+}
+
+type feedImageTraffic struct {
+	mu      sync.Mutex
+	sample  feedImageSample
+	totalMS float64
+}
+
+func (s *feedImageTraffic) record(start time.Time, sent int64, complete bool) {
+	elapsedMS := float64(time.Since(start)) / float64(time.Millisecond)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sample.Requests++
+	if !complete {
+		s.sample.Failures++
+	}
+	s.sample.BytesServed += uint64(sent)
+	s.totalMS += elapsedMS
+}
+
+func (s *feedImageTraffic) snapshot() feedImageSample {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sample := s.sample
+	if sample.Requests > 0 {
+		sample.MeanMS = s.totalMS / float64(sample.Requests)
+	}
+	return sample
+}
 
 func (h *FeedHandler) SetPrivateMedia(media *storage.R2Storage, tickets uploadTicketOwnerLookup) {
 	h.media, h.tickets = media, tickets
@@ -80,6 +116,10 @@ func (h *FeedHandler) serveImage(w http.ResponseWriter, r *http.Request, c *auth
 		return
 	}
 	handle := p.MediaURLs[i]
+	started := time.Now()
+	var sent int64
+	var complete bool
+	defer func() { h.imageTraffic.record(started, sent, complete) }()
 	res, err := h.media.OpenFeedImage(r.Context(), handle)
 	if err != nil {
 		http.NotFound(w, r)
@@ -99,5 +139,6 @@ func (h *FeedHandler) serveImage(w http.ResponseWriter, r *http.Request, c *auth
 	}
 	w.Header().Set("Content-Type", "image/"+ext[1:])
 	w.Header().Set("Content-Length", strconv.FormatInt(res.ContentLength, 10))
-	_, _ = io.Copy(w, reader)
+	sent, err = io.Copy(w, reader)
+	complete = err == nil && sent == res.ContentLength
 }

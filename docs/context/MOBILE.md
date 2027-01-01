@@ -157,8 +157,9 @@ Dokumen ini adalah acuan konteks utama untuk pengembangan aplikasi mobile (**Rea
 ### G. Community Social Feed & Viral Share Loop (Milestone M-Mobile-9)
 
 - `services/feedSession.ts` memisahkan pembatalan pembacaan saat izin berubah dari pembatalan terbit dan hapus saat akun berganti. Kedua operasi tulis mengembalikan konfirmasi tanpa menyalurkan objek lama ke UI.
-- `LinkPreviewCard` untuk postingan pribadi memakai `fetchPersonalPreview` tanpa cache melalui POST. Pertahankan batas konkurensi bersama tiga permintaan dan pembatalan saat komponen dilepas.
+- `LinkPreviewCard` untuk postingan pribadi memakai `fetchPersonalPreview` tanpa cache melalui POST dan hanya merender teks. Pertahankan batas konkurensi bersama tiga permintaan dan pembatalan saat komponen dilepas.
 - **Isolasi Feed Fase 1.** `FeedContext.tsx` mengikat `services/feedSession.ts` ke akun dan sesi. Hanya Resmi memakai disk (50 item). Dua tab lainnya menyimpan hingga 150 item per tab di memori, dibersihkan saat hak bisa berubah. Revalidasi berkala memeriksa ID bersamaan, tanpa isi postingan.
+- Saat revalidasi gagal, sesi langsung membuang konten pribadi dan menjadwalkan pemuatan ulang terbatas untuk tab yang sedang terlihat. Timer dibatalkan saat fokus, tab, aplikasi atau akun berganti. Respons baru tetap perlu melewati pemeriksaan server.
 - **Transisi daftar dan media**: `FeedScreen.tsx` mempertahankan FlatList terukur dan posisi gulir native per tab yang pernah dibuka dalam akun tersebut. Hanya daftar aktif yang terlihat dan menerima input. Tab tujuan yang masih kosong saat dimuat menampilkan skeleton. Pemutar inline dilepas saat meninggalkan Resmi. Like terkunci per ID selama permintaan aktif, dan penghapusan optimistis hanya menyembunyikan item selama permintaan berjalan.
 - **Berbagi Feed.** `utils/feedShare.ts` mengirim referensi saja. `hooks/useFeedPost.ts` memeriksa sesi dan fokus untuk kartu chat dan pembaca. `utils/feedImage.ts` membatasi header JWT ke jalur gambar API, dengan cache gambar pribadi dimatikan. [Kontrak dan batas offline](../domains/COMMUNITY_FEED.md).
 

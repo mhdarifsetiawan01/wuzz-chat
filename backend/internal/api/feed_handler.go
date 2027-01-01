@@ -19,11 +19,12 @@ import (
 
 // FeedHandler menangani request HTTP untuk linimasa sosial komunitas.
 type FeedHandler struct {
-	feedService *feed.FeedService
-	media       *storage.R2Storage
-	tickets     uploadTicketOwnerLookup
-	mediaLimit  *ratelimit.IPRateLimiter
-	accessLimit *ratelimit.IPRateLimiter
+	feedService  *feed.FeedService
+	media        *storage.R2Storage
+	tickets      uploadTicketOwnerLookup
+	mediaLimit   *ratelimit.IPRateLimiter
+	accessLimit  *ratelimit.IPRateLimiter
+	imageTraffic feedImageTraffic
 }
 
 // NewFeedHandler membuat instance baru FeedHandler menggunakan SQL database dan driver.

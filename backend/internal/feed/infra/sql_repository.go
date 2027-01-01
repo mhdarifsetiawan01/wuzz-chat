@@ -147,7 +147,7 @@ func (r *SQLFeedRepository) GetPostForModeration(ctx context.Context, tenantID, 
 	return scanPost(r.db.QueryRowContext(ctx, r.bind(q), tenantID, "", postID))
 }
 
-func (r *SQLFeedRepository) ListTimeline(ctx context.Context, tenantID, currentUserID, tab, seed string, before time.Time, offset, limit int) ([]*feed.FeedPost, error) {
+func (r *SQLFeedRepository) ListTimeline(ctx context.Context, tenantID, currentUserID, tab, seed string, before feed.TimelineCursor, offset, limit int) ([]*feed.FeedPost, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -170,11 +170,14 @@ func (r *SQLFeedRepository) ListTimeline(ctx context.Context, tenantID, currentU
 		q += " ORDER BY p.is_pinned DESC," + rank + " LIMIT ?3 OFFSET ?5"
 		args = append(args, seed, max(0, offset))
 	} else {
-		if !before.IsZero() {
+		if before.ID != "" {
+			q += " AND (p.is_pinned,p.created_at,p.id) < (?4,?5,?6)"
+			args = append(args, before.IsPinned, before.CreatedAt, before.ID)
+		} else if !before.CreatedAt.IsZero() {
 			q += " AND p.is_pinned=FALSE AND p.created_at<?4"
-			args = append(args, before)
+			args = append(args, before.CreatedAt)
 		}
-		q += " ORDER BY p.is_pinned DESC,p.created_at DESC LIMIT ?3"
+		q += " ORDER BY p.is_pinned DESC,p.created_at DESC,p.id DESC LIMIT ?3"
 	}
 	rows, err := r.db.QueryContext(ctx, r.bind(q), args...)
 	if err != nil {

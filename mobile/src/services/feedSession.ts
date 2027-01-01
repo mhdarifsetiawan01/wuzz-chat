@@ -4,6 +4,7 @@ import { hasUnreadOfficialAnnouncement } from '../utils/officialAnnouncement';
 const PAGE_SIZE = 20;
 const MAX_POSTS = 150;
 const TABS: FeedTabKey[] = ['latest', 'explore', 'official'];
+const RETRY_DELAYS_MS = [2000, 5000, 12000];
 
 type TimelineQuery = {
   tab: FeedTabKey;
@@ -75,6 +76,9 @@ export function createFeedSession(io: FeedSessionIO | null) {
   let timelineFocused = false;
   let lastFocus = Date.now();
   let checking: AbortController | undefined;
+  let loadFailed = false;
+  let retryAttempt = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   const previews = new Map<string, number>();
   tabs.latest.visited = true;
   let session: AbortController | undefined;
@@ -107,6 +111,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
       isLoading: Boolean(io && !tab.loaded && (kind === 'initial' || !session)),
       isRefreshing: kind === 'refresh',
       isLoadingMore: kind === 'more',
+      loadFailed: key !== 'official' && loadFailed && !kind,
     };
   }
 
@@ -146,6 +151,31 @@ export function createFeedSession(io: FeedSessionIO | null) {
     previous?.controller.abort();
   }
 
+  function cancelRetry() {
+    if (retryTimer !== undefined) clearTimeout(retryTimer);
+    retryTimer = undefined;
+  }
+
+  function canRetry() {
+    return session && foreground && timelineFocused && activeTab !== 'official' && !request;
+  }
+
+  function recover(error: unknown) {
+    invalidate(false, true);
+    const failure = error as { status?: number; code?: string } | null;
+    const status = failure?.status;
+    if (!canRetry() || failure?.code === 'MAINTENANCE_MODE'
+      || (status && status < 500 && status !== 408)) return;
+    const delay = RETRY_DELAYS_MS[retryAttempt];
+    if (delay === undefined) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      if (!canRetry()) return;
+      retryAttempt += 1;
+      void load('initial');
+    }, delay + Math.floor(Math.random() * 1000));
+  }
+
   async function load(kind: 'initial' | 'refresh' | 'more') {
     if (!io || !session || (!foreground && activeTab !== 'official')) return;
     const key = activeTab;
@@ -155,6 +185,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
     if (more && key !== 'explore' && !tab.cursor) return;
     if (kind === 'refresh' && request?.kind === 'refresh') return;
 
+    cancelRetry();
     cancelRequest();
     const current = {
       controller: new AbortController(),
@@ -216,11 +247,15 @@ export function createFeedSession(io: FeedSessionIO | null) {
       tab.cursor = res.next_cursor;
       tab.seed = seed;
       tab.offset = offset;
+      if (key !== 'official') {
+        loadFailed = false;
+        retryAttempt = 0;
+      }
       latestOfficialAt = newestTimestamp(latestOfficialAt, res.latest_official_at);
       if (key === 'official') markOfficialSeen();
       if (key === 'official') void io.write(key, more ? newPosts : tab.posts, !more);
-    } catch {
-      if (isCurrent() && key !== 'official') invalidate(false);
+    } catch (error) {
+      if (isCurrent() && key !== 'official') recover(error);
       // Only announcements are available offline.
       await cache;
     } finally {
@@ -240,8 +275,11 @@ export function createFeedSession(io: FeedSessionIO | null) {
 
   // Rotate the scope before publishing. Requests and mutations from a previous
   // relationship snapshot cannot repopulate either personal tab.
-  function invalidate(reload = true) {
+  function invalidate(reload = true, failed = false) {
     if (!session) return;
+    cancelRetry();
+    loadFailed = failed;
+    if (!failed) retryAttempt = 0;
     checking?.abort();
     checking = undefined;
     policy = {};
@@ -277,8 +315,8 @@ export function createFeedSession(io: FeedSessionIO | null) {
       if (current !== checking) return;
       const allowed = new Set(result.ids);
       if ([...ids].some(id => !allowed.has(id))) invalidate();
-    } catch {
-      if (current === checking) invalidate(false);
+    } catch (error) {
+      if (current === checking) recover(error);
     } finally {
       if (checking === current) checking = undefined;
     }
@@ -305,6 +343,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
     setFocused(focused: boolean) {
       timelineFocused = focused;
       lastFocus = Date.now();
+      if (!focused) cancelRetry();
       ensureTimeline();
     },
     setForeground(active: boolean) {
@@ -336,6 +375,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
     },
     stop() {
       lifecycle++;
+      cancelRetry();
       checking?.abort();
       checking = undefined;
       cancelRequest();
@@ -348,6 +388,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
     },
     setActiveTab(tab: FeedTabKey) {
       if (!session || tab === activeTab) return;
+      cancelRetry();
       cancelRequest();
       activeTab = tab;
       visit += 1;

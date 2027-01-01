@@ -741,11 +741,13 @@ func New(cfg *config.Config) (*Application, error) {
 			queue := store.NewSQLMediaPurgeQueue(sqlStore.DB(), sqlStore.DriverName())
 			bucket, _ := mediaStorage.(*storage.R2Storage)
 			var scope string
+			var privateBucket *storage.R2Storage
 			if bucket != nil {
 				scope = bucket.BucketUsageScope()
+				privateBucket = bucket.PrivateFeed()
 			}
 			app.StorageStatusHandler = api.NewStorageStatusHandler(dir, moderationStore, queue, scope)
-			app.storageHistory = func(ctx context.Context) { storage.RunStorageHistory(ctx, queue, bucket) }
+			app.storageHistory = func(ctx context.Context) { storage.RunStorageHistory(ctx, queue, bucket, privateBucket) }
 		}
 	}
 	// Selalu dipasang (juga nil) agar resolver instans lain/tes sebelumnya tidak tertinggal.
@@ -812,6 +814,9 @@ func New(cfg *config.Config) (*Application, error) {
 		app.FeedHandler = api.NewFeedHandlerWithService(feedSvc)
 		if r2, ok := mediaStorage.(*storage.R2Storage); ok && r2.PrivateFeed() != nil {
 			app.FeedHandler.SetPrivateMedia(r2.PrivateFeed(), uploadTickets)
+			if app.StorageStatusHandler != nil {
+				app.StorageStatusHandler.SetFeedStorage(r2.PrivateFeed().BucketUsageScope(), app.FeedHandler)
+			}
 		}
 		app.AdminAnnouncementsHandler = api.NewAdminAnnouncementsHandler(feedSvc, pushService)
 	}

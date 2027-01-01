@@ -44,6 +44,9 @@ func TestStorageStatusScopesAccessAndReturnsPartialMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	reader := &fakeStorageStatus{}
+	feed := &FeedHandler{}
+	feed.imageTraffic.record(time.Now(), 50, true)
+	feed.imageTraffic.record(time.Now(), 10, false)
 	for _, tc := range []struct {
 		name, method, bearer, role string
 		revoked                    bool
@@ -62,13 +65,16 @@ func TestStorageStatusScopesAccessAndReturnsPartialMetrics(t *testing.T) {
 				req.Header.Set("Authorization", "Bearer "+tc.bearer)
 			}
 			res := httptest.NewRecorder()
-			NewStorageStatusHandler(dir, vpsTestRole{role: tc.role}, reader, "scope").ServeHTTP(res, req)
+			handler := NewStorageStatusHandler(dir, vpsTestRole{role: tc.role}, reader, "scope")
+			handler.SetFeedStorage("feed-scope", feed)
+			handler.ServeHTTP(res, req)
 			if res.Code != tc.want || res.Header().Get("Cache-Control") != "private, no-store" {
 				t.Fatalf("status=%d body=%s", res.Code, res.Body)
 			}
 			body := res.Body.String()
 			if tc.want == http.StatusOK {
-				for _, want := range []string{`"stale":true`, `"images":{"used_bytes":25,"reclaimable_bytes":5}`, `"bucket":null`, `"retrying":2`} {
+				for _, want := range []string{`"stale":true`, `"images":{"used_bytes":25,"reclaimable_bytes":5}`, `"bucket":null`, `"retrying":2`,
+					`"feed":{"bucket":null,"traffic":{"requests":2,"failures":1,"bytes_served":60`} {
 					if !strings.Contains(body, want) {
 						t.Errorf("missing %s in %s", want, body)
 					}
@@ -76,6 +82,8 @@ func TestStorageStatusScopesAccessAndReturnsPartialMetrics(t *testing.T) {
 				if strings.Contains(body, "private") || strings.Contains(body, "scope") {
 					t.Errorf("internal details in %s", body)
 				}
+			} else if strings.Contains(body, "bytes_served") {
+				t.Error("traffic counters exposed on rejected request")
 			}
 		})
 	}

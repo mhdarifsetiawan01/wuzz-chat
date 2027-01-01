@@ -12,6 +12,10 @@ Di `app/admin/reports/[id]/page.tsx`, tampilkan `content.note` bersama teks yang
 
 ## Penyimpanan di dashboard Admin
 
+`app/admin/storage/page.tsx` memakai data opsional `feed` untuk riwayat bucket
+privat dan penghitung agregat pengiriman gambar dari backend. Backend lama
+tetap menampilkan panel Docker, bucket utama dan purge.
+
 `app/admin/storage/page.tsx` menampilkan rincian Docker, pengukuran harian R2,
 dan status purge untuk Admin Utama. Halaman memuat data saat dibuka dan saat
 admin menekan Muat Ulang.

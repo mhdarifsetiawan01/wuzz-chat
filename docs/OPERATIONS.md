@@ -2,9 +2,9 @@
 
 ## Privasi Feed Fase 1
 
-**Belum ada izin aktivasi.** [Perbaikan audit](plans/active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1) lulus lokal. Saat QA, pastikan proxy menerima POST JSON ke `/api/link-preview` tanpa cache bersama. Jika gagal, aplikasi menyembunyikan pratinjau. Uji kembali respons 503 tanpa URL tiket saat pencatatan gagal di lingkungan terisolasi. Ulangi backup dan pemulihan setelah penulisan dihentikan.
+**1 Januari 2027.** Backend `3b0170cd` beroperasi dalam mode Normal. Backup final dan restore, migrasi dan verifikasi lima gambar, serta pencabutan URL lama lulus. [Bukti operasi](plans/active/SOCIAL_NETWORK_R2_QA.md#kesiapan-vps-dan-migrasi) dan [audit lanjutan](plans/active/SOCIAL_NETWORK_R2_QA.md#audit-lanjutan-setelah-kembali-normal) mencatat pemeriksaan yang masih terbuka. Saat QA, pastikan proxy menerima POST JSON ke `/api/link-preview` tanpa cache bersama. Jika gagal, aplikasi menyembunyikan pratinjau. Uji respons 503 tanpa URL tiket saat pencatatan gagal di lingkungan terisolasi.
 
-**Lokal, belum diaktifkan di produksi.** Fase 0 lulus dan digabung lokal di `b9a02a4`. R1 terpisah dilewati. Pertahankan `1.59.0 (95)` dan konfigurasi VPS. Unggah Play hanya setelah Fase 1 dan 2 lulus sebagai R2. Nomor build untuk AAB berikutnya ditentukan saat rilis oleh pengguna.
+Fase 0 lulus di `b9a02a4` dan R1 digabung ke R2. Versi saat ini `1.59.0 (95)`. Unggah Play setelah Fase 1 dan 2 lulus QA. Urutan di bawah mendokumentasikan prosedur aktivasi.
 
 1. Sebelum aktivasi, jadwalkan jendela maintenance dan backup DB serta inventaris objek. Uji pemulihan di salinan terisolasi. Konfirmasi seal Follow aktif, indeks blokir, kompatibilitas APK lama dan koordinasi pembaruan CMS untuk `purpose=official`.
 2. Sediakan bucket **privat** berbeda melalui `R2_FEED_BUCKET` pada akun R2 yang sama. Matikan akses publik termasuk r2.dev, domain kustom, transformasi gambar dan cache bersama. Batasi kredensial server ke bucket yang diperlukan. Tanpa bucket ini tiket gambar Feed ditolak 503. Jangan arahkan ke bucket publik. Verifikasi GET anonim pada objek uji, termasuk URL turunan, ditolak. Pastikan semua proxy yang melayani API melewati cache untuk `/api/feed` dan seluruh path di bawahnya. Periksa [status proxy](https://developers.cloudflare.com/dns/proxy-status/) untuk `chat-api.wuzzhub.id`. Operator mengonfirmasi record A berstatus DNS only pada 31 Desember 2026. Selama trafik API langsung ke origin, periksa Nginx dan header respons aktual. Jika trafik beralih melewati Cloudflare, gunakan bypass khusus Feed pada hostname API. Aturan untuk `media.wuzzhub.id` hanya berlaku pada host media lama. PUT langsung terkunci ukuran berlaku 10 menit. GET bertanda tangan 60 detik hanya di hop server ke R2. Klien memakai JWT dan diperiksa tiap GET, termasuk pratinjau.
@@ -250,13 +250,20 @@ Ukuran Docker merupakan estimasi per kategori. Jangan menjumlahkannya untuk
 menghitung ruang fisik yang pasti karena layer dapat berbagi ruang.
 
 Kolektor backend mulai bekerja 20 detik setelah start dan mengecek setiap jam
-untuk menyimpan satu hasil lengkap per tanggal UTC. Ia memakai kredensial bucket
-backend yang sudah terpasang dengan izin daftar objek. Satu
-siklus memiliki batas 500 halaman dan tiga menit. Hasil yang berhasil disimpan
+untuk menyimpan satu hasil lengkap per bucket per tanggal UTC. Ia memakai
+kredensial backend yang sudah terpasang dengan izin daftar objek. Setiap
+pengukuran memiliki batas 500 halaman dan tiga menit. Hasil yang berhasil disimpan
 hingga 30 hari. Bila belum ada pengukuran, cek log backend untuk
 `[StorageHistory]`, izin daftar objek, dan ukuran bucket. Sampel di atas 26 jam
 ditandai kedaluwarsa. Pengukuran R2 mengikuti konfigurasi `VPS_STATUS_DIR` yang
 sama dengan Status VPS.
+
+Panel **Bucket Feed privat** memakai riwayat terpisah. Panel juga menampilkan
+jumlah percobaan baca ke R2, pengiriman yang gagal, byte gambar yang dikirim dan
+rata-rata waktu dari awal baca R2 sampai pengiriman selesai. Penghitung agregat
+mulai dari nol pada setiap proses backend. Ambil selisih dua pengukuran dalam
+proses yang sama untuk mengukur satu periode. Bandingkan dengan operasi pada
+dashboard R2 dan penggunaan bandwidth penyedia VPS untuk menilai biaya.
 
 Pembacaan status purge dibatasi tiga detik dan hanya menampilkan maksimal 50
 kejadian permanen terbaru. Antrean memakai jadwal pemeriksaan worker yang sudah
@@ -430,6 +437,24 @@ Mode ini memakai transaksi READ ONLY maksimal 30 detik. Ia mencocokkan `SUPABASE
 - `MetadataMatches` dan `KnownBytes` meliputi kunci unik dengan baris yang terlihat dan jumlah byte yang diketahui. `UnresolvedKeys` atau `UnknownSizes` perlu ditelusuri lewat dashboard proyek lama. Bila katalog berbeda, akses dibatasi atau konfigurasi lama tidak tersedia, jangan menaikkan izin atau menyimpulkan objek sudah hilang.
 - `PublicBucketKeys` menghitung kecocokan dengan bucket berstatus publik. Periksa keberadaan, kepemilikan berkas, checksum, akses langsung dan varian CDN secara terpisah. Jangan mengubah tabel Storage dengan SQL.
 
+### Persiapan dan urutan aktivasi Feed
+
+**Normal · sebelum menjadwalkan penghentian layanan**
+
+1. Masuk sebagai admin lalu buka `/admin/maintenance` dengan kunci operator. Biarkan **Normal**. **Tambah Akun** mengubah daftar sementara. Klik **Simpan Pengaturan → Terapkan**, tunggu pesan berhasil dan pilih **Muat Ulang**. Pastikan kedua penguji tetap terdaftar. Lakukan saat backend masih tersedia karena pencarian akun memerlukan sesi admin.
+2. Periksa kandidat `3b0170cd`, posisi GitHub dan status VPS. Skrip deploy menarik upstream `origin/main`. Jika remote berubah, periksa selisih lagi. Push memerlukan instruksi tersendiri dan bisa memicu publikasi frontend. Koordinasikan CMS karena versi baru mengirim `purpose=official`. Jangan unggah pengumuman bergambar selama versi web dan API belum selaras.
+3. Siapkan token dua bucket yang sudah diuji untuk laptop operator dan backend VPS. `R2_BUCKET=wuzzchat` dan domain publik lama tetap untuk konten publik. Hanya `R2_FEED_BUCKET=wuzzchat-feed-private` untuk Feed pribadi. Nama bucket di berkas env tidak membuktikan izin token atau aktivasi container. Jangan cabut token lama sebelum validasi. Jangan kirim nilai rahasia ke chat. Di laptop operator, kolom sementara `R2_V2_ACCESS_KEY_ID` dan `R2_V2_SECRET_ACCESS_KEY` di `backend/.env` hanya untuk persiapan. Backend tetap memakai pasangan standar. Alat lokal `python3 -IB docs/local/feed-r2.py` tanpa argumen hanya menguji LIST kedua bucket dengan pasangan sementara. Saat pemasangan, alat menyalin nilai v2 ke `R2_ACCESS_KEY_ID` dan `R2_SECRET_ACCESS_KEY` di VPS serta laptop. Alat mengosongkan kedua kolom sementara di laptop agar tidak menyimpan salinan kedua. Biarkan kolom sementara kosong setelah pemasangan. Periksa lagi konfigurasi efektif laptop dan Compose VPS. Container yang sudah berjalan tetap memakai kredensial yang dimuat saat dibuat. Pertahankan token lama sampai backend baru dan akses media terverifikasi.
+4. Jalankan [preflight backup](#backup-lokal-feed-sebelum-migrasi), [pemeriksaan dua bucket](#uji-token-dua-bucket-feed) dan [pemeriksaan sumber](#pemeriksaan-sumber-sebelum-maintenance). Di laptop operator tersedia pintasan lokal `python3 -B docs/local/feed-preflight.py` dari root untuk dua LIST, preflight dan `migrate check` menggunakan konfigurasi laptop. Jika gagal, hentikan persiapan sebelum maintenance dan periksa langkah yang gagal. Simpan salinan arsip terenkripsi terpisah serta periksa binding environment lain, izin penyimpanan, kepemilikan dan rute publik.
+
+**Penuh · hanya setelah instruksi aktivasi dan kesiapan operator**
+
+1. Aktifkan Penuh dan pastikan permintaan umum menerima 503. Catat waktu tiket terakhir yang mungkin diterbitkan. Tunggu setidaknya 10 menit sejak itu dan pastikan unggahan berjalan sudah berakhir. Penuh menahan akses pengguna namun proses pembersihan backend masih bisa berjalan. Hentikan proses penulis dan worker terkait secara terkoordinasi. Panel tersedia terpisah dari backend.
+2. Ulangi inventaris, backup final dan pemulihan terisolasi. Di laptop operator, jalankan `python3 -B docs/local/feed-final-backup.py` dari root setelah memastikan unggahan sudah berakhir. Pintasan lokal memeriksa mode Penuh, respons 503 dan status container melalui SSH. Alat menunggu sampai lebih dari 10 menit sejak waktu yang lebih akhir antara flag Penuh dan berhentinya backend, lalu menjalankan preflight, create dan rehearse. Masukkan frasa sandi di terminal pribadi saja. Bila hanya restore gagal, gunakan [rehearse](#backup-lokal-feed-sebelum-migrasi) dengan nama lokal arsip yang sudah dibuat. Hentikan bila berbeda dari lima gambar dengan total 5.758.532 byte atau bila verifikasi gagal. Persetujuan push, deployment, migrasi dan pencabutan sumber tetap terpisah.
+3. Setelah kode tujuan tersedia di GitHub dan konfigurasi lengkap, operator menjalankan deployment yang diotorisasi. Periksa SHA yang digunakan, health lokal, mount maintenance, kesiapan Follow, dan akses storage tanpa mencetak rahasia. Backend baru harus menahan URL lama. `PurgeWorker` dapat berjalan sekitar 10 detik setelah startup. Setelah pengecekan, pastikan penulis dan worker terkait berhenti kembali sebelum transaksi migrasi. Dalam Penuh lewat panel, middleware aplikasi juga menolak `/api/config` di loopback. Jangan buka akses untuk memeriksa Follow. Di laptop operator, jalankan `python3 -B docs/local/feed-postdeploy.py` dari root untuk memeriksa status Follow, indeks blokir dan inventaris secara baca-saja. Periksa kedua flag API melalui sesi penguji saat Fitur.
+4. Jalankan [plan, apply dan verify](#tahapan-terpisah) satu per satu saat penulisan tetap berhenti. Pertahankan ID rencana. Bila gagal, ikuti [batas pemulihan](#kegagalan-dan-batas-pemulihan). Sesudah verifikasi dan izin terpisah, cabut sumber publik, bersihkan cache serta uji akses anonim ke URL dan turunan lama. Jangan beralih ke Fitur bila sumber lama masih terbuka.
+
+**Fitur lalu Normal.** Jalankan kembali backend baru dalam Penuh. Cek health dan kesiapan fitur dari origin. Pastikan kedua akun tersimpan sebelum membuka Fitur. Verifikasi akun umum tetap dibatasi, lalu jalankan [QA R2](plans/active/SOCIAL_NETWORK_R2_QA.md#gerbang-sebelum-play) yang relevan untuk Fase 1 termasuk klien lama pada perangkat terpisah. Mode Fitur sudah membuka penulisan penguji sehingga rollback awal tidak lagi aman. Kembali ke Normal setelah QA Fase 1 lulus dan operator menyetujui. Jangan ubah minimum versi untuk pengujian ini.
+
 ### Backup lokal Feed sebelum migrasi
 
 **Khusus operator.** [Alat backup](../backend/ops/feed-backup.py) mengikuti cakupan cutover P7. Arsip berisi dump custom skema PostgreSQL `public` beserta data aplikasi, lima gambar asli dan peta referensi privat. Skema internal Supabase, akun server, hak akses asli, objek lain dan konfigurasi bucket berada di luar cakupan. Dump memuat data sensitif termasuk data selain Feed. Jangan mengirim arsip, URL, kredensial atau frasa sandi ke chat atau Git.
@@ -464,7 +489,7 @@ Dump dan GET media tidak satu transaksi lintas layanan. Backup awal saat aplikas
 
 ### Migrasi Feed ke R2 privat
 
-**Status lokal, khusus operator. Belum dijalankan di produksi.** Inventaris biasa, `-dry-run` dan `-check-supabase` tetap baca-saja. Mode `migrate` memakai isi berkas asli. `apply` menulis objek dan database. `rollback` mengubah database. Jangan menjalankan tahapan produksi tanpa instruksi terpisah. Lakukan gladi bersih di salinan terisolasi terlebih dahulu.
+**Khusus operator.** Status pelaksanaan ada di [QA Fase 1](plans/active/SOCIAL_NETWORK_R2_QA.md#kesiapan-vps-dan-migrasi). Inventaris biasa, `-dry-run` dan `-check-supabase` tetap baca-saja. Mode `migrate` memakai isi berkas asli. `apply` menulis objek dan database. `rollback` mengubah database. Jangan menjalankan tahapan produksi tanpa instruksi terpisah. Lakukan gladi bersih di salinan terisolasi terlebih dahulu.
 
 #### Pemeriksaan sumber sebelum maintenance
 
@@ -488,6 +513,10 @@ Secara terpisah, cek binding Worker dan Pages yang dapat menyajikan isi bucket, 
 4. Alat menangani satu batch awal seluruh postingan non-Resmi yang berlampiran. Batas 5.000 baris dengan array media tidak kosong termasuk Resmi, maksimal 4 gambar per postingan, 25 MiB per gambar, 32 MiB per manifest dan 10 menit per pemanggilan. Batch campuran dengan handle yang sudah privat, nama selain UUID kanonis atau data ambigu dihentikan. URL Supabase lama harus dapat dibaca langsung dari asal HTTPS terkonfigurasi tanpa pengalihan. R2 sumber dibaca dengan GET bertanda tangan. Periksa data secara manual jika format lama di luar cakupan. Jangan longgarkan pemeriksaan untuk melewati kegagalan.
 
 #### Tahapan terpisah
+
+Untuk tahap `plan` saja, laptop operator memiliki pintasan `python3 -B docs/local/feed-plan.py` dari root. Alat menjalankan `migrate plan`, memeriksa angka dan checksum, lalu menyimpan ID dalam `~/.wuzz-feed-migrations/phase1.plan-id` dengan izin 0600 tanpa mencetak ID. Bila manifest atau penanda sudah ada, pintasan berhenti. Jangan hapus manifest atau membuat ulang rencana.
+
+Pada laptop operator, `python3 -B docs/local/feed-transfer.py apply` memakai ID lokal. Ketik `SALIN 5` hanya jika menyetujui perubahan, setelah memeriksa backup terpisah, privasi bucket dan penghentian penulisan. Langkah `python3 -B docs/local/feed-transfer.py verify` dijalankan terpisah. Keduanya mengecek integritas manifest dan status Penuh lewat SSH untuk jendela maintenance ini. Jika status VPS berubah, hentikan dan tinjau ulang. Jika hasil apply tidak pasti, jangan buat rencana baru atau mengulang apply sebelum verifikasi.
 
 Dari `backend/` dengan lingkungan operator tepercaya yang sudah dimuat, gunakan awalan `go run ./cmd/feedinventory migrate`. Setiap baris berikut adalah tindakan terpisah. ID adalah nilai `PlanID` yang dicatat saat plan. Jangan menjalankan semua tahap sebagai skrip berurutan.
 

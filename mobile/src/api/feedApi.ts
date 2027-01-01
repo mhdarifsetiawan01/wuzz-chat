@@ -22,7 +22,7 @@ export const feedApi = {
     });
   },
   /**
-   * GET /api/feed?tab=<tab>&seed=<seed>&before=<timestamp>&offset=<offset>&limit=<limit>
+   * GET /api/feed?tab=<tab>&seed=<seed>&before=<cursor>&offset=<offset>&limit=<limit>
    * Mengambil linimasa postingan komunitas (tab 'latest' atau 'explore').
    */
   async getTimeline(params?: {

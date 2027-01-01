@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bms-del112/wuzz-chat/internal/api"
 	"github.com/bms-del112/wuzz-chat/internal/connection"
@@ -22,6 +23,67 @@ import (
 	"github.com/bms-del112/wuzz-chat/internal/store"
 	"github.com/bms-del112/wuzz-chat/internal/testutil/pgtest"
 )
+
+func TestFeedTimelineStableCursor(t *testing.T) {
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			dsn := filepath.Join(t.TempDir(), "cursor.db")
+			if driver == "postgres" {
+				var ok bool
+				dsn, ok = pgtest.NewDSN(t)
+				if !ok {
+					t.Skip("PG_TEST_ADMIN_DSN is not set")
+				}
+			}
+			sqlStore, err := store.NewSQLMessageStore(driver, dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer sqlStore.Close()
+			db := sqlStore.DB()
+			users := store.NewSQLUserStore(db, driver)
+			owner := createTestUser(t, sqlStore, users, "cursor_owner", "Owner", "user")
+			service := feed.NewFeedService(feedinfra.NewSQLFeedRepository(db, driver))
+			ctx := t.Context()
+			stamp := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+			for i := range 6 {
+				post, err := service.CreatePost(ctx, "default", owner.ID, "user", feed.CreatePostInput{Content: "Cursor fixture"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.Exec(`UPDATE feed_posts SET is_pinned=$1, created_at=$2 WHERE id=$3`, i < 3, stamp, post.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			list := func(cursor string, limit int) *feed.FeedTimelineResponse {
+				t.Helper()
+				page, err := service.ListTimeline(ctx, "default", owner.ID, "latest", "", cursor, 0, limit)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return page
+			}
+			want := list("", 20).Posts
+			cursor := ""
+			for i := 0; i < 6; i += 2 {
+				page := list(cursor, 2)
+				if len(page.Posts) != 2 || page.HasMore != (i < 4) || page.NextCursor == cursor {
+					t.Fatalf("invalid page at offset %d: %+v", i, page)
+				}
+				for j, post := range page.Posts {
+					if post.ID != want[i+j].ID || post.IsPinned != (i+j < 3) {
+						t.Fatalf("unexpected post at index %d", i+j)
+					}
+				}
+				cursor = page.NextCursor
+			}
+			if len(list(cursor, 2).Posts) != 0 || len(list("unpinned", 20).Posts) != 3 ||
+				len(list(stamp.Add(time.Second).Format(time.RFC3339Nano), 20).Posts) != 3 {
+				t.Fatal("end boundary or legacy cursor changed")
+			}
+		})
+	}
+}
 
 func TestFeedPrivacyLifecycle(t *testing.T) {
 	for _, driver := range []string{"sqlite", "postgres"} {

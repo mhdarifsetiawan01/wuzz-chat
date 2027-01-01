@@ -2,11 +2,54 @@ package storage
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bms-del112/wuzz-chat/internal/store"
 )
+
+func TestStorageHistorySamplesPublicAndPrivateBucketsSeparately(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		size := 12
+		switch r.URL.Path {
+		case "/feed-private":
+			size = 45
+		case "/main":
+		default:
+			t.Errorf("unexpected bucket path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		fmt.Fprintf(w, `<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>fixture.png</Key><Size>%d</Size></Contents></ListBucketResult>`, size)
+	}))
+	defer srv.Close()
+	cfg := testR2Config()
+	cfg.Endpoint, cfg.Bucket, cfg.FeedBucket = srv.URL, "main", "feed-private"
+	main, err := NewR2Storage(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.NewSQLMessageStore("sqlite", filepath.Join(t.TempDir(), "bucket-history.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	queue := store.NewSQLMediaPurgeQueue(db.DB(), db.DriverName())
+	runStorageHistory(t.Context(), queue, main, main.PrivateFeed())
+	for _, bucket := range []struct {
+		storage *R2Storage
+		bytes   int64
+	}{{main, 12}, {main.PrivateFeed(), 45}} {
+		history, err := queue.BucketHistory(t.Context(), bucket.storage.BucketUsageScope())
+		if err != nil || len(history) != 1 || history[0].UsedBytes != bucket.bytes || history[0].ObjectCount != 1 {
+			t.Fatalf("unexpected bucket sample: %+v, %v", history, err)
+		}
+	}
+}
 
 func TestR2Storage_ListObjects_PaginatesAndSigns(t *testing.T) {
 	var seen []string

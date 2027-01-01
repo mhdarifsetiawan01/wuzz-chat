@@ -29,6 +29,7 @@ export const feed: Record<keyof typeof idFeed, string> = {
   'feed.deletePostBody': 'Are you sure you want to delete this post from the community feed?',
   'feed.shareToChat': 'Share to Chat',
   'feed.loading': 'Loading community feed...',
+  'feed.loadFailed': 'Could not load the feed',
   'feed.emptyTitle': 'No Posts Yet',
   'feed.emptySubtitle': 'Be the first to share an update or idea in the WuzzChat Community!',
   'feed.emptyCreateBtn': '+ Create Post',
