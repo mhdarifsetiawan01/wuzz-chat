@@ -56,6 +56,8 @@ func TestAnalyze_ClassifiesObjects(t *testing.T) {
 	ex(`INSERT INTO messages (id, room_id, from_id, from_nickname, to_id, content, media_url, media_status, created_at) VALUES ('m2','dm',?, 'A','b','',?, 'active',?)`, "u1", base+"video/vid.mp4", now)
 	ex(`INSERT INTO messages (id, room_id, from_id, from_nickname, to_id, content, media_url, media_status, created_at) VALUES ('m3','dm',?, 'A','b','',?, 'active',?)`, "u1", "https://asing.id/z.jpg", now)
 	ex(`INSERT INTO feed_posts (id, user_id, content, media_urls, created_at, updated_at) VALUES ('fp1','u1','p',?,?,?)`, `["`+base+`feed1.jpg","`+base+`feed2.jpg"]`, now, now)
+	ex(`INSERT INTO sticker_packs (id, slug, name, description, cover_url, access_tier, source_type, creator_id, price_stars, sort_order, is_active, created_by, updated_by, created_at, updated_at) VALUES ('spk_1','wuzz-daily','Wuzz Daily','',?,'free','official','',0,1,1,'u1','u1',?,?)`, base+"stickers/spk_1/stk_1.webp", now, now)
+	ex(`INSERT INTO stickers (id, pack_id, image_url, media_format, audio_url, mime_type, emoji_tag, width, height, file_size, sort_order, is_active, created_at) VALUES ('stk_1','spk_1',?,'static','','image/webp','👍',512,512,1024,1,1,?)`, base+"stickers/spk_1/stk_1.webp", now)
 	ex(`INSERT INTO media_purge_queue (media_url, attempts, next_attempt_at, created_at) VALUES (?,1,?,?)`, base+"queued.jpg", now, now)
 	ex(`INSERT INTO upload_tickets (public_url, tenant_id, user_id, purpose, created_at) VALUES (?,?,?,?,?)`, base+"ticketed.jpg", "default", "u1", "feed", now)
 
@@ -75,6 +77,7 @@ func TestAnalyze_ClassifiesObjects(t *testing.T) {
 			{Key: "video/vid.thumb.jpg", Size: 5, LastModified: old}, // thumbnail turunan video yang dipakai
 			{Key: "feed1.jpg", Size: 1, LastModified: old},
 			{Key: "feed2.jpg", Size: 1, LastModified: old},
+			{Key: "stickers/spk_1/stk_1.webp", Size: 1024, LastModified: old},
 			{Key: "queued.jpg", Size: 7, LastModified: old},
 		},
 		{
@@ -93,7 +96,7 @@ func TestAnalyze_ClassifiesObjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Scanned != 13 || rep.Used.Count != 7 || rep.Queued.Count != 1 || rep.Young.Count != 1 || rep.Ticketed.Count != 1 || rep.Orphan.Count != 3 {
+	if rep.Scanned != 14 || rep.Used.Count != 8 || rep.Queued.Count != 1 || rep.Young.Count != 1 || rep.Ticketed.Count != 1 || rep.Orphan.Count != 3 {
 		t.Fatalf("hitungan salah: %+v", rep)
 	}
 	if rep.Orphan.Bytes != 6010 || rep.OrphanByPrefix["video/"].Count != 1 || rep.OrphanByPrefix["tenantx/"].Count != 1 || rep.OrphanByPrefix["(root)"].Count != 1 {

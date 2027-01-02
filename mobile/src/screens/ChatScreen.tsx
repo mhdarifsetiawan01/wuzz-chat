@@ -89,6 +89,10 @@ import { VoiceBanner } from '../components/voice/VoiceBanner';
 import { CreateVoiceRoomModal } from '../components/voice/CreateVoiceRoomModal';
 import { VoiceTicketSheet } from '../components/voice/VoiceTicketSheet';
 import { ProPlanModal } from '../components/pro/ProPlanModal';
+import { StickerCatalogSheet, StickerProGateBanner } from '../components/stickers';
+import { stickerStore, useStickerStore } from '../services/stickerStore';
+import { canUserSendSticker, findStickerMetaByMessage } from '../utils/stickerHelpers';
+import type { StickerItem, StickerPack } from '../api/stickers';
 import { useLive } from '../context/LiveContext';
 import { useVoiceRoom } from '../context/VoiceRoomContext';
 import { useUnreadMentions } from '../hooks/useUnreadMentions';
@@ -413,6 +417,17 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const [voiceCreateMode, setVoiceCreateMode] = useState<VoiceMode>('meeting');
   const [showVoiceTicketSheet, setShowVoiceTicketSheet] = useState(false);
   const [showProPlanModal, setShowProPlanModal] = useState(false);
+  const stickerState = useStickerStore();
+  const [showStickerCatalog, setShowStickerCatalog] = useState(false);
+  const [catalogHighlightPackId, setCatalogHighlightPackId] = useState<string | null>(null);
+  const [focusStickerRequest, setFocusStickerRequest] = useState<{ packId: string; nonce: number } | null>(null);
+  const [proGatePackName, setProGatePackName] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (currentUserId) {
+      void stickerStore.initForUser(currentUserId);
+    }
+  }, [currentUserId]);
   const [canAdminStartVoice, setCanAdminStartVoice] = useState(false);
   const [groupMemberPerms, setGroupMemberPerms] = useState<MemberPermissions>(DEFAULT_MEMBER_PERMISSIONS);
 
@@ -1360,6 +1375,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   // Teks kutipan balasan tidak boleh berupa ciphertext (mis. masuk lewat notifikasi saat kunci belum siap)
   const safeQuotePreview = useCallback(
     (msg: Message): string => {
+      if (msg.media_type === 'sticker') {
+        return t('stickers.snippetLabel');
+      }
       const text = quotePreviewText(msg);
       if (!isEncryptedMessage(text)) return text;
       const key = roomAESKeyRef.current;
@@ -1578,12 +1596,26 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     const isExpiredRejection = (text: unknown) =>
       typeof text === 'string' && /kedaluwarsa/i.test(text) && /terkunci|dikunci|kedaluwarsa/i.test(text);
     const unsubscribeAck = websocketClient.on('ack', (ack: any) => {
+      if (ack?.status === 'error' && ack?.content === 'STICKER_PRO_REQUIRED') {
+        if (ack?.request_id) {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === ack.request_id ? { ...m, status: 'failed' } : m)),
+          );
+        }
+        setProGatePackName('');
+        void stickerStore.refresh(true);
+        return;
+      }
       if (!isSubGroup) return;
       if (ack?.status === 'error' && isExpiredRejection(ack?.content) && (!ack.room || ack.room === roomId)) {
         setForumLockedByServer(true);
       }
     });
     const unsubscribeSystem = websocketClient.on('system', (msg: any) => {
+      if (msg?.code === 'STICKER_PRO_REQUIRED') {
+        setProGatePackName('');
+        return;
+      }
       if (msg?.code === 'MENTION_ALL_COOLDOWN' && (!msg?.room || msg.room === roomId)) {
         showAlert(t('chats.mention.cooldownTitle'), t('chats.mention.cooldownBody'));
         return;
@@ -1995,6 +2027,131 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     [roomId, currentUserId, isDirect, replyingTo, title, safeQuotePreview, scheduleSendAckTimeout]
   );
 
+  // 4a-bis. Handle Send Sticker (Optimistic UI + Client/Server PRO Gate)
+  const handleSendSticker = useCallback(
+    (sticker: StickerItem, pack: StickerPack) => {
+      if (
+        dmRestrictedRef.current ||
+        isGroupLockedForDeletion ||
+        isForumExpired ||
+        isCurrentUserMuted ||
+        isAdminOnlyLocked ||
+        isMediaBlockedForMember ||
+        slowModeRemainingSec > 0
+      ) {
+        return;
+      }
+      if (!canUserSendSticker(pack.access_tier, stickerState.userPlan)) {
+        setProGatePackName(pack.name);
+        return;
+      }
+      stickerStore.recordRecent(sticker.id);
+
+      const msgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const nowIso = new Date().toISOString();
+      const replyPayload = replyingTo
+        ? {
+            id: replyingTo.id,
+            nickname: getMessageSenderName(replyingTo),
+            content: safeQuotePreview(replyingTo),
+            media_url: replyingTo.media_url,
+            media_type: replyingTo.media_type,
+          }
+        : undefined;
+      let wireReplyPayload = replyPayload;
+      if (isDirect && replyPayload?.content && roomAESKeyRef.current && !isEncryptedMessage(replyPayload.content)) {
+        try {
+          wireReplyPayload = {
+            ...replyPayload,
+            content: encryptText(roomAESKeyRef.current, replyPayload.content),
+          };
+        } catch {
+          wireReplyPayload = { ...replyPayload, content: '' };
+        }
+      }
+
+      const optimisticMsg: Message = {
+        id: msgId,
+        client_key: msgId,
+        room_id: roomId,
+        sender_id: currentUserId,
+        content: '[Stiker]',
+        is_encrypted: false,
+        created_at: nowIso,
+        timestamp: nowIso,
+        status: 'sending',
+        reply_to: replyPayload,
+        media_url: sticker.image_url,
+        media_type: 'sticker',
+        file_name: sticker.id,
+        file_size: sticker.file_size,
+      };
+
+      animTrackerRef.current?.markNew(msgId);
+      setMessages((prev) => [...prev, optimisticMsg]);
+      setReplyingTo(null);
+      isNearBottomRef.current = true;
+      setTimeout(() => {
+        flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+      }, 50);
+
+      const sent = websocketClient.sendMessage(
+        roomId,
+        '[Stiker]',
+        msgId,
+        {
+          media_url: sticker.image_url,
+          media_type: 'sticker',
+          file_name: sticker.id,
+          file_size: sticker.file_size,
+        },
+        wireReplyPayload,
+        msgId,
+      );
+      if (sent) {
+        scheduleSendAckTimeout(msgId);
+      } else {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === msgId ? { ...m, status: 'failed' } : m)),
+        );
+      }
+    },
+    [
+      roomId,
+      currentUserId,
+      isDirect,
+      replyingTo,
+      stickerState.userPlan,
+      isGroupLockedForDeletion,
+      isForumExpired,
+      isCurrentUserMuted,
+      isAdminOnlyLocked,
+      isMediaBlockedForMember,
+      slowModeRemainingSec,
+      safeQuotePreview,
+      scheduleSendAckTimeout,
+    ],
+  );
+
+  const handleToggleFavoriteSticker = useCallback(
+    async (targetStickerId: string) => {
+      const res = await stickerStore.toggleFavorite(targetStickerId);
+      if (res.limitReached) {
+        showAlert(t('stickers.favorites'), t('stickers.favoriteLimitReached'));
+      }
+    },
+    [t],
+  );
+
+  const handleViewStickerPack = useCallback(
+    (msg: Message) => {
+      const meta = findStickerMetaByMessage(stickerState.packs, msg);
+      setCatalogHighlightPackId(meta?.pack.id ?? null);
+      setShowStickerCatalog(true);
+    },
+    [stickerState.packs],
+  );
+
   // 4b. Handle Send Audio Voice Note (WhatsApp Store-and-Forward + Optimistic UI)
   const handleSendAudio = useCallback(
     async (uri: string, durationSeconds: number, fileSize?: number) => {
@@ -2119,9 +2276,18 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     (msg: Message) => {
       if (!msg || msg.status !== 'failed' || dmRestrictedRef.current) return;
 
+      const isStickerRetry = msg.media_type === 'sticker';
+      if (isStickerRetry) {
+        const meta = findStickerMetaByMessage(stickerState.packs, msg);
+        if (meta && !canUserSendSticker(meta.pack.access_tier, stickerState.userPlan)) {
+          setProGatePackName(meta.pack.name);
+          return;
+        }
+      }
+
       const trimmedText = (msg.content || '').trim();
-      let payloadToSend = trimmedText;
-      if (isDirect && trimmedText) {
+      let payloadToSend = isStickerRetry ? '[Stiker]' : trimmedText;
+      if (isDirect && trimmedText && !isStickerRetry) {
         if (!roomAESKeyRef.current) {
           showAlert(
             'Kunci Enkripsi Belum Siap',
@@ -2191,7 +2357,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         );
       }
     },
-    [isDirect, roomId, scheduleSendAckTimeout, setMessages]
+    [isDirect, roomId, scheduleSendAckTimeout, setMessages, stickerState.packs, stickerState.userPlan]
   );
 
   // 5. Handle Reaction on Message
@@ -2659,19 +2825,45 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   );
 
   // 9. Milestone 8.3: Forward Message Handlers
-  const handleStartForward = useCallback((message: Message) => {
-    setForwardingMessage(message);
-    setIsForwardModalVisible(true);
-  }, []);
+  const handleStartForward = useCallback(
+    (message: Message) => {
+      if (message.media_type === 'sticker') {
+        const meta = findStickerMetaByMessage(stickerState.packs, message);
+        if (meta && !canUserSendSticker(meta.pack.access_tier, stickerState.userPlan)) {
+          setProGatePackName(meta.pack.name);
+          return;
+        }
+      }
+      setForwardingMessage(message);
+      setIsForwardModalVisible(true);
+    },
+    [stickerState.packs, stickerState.userPlan],
+  );
 
   const handleSendForward = useCallback(
     async (targetRoomIds: string[], msg: Message) => {
+      if (msg.media_type === 'sticker') {
+        const meta = findStickerMetaByMessage(stickerState.packs, msg);
+        if (meta && !canUserSendSticker(meta.pack.access_tier, stickerState.userPlan)) {
+          setProGatePackName(meta.pack.name);
+          return;
+        }
+      }
       // Pass decrypted plaintext so cross-room recipients can read it without key mismatch
-      const plaintextContent = msg.content;
-      await messagesApi.forwardMessage(msg.id, targetRoomIds, plaintextContent);
-      showAlert('Terkirim', `Pesan berhasil diteruskan ke ${targetRoomIds.length} obrolan.`);
+      const plaintextContent = msg.media_type === 'sticker' ? '[Stiker]' : msg.content;
+      try {
+        await messagesApi.forwardMessage(msg.id, targetRoomIds, plaintextContent);
+        showAlert('Terkirim', `Pesan berhasil diteruskan ke ${targetRoomIds.length} obrolan.`);
+      } catch (err: any) {
+        if (err?.code === 'STICKER_PRO_REQUIRED') {
+          setProGatePackName('');
+          void stickerStore.refresh(true);
+          return;
+        }
+        throw err;
+      }
     },
-    []
+    [stickerState.packs, stickerState.userPlan],
   );
 
   // 10. Milestone 8.3: Pin Message Handlers
@@ -3450,9 +3642,30 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             <FollowFeedback error={contact.error} retry={contact.refresh} />
           </View>
         ) : null}
+        <StickerProGateBanner
+          visible={proGatePackName !== null}
+          packName={proGatePackName || undefined}
+          onUpgradePro={() => {
+            setProGatePackName(null);
+            setShowProPlanModal(true);
+          }}
+          onDismiss={() => setProGatePackName(null)}
+        />
         {/* Chat Input Bar — disabled when pending deletion, forum expired, muted, admin-only, or slow mode active */}
         <ChatInputBar
           onSend={handleSendMessage}
+          onSendSticker={handleSendSticker}
+          onLockedProStickerPress={(_stk, pack) => setProGatePackName(pack.name)}
+          onLongPressPickerSticker={(stk) => {
+            void handleToggleFavoriteSticker(stk.id);
+          }}
+          onOpenStickerCatalog={() => {
+            setCatalogHighlightPackId(null);
+            setShowStickerCatalog(true);
+          }}
+          stickerDisabled={dmRestricted || isGroupLockedForDeletion || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember || slowModeRemainingSec > 0}
+          focusStickerPackId={focusStickerRequest?.packId ?? null}
+          focusStickerNonce={focusStickerRequest?.nonce ?? 0}
           onSendAudio={dmRestricted || isGroupLockedForDeletion || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handleSendAudio}
           disabled={(dmConfirmedRestricted && !editingMessage) || isSending || isUploadingMedia || isPreparingMedia || isGroupLockedForDeletion || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || slowModeRemainingSec > 0}
           sendDisabled={dmRestricted && !editingMessage}
@@ -3535,6 +3748,23 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             })
         )}
         onDelete={handleDeleteMessage}
+        isStickerFavorite={Boolean(
+          actionSheetMessage &&
+            actionSheetMessage.media_type === 'sticker' &&
+            actionSheetMessage.file_name &&
+            stickerState.favoriteIds.includes(actionSheetMessage.file_name),
+        )}
+        stickerPackName={
+          actionSheetMessage && actionSheetMessage.media_type === 'sticker'
+            ? findStickerMetaByMessage(stickerState.packs, actionSheetMessage)?.pack.name ?? null
+            : null
+        }
+        onToggleFavoriteSticker={(msg) => {
+          const meta = findStickerMetaByMessage(stickerState.packs, msg);
+          const id = msg.file_name || meta?.sticker.id;
+          if (id) void handleToggleFavoriteSticker(id);
+        }}
+        onViewStickerPack={handleViewStickerPack}
       />
 
       <ReportModal visible={Boolean(reportTarget)} target={reportTarget} onClose={() => setReportTarget(null)} />
@@ -3662,15 +3892,36 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         />
       )}
 
-      {isParentGroup && (
+      {showStickerCatalog ? (
+        <StickerCatalogSheet
+          visible={showStickerCatalog}
+          packs={stickerState.packs}
+          userPlan={stickerState.userPlan}
+          highlightPackId={catalogHighlightPackId}
+          onClose={() => setShowStickerCatalog(false)}
+          onSelectPack={(packId) => {
+            setShowStickerCatalog(false);
+            setFocusStickerRequest((prev) => ({ packId, nonce: (prev?.nonce ?? 0) + 1 }));
+          }}
+          onRequestUpgradePro={() => {
+            setShowStickerCatalog(false);
+            setShowProPlanModal(true);
+          }}
+        />
+      ) : null}
+
+      {showProPlanModal ? (
         <ProPlanModal
           visible={showProPlanModal}
           onClose={() => setShowProPlanModal(false)}
           onUpgraded={() => {
-            void refreshVoiceConfig(conversation.id);
+            void stickerStore.refresh(true);
+            if (isParentGroup) {
+              void refreshVoiceConfig(conversation.id);
+            }
           }}
         />
-      )}
+      ) : null}
 
       {isParentGroup && (
         <VoiceTicketSheet

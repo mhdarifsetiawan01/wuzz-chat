@@ -42,6 +42,8 @@ import {
   shouldShowMentionAllOption,
 } from '../utils/mentionUtils';
 import { EmojiPicker } from './EmojiPicker';
+import { StickerPickerPanel } from './stickers';
+import type { StickerItem, StickerPack } from '../api/stickers';
 import { audioManager } from '../services';
 import { useTheme, useThemedStyles, ColorTokens, ResolvedScheme } from '../theme';
 import { useI18n } from '../i18n';
@@ -104,6 +106,13 @@ export interface ChatInputBarProps {
   /** Jumlah anggota grup untuk ditampilkan pada subtitle opsi @all. */
   mentionAllMemberCount?: number;
   currentUserId?: string;
+  onSendSticker?: (sticker: StickerItem, pack: StickerPack) => void;
+  onLockedProStickerPress?: (sticker: StickerItem, pack: StickerPack) => void;
+  onLongPressPickerSticker?: (sticker: StickerItem, pack: StickerPack, isFavorite: boolean) => void;
+  onOpenStickerCatalog?: () => void;
+  stickerDisabled?: boolean;
+  focusStickerPackId?: string | null;
+  focusStickerNonce?: number;
 }
 
 // Sama dengan web (MessageInput.tsx): satu event typing per 2 dtk
@@ -148,6 +157,13 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
   allowMentionAll = false,
   mentionAllMemberCount,
   currentUserId = '',
+  onSendSticker,
+  onLockedProStickerPress,
+  onLongPressPickerSticker,
+  onOpenStickerCatalog,
+  stickerDisabled = false,
+  focusStickerPackId = null,
+  focusStickerNonce = 0,
 }) => {
   const { colors } = useTheme();
   const { language, t } = useI18n();
@@ -210,6 +226,13 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
   useEffect(() => {
     onEmojiPickerChange?.(showEmojiPicker);
   }, [showEmojiPicker, onEmojiPickerChange]);
+
+  useEffect(() => {
+    if (focusStickerPackId && focusStickerNonce > 0) {
+      Keyboard.dismiss();
+      setShowEmojiPicker(true);
+    }
+  }, [focusStickerPackId, focusStickerNonce]);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDuration, setRecordingDuration] = useState(0);
@@ -804,13 +827,28 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
         </View>
       )}
 
-      {/* Docked Emoji Picker Tray (Replacing soft keyboard at ~280dp) */}
+      {/* Docked Emoji / Sticker Picker Tray (Replacing soft keyboard at ~280-296dp) */}
       {showEmojiPicker ? (
-        <EmojiPicker
-          onSelectEmoji={handleSelectEmoji}
-          onBackspace={handleBackspace}
-          height={280}
-        />
+        onSendSticker ? (
+          <StickerPickerPanel
+            height={296}
+            onSelectEmoji={handleSelectEmoji}
+            onBackspace={handleBackspace}
+            onSelectSticker={onSendSticker}
+            onLockedProStickerPress={onLockedProStickerPress ?? (() => {})}
+            onLongPressSticker={onLongPressPickerSticker}
+            onOpenCatalog={onOpenStickerCatalog ?? (() => {})}
+            stickerDisabled={stickerDisabled || sendDisabled}
+            focusPackId={focusStickerPackId}
+            focusPackNonce={focusStickerNonce}
+          />
+        ) : (
+          <EmojiPicker
+            onSelectEmoji={handleSelectEmoji}
+            onBackspace={handleBackspace}
+            height={280}
+          />
+        )
       ) : null}
 
       {/* Attachment Options Modal */}

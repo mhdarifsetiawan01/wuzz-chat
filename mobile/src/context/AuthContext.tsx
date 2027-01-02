@@ -25,6 +25,7 @@ import { isAccountSuspendedError, onAccountSuspended } from '../utils/accountSus
 import { gameReminder } from '../services/gameReminder';
 import { mediaCache } from '../services/mediaCache';
 import { maintenanceStore } from '../services/maintenanceStore';
+import { stickerStore } from '../services/stickerStore';
 import { resetMediaReceipts } from '../services/mediaReceipt';
 import { notificationService } from '../services/notificationService';
 import { secureStorage } from '../services/secureStorage';
@@ -771,6 +772,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // without needing to re-scan the QR code every time.
       await secureStorage.clearSession();
       clearCryptoMemoryCaches();
+      stickerStore.clearForLogout();
       signOutGoogleLocal().catch(() => {});
       const loggedOutUserId = user?.id;
       transferState.current = { ...transferState.current, userId: null, session: null, status: 'uninitialized', hasKey: false };
@@ -801,6 +803,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       invalidateE2EEOperations();
 
       const deletedUserId = user?.id;
+      stickerStore.clearForLogout();
       websocketClient.disconnect();
       try {
         await notificationService.unsubscribeDevice();

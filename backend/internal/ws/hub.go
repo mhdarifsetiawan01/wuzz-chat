@@ -130,6 +130,7 @@ type Hub struct {
 	roomAuth         RoomAuthorizationChecker
 	privacyChecker   PrivacyCallChecker
 	groupMod         GroupModerationChecker
+	stickerGate      StickerGate
 	pushService        *push.Service
 	broker             broker.MessageBroker
 	asyncBrokerPublish bool
@@ -455,6 +456,13 @@ func (h *Hub) SetGroupModerationChecker(c GroupModerationChecker) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.groupMod = c
+}
+
+// SetStickerGate memasang validator & PRO gate untuk pesan stiker WS.
+func (h *Hub) SetStickerGate(g StickerGate) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.stickerGate = g
 }
 
 // SetBroker menyuntikkan MessageBroker (Redis / In-Memory) dan mendaftarkan listener cluster.

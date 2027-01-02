@@ -97,6 +97,8 @@ type Application struct {
 	OpenAPIHandler        *api.OpenAPIHandler
 	FeedHandler               *api.FeedHandler
 	AdminAnnouncementsHandler *api.AdminAnnouncementsHandler
+	StickerHandler            *api.StickerHandler
+	AdminStickerHandler       *api.AdminStickerHandler
 	GameHandler           *api.GameHandler
 	ReportHandler         *api.ReportHandler
 	ModerationHandler     *api.ModerationHandler
@@ -322,10 +324,12 @@ func New(cfg *config.Config) (*Application, error) {
 		mediaReleaser   *store.MediaReleaser
 		uploadTickets   *store.UploadTicketStore
 		orphanSweeper   *store.UploadOrphanSweeper
+		stickerStore    store.StickerStore
 		liveSvc         *live.Service
 		groupModChecker *ws.StoreGroupModerationChecker
 	)
 	if sqlStore, ok := messageStore.(*store.SQLMessageStore); ok {
+		stickerStore = store.NewSQLStickerStore(sqlStore.DB(), sqlStore.DriverName())
 		// Selalu catat tiket unggah pada SQL store agar kuota upload harian & statistik /admin/uploads aktif di semua driver.
 		uploadTickets = store.NewUploadTicketStore(sqlStore.DB(), sqlStore.DriverName())
 		if mediaStorage != nil {
@@ -820,6 +824,11 @@ func New(cfg *config.Config) (*Application, error) {
 		}
 		app.AdminAnnouncementsHandler = api.NewAdminAnnouncementsHandler(feedSvc, pushService)
 	}
+	if stickerStore != nil {
+		app.StickerHandler = api.NewStickerHandler(stickerStore, entitlementStore)
+		app.AdminStickerHandler = api.NewAdminStickerHandler(stickerStore, mediaStorage, mediaReleaser)
+		app.AdminStickerHandler.SetOnCatalogChanged(app.StickerHandler.InvalidateCatalogCache)
+	}
 
 	// Game harian Wuzz Grid: mati kecuali GAME_ENABLED=true (tanpa cfg/pengujian juga mati).
 	if gameRepo != nil {
@@ -1039,6 +1048,13 @@ func New(cfg *config.Config) (*Application, error) {
 	}
 	if groupModChecker != nil {
 		hub.SetGroupModerationChecker(groupModChecker)
+	}
+	if stickerStore != nil {
+		stickerGate := ws.NewStoreStickerGate(stickerStore, entitlementStore)
+		hub.SetStickerGate(stickerGate)
+		if app.ChatHandler != nil {
+			app.ChatHandler.SetStickerGate(stickerGate)
+		}
 	}
 
 	if app.TransferHandler != nil {

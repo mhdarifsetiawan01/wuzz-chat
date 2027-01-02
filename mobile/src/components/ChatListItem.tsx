@@ -78,7 +78,9 @@ function getMessagePreview(
   }
 
   let body = '';
-  if (
+  if (mediaType === 'sticker' || raw === '[Stiker]') {
+    body = t('stickers.snippetLabel');
+  } else if (
     mediaType !== 'video' &&
     (mediaType === 'audio' ||
     (mediaUrl && /\.(m4a|aac|mp3|wav|ogg|webm)$/i.test(mediaUrl)) ||

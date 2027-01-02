@@ -33,6 +33,7 @@ import {
 import { mediaCache } from '../services/mediaCache';
 import { mediaDownloadFeedback } from '../utils/mediaDownloadFeedback';
 import { MediaViewerModal } from './MediaViewerModal';
+import { StickerMessageContent } from './stickers';
 import { VideoMessageCard } from './VideoMessageCard';
 import { VideoPlayerModal } from './VideoPlayerModal';
 import { isVideoMessage } from '../utils/videoMedia';
@@ -250,7 +251,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     setCachedMediaUri(null);
     setIsVideoOpen(false);
     setVideoProgress(null);
-    if (message.media_url) {
+    if (message.media_url && message.media_type !== 'sticker') {
       mediaCache
         .getCachedMediaUri(message.media_url, message.id, message.file_name, message.file_size)
         .then((uri) => {
@@ -264,7 +265,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       mediaEpochRef.current++;
       videoAbortRef.current?.abort();
     };
-  }, [message.media_url, message.id, message.file_name, message.file_size]);
+  }, [message.media_url, message.media_type, message.id, message.file_name, message.file_size]);
 
   const isDeleted = Boolean(
     message.is_deleted ||
@@ -384,9 +385,11 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   const isSystem = message.type === 'system';
   const effectiveMediaUrl = cachedMediaUri || message.media_url;
 
-  const isVideo = Boolean(effectiveMediaUrl && isVideoMessage(message));
+  const isSticker = Boolean(effectiveMediaUrl && !isDeleted && message.media_type === 'sticker');
+  const isVideo = Boolean(effectiveMediaUrl && !isSticker && isVideoMessage(message));
   const isImage = Boolean(
     effectiveMediaUrl &&
+      !isSticker &&
       !isVideo &&
       (message.media_type === 'image' ||
         message.type === 'image' ||
@@ -394,13 +397,14 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   );
   const isAudio = Boolean(
     effectiveMediaUrl &&
+      !isSticker &&
       !isVideo &&
       (message.media_type === 'audio' ||
         message.type === 'audio' ||
         /\.(m4a|aac|mp3|wav|ogg|webm)$/i.test(effectiveMediaUrl) ||
         (message.file_name && /\.(m4a|aac|mp3|wav|ogg|webm)$/i.test(message.file_name)))
   );
-  const isDocument = Boolean(effectiveMediaUrl && !isVideo && !isImage && !isAudio);
+  const isDocument = Boolean(effectiveMediaUrl && !isSticker && !isVideo && !isImage && !isAudio);
 
   // DEC-034: Media is only expired if the server marked it as expired AND we do not have a local cached file
   const isExpired = Boolean(message.media_status === 'expired' && !cachedMediaUri);
@@ -615,7 +619,8 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   };
 
   const hasCaption = Boolean(
-    message.content &&
+    !isSticker &&
+      message.content &&
       typeof message.content === 'string' &&
       message.content.trim() !== '' &&
       !isE2EE
@@ -755,17 +760,21 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           delayLongPress={280}
           style={[
             styles.bubble,
-            isSelf ? styles.selfBubble : styles.otherBubble,
-            !isSelf && !isHighlighted && incomingMentionTier === 'self' ? styles.mentionSelfBubble : null,
-            !isSelf && !isHighlighted && incomingMentionTier === 'all' ? styles.mentionAllBubble : null,
-            groupRadiiStyle,
-            isImage || isVideo ? styles.imageBubblePadding : null,
-            isAudio ? styles.audioBubblePadding : null,
+            isSticker
+              ? styles.stickerBubble
+              : [
+                  isSelf ? styles.selfBubble : styles.otherBubble,
+                  !isSelf && !isHighlighted && incomingMentionTier === 'self' ? styles.mentionSelfBubble : null,
+                  !isSelf && !isHighlighted && incomingMentionTier === 'all' ? styles.mentionAllBubble : null,
+                  groupRadiiStyle,
+                  isImage || isVideo ? styles.imageBubblePadding : null,
+                  isAudio ? styles.audioBubblePadding : null,
+                ],
             isHighlighted ? [styles.highlightedBubble, isSelf ? styles.highlightedSelf : styles.highlightedOther] : null,
             isDeleted ? styles.deletedBubble : null,
           ]}
         >
-          {isSelf && !isDeleted && !isHighlighted ? (
+          {isSelf && !isSticker && !isDeleted && !isHighlighted ? (
             <View pointerEvents="none" style={StyleSheet.absoluteFill}>
               <Svg width="100%" height="100%" preserveAspectRatio="none">
                 <Defs>
@@ -830,6 +839,17 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                     <Text style={styles.expiredSubtitle}>{t('chat.bubble.mediaExpiredSubtitle')}</Text>
                   </View>
                 </View>
+              ) : null}
+
+              {/* Sticker Attachment (Bubble-less) */}
+              {isSticker && effectiveMediaUrl ? (
+                <StickerMessageContent
+                  imageUrl={effectiveMediaUrl}
+                  isSelf={isSelf}
+                  timestampText={timeString}
+                  receiptStatus={message.status}
+                  onRetryFailed={isSelf && message.status === 'failed' && onRetry ? () => onRetry(message) : undefined}
+                />
               ) : null}
 
               {/* Image Attachment Preview */}
@@ -978,18 +998,20 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 
 
           {/* Bubble Footer: Timestamp & Receipt Checkmarks */}
-          <View style={[styles.footerRow, footerOverImage ? styles.footerOverImage : null]}>
-            {message.is_pinned && !isDeleted ? <Icon name="pin" size={12} color={footerColor} /> : null}
-            {message.is_edited && !isDeleted ? <Text style={[styles.editedLabel, !isSelf && styles.editedLabelOther, footerOverImage && styles.footerOverImageText]}>(diedit)</Text> : null}
-            {message.is_encrypted && !isDeleted ? <Icon name="lock" size={11} color={footerColor} /> : null}
-            <Text style={[styles.timeText, !isSelf && styles.timeTextOther, footerOverImage && styles.footerOverImageText, isDeleted && styles.timeTextDeleted]}>{timeString}</Text>
-            {isSelf && !isDeleted ? (
-              <MessageStatusIcon status={message.status} reduceMotion={reduceMotion} />
-            ) : null}
-          </View>
+          {!isSticker ? (
+            <View style={[styles.footerRow, footerOverImage ? styles.footerOverImage : null]}>
+              {message.is_pinned && !isDeleted ? <Icon name="pin" size={12} color={footerColor} /> : null}
+              {message.is_edited && !isDeleted ? <Text style={[styles.editedLabel, !isSelf && styles.editedLabelOther, footerOverImage && styles.footerOverImageText]}>(diedit)</Text> : null}
+              {message.is_encrypted && !isDeleted ? <Icon name="lock" size={11} color={footerColor} /> : null}
+              <Text style={[styles.timeText, !isSelf && styles.timeTextOther, footerOverImage && styles.footerOverImageText, isDeleted && styles.timeTextDeleted]}>{timeString}</Text>
+              {isSelf && !isDeleted ? (
+                <MessageStatusIcon status={message.status} reduceMotion={reduceMotion} />
+              ) : null}
+            </View>
+          ) : null}
         </Pressable>
 
-        {isSelf && !isDeleted && message.status === 'failed' && onRetry ? (
+        {isSelf && !isSticker && !isDeleted && message.status === 'failed' && onRetry ? (
           <TouchableOpacity
             style={styles.failedRetryButton}
             onPress={() => onRetry(message)}
@@ -1132,6 +1154,15 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     paddingTop: 9,
     paddingBottom: 7,
     borderRadius: 19,
+  },
+  stickerBubble: {
+    backgroundColor: 'transparent',
+    paddingHorizontal: 0,
+    paddingTop: 0,
+    paddingBottom: 0,
+    borderWidth: 0,
+    elevation: 0,
+    shadowOpacity: 0,
   },
   // Margin negatif = lebar border, jadi isi bubble tidak bergeser saat disorot (hasil pencarian / lompat ke kutipan)
   // (bubble sudah punya border 1, jadi tebal 2 dengan margin -1)

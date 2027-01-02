@@ -116,7 +116,7 @@ func (s *SQLAccountEraser) EraseUser(ctx context.Context, userID string) error {
 		}
 		return rs.Err()
 	}
-	if err := collect(`SELECT COALESCE(media_url, '') FROM messages WHERE from_id = ? AND COALESCE(media_url, '') <> '' AND COALESCE(media_status, 'active') <> 'expired'`, userID); err != nil {
+	if err := collect(`SELECT COALESCE(media_url, '') FROM messages WHERE from_id = ? AND COALESCE(media_url, '') <> '' AND COALESCE(media_status, 'active') <> 'expired' AND COALESCE(media_type, '') <> 'sticker'`, userID); err != nil {
 		return err
 	}
 	if err := collect(`SELECT COALESCE(avatar_url, '') FROM users WHERE id = ?`, userID); err != nil {
@@ -204,7 +204,7 @@ func (s *SQLAccountEraser) EraseUser(ctx context.Context, userID string) error {
 		switch {
 		case err == sql.ErrNoRows:
 			// Tidak ada anggota tersisa: hapus percakapan beserta isinya.
-			if err := collect(`SELECT COALESCE(media_url, '') FROM messages WHERE room_id = ? AND COALESCE(media_url, '') <> '' AND COALESCE(media_status, 'active') <> 'expired'`, convID); err != nil {
+			if err := collect(`SELECT COALESCE(media_url, '') FROM messages WHERE room_id = ? AND COALESCE(media_url, '') <> '' AND COALESCE(media_status, 'active') <> 'expired' AND COALESCE(media_type, '') <> 'sticker'`, convID); err != nil {
 				return err
 			}
 			if err := exec(`DELETE FROM messages WHERE room_id = ?`, convID); err != nil {
@@ -326,6 +326,7 @@ func (s *SQLAccountEraser) EraseUser(ctx context.Context, userID string) error {
 		`DELETE FROM push_subscriptions WHERE user_id = ?`,
 		`DELETE FROM device_transfer_sessions WHERE user_id = ?`,
 		`DELETE FROM exchange_tokens WHERE user_id = ?`,
+		`DELETE FROM user_favorite_stickers WHERE user_id = ?`,
 	} {
 		if err := exec(q, userID); err != nil {
 			return err
@@ -392,6 +393,12 @@ func (s *SQLAccountEraser) EraseUser(ctx context.Context, userID string) error {
 			return err
 		}
 		if err := exec(`DELETE FROM media_purge_queue WHERE media_url IN (SELECT avatar_url FROM conversations WHERE avatar_url IS NOT NULL AND avatar_url <> '')`); err != nil {
+			return err
+		}
+		if err := exec(`DELETE FROM media_purge_queue WHERE media_url IN (SELECT image_url FROM stickers WHERE image_url IS NOT NULL AND image_url <> '')`); err != nil {
+			return err
+		}
+		if err := exec(`DELETE FROM media_purge_queue WHERE media_url IN (SELECT cover_url FROM sticker_packs WHERE cover_url IS NOT NULL AND cover_url <> '')`); err != nil {
 			return err
 		}
 		var feedKeepQuery string

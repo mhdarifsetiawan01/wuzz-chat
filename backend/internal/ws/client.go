@@ -3,6 +3,7 @@ package ws
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"strings"
 	"sync"
@@ -473,8 +474,12 @@ func (c *Client) onMessage(msg Message) {
 
 	// Fail-Closed Group Moderation Gate: cek status bisu (grp_/sub_) & izin member grup induk (grp_)
 	if c.hub.groupMod != nil && (strings.HasPrefix(targetRoom, "grp_") || strings.HasPrefix(targetRoom, "sub_")) {
+		effectiveModMedia := msg.MediaURL
+		if effectiveModMedia == "" && strings.EqualFold(strings.TrimSpace(msg.MediaType), "sticker") {
+			effectiveModMedia = "sticker:" + sanitizeWSFileName(msg.FileName)
+		}
 		modCtx, modCancel := context.WithTimeout(context.Background(), 3*time.Second)
-		allowed, _, errMsg, _ := c.hub.groupMod.CheckGroupSendPermission(modCtx, targetRoom, c.ID, msg.Content, msg.MediaURL)
+		allowed, _, errMsg, _ := c.hub.groupMod.CheckGroupSendPermission(modCtx, targetRoom, c.ID, msg.Content, effectiveModMedia)
 		modCancel()
 		if !allowed {
 			if errMsg == "" {
@@ -511,6 +516,37 @@ func (c *Client) onMessage(msg Message) {
 			c.sendAck(msg.RequestID, "error", "Ukuran berkas tidak valid")
 			return
 		}
+	}
+
+	// Validasi & kanonisasi pesan stiker (PRO gate fail-closed + anti-spoof URL).
+	if strings.EqualFold(strings.TrimSpace(msg.MediaType), "sticker") {
+		msg.FileName = sanitizeWSFileName(msg.FileName)
+		c.hub.mu.RLock()
+		sg := c.hub.stickerGate
+		c.hub.mu.RUnlock()
+		if sg == nil {
+			c.sendError("Stiker tidak tersedia")
+			c.sendAck(msg.RequestID, "error", "Stiker tidak tersedia")
+			return
+		}
+		gateCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		resolved, err := sg.ResolveForSend(gateCtx, c.TenantID, c.ID, msg.FileName)
+		cancel()
+		if err != nil {
+			if errors.Is(err, ErrStickerProRequired) {
+				c.sendErrorWithCode("STICKER_PRO_REQUIRED", "Stiker ini khusus pelanggan Paket PRO")
+				c.sendAck(msg.RequestID, "error", "STICKER_PRO_REQUIRED")
+				return
+			}
+			c.sendError("Stiker tidak tersedia")
+			c.sendAck(msg.RequestID, "error", "Stiker tidak tersedia")
+			return
+		}
+		msg.MediaType = "sticker"
+		msg.MediaURL = resolved.ImageURL
+		msg.FileName = resolved.ID
+		msg.FileSize = resolved.FileSize
+		msg.Content = "[Stiker]"
 	}
 
 	// Validasi Konten Pesan: Harus memiliki teks ATAU berkas media terlampir
@@ -901,7 +937,7 @@ func isSafeWSMediaURL(raw string) bool {
 
 func isAllowedWSMediaType(mediaType string) bool {
 	switch strings.ToLower(strings.TrimSpace(mediaType)) {
-	case "", "image", "video", "audio", "file", "document", "voice":
+	case "", "image", "video", "audio", "file", "document", "voice", "sticker":
 		return true
 	default:
 		return false
@@ -948,6 +984,16 @@ func (c *Client) isAuthorizedForRoom(roomID string) bool {
 func (c *Client) sendError(errMsg string) {
 	c.SafeSend(Message{
 		Type:      TypeSystem,
+		From:      "server",
+		Content:   "ERROR: " + errMsg,
+		Timestamp: time.Now().UTC(),
+	})
+}
+
+func (c *Client) sendErrorWithCode(code, errMsg string) {
+	c.SafeSend(Message{
+		Type:      TypeSystem,
+		Code:      code,
 		From:      "server",
 		Content:   "ERROR: " + errMsg,
 		Timestamp: time.Now().UTC(),

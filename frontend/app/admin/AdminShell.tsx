@@ -71,6 +71,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/live', label: 'Live Streaming', icon: 'video', adminOnly: true },
       { href: '/admin/voice', label: 'Obrolan Suara', icon: 'mic', adminOnly: true },
       { href: '/admin/announcements', label: 'Pengumuman Resmi', icon: 'bell', adminOnly: true },
+      { href: '/admin/stickers', label: 'Stiker Pack', icon: 'star', adminOnly: true },
       { href: '/admin/stars', label: 'Star & Kreator', icon: 'star', adminOnly: true },
       { href: '/admin/verifications', label: 'Verifikasi Akun', icon: 'shield', verificationReview: true },
       { href: '/admin/plans', label: 'Paket Pro', icon: 'crown', adminOnly: true },
@@ -99,6 +100,7 @@ function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith('/admin/live')) return 'Live Streaming'
   if (pathname.startsWith('/admin/voice')) return 'Obrolan Suara'
   if (pathname.startsWith('/admin/announcements')) return 'Pengumuman Resmi (WuzzChat Official)'
+  if (pathname.startsWith('/admin/stickers')) return 'Manajemen Stiker Pack (Official)'
   if (pathname.startsWith('/admin/stars')) return 'Star & Kreator'
   if (pathname.startsWith('/admin/verifications')) return 'Verifikasi Akun'
   if (pathname.startsWith('/admin/plans')) return 'Paket Pro'

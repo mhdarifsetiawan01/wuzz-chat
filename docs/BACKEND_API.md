@@ -3276,4 +3276,29 @@ Aktivasi & perpanjangan mandiri Paket PRO (`300 Star / Rp 30.000 / 30 hari` defa
 - `GET` / `PUT` / `PATCH /api/admin/pro/settings`: baca & ubah konfigurasi `pro_plan_settings` (validasi `pro_play_product_id` wajib berawalan `star_`).
 - `GET /api/admin/pro/purchases?limit=50`: audit riwayat pembelian & pencabutan PRO.
 
+---
+
+## Fitur Stiker Chat (Gratis & PRO) v1 (3 Jan 2027)
+
+Stiker statis (`WebP`/`PNG` transparan maks `512×512px`, `512 KB`) pada ruang obrolan DM & Grup (Mobile), dikelola secara dinamis oleh Admin Official dengan dua tier akses (`free` & `pro`).
+
+### Endpoint Pengguna (`RequireJWT`, rate limit 60/mnt)
+- `GET /api/stickers/catalog`: mengembalikan katalog pack aktif (urut `free` → `pro`, lalu `sort_order`), `user_plan` (`"free"|"pro"`), serta `version` (SHA-256 16-hex atas isi katalog aktif). Mendukung in-memory cache 60 dtk (invalidasi instan saat mutasi admin) serta `ETag` + `If-None-Match` (`304 Not Modified`).
+- `GET /api/stickers/favorites`: daftar stiker favorit pengguna (urut `created_at DESC`, maks 100).
+- `POST /api/stickers/favorites/{stickerId}`: menambahkan stiker aktif ke favorit (idempoten, transaksional, maks 100; non-PRO boleh memfavoritkan stiker PRO).
+- `DELETE /api/stickers/favorites/{stickerId}`: menghapus stiker dari favorit.
+
+### Endpoint Admin Official (`/api/admin/stickers/*`, `wuzz_admin` + tenant `'default'`, rate limit 60/mnt)
+- `GET` / `POST /api/admin/stickers/packs`: daftar seluruh pack (termasuk draft) & buat pack baru (`name`, `slug`, `description`, `access_tier`, `sort_order`, `is_active`).
+- `GET` / `PUT` / `DELETE /api/admin/stickers/packs/{packId}`: detail, edit metadata (validasi `cover_url`), & hapus pack (melepas aset lama lewat `MediaReleaser`).
+- `POST /api/admin/stickers/packs/{packId}/items`: unggah `multipart/form-data` (`file`, `emoji_tag`). Validasi ekstensi `.webp`/`.png`, magic bytes, dimensi `<= 512×512px` (mendukung `VP8`/`VP8L`/`VP8X` statis ber-alpha, menolak WebP animasi `flags & 0x02`), maks `512 KB`, maks `30` stiker/pack, tersimpan ke R2 via `PutImmutablePublicObject` (`Cache-Control: public, max-age=31536000, immutable`).
+- `PATCH /api/admin/stickers/packs/{packId}/items/reorder`: perbarui urutan & `emoji_tag` secara massal.
+- `DELETE /api/admin/stickers/packs/{packId}/items/{stickerId}`: hapus item stiker & perbarui `cover_url` otomatis.
+
+### Protokol WebSocket, Forward & Backward Compatibility
+- Pengiriman stiker memakai `type: "message"`, `media_type: "sticker"`, `file_name: "<sticker_id>"`, dan fallback teks `content: "[Stiker]"` tanpa `ALTER TABLE messages`.
+- **`ws.StickerGate` (WS & REST `POST /api/messages/forward`):** memverifikasi stiker & pack aktif, menegakkan entitlement PRO secara *fail-closed* (WS: `Code: "STICKER_PRO_REQUIRED"` + ACK error; REST Forward: HTTP `403 {"code":"STICKER_PRO_REQUIRED"}`), serta menimpa `media_url`/`file_size`/`content` dari data kanonik DB.
+- Daftar chat menampilkan `'🎭 Stiker'` dan push notification grup menampilkan `'🎭 Mengirim stiker'` (DM tetap ter-masking). APK lama (`<= 1.61.0`) merender URL `.webp`/`.png` dengan aman tanpa crash.
+
+
 

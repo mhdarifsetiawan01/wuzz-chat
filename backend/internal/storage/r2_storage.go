@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -113,9 +114,61 @@ func NewR2Storage(cfg R2Config) (*R2Storage, error) {
 // SetLegacyDeleter mendaftarkan driver lama untuk menghapus berkas yang URL-nya bukan milik R2.
 func (s *R2Storage) SetLegacyDeleter(legacy MediaStorage) { s.legacy = legacy }
 
-// Upload tidak didukung: berkas harus diunggah langsung ke R2.
+// Upload tidak didukung: berkas pengguna harus diunggah langsung ke R2.
 func (s *R2Storage) Upload(ctx context.Context, file io.Reader, filename string, contentType string) (string, error) {
 	return "", ErrRelayUploadDisabled
+}
+
+// PutImmutablePublicObject mengunggah aset statis kecil milik sistem (mis. stiker resmi admin maks 512 KB)
+// langsung dari server ke bucket publik R2 dengan Cache-Control immutable agar hemat biaya Class B R2.
+func (s *R2Storage) PutImmutablePublicObject(ctx context.Context, objectKey string, data []byte, contentType string) (string, error) {
+	key := strings.Trim(strings.TrimSpace(objectKey), "/")
+	if key == "" || strings.Contains(key, "..") || strings.ContainsAny(key, "\\?# \t\r\n") {
+		return "", errors.New("object key R2 tidak valid")
+	}
+	if len(data) == 0 {
+		return "", errors.New("isi berkas kosong")
+	}
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+
+	const immutableCacheControl = "public, max-age=31536000, immutable"
+	signed := presignURL(presignParams{
+		Method:      http.MethodPut,
+		Host:        s.host,
+		Path:        "/" + s.bucket + "/" + key,
+		Region:      "auto",
+		AccessKeyID: s.accessKeyID,
+		SecretKey:   s.secretKey,
+		Now:         s.now(),
+		Expires:     time.Minute,
+		Headers: map[string]string{
+			"cache-control":  immutableCacheControl,
+			"content-length": strconv.FormatInt(int64(len(data)), 10),
+			"content-type":   contentType,
+		},
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, s.scheme+"://"+s.host+signed, bytes.NewReader(data))
+	if err != nil {
+		return "", fmt.Errorf("gagal membuat request upload R2: %w", err)
+	}
+	req.ContentLength = int64(len(data))
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("Cache-Control", immutableCacheControl)
+
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return "", errors.New("gagal menghubungi R2 untuk mengunggah objek")
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+	}()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("R2 menolak unggahan objek (status %d)", resp.StatusCode)
+	}
+	return s.publicBaseURL + "/" + key, nil
 }
 
 // RelayUploadDisabled memberi tahu handler agar menolak /api/media/upload sebelum membaca body.

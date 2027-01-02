@@ -40,6 +40,10 @@ export interface MessageActionSheetProps {
   /** True bila Creator/Admin grup berhak menghapus pesan anggota lain untuk semua orang. */
   canModerateDelete?: boolean;
   onDelete: (messageId: string, type: 'for_me' | 'for_everyone') => void;
+  isStickerFavorite?: boolean;
+  stickerPackName?: string | null;
+  onToggleFavoriteSticker?: (message: Message) => void;
+  onViewStickerPack?: (message: Message) => void;
 }
 
 export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
@@ -56,6 +60,10 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
   onReport,
   canModerateDelete = false,
   onDelete,
+  isStickerFavorite = false,
+  stickerPackName = null,
+  onToggleFavoriteSticker,
+  onViewStickerPack,
 }) => {
   const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
@@ -106,9 +114,11 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
     return diffMs <= 15 * 60 * 1000;
   };
 
+  const isStickerMsg = message.media_type === 'sticker' && !message.is_deleted;
   const canEdit =
     isSender &&
     !message.is_deleted &&
+    !isStickerMsg &&
     isWithinEditWindow() &&
     !message.media_url &&
     message.type !== 'audio';
@@ -129,6 +139,7 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
       visible={visible}
       transparent
       animationType="fade"
+      statusBarTranslucent={true}
       onRequestClose={handleModalClose}
     >
       <Pressable style={styles.backdrop} onPress={handleModalClose}>
@@ -250,6 +261,41 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
 
               {/* Action Menu List */}
               <View style={styles.actionMenuList}>
+                {/* 0. Sticker Favorite & View Pack */}
+                {isStickerMsg && onToggleFavoriteSticker ? (
+                  <TouchableOpacity
+                    style={styles.actionMenuItem}
+                    onPress={() => {
+                      onToggleFavoriteSticker(message);
+                      onClose();
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <IconText style={styles.actionMenuIcon}>⭐</IconText>
+                    <Text style={styles.actionMenuLabel}>
+                      {isStickerFavorite
+                        ? t('stickers.removeFromFavorites')
+                        : t('stickers.addToFavorites')}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                {isStickerMsg && stickerPackName && onViewStickerPack ? (
+                  <TouchableOpacity
+                    style={styles.actionMenuItem}
+                    onPress={() => {
+                      onViewStickerPack(message);
+                      onClose();
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <IconText style={styles.actionMenuIcon}>📦</IconText>
+                    <Text style={styles.actionMenuLabel}>
+                      {t('stickers.viewPack').replace('{name}', stickerPackName)}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+
                 {/* 1. Quoted Reply */}
                 <TouchableOpacity
                   style={styles.actionMenuItem}
@@ -308,7 +354,7 @@ export const MessageActionSheet: React.FC<MessageActionSheetProps> = ({
                 ) : null}
 
                 {/* 5. Copy Text */}
-                {message.content && !message.is_deleted ? (
+                {message.content && !message.is_deleted && !isStickerMsg ? (
                   <TouchableOpacity
                     style={styles.actionMenuItem}
                     onPress={handleCopy}

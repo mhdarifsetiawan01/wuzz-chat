@@ -628,6 +628,27 @@ func (a *Application) setupRouter() http.Handler {
 			auth.RequireJWT()(adminAnnLimit(http.HandlerFunc(a.AdminAnnouncementsHandler.HandleSubroute))).ServeHTTP(w, r)
 		}))
 	}
+	if a.StickerHandler != nil {
+		stickerUserLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(60, time.Minute), "Terlalu banyak permintaan stiker, coba lagi sebentar.", 60)
+		mux.HandleFunc("/api/stickers/catalog", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(stickerUserLimit(http.HandlerFunc(a.StickerHandler.HandleCatalog))).ServeHTTP(w, r)
+		}))
+		mux.HandleFunc("/api/stickers/favorites", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(stickerUserLimit(http.HandlerFunc(a.StickerHandler.HandleFavoritesRoot))).ServeHTTP(w, r)
+		}))
+		mux.HandleFunc("/api/stickers/favorites/", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(stickerUserLimit(http.HandlerFunc(a.StickerHandler.HandleFavoritesItem))).ServeHTTP(w, r)
+		}))
+	}
+	if a.AdminStickerHandler != nil {
+		adminStickerLimit := api.UserRateLimitMsg(ratelimit.NewIPRateLimiter(60, time.Minute), "Terlalu banyak permintaan admin stiker, coba lagi sebentar.", 60)
+		mux.HandleFunc("/api/admin/stickers/packs", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(adminStickerLimit(http.HandlerFunc(a.AdminStickerHandler.HandlePacksRoot))).ServeHTTP(w, r)
+		}))
+		mux.HandleFunc("/api/admin/stickers/packs/", withCORS(func(w http.ResponseWriter, r *http.Request) {
+			auth.RequireJWT()(adminStickerLimit(http.HandlerFunc(a.AdminStickerHandler.HandlePacksSubroute))).ServeHTTP(w, r)
+		}))
+	}
 
 	// =========================================================================
 	// 9B2. GAME HARIAN WUZZ GRID (mati kecuali GAME_ENABLED=true; lihat internal/game)

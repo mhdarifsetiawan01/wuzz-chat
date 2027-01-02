@@ -465,6 +465,8 @@ func (s *Service) NotifyOfflineRecipients(
 				bodyText = "📄 Mengirim dokumen"
 			case "video":
 				bodyText = "🎥 Mengirim video"
+			case "sticker":
+				bodyText = "🎭 Mengirim stiker"
 			default:
 				bodyText = "📎 Mengirim lampiran"
 			}

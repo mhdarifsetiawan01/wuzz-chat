@@ -1,5 +1,17 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Fitur Stiker Chat (Gratis & PRO) v1 · selesai & lulus Audit 3-Pass di `dev` (3 Januari 2027)
+
+Implementasi **Fitur Stiker Chat (Gratis & PRO) v1** untuk **Mobile (Android/iOS)** + **Admin Web CMS (`/admin/stickers`)** + **Backend Go** selesai dan lulus **Audit 3-Pass** (16 temuan remedi terkunci uji regresi, 0 temuan tersisa di Pass 3):
+- **Mockup Visual Disetujui:** [`mockup/stiker-mobile-alur-android.png`](../mockup/stiker-mobile-alur-android.png) & [`mockup/stiker-admin-web.png`](../mockup/stiker-admin-web.png).
+- **Backend (`store`, `api`, `ws`, `storage`, `orphanreport`, `push`):**
+  - 3 tabel aditif (`sticker_packs`, `stickers`, `user_favorite_stickers`, 0 `ALTER TABLE messages`), proteksi 3 lapis R2 purge/orphan (`media_release.go`, `account_eraser.go`, `orphanreport/report.go`), `R2Storage.PutImmutablePublicObject` (`Cache-Control: public, max-age=31536000, immutable`).
+  - REST `/api/stickers/{catalog,favorites}` (in-memory cache 60 dtk + SHA-256 `ETag`/`304 Not Modified`, invalidasi otomatis saat mutasi admin) & `/api/admin/stickers/packs/*` (validasi ketat `.webp`/`.png` `<= 512×512px`, `<= 512 KB`, dukungan `VP8X` alpha statis & tolak WebP animasi).
+  - Server-side `ws.StickerGate` fail-closed (`STICKER_PRO_REQUIRED` + anti-spoof URL/content) pada **WebSocket** maupun **REST `POST /api/messages/forward`**, pencegahan bypass blokir media grup, snippet daftar chat `'🎭 Stiker'`, push grup `'🎭 Mengirim stiker'`, 100% backward-compatible dengan APK Play Store lama (`<= 1.61.0`).
+- **Admin Web (`frontend/app/admin/stickers/` & `AdminShell.tsx`):** Menu **`Stiker Pack`** di grup *Layanan & Monetisasi*, editor pack + multi-upload grid papan catur transparan + auto-save reorder/emoji tag + pratinjau picker mobile real-time + daftar pack berfilter.
+- **Mobile (`mobile/src/components/stickers/`, `services/stickerStore.ts`, `utils/stickerHelpers.ts`, `i18n` ID/EN):** Sticker Picker `Emoji | Stiker` (`Terbaru → Favorit → Pack Gratis → Pack PRO ⭐ → +`), bottom sheet *flush bottom* `Katalog Stiker`, stiker chat tanpa bubble (`StickerMessageContent`), `MessageActionSheet` (*Favorit* & *Lihat Pack*, `statusBarTranslucent`), `StickerProGateBanner` + `ProPlanModal` terbuka di DM & Grup, isolasi `userPlan` per-user + `clearForLogout()` di `AuthContext`, pengecualian galeri media & `mediaCache`, serta retry stiker gagal di DM non-E2EE.
+- **Verifikasi Otomatis:** Backend `go vet`, `go test -race` (`orphanreport`, `store`, `api`, `ws`, `storage`), & full `go test -count=1 ./...` 100% PASS; Frontend `tsc` + `next build` (34/34 rute) PASS; Mobile `tsc` + `110/110` unit test PASS; `stability-scan.sh` `PASS=6 WARN=1 FAIL=0`; `security-scan.sh` `PASS=10 WARN=1 FAIL=0`. Arsip rencana: [`docs/plans/archived/03-01-2027-stickers-free-pro/HANDOVER.md`](plans/archived/03-01-2027-stickers-free-pro/HANDOVER.md). *(Menunggu deploy VPS & Vercel serta build APK berikutnya.)*
+
 ## Paket R3 — Fase 3 (Empat Tab Feed & Rekomendasi Awal) · terbukti live di VPS `5bcfff9b` & teruji fisik 2 akun di RMX3506 (2 Januari 2027)
 
 Implementasi & hardening **Paket R3 — Fase 3** (`5bcfff9b`) sudah live di VPS produksi (`healthy`, `restarts=0`, `oom=false`, `/health` 200, `/api/feed` anonim 401 `no-store`) dan **terbukti di HP fisik RMX3506** (APK `1.61.0 (97)` tanpa bump, SHA-256 `1a06a91ef28b08b7614bdbcaf78db548e371cfa5178485d7b9b752eff7adaa74`):

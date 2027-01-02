@@ -1,6 +1,7 @@
 # Backlog: Sticker Chat (Gratis & Premium)
 
-> **Status:** 🔮 **BACKLOG / BELUM DIKERJAKAN** (dicatat 29 Des 2026 atas arahan pengguna — jangan dieksekusi sebelum diminta eksplisit).
+> **Status:** ✅ **v1 SELESAI & LULUS AUDIT 3-PASS (3 Jan 2027 — di branch `dev`)** · Arsip rencana: [`../archived/03-01-2027-stickers-free-pro/HANDOVER.md`](../archived/03-01-2027-stickers-free-pro/HANDOVER.md).
+> **Fase Berikutnya (Backlog Opsional):** Stiker animasi (`Animated WebP` / `Lottie`), stiker bersuara (`audio_url`), pembuatan stiker pribadi oleh user, marketplace kreator (pembelian pack via Stars), Web Chat client, dan stiker di Komentar Feed. Kolom skema (`media_format`, `audio_url`, `source_type`, `creator_id`, `price_stars`) sudah disiapkan sejak v1.
 
 ## 1. Ringkasan Kebutuhan Awal (Terkonfirmasi 29 Des 2026)
 

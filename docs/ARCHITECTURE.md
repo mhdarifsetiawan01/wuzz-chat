@@ -1093,3 +1093,14 @@ P7. Detail [serah terima P3](plans/active/FOLLOW_P3_HANDOVER.md).
 - **Media Dinamis & Hardened Player:** mendukung gambar (maks 4), upload video MP4/WebM ke R2 (`VerifyFeedVideo` magic bytes + thumbnail `<canvas>` direct-to-R2), dan embed YouTube (`youtube_id` 11 char ketat). Di Android, `OfficialMediaPlayer.tsx` memutar video/YouTube lewat *lazy thumbnail facade* (maks 1 player aktif sekaligus + auto-pause `onViewableItemsChanged`) dengan `<WebView>` terkunci ke `youtube-nocookie.com/embed/<id>` (`incognito`, `allowFileAccess={false}`, `originWhitelist`, `Referer`, tanpa `onMessage` bridge).
 - **Broadcast FCM & Indikator Unread:** `BroadcastOfficialAnnouncement` menggunakan keyset cursor (`ListPushSubscriberUserIDsAfter`, batch 200 × 16 worker) melalui `s.allowedRecipients(...)` dan `ClaimOfficialPushSend` (maks 1x/post). `FeedTimelineResponse.latest_official_at` dibandingkan dengan `local_meta` SQLite lokal untuk titik unread tanpa ekstra request API.
 
+---
+
+### Fitur Stiker Chat (Gratis & PRO) v1 (3 Jan 2027)
+
+- **Skema Aditif Tanpa `ALTER TABLE messages` (SQLite & PostgreSQL di `backend/internal/store/sql.go`):**
+  - `sticker_packs` (ekstensibel ke depan dengan kolom `source_type`, `creator_id`, `price_stars`), `stickers` (ekstensibel dengan `media_format`, `audio_url`), dan `user_favorite_stickers` (indeks `(user_id, created_at DESC)`, batas 100/user).
+  - Pesan stiker memanfaatkan kolom eksisting `messages` (`media_type = 'sticker'`, `file_name = '<sticker_id>'`, `media_url`, `file_size`, `content = '[Stiker]'`) sehingga 100% kompatibel dengan klien Play Store lama (`<= 1.61.0`).
+- **Aset R2 Immutabel & Proteksi Purge/Orphan:** Admin mengunggah stiker lewat `R2Storage.PutImmutablePublicObject` (`stickers/<packId>/<stickerId>.<ext>`, `Cache-Control: public, max-age=31536000, immutable`). Seluruh jalur pembersihan media (`media_release.go`, `account_eraser.go`, dan `orphanreport/report.go`) secara eksplisit mengecualikan `stickers.image_url` dan `sticker_packs.cover_url` agar aset resmi tidak pernah terhapus oleh penghapusan pesan, penghapusan akun, maupun sapuan orphan R2.
+- **Arsitektur Mobile & Admin Web:** Admin CMS modular di `frontend/app/admin/stickers/` (`StickerPackEditor`, `StickerMobilePreview`, `StickerPackList`). Di Mobile, `stickerStore.ts` menghidrasi 0ms dari disk cache `expo-file-system/legacy` (memisahkan `userPlan` per-user dari katalog global), gambar di-cache langsung via `expo-image` (`cachePolicy="disk"`), dan UI modular di `mobile/src/components/stickers/` (`StickerPickerPanel`, `StickerCatalogSheet`, `StickerMessageContent`, `StickerProGateBanner`) terpasang bedah ke `ChatInputBar`, `MessageBubble`, `MessageActionSheet`, dan `ChatScreen` (dengan `ProPlanModal` terbuka untuk DM maupun Grup).
+
+

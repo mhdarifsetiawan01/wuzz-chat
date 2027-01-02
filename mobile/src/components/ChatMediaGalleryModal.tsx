@@ -102,6 +102,7 @@ export const ChatMediaGalleryModal: React.FC<ChatMediaGalleryModalProps> = ({
       const files: Message[] = [];
 
       for (const msg of messages) {
+        if (msg.media_type === 'sticker') continue;
         const url = (msg as any).local_media_uri || msg.media_url || '';
         const isImg =
           msg.type === 'image' ||

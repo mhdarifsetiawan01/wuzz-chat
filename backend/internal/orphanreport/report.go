@@ -84,6 +84,8 @@ func LoadReferences(ctx context.Context, db *sql.DB, l Lister, readOnlyTx bool) 
 		{`SELECT media_url FROM messages WHERE media_url IS NOT NULL AND media_url <> ''`, refs.Used},
 		{`SELECT avatar_url FROM users WHERE avatar_url IS NOT NULL AND avatar_url <> ''`, refs.Used},
 		{`SELECT avatar_url FROM conversations WHERE avatar_url IS NOT NULL AND avatar_url <> ''`, refs.Used},
+		{`SELECT image_url FROM stickers WHERE image_url IS NOT NULL AND image_url <> ''`, refs.Used},
+		{`SELECT cover_url FROM sticker_packs WHERE cover_url IS NOT NULL AND cover_url <> ''`, refs.Used},
 		{`SELECT media_url FROM media_purge_queue`, refs.Queued},
 		{`SELECT public_url FROM upload_tickets`, refs.Ticketed},
 	}

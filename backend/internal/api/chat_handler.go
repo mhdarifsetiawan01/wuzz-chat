@@ -28,9 +28,13 @@ type ChatHandler struct {
 	authSvc       *authz.AuthService
 	hub           *ws.Hub
 	connSvc       *connection.ConnectionService
+	stickerGate   ws.StickerGate
 }
 
 func (h *ChatHandler) SetFollowHandler(f *FollowHandler) { h.followHandler = f }
+
+// SetStickerGate menyuntikkan validator stiker (termasuk PRO gate) untuk jalur REST ForwardMessage.
+func (h *ChatHandler) SetStickerGate(g ws.StickerGate) { h.stickerGate = g }
 
 func NewChatHandler(us store.UserStore, ms store.MessageStore) *ChatHandler {
 	repo := messaginginfra.NewSQLMessagingRepository(ms, us)
@@ -624,6 +628,30 @@ func (h *ChatHandler) ForwardMessage(w http.ResponseWriter, r *http.Request) {
 	if len(req.TargetRoomIDs) > 5 {
 		http.Error(w, `{"error":"maksimal meneruskan pesan ke 5 percakapan sekaligus"}`, http.StatusBadRequest)
 		return
+	}
+
+	// Enforce server-side Sticker PRO Gate & canonical fallback when forwarding sticker messages via REST.
+	if h.messageStore != nil {
+		if srcMsg, srcErr := h.messageStore.GetMessageByID(msgID); srcErr == nil && srcMsg != nil && strings.EqualFold(strings.TrimSpace(srcMsg.MediaType), "sticker") {
+			if h.stickerGate == nil {
+				writeChatError(w, http.StatusNotFound, "Stiker tidak tersedia")
+				return
+			}
+			if _, gateErr := h.stickerGate.ResolveForSend(r.Context(), claims.TenantID, claims.UserID, srcMsg.FileName); gateErr != nil {
+				if errors.Is(gateErr, ws.ErrStickerProRequired) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusForbidden)
+					_ = json.NewEncoder(w).Encode(map[string]string{
+						"code":  "STICKER_PRO_REQUIRED",
+						"error": "Stiker ini khusus pelanggan Paket PRO",
+					})
+					return
+				}
+				writeChatError(w, http.StatusNotFound, "Stiker tidak tersedia")
+				return
+			}
+			req.PlaintextContent = "[Stiker]"
+		}
 	}
 
 	forwardedMsgs, err := h.service.ForwardMessage(tenantshared.WithTenant(r.Context(), claims.TenantID), messaging.ForwardMessageInput{

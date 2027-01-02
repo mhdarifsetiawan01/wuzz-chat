@@ -13,6 +13,7 @@ import { live } from './live';
 import { voice } from './voice';
 import { game } from './game';
 import { verification } from './verification';
+import { stickers } from './stickers';
 
 export const enMessages: TranslationDict = {
   ...common,
@@ -29,4 +30,5 @@ export const enMessages: TranslationDict = {
   ...voice,
   ...game,
   ...verification,
+  ...stickers,
 };

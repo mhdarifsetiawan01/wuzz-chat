@@ -1254,6 +1254,7 @@ func (s *SQLUserStore) queryConversationLastMessages(userID string) (map[string]
 				SELECT 
 					m.room_id,
 					CASE 
+						WHEN m.media_type = 'sticker' THEN '🎭 Stiker'
 						WHEN m.content IS NOT NULL AND m.content != '' THEN m.content
 						WHEN m.media_type = 'image' THEN '📷 Foto'
 						WHEN m.media_type = 'audio' THEN '🎙️ Pesan Suara'
@@ -1282,6 +1283,7 @@ func (s *SQLUserStore) queryConversationLastMessages(userID string) (map[string]
 				SELECT 
 					m.room_id,
 					CASE 
+						WHEN m.media_type = 'sticker' THEN '🎭 Stiker'
 						WHEN m.content IS NOT NULL AND m.content != '' THEN m.content
 						WHEN m.media_type = 'image' THEN '📷 Foto'
 						WHEN m.media_type = 'audio' THEN '🎙️ Pesan Suara'

@@ -61,9 +61,11 @@ func (r *MediaReleaser) stillReferenced(ctx context.Context, url string) (bool, 
 	const q = `SELECT 1 WHERE EXISTS (SELECT 1 FROM messages WHERE media_url = ?)
 		OR EXISTS (SELECT 1 FROM users WHERE avatar_url = ?)
 		OR EXISTS (SELECT 1 FROM conversations WHERE avatar_url = ?)
-		OR EXISTS (SELECT 1 FROM feed_posts WHERE media_urls LIKE ? ESCAPE '\')`
+		OR EXISTS (SELECT 1 FROM feed_posts WHERE media_urls LIKE ? ESCAPE '\')
+		OR EXISTS (SELECT 1 FROM stickers WHERE image_url = ?)
+		OR EXISTS (SELECT 1 FROM sticker_packs WHERE cover_url = ?)`
 	var one int
-	err := r.db.QueryRowContext(ctx, r.rebind(q), url, url, url, "%"+likeEscape(url)+"%").Scan(&one)
+	err := r.db.QueryRowContext(ctx, r.rebind(q), url, url, url, "%"+likeEscape(url)+"%", url, url).Scan(&one)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}
@@ -95,7 +97,9 @@ func (r *MediaReleaser) IsReferencedElsewhere(ctx context.Context, url, excludeM
 			)
 			OR EXISTS (SELECT 1 FROM users WHERE avatar_url = $3)
 			OR EXISTS (SELECT 1 FROM conversations WHERE avatar_url = $4)
-			OR EXISTS (SELECT 1 FROM feed_posts WHERE STRPOS(COALESCE(media_urls, ''), $5) > 0)`
+			OR EXISTS (SELECT 1 FROM feed_posts WHERE STRPOS(COALESCE(media_urls, ''), $5) > 0)
+			OR EXISTS (SELECT 1 FROM stickers WHERE image_url = $6)
+			OR EXISTS (SELECT 1 FROM sticker_packs WHERE cover_url = $7)`
 	} else {
 		q = `SELECT 1 WHERE EXISTS (
 				SELECT 1 FROM messages
@@ -103,10 +107,12 @@ func (r *MediaReleaser) IsReferencedElsewhere(ctx context.Context, url, excludeM
 			)
 			OR EXISTS (SELECT 1 FROM users WHERE avatar_url = ?)
 			OR EXISTS (SELECT 1 FROM conversations WHERE avatar_url = ?)
-			OR EXISTS (SELECT 1 FROM feed_posts WHERE INSTR(COALESCE(media_urls, ''), ?) > 0)`
+			OR EXISTS (SELECT 1 FROM feed_posts WHERE INSTR(COALESCE(media_urls, ''), ?) > 0)
+			OR EXISTS (SELECT 1 FROM stickers WHERE image_url = ?)
+			OR EXISTS (SELECT 1 FROM sticker_packs WHERE cover_url = ?)`
 	}
 	var one int
-	err := r.db.QueryRowContext(ctx, q, url, excludeMsgID, url, url, url).Scan(&one)
+	err := r.db.QueryRowContext(ctx, q, url, excludeMsgID, url, url, url, url, url).Scan(&one)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}

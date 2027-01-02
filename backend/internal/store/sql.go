@@ -1152,6 +1152,49 @@ func (s *SQLMessageStore) autoMigrate() error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_verification_audit_created ON verification_audit_logs(created_at DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_verification_audit_target ON verification_audit_logs(target_user_id, created_at DESC);`,
+		// Fitur Stiker Chat (Gratis & PRO) v1
+		`CREATE TABLE IF NOT EXISTS sticker_packs (
+			id VARCHAR(64) PRIMARY KEY,
+			slug VARCHAR(80) NOT NULL UNIQUE,
+			name VARCHAR(120) NOT NULL,
+			description TEXT NOT NULL DEFAULT '',
+			cover_url TEXT NOT NULL DEFAULT '',
+			access_tier VARCHAR(16) NOT NULL DEFAULT 'free',
+			source_type VARCHAR(16) NOT NULL DEFAULT 'official',
+			creator_id VARCHAR(64) NOT NULL DEFAULT '',
+			price_stars INTEGER NOT NULL DEFAULT 0,
+			sort_order INTEGER NOT NULL DEFAULT 0,
+			is_active BOOLEAN NOT NULL DEFAULT FALSE,
+			created_by VARCHAR(64) NOT NULL DEFAULT '',
+			updated_by VARCHAR(64) NOT NULL DEFAULT '',
+			created_at TIMESTAMP NOT NULL,
+			updated_at TIMESTAMP NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_sticker_packs_active_order ON sticker_packs(is_active, access_tier, sort_order);`,
+		`CREATE TABLE IF NOT EXISTS stickers (
+			id VARCHAR(64) PRIMARY KEY,
+			pack_id VARCHAR(64) NOT NULL,
+			image_url TEXT NOT NULL,
+			media_format VARCHAR(16) NOT NULL DEFAULT 'static',
+			audio_url TEXT NOT NULL DEFAULT '',
+			mime_type VARCHAR(32) NOT NULL DEFAULT 'image/webp',
+			emoji_tag VARCHAR(16) NOT NULL DEFAULT '',
+			width INTEGER NOT NULL DEFAULT 512,
+			height INTEGER NOT NULL DEFAULT 512,
+			file_size BIGINT NOT NULL DEFAULT 0,
+			sort_order INTEGER NOT NULL DEFAULT 0,
+			is_active BOOLEAN NOT NULL DEFAULT TRUE,
+			created_at TIMESTAMP NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_stickers_pack_sort ON stickers(pack_id, is_active, sort_order);`,
+		`CREATE INDEX IF NOT EXISTS idx_stickers_image_url ON stickers(image_url);`,
+		`CREATE TABLE IF NOT EXISTS user_favorite_stickers (
+			user_id VARCHAR(64) NOT NULL,
+			sticker_id VARCHAR(64) NOT NULL,
+			created_at TIMESTAMP NOT NULL,
+			PRIMARY KEY (user_id, sticker_id)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_user_fav_stickers_user_created ON user_favorite_stickers(user_id, created_at DESC);`,
 	}
 
 	for _, query := range migrations {

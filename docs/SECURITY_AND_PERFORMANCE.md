@@ -791,3 +791,16 @@ Menutup sisa temuan `Medium` dan `Low` prioritas P2 lintas `backend/`, `frontend
   - **Zero `ALTER TABLE`:** memanfaatkan `feed_posts.metadata` (`<= 16 KB`) + 2 composite index aditif (`idx_feed_posts_tenant_type_created` & `idx_feed_posts_tenant_type_latest`).
   - `LatestOfficialPostAt` hanya dijalankan pada halaman 1 non-official; cursor sentinel `"unpinned"` mencegah post unpinned terlewat; broadcast FCM memakai keyset cursor (`ListPushSubscriberUserIDsAfter`, O(N)) dengan batch 200 user × 16 worker; direct-to-R2 video + thumbnail `<canvas>` dari Web Admin menghindari batas 4.5 MB proxy Vercel; Mobile `FeedContext` memakai guard anti-race + batas memori 150 post, dan `FeedScreen` memakai *lazy thumbnail facade*, `activeMediaPostId` tunggal, serta `onViewableItemsChanged` auto-pause saat video keluar viewport.
 
+---
+
+## Security, Stability & Cost Guardrails — Fitur Stiker Chat (Gratis & PRO) v1 (3 Jan 2027)
+
+- **Dual-Path Server PRO Enforcement & Anti-Spoofing:** `ws.StickerGate` ditegakkan secara *fail-closed* di **kedua** jalur pengiriman: WebSocket (`ws/client.go`) **dan** REST `POST /api/messages/forward` (`api/chat_handler.go`), menolak user Free (`STICKER_PRO_REQUIRED`), menimpa `media_url`/`file_size`/`content = "[Stiker]"` dari DB kanonik, dan mencegah bypass izin blokir media grup via `media_url: ""`.
+- **Hardened Admin Upload & R2 Lifecycle Safety:** Allowlist ketat `.webp`/`.png` + magic bytes + `parseWebPStaticDimensions` (mendukung `VP8`/`VP8L`/`VP8X` alpha statis dan menolak WebP animasi `flags & 0x02`) + batas `<= 512×512px` & `<= 512 KB`, validasi skema `cover_url`, serta proteksi 3 lapis (`media_release.go`, `account_eraser.go`, `orphanreport/report.go`) agar berkas stiker resmi tidak pernah masuk `media_purge_queue` atau dianggap yatim.
+- **Per-User Plan Isolation & Concurrency:** `stickerStore.ts` menyimpan `userPlan` khusus di berkas prefs per-user (bukan cache katalog global) dan memanggil `stickerStore.clearForLogout()` di `AuthContext.tsx` saat logout/hapus akun. Di backend, `AddStickerItem` mengunci baris pack (`FOR UPDATE` Postgres) dan `AddFavoriteSticker` dibungkus transaksi.
+- **Cost & Performance Optimization:**
+  - `StickerHandler` memakai in-memory catalog cache TTL 60 dtk (invalidasi instan saat mutasi Admin) + SHA-256 `ETag` & `304 Not Modified` (tidak stale saat pack lama dihapus).
+  - R2 PUT via `PutImmutablePublicObject` menyertakan `Cache-Control: public, max-age=31536000, immutable` untuk meminimalkan Class B ops R2.
+  - Mobile `MessageBubble.tsx` melewatkan disk lookup `mediaCache` untuk stiker (memakai `expo-image` `cachePolicy="disk"` langsung), `ChatMediaGalleryModal` mengecualikan stiker, dan `StickerPickerPanel` memakai `numColumns={4}` statis + `columnWrapperStyle` + `statusBarTranslucent` pada seluruh modal terkait.
+
+

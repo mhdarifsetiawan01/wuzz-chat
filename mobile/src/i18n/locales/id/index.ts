@@ -12,6 +12,7 @@ import { live } from './live';
 import { voice } from './voice';
 import { game } from './game';
 import { verification } from './verification';
+import { stickers } from './stickers';
 
 export const idMessages = {
   ...common,
@@ -28,6 +29,7 @@ export const idMessages = {
   ...voice,
   ...game,
   ...verification,
+  ...stickers,
 } as const;
 
 export type TranslationKey = keyof typeof idMessages;
