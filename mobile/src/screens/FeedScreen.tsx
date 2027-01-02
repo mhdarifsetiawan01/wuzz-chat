@@ -17,6 +17,7 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -67,10 +68,12 @@ const AccountFeedScreen: React.FC = () => {
   const {
     policy, setFocused,
     activeTab,
+    forYouSort,
     visit,
     tabViews,
     saveScroll,
     setActiveTab,
+    setForYouSort,
     hasUnreadOfficial,
     refreshFeed,
     loadMore,
@@ -79,10 +82,19 @@ const AccountFeedScreen: React.FC = () => {
   } = useFeed();
 
   const initialOffsets = useRef({
-    latest: { x: 0, y: tabViews.latest.scrollY },
+    for_you: { x: 0, y: tabViews.for_you.scrollY },
+    following: { x: 0, y: tabViews.following.scrollY },
     explore: { x: 0, y: tabViews.explore.scrollY },
     official: { x: 0, y: tabViews.official.scrollY },
   });
+  const forYouListRef = useRef<FlatList<FeedPost> | null>(null);
+  const lastForYouSortRef = useRef(forYouSort);
+  React.useEffect(() => {
+    if (lastForYouSortRef.current === forYouSort) return;
+    lastForYouSortRef.current = forYouSort;
+    initialOffsets.current.for_you = { x: 0, y: 0 };
+    forYouListRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [forYouSort]);
 
   // Modal states
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -391,6 +403,25 @@ const AccountFeedScreen: React.FC = () => {
       );
     }
 
+    if (tab === 'following') {
+      return (
+        <View style={styles.emptyContainer}>
+          <Text style={styles.emptyTitle}>{t('feed.following.emptyTitle')}</Text>
+          <Text style={styles.emptySubtitle}>{t('feed.following.emptySubtitle')}</Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={styles.emptyCreateBtn}
+            onPress={() => {
+              setActiveMediaPostId(null);
+              setActiveTab('explore');
+            }}
+          >
+            <Text style={styles.emptyCreateBtnText}>{t('feed.following.emptyBtn')}</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+
     return (
       <View style={styles.emptyContainer}>
         <IconText style={styles.emptyIcon}>🌐</IconText>
@@ -407,6 +438,13 @@ const AccountFeedScreen: React.FC = () => {
       </View>
     );
   };
+
+  const tabItems: Array<{ key: FeedTabKey; label: string }> = [
+    { key: 'for_you', label: t('feed.tab.forYou') },
+    { key: 'following', label: t('feed.tab.following') },
+    { key: 'explore', label: t('feed.tab.explore') },
+    { key: 'official', label: t('feed.tab.official') },
+  ];
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -429,63 +467,70 @@ const AccountFeedScreen: React.FC = () => {
         )}
       </View>
 
-      {/* Segmented Pill Tab Bar: Terbaru | Jelajah | Resmi */}
-      <View style={styles.tabsContainer}>
-        <TouchableOpacity
-          style={[styles.tabPill, activeTab === 'latest' && styles.tabPillActive]}
-          onPress={() => {
-            setActiveMediaPostId(null);
-            setActiveTab('latest');
-          }}
-          activeOpacity={0.75}
-        >
-          <IconText
-            style={[
-              styles.tabPillText,
-              activeTab === 'latest' && styles.tabPillTextActive,
-            ]}
-          >
-            {t('feed.tab.latest')}
-          </IconText>
-        </TouchableOpacity>
+      {/* Segmented Pill Tab Bar (4 Horizontal Scrollable Tabs): Untuk Anda | Mengikuti | Jelajah | Resmi */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.tabsScroll}
+        contentContainerStyle={styles.tabsContainer}
+      >
+        {tabItems.map((item) => {
+          const isActive = activeTab === item.key;
+          return (
+            <TouchableOpacity
+              key={item.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isActive }}
+              style={[styles.tabPill, isActive && styles.tabPillActive]}
+              onPress={() => {
+                setActiveMediaPostId(null);
+                setActiveTab(item.key);
+              }}
+              activeOpacity={0.75}
+            >
+              <Text
+                style={[
+                  styles.tabPillText,
+                  isActive && styles.tabPillTextActive,
+                ]}
+              >
+                {item.label}
+              </Text>
+              {item.key === 'official' && hasUnreadOfficial && activeTab !== 'official' && (
+                <View style={styles.unreadDot} />
+              )}
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
 
-        <TouchableOpacity
-          style={[styles.tabPill, activeTab === 'explore' && styles.tabPillActive]}
-          onPress={() => {
-            setActiveMediaPostId(null);
-            setActiveTab('explore');
-          }}
-          activeOpacity={0.75}
-        >
-          <Text
-            style={[
-              styles.tabPillText,
-              activeTab === 'explore' && styles.tabPillTextActive,
-            ]}
+      {/* Sort Toggle for 'Untuk Anda': Rekomendasi | Terbaru */}
+      {activeTab === 'for_you' && (
+        <View style={styles.sortToggleRow}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ selected: forYouSort === 'recommended' }}
+            style={[styles.sortChip, forYouSort === 'recommended' && styles.sortChipActive]}
+            onPress={() => setForYouSort('recommended')}
+            activeOpacity={0.75}
           >
-            {t('feed.tab.explore')}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.tabPill, activeTab === 'official' && styles.tabPillActive]}
-          onPress={() => {
-            setActiveMediaPostId(null);
-            setActiveTab('official');
-          }}
-          activeOpacity={0.75}
-        >
-          <Text
-            style={[
-              styles.tabPillText,
-              activeTab === 'official' && styles.tabPillTextActive,
-            ]}
+            <Text style={[styles.sortChipText, forYouSort === 'recommended' && styles.sortChipTextActive]}>
+              {t('feed.sort.recommended')}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ selected: forYouSort === 'latest' }}
+            style={[styles.sortChip, forYouSort === 'latest' && styles.sortChipActive]}
+            onPress={() => setForYouSort('latest')}
+            activeOpacity={0.75}
           >
-            {t('feed.tab.official')}
-          </Text>
-          {hasUnreadOfficial && activeTab !== 'official' && <View style={styles.unreadDot} />}
-        </TouchableOpacity>
-      </View>
+            <Text style={[styles.sortChipText, forYouSort === 'latest' && styles.sortChipTextActive]}>
+              {t('feed.sort.latest')}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* Keep measured cell heights and native scroll position when changing tabs. */}
       <View style={styles.listViewport}>
@@ -502,6 +547,7 @@ const AccountFeedScreen: React.FC = () => {
               importantForAccessibility={selected ? 'auto' : 'no-hide-descendants'}
             >
               <FlatList
+                ref={tab.key === 'for_you' ? forYouListRef : undefined}
                 data={tab.posts}
                 contentOffset={initialOffsets.current[tab.key]}
                 onScroll={selected ? ({ nativeEvent }) => saveScroll(visit, nativeEvent.contentOffset.y) : undefined}
@@ -638,12 +684,44 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
+  tabsScroll: {
+    flexGrow: 0,
+    backgroundColor: colors.bgBase,
+  },
   tabsContainer: {
     flexDirection: 'row',
     paddingHorizontal: 20,
     paddingBottom: 10,
     gap: 8,
     backgroundColor: colors.bgBase,
+  },
+  sortToggleRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 20,
+    paddingBottom: 8,
+    gap: 8,
+    backgroundColor: colors.bgBase,
+  },
+  sortChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 14,
+    backgroundColor: colors.bgSurface,
+    borderWidth: 1,
+    borderColor: colors.borderDefault,
+  },
+  sortChipActive: {
+    borderColor: colors.accentPrimary,
+    backgroundColor: colors.tintAccent10,
+  },
+  sortChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  sortChipTextActive: {
+    color: colors.colorInfoText,
+    fontWeight: '700',
   },
   tabPill: {
     flexDirection: 'row',

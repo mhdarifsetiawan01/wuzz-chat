@@ -1,5 +1,21 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
+## Paket R3 — Fase 3 (Empat Tab Feed & Rekomendasi Awal) · tes otomatis lokal lulus 2 Januari 2027
+
+Implementasi **Paket R3 — Fase 3** di branch `dev` (belum di-commit, belum di-push, dan belum di-deploy ke VPS; uji perangkat fisik menunggu QA R3):
+- **Backend (`feed`, `feed/infra`, `api`)**:
+  - `GET /api/feed` mempertahankan 100% kompatibilitas mundur `tab=latest`, tanpa `tab`, dan header `X-Feed-Privacy: 1`.
+  - Tab `for_you` mendukung `sort=recommended` (default, skor V1 pure SQL dual-dialect SQLite & PostgreSQL memakai `nowUTC` dari Go + `seed` + `offset`, filter izin `r.visible(ctx)` sebelum ranking/pagination) dan `sort=latest` (keyset cursor `v1|...`).
+  - Tab `following` hanya menampilkan akun yang diikuti (`user_follows.status='accepted'`, tanpa postingan sendiri), fail-closed `[]` bila `!followActive`, urut terbaru dengan cursor `v1|...`.
+  - Tab `explore` menambahkan filter wajib `u.is_private_account=FALSE` agar postingan akun privat tidak pernah muncul di Jelajah.
+  - Tab `official` tetap 100% identik (CMS, masking, unread dot, offline cache khusus Resmi).
+- **Mobile (`feedSession.ts`, `feedApi.ts`, `FeedContext.tsx`, `FeedScreen.tsx`, `i18n`)**:
+  - `FeedTabKey` diperbarui ke `'for_you' | 'following' | 'explore' | 'official'`, ditambah `forYouSort` & `setForYouSort`, serta cakupan `invalidate()`, `checkAccess()`, dan `denyPost()` pada ketiga tab personal (`for_you`, `following`, `explore`).
+  - `FeedScreen.tsx` memakai 4 tab horizontal scrollable tanpa emoji mentah (`Untuk Anda` | `Mengikuti` | `Jelajah` | `Resmi`), toggle `Rekomendasi | Terbaru` di tab `Untuk Anda` (kontras WCAG AA `colorInfoText` + reset gulir `FlatList`), empty state khusus `Mengikuti` dengan tombol `Buka Jelajah`, serta mempertahankan 4 `FlatList` terisolasi ala Fase 0.
+- **Hardening Audit (Security, Performance, Stability & Cost)**:
+  - Rate limit `90/menit` per pengguna di `GET /api/feed`, validasi ketat `400` untuk `tab`/`sort`/`offset>500`, CTE kandidat `LIMIT 500` + 1x `LEFT JOIN user_follows` (menggantikan full-scan & 2x correlated `EXISTS`), cap engagement (`likes<=50`, `comments<=30`), perbaikan pergeseran timezone PostgreSQL (`created_at AT TIME ZONE 'UTC'`), *lazy load* Feed di mobile saat fokus (hemat kueri cold start), dan target `createPost` selalu `for_you` agar akun privat tak pernah tampil di `explore`.
+- **Dokumentasi & Kontrak**: `docs/openapi.yaml` & `backend/internal/api/openapi.yaml` (identik), `docs/domains/COMMUNITY_FEED.md`, `docs/BACKEND_API.md`, `docs/plans/active/SOCIAL_NETWORK_MASTER_PLAN.md`, dan `docs/PROGRESS.md` disinkronkan.
+
 ## Profil sosial Fase 2 · selesai 2 Januari 2027
 
 Backend `0531ad8d` aktif di VPS. APK QA `1.60.0 (96)` lulus perpindahan Grid, Daftar, Info dan kembali dari detail di RMX3506. Grid dan Daftar memuat cuplikan dan thumbnail privat. Gambar asli baru diminta ketika detail foto dibuka pada smoke test. Kompilasi Go, `go vet`, smoke test SQLite dan PostgreSQL 16, build web dan 107 berkas uji mobile lulus. [Bukti QA R2](plans/active/SOCIAL_NETWORK_R2_QA.md#qa-profil-fase-2).

@@ -9,6 +9,7 @@ import {
   CreateFeedPostRequest,
   FeedCommentsResponse,
   FeedComment,
+  FeedForYouSort,
   FeedLikeResponse,
   FeedPost,
   FeedTabKey,
@@ -33,11 +34,12 @@ export const feedApi = {
     });
   },
   /**
-   * GET /api/feed?tab=<tab>&seed=<seed>&before=<cursor>&offset=<offset>&limit=<limit>
-   * Mengambil linimasa postingan komunitas (tab 'latest' atau 'explore').
+   * GET /api/feed?tab=<tab>&sort=<sort>&seed=<seed>&before=<cursor>&offset=<offset>&limit=<limit>
+   * Mengambil linimasa postingan komunitas (tab 'for_you', 'following', 'explore', atau 'official').
    */
   async getTimeline(params?: {
     tab?: FeedTabKey;
+    sort?: FeedForYouSort;
     seed?: string;
     before?: string;
     offset?: number;
@@ -46,6 +48,9 @@ export const feedApi = {
     const queryParams = new URLSearchParams();
     if (params?.tab) {
       queryParams.append('tab', params.tab);
+    }
+    if (params?.sort) {
+      queryParams.append('sort', params.sort);
     }
     if (params?.seed) {
       queryParams.append('seed', params.seed);

@@ -1,14 +1,16 @@
-import type { CreateFeedPostRequest, FeedLikeResponse, FeedPost, FeedTabKey, FeedTimelineResponse } from '../api/types';
+import type { CreateFeedPostRequest, FeedForYouSort, FeedLikeResponse, FeedPost, FeedTabKey, FeedTimelineResponse } from '../api/types';
 import { hasUnreadOfficialAnnouncement } from '../utils/officialAnnouncement';
 
 const PAGE_SIZE = 20;
 const MAX_POSTS = 150;
 const MAX_ACCESS_IDS = 400;
-const TABS: FeedTabKey[] = ['latest', 'explore', 'official'];
+const TABS: FeedTabKey[] = ['for_you', 'following', 'explore', 'official'];
+const PERSONAL_TABS: FeedTabKey[] = ['for_you', 'following', 'explore'];
 const RETRY_DELAYS_MS = [2000, 5000, 12000];
 
 type TimelineQuery = {
   tab: FeedTabKey;
+  sort?: FeedForYouSort;
   limit: number;
   seed?: string;
   offset?: number;
@@ -65,13 +67,14 @@ function newestTimestamp(previous?: string | null, incoming?: string | null) {
 
 // A session is owned by one authenticated account. A request belongs to one tab visit.
 export function createFeedSession(io: FeedSessionIO | null) {
-  const tabs = { latest: newTab(), explore: newTab(), official: newTab() };
+  const tabs = { for_you: newTab(), following: newTab(), explore: newTab(), official: newTab() };
   const listeners = new Set<() => void>();
   const liking = new Map<string, Partial<FeedPost>>();
   const deleting = new Set<string>();
   const deleted = new Set<string>();
   let postChanges = new Map<string, { patch: Partial<FeedPost> | null; at: number }>();
-  let activeTab: FeedTabKey = 'latest';
+  let activeTab: FeedTabKey = 'for_you';
+  let forYouSort: FeedForYouSort = 'recommended';
   let visit = 0;
   let policy = {};
   let foreground = true;
@@ -82,7 +85,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
   let retryAttempt = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   const previews = new Map<string, number>();
-  tabs.latest.visited = true;
+  tabs.for_you.visited = true;
   let session: AbortController | undefined;
   // Publishing and deleting are owned by the account. A policy refresh must not
   // cancel an acknowledged write or put a stale post back into the visible tabs.
@@ -110,7 +113,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
       visited: tab.visited,
       scrollY: tab.scrollY,
       hasMore: tab.hasMore && tab.posts.length < MAX_POSTS,
-      isLoading: Boolean(io && !tab.loaded && (kind === 'initial' || !session)),
+      isLoading: Boolean(io && !tab.loaded && !loadFailed && (kind === 'initial' || !session || !timelineFocused)),
       isRefreshing: kind === 'refresh',
       isLoadingMore: kind === 'more',
       loadFailed: key !== 'official' && loadFailed && !kind,
@@ -119,7 +122,8 @@ export function createFeedSession(io: FeedSessionIO | null) {
 
   function getView() {
     const tabViews = {
-      latest: getTabView('latest'),
+      for_you: getTabView('for_you'),
+      following: getTabView('following'),
       explore: getTabView('explore'),
       official: getTabView('official'),
     };
@@ -129,6 +133,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
       postChanges,
       tabViews,
       activeTab,
+      forYouSort,
       visit,
       hasUnreadOfficial: activeTab !== 'official'
         && hasUnreadOfficialAnnouncement(latestOfficialAt ?? undefined, lastSeenAt),
@@ -184,8 +189,9 @@ export function createFeedSession(io: FeedSessionIO | null) {
     const key = activeTab;
     const tab = tabs[key];
     const more = kind === 'more';
+    const useOffsetPagination = key === 'explore' || (key === 'for_you' && forYouSort === 'recommended');
     if (more && (request || !tab.hasMore || tab.posts.length >= MAX_POSTS)) return;
-    if (more && key !== 'explore' && !tab.cursor) return;
+    if (more && !useOffsetPagination && !tab.cursor) return;
     if (kind === 'refresh' && request?.kind === 'refresh') return;
 
     cancelRetry();
@@ -222,8 +228,9 @@ export function createFeedSession(io: FeedSessionIO | null) {
     try {
       const res = await io.timeline({
         tab: key,
+        ...(key === 'for_you' ? { sort: forYouSort } : {}),
         limit: PAGE_SIZE,
-        ...(key === 'explore' ? { seed, offset } : { before: more ? tab.cursor : undefined }),
+        ...(useOffsetPagination ? { seed, offset } : { before: more ? tab.cursor : undefined }),
       }, current.controller.signal);
       if (!isCurrent()) return;
       networkAccepted = true;
@@ -303,7 +310,8 @@ export function createFeedSession(io: FeedSessionIO | null) {
     liking.clear();
     postChanges = new Map();
     previews.clear();
-    for (const tab of [tabs.latest, tabs.explore]) {
+    for (const key of PERSONAL_TABS) {
+      const tab = tabs[key];
       Object.assign(tab, newTab(), { visited: tab.visited, scrollY: tab.scrollY });
     }
     if (reload && foreground && timelineFocused && activeTab !== 'official') void load('initial');
@@ -318,10 +326,10 @@ export function createFeedSession(io: FeedSessionIO | null) {
     if (!io || !session || !foreground || checking) return;
     const ids = new Set(previews.keys());
     if (!timelineFocused && !ids.size && Date.now() - lastFocus > 30000) {
-      if (tabs.latest.loaded || tabs.explore.loaded) invalidate(false);
+      if (PERSONAL_TABS.some((key) => tabs[key].loaded)) invalidate(false);
       return;
     }
-    for (const tab of [tabs.latest, tabs.explore]) for (const post of tab.posts) ids.add(post.id);
+    for (const key of PERSONAL_TABS) for (const post of tabs[key].posts) ids.add(post.id);
     if (!ids.size) return;
     const current = new AbortController();
     checking = current;
@@ -348,7 +356,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
     invalidate,
     checkAccess,
     denyPost(id: string, scope: object) {
-      if (policy === scope && [tabs.latest, tabs.explore].some(tab => tab.posts.some(post => post.id === id))) {
+      if (policy === scope && PERSONAL_TABS.some((key) => tabs[key].posts.some(post => post.id === id))) {
         invalidate();
       }
     },
@@ -393,7 +401,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
         lastSeenAt = newestTimestamp(lastSeenAt, seen);
         publish();
       });
-      if (!tabs[activeTab].loaded) void load('initial');
+      if (timelineFocused && !tabs[activeTab].loaded) void load('initial');
     },
     stop() {
       lifecycle++;
@@ -422,6 +430,25 @@ export function createFeedSession(io: FeedSessionIO | null) {
         publish();
       }
     },
+    setForYouSort(sort: FeedForYouSort) {
+      if (!session || sort === forYouSort) return;
+      forYouSort = sort;
+      Object.assign(tabs.for_you, newTab(), { visited: tabs.for_you.visited, scrollY: 0 });
+      if (activeTab === 'for_you') {
+        cancelRetry();
+        cancelRequest();
+        loadFailed = false;
+        retryAttempt = 0;
+        visit += 1;
+        if (foreground && timelineFocused) {
+          void load('initial');
+        } else {
+          publish();
+        }
+      } else {
+        publish();
+      }
+    },
     saveScroll(currentVisit: number, y: number) {
       if (session && currentVisit === visit) tabs[activeTab].scrollY = Math.max(0, y);
     },
@@ -435,7 +462,6 @@ export function createFeedSession(io: FeedSessionIO | null) {
       if (!io || !session || !writes) return;
       const account = writes;
       const current = session;
-      const source = activeTab;
       let post: FeedPost;
       try {
         post = await io.create(data, account.signal);
@@ -445,7 +471,9 @@ export function createFeedSession(io: FeedSessionIO | null) {
         throw error;
       }
       if (account !== writes) return;
-      const target = post.post_type === 'announcement' ? 'official' : source === 'official' ? 'latest' : source;
+      // Personal posts always target 'for_you' so private accounts never appear
+      // optimistically in 'explore' and self-posts never leak into 'following'.
+      const target: FeedTabKey = post.post_type === 'announcement' ? 'official' : 'for_you';
       if (session !== current) {
         if (timelineFocused && foreground && target === activeTab) void load('initial');
         return true;

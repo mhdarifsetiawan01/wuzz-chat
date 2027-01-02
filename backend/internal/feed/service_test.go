@@ -41,7 +41,7 @@ func (m *mockFeedRepository) GetPostByID(ctx context.Context, tenantID, postID, 
 	return &cp, nil
 }
 
-func (m *mockFeedRepository) ListTimeline(ctx context.Context, tenantID, currentUserID, tab, seed string, before feed.TimelineCursor, offset, limit int) ([]*feed.FeedPost, error) {
+func (m *mockFeedRepository) ListTimeline(ctx context.Context, tenantID, currentUserID, tab, sort, seed string, before feed.TimelineCursor, offset, limit int, nowUTC time.Time) ([]*feed.FeedPost, error) {
 	var res []*feed.FeedPost
 	for _, p := range m.posts {
 		if p.TenantID == tenantID {

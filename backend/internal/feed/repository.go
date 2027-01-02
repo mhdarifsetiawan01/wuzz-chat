@@ -19,8 +19,8 @@ type FeedRepository interface {
 
 	VisibleIDs(ctx context.Context, tenant, viewer string, ids []string) ([]string, error)
 
-	// ListTimeline mengambil daftar postingan linimasa ber-cursor atau acak/explore.
-	ListTimeline(ctx context.Context, tenantID, currentUserID, tab, seed string, before TimelineCursor, offset, limit int) ([]*FeedPost, error)
+	// ListTimeline mengambil daftar postingan linimasa ber-cursor atau berbasis skor/seed.
+	ListTimeline(ctx context.Context, tenantID, currentUserID, tab, sort, seed string, before TimelineCursor, offset, limit int, nowUTC time.Time) ([]*FeedPost, error)
 
 	ListAuthorPosts(ctx context.Context, tenantID, viewerID, authorID string, before TimelineCursor, limit int, preview bool) ([]*FeedPost, int, error)
 

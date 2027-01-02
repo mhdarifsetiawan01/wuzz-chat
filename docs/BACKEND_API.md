@@ -2106,21 +2106,24 @@ Modul linimasa sosial komunitas sesuai izin pembaca mendukung cursor pagination,
 - `GET /api/feed/{id}/thumbnail/{index}` untuk thumbnail privat profil. Memeriksa ulang izin sebelum membaca cache. Mengembalikan JPEG hingga 320 piksel per sisi dan 64 KiB dengan `private, no-store`. Gambar yang tidak dapat dibuat thumbnail tetap dapat dibuka lewat detail sesuai izin. Kedua jalur gambar berbagi batas per pengguna dan tenant.
 - Unggah langsung `POST /api/media/signed-upload-url?purpose=feed` dengan header yang sama. `public_url` adalah handle privat untuk dikirim kembali saat membuat post. Relay ditolak 410. Gambar pengumuman CMS memakai `purpose=official`. [Prasyarat migrasi](OPERATIONS.md#privasi-feed-fase-1).
 
-#### 1. `GET /api/feed?tab=<latest|explore|official>&before=<cursor>&offset=<offset>&seed=<seed>&limit=<limit>`
-Mengambil linimasa postingan komunitas dalam tenant aktif dengan dukungan 3 tab: `latest` (Terbaru, khusus post user `post_type != 'announcement'`), `explore` (Jelajah, khusus post user `post_type != 'announcement'`), dan `official` (Resmi WuzzChat, khusus `post_type = 'announcement'`).
+#### 1. `GET /api/feed?tab=<for_you|following|explore|official|latest>&sort=<recommended|latest>&before=<cursor>&offset=<offset>&seed=<seed>&limit=<limit>`
+Mengambil linimasa postingan komunitas dalam tenant aktif dengan dukungan 4 tab utama Fase 3: `for_you` (Untuk Anda, memadukan publik & yang diikuti dengan `sort=recommended` default atau `sort=latest`), `following` (Mengikuti, khusus `user_follows.status='accepted'` tanpa postingan sendiri, fail-closed `[]` bila `!followActive`), `explore` (Jelajah, khusus `u.is_private_account=FALSE` dan `post_type != 'announcement'`), dan `official` (Resmi WuzzChat, khusus `post_type = 'announcement'`). Parameter `tab=latest` atau tanpa `tab` tetap dipertahankan 100% untuk kompatibilitas mundur APK R2/lama.
 - **Autentikasi**: `Bearer <token>`
 - **Query Params**:
-  - `tab`: *(Opsional)* Mode linimasa: `latest` (default), `explore`, atau `official`.
-  - `before`: *(Opsional)* Kirim kembali nilai `next_cursor` apa adanya untuk tab `latest` dan `official`. Server masih menerima timestamp RFC3339 dan sentinel `"unpinned"` lama.
-  - `offset`: *(Opsional)* Integer offset pagination (default `0`, untuk tab `explore`).
-  - `seed`: *(Opsional)* Seed acak (misal Unix timestamp) untuk stabilitas pseudo-random discovery pada tab `explore` agar kartu tidak terduplikasi saat infinite scroll.
+  - `tab`: *(Opsional)* Mode linimasa: `for_you`, `following`, `explore`, `official`, atau `latest` (default kompatibilitas mundur bila kosong). Nilai lain ditolak `400`.
+  - `sort`: *(Opsional)* Khusus `tab=for_you`: `recommended` (default, CTE kandidat `LIMIT 500` + skor V1 pure SQL dual-dialect memakai `nowUTC` UTC-anchored + cap engagement + `seed` + `offset`) atau `latest` (keyset cursor `v1|...`). Nilai tak valid atau dipakai di luar `for_you` ditolak `400`.
+  - `before`: *(Opsional)* Kirim kembali nilai `next_cursor` apa adanya untuk tab kronologis (`following`, `official`, `latest`, dan `for_you&sort=latest`). Server masih menerima timestamp RFC3339 dan sentinel `"unpinned"` lama.
+  - `offset`: *(Opsional)* Integer offset pagination (`0..500`, default `0`, untuk tab `explore` dan `for_you&sort=recommended`; di luar rentang ditolak `400`).
+  - `seed`: *(Opsional)* Seed acak (maks 128 karakter) untuk stabilitas pengurutan pada tab `explore` dan `for_you&sort=recommended` agar kartu tidak terduplikasi saat infinite scroll.
   - `limit`: *(Opsional)* Jumlah item (default 20, max 50).
+  - **Rate Limit**: `90` permintaan/menit per `(tenant_id, user_id)` (`429 Too Many Requests`).
 - **Masking Persona & Indikator Unread**:
   - Seluruh item `post_type = "announcement"` otomatis melewati `MaskOfficialAuthor` (identitas publik selalu `WuzzChat Official` / `@wuzzchat` / `role: "wuzz_official"`, dan field audit internal `edited_by`, `edited_by_username`, `push_sent_at` dibersihkan dari `metadata` publik).
   - Halaman pertama menyertakan `latest_official_at` (RFC3339Nano) untuk indikator titik unread lokal tanpa ekstra request API.
 - **Pengurutan**:
-  - `latest` & `official`: `is_pinned DESC, created_at DESC, id DESC`. Izin pembaca diperiksa ulang pada setiap halaman.
-  - `explore`: `is_pinned DESC, md5(id || seed) ASC` (random ordering stabil per sesi).
+  - `for_you` (`sort=recommended`): `is_pinned DESC, <skor V1 pure SQL (recency decay + engagement + follow boost)> DESC, <seed tie-breaker> ASC`. Izin `r.visible(ctx)` diterapkan sebelum pemeringkatan dan pagination.
+  - `following`, `official`, `latest`, & `for_you` (`sort=latest`): `is_pinned DESC, created_at DESC, id DESC`. Izin pembaca diperiksa ulang pada setiap halaman.
+  - `explore`: `is_pinned DESC, md5(id || seed) ASC` (khusus `u.is_private_account=FALSE`).
 - **Success Response (200 OK)**:
   ```json
   {

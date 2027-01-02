@@ -24,7 +24,10 @@ var (
 	ErrInvalidVideoURL              = errors.New("lampiran video tidak valid: hanya MP4/WebM/MOV yang diizinkan")
 	ErrInvalidYouTubeURL            = errors.New("tautan YouTube tidak valid")
 	ErrPushAlreadySent              = errors.New("push notifikasi sudah pernah dikirim untuk pengumuman ini")
+	ErrInvalidTimelineParam         = errors.New("parameter linimasa tidak valid")
 )
+
+const MaxTimelineOffset = 500
 
 // ─── Post Type Constants ─────────────────────────────────────────────────────
 

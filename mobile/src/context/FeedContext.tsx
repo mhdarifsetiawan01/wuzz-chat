@@ -17,7 +17,7 @@ import { showAlert } from '../services/dialog';
 import { useAuth } from './AuthContext';
 
 type FeedActions = Pick<ReturnType<typeof createFeedSession>,
-  'invalidate' | 'denyPost' | 'watchPost' | 'setFocused' | 'setActiveTab' | 'saveScroll' | 'refreshFeed' | 'loadMore' | 'toggleLike' |
+  'invalidate' | 'denyPost' | 'watchPost' | 'setFocused' | 'setActiveTab' | 'setForYouSort' | 'saveScroll' | 'refreshFeed' | 'loadMore' | 'toggleLike' |
   'createPost' | 'deletePost' | 'updatePostCommentsCount'>;
 
 export interface FeedContextType extends FeedSessionView, FeedActions {
@@ -79,6 +79,7 @@ export const FeedProvider: React.FC<{ children: React.ReactNode }> = ({ children
     watchPost: session.watchPost,
     denyPost: session.denyPost,
     setActiveTab: session.setActiveTab,
+    setForYouSort: session.setForYouSort,
     saveScroll: session.saveScroll,
     refreshFeed: session.refreshFeed,
     loadMore: session.loadMore,

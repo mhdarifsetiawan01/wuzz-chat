@@ -62,7 +62,7 @@ func TestFeedTimelineStableCursor(t *testing.T) {
 			}
 			list := func(cursor string, limit int) *feed.FeedTimelineResponse {
 				t.Helper()
-				page, err := service.ListTimeline(ctx, "default", owner.ID, "latest", "", cursor, 0, limit)
+				page, err := service.ListTimeline(ctx, "default", owner.ID, "latest", "", "", cursor, 0, limit)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -264,16 +264,21 @@ func testFeedPrivacy(t *testing.T, driver, dsn string) {
 	request(guest, "other", "GET", path, "", 404)
 	request(guest, "default", "GET", path+"/media/0/thumb", "", 404)
 	request(guest, "default", "GET", path+"/media/1", "", 404)
+	ownerPrivate := false
 	check := func(want bool) {
 		t.Helper()
 		status := 404
 		if want {
 			status = 200
 		}
-		for _, tab := range []string{"latest", "explore"} {
+		for _, tab := range []string{"latest", "for_you", "explore"} {
 			body := request(guest, "default", "GET", "?tab="+tab+"&limit=1", "", 200)
-			if strings.Contains(body, "secret") != want {
-				t.Fatalf("timeline %s visibility %v", tab, want)
+			wantTab := want
+			if tab == "explore" && ownerPrivate {
+				wantTab = false
+			}
+			if strings.Contains(body, "secret") != wantTab {
+				t.Fatalf("timeline %s visibility %v", tab, wantTab)
 			}
 		}
 		var profile feed.AuthorPostsResponse
@@ -337,6 +342,7 @@ func testFeedPrivacy(t *testing.T, driver, dsn string) {
 	}
 	request(guest, "default", "GET", "/authors/"+owner.ID+"?before=invalid", "", 400)
 	exec("UPDATE users SET is_private_account=TRUE WHERE id=?", owner.ID)
+	ownerPrivate = true
 	check(false)
 	// An authorized public post must fill page one even behind a newer hidden post.
 	exec("INSERT INTO feed_posts(id,tenant_id,user_id,content,created_at,updated_at) VALUES ('visible','default',?,'allowed','2025-01-01 00:00:00','2025-01-01 00:00:00')", guest.ID)
@@ -375,6 +381,7 @@ func testFeedPrivacy(t *testing.T, driver, dsn string) {
 	}
 	check(false)
 	exec("UPDATE users SET is_private_account=FALSE WHERE id=?", owner.ID)
+	ownerPrivate = false
 	check(true)
 	for _, pair := range [][2]string{{guest.ID, owner.ID}, {owner.ID, guest.ID}} {
 		exec("INSERT INTO user_connections(id,tenant_id,requester_id,receiver_id,status,created_at,updated_at) VALUES ('b','default',?,?,'blocked',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", pair[0], pair[1])
@@ -388,4 +395,235 @@ func testFeedPrivacy(t *testing.T, driver, dsn string) {
 	request(staff, "default", "DELETE", path, "", 200)
 	request(owner, "default", "GET", path, "", 404)
 	request(owner, "default", "GET", thumbnailPath, "", 404)
+}
+
+func TestFeedFourTabsR3(t *testing.T) {
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			dsn := filepath.Join(t.TempDir(), "r3.db")
+			if driver == "postgres" {
+				var ok bool
+				dsn, ok = pgtest.NewDSN(t)
+				if !ok {
+					t.Skip("PG_TEST_ADMIN_DSN is not set")
+				}
+			}
+			sqlStore, err := store.NewSQLMessageStore(driver, dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer sqlStore.Close()
+			db := sqlStore.DB()
+			users := store.NewSQLUserStore(db, driver)
+
+			viewer := createTestUser(t, sqlStore, users, "r3_viewer", "Viewer", "user")
+			followedPub := createTestUser(t, sqlStore, users, "r3_fpub", "FollowedPub", "user")
+			followedPriv := createTestUser(t, sqlStore, users, "r3_fpriv", "FollowedPriv", "user")
+			strangerPub := createTestUser(t, sqlStore, users, "r3_spub", "StrangerPub", "user")
+			strangerPriv := createTestUser(t, sqlStore, users, "r3_spriv", "StrangerPriv", "user")
+			blockedPub := createTestUser(t, sqlStore, users, "r3_bpub", "BlockedPub", "user")
+
+			exec := func(q string, args ...any) {
+				t.Helper()
+				if driver == "postgres" {
+					for i := 1; strings.Contains(q, "?"); i++ {
+						q = strings.Replace(q, "?", fmt.Sprintf("$%d", i), 1)
+					}
+				}
+				if _, err := db.Exec(q, args...); err != nil {
+					t.Fatalf("%s: %v", q, err)
+				}
+			}
+			exec("UPDATE users SET is_private_account=TRUE WHERE id IN (?,?)", followedPriv.ID, strangerPriv.ID)
+			exec("INSERT INTO user_follows VALUES ('f1','default',?,?,'accepted',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", viewer.ID, followedPub.ID)
+			exec("INSERT INTO user_follows VALUES ('f2','default',?,?,'accepted',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", viewer.ID, followedPriv.ID)
+			exec("INSERT INTO user_follows VALUES ('f3','default',?,?,'pending',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", viewer.ID, strangerPriv.ID)
+			exec("INSERT INTO user_connections(id,tenant_id,requester_id,receiver_id,status,created_at,updated_at) VALUES ('b1','default',?,?,'blocked',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", viewer.ID, blockedPub.ID)
+
+			repo := feedinfra.NewSQLFeedRepository(db, driver)
+			repo.SetFollowActive(true)
+			service := feed.NewFeedService(repo)
+			h := api.NewFeedHandlerWithService(service)
+
+			createPost := func(author *store.User, content string, postType string) string {
+				t.Helper()
+				p, err := service.CreatePost(t.Context(), "default", author.ID, "wuzz_admin", feed.CreatePostInput{
+					Content:  content,
+					PostType: postType,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p.ID
+			}
+
+			selfID := createPost(viewer, "self post", feed.PostTypeStandard)
+			fPubID := createPost(followedPub, "followed pub", feed.PostTypeStandard)
+			fPrivID := createPost(followedPriv, "followed priv", feed.PostTypeStandard)
+			sPubID := createPost(strangerPub, "stranger pub", feed.PostTypeStandard)
+			sPrivID := createPost(strangerPriv, "stranger priv", feed.PostTypeStandard)
+			bPubID := createPost(blockedPub, "blocked pub", feed.PostTypeStandard)
+			officialID := createPost(viewer, "official ann", feed.PostTypeAnnouncement)
+
+			fetch := func(query string) feed.FeedTimelineResponse {
+				t.Helper()
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodGet, "/api/feed"+query, nil)
+				req.Header.Set("X-Feed-Privacy", "1")
+				h.HandleFeedRoot(rec, withClaims(req, viewer, "default"))
+				if rec.Code != http.StatusOK {
+					t.Fatalf("GET /api/feed%s: %d %s", query, rec.Code, rec.Body.String())
+				}
+				var resp feed.FeedTimelineResponse
+				if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+					t.Fatal(err)
+				}
+				return resp
+			}
+			ids := func(resp feed.FeedTimelineResponse) map[string]bool {
+				m := map[string]bool{}
+				for _, p := range resp.Posts {
+					m[p.ID] = true
+				}
+				return m
+			}
+
+			// 1. Backward compat: ?tab=latest and no tab
+			for _, q := range []string{"", "?tab=latest"} {
+				got := ids(fetch(q))
+				if !got[selfID] || !got[fPubID] || !got[fPrivID] || !got[sPubID] || got[sPrivID] || got[bPubID] || got[officialID] {
+					t.Fatalf("legacy/latest %q unexpected: %+v", q, got)
+				}
+			}
+
+			// 2. for_you sort=recommended (default) & sort=latest
+			for _, q := range []string{"?tab=for_you&seed=s1", "?tab=for_you&sort=recommended&seed=s1", "?tab=for_you&sort=latest"} {
+				got := ids(fetch(q))
+				if !got[selfID] || !got[fPubID] || !got[fPrivID] || !got[sPubID] || got[sPrivID] || got[bPubID] || got[officialID] {
+					t.Fatalf("for_you %q unexpected: %+v", q, got)
+				}
+			}
+			// Pagination on for_you sort=recommended (offset) and sort=latest (cursor)
+			p1 := fetch("?tab=for_you&sort=recommended&seed=s1&limit=2")
+			p2 := fetch("?tab=for_you&sort=recommended&seed=s1&limit=2&offset=2")
+			if len(p1.Posts) != 2 || !p1.HasMore || len(p2.Posts) != 2 || p1.Posts[0].ID == p2.Posts[0].ID {
+				t.Fatalf("for_you recommended pagination failed: p1=%d p2=%d", len(p1.Posts), len(p2.Posts))
+			}
+			l1 := fetch("?tab=for_you&sort=latest&limit=2")
+			l2 := fetch("?tab=for_you&sort=latest&limit=2&before=" + l1.NextCursor)
+			if len(l1.Posts) != 2 || !l1.HasMore || len(l2.Posts) != 2 || l1.Posts[0].ID == l2.Posts[0].ID {
+				t.Fatalf("for_you latest pagination failed: l1=%d l2=%d", len(l1.Posts), len(l2.Posts))
+			}
+
+			// 3. following: only accepted followees, NO self-posts, fail-closed when !followActive
+			fg := ids(fetch("?tab=following"))
+			if fg[selfID] || !fg[fPubID] || !fg[fPrivID] || fg[sPubID] || fg[sPrivID] || fg[bPubID] || fg[officialID] {
+				t.Fatalf("following unexpected: %+v", fg)
+			}
+			fPage1 := fetch("?tab=following&limit=1")
+			fPage2 := fetch("?tab=following&limit=1&before=" + fPage1.NextCursor)
+			if len(fPage1.Posts) != 1 || !fPage1.HasMore || len(fPage2.Posts) != 1 || fPage1.Posts[0].ID == fPage2.Posts[0].ID {
+				t.Fatalf("following cursor pagination failed")
+			}
+			repo.SetFollowActive(false)
+			if len(fetch("?tab=following").Posts) != 0 {
+				t.Fatal("following must fail closed to [] when !followActive")
+			}
+			repo.SetFollowActive(true)
+
+			// 4. explore: MUST exclude private accounts (even followedPriv!)
+			ex := ids(fetch("?tab=explore&seed=e1"))
+			if !ex[selfID] || !ex[fPubID] || ex[fPrivID] || !ex[sPubID] || ex[sPrivID] || ex[bPubID] || ex[officialID] {
+				t.Fatalf("explore unexpected (private leaked?): %+v", ex)
+			}
+
+			// 5. official: only announcement
+			of := ids(fetch("?tab=official"))
+			if len(of) != 1 || !of[officialID] {
+				t.Fatalf("official unexpected: %+v", of)
+			}
+
+			// 6. Legacy client (no X-Feed-Privacy: 1 header) must NOT see private accounts on for_you/following
+			fetchRaw := func(query string, privacyHeader bool, wantCode int) feed.FeedTimelineResponse {
+				t.Helper()
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodGet, "/api/feed"+query, nil)
+				if privacyHeader {
+					req.Header.Set("X-Feed-Privacy", "1")
+				}
+				h.HandleFeedRoot(rec, withClaims(req, viewer, "default"))
+				if rec.Code != wantCode {
+					t.Fatalf("GET /api/feed%s (privacy=%v): got %d want %d (%s)", query, privacyHeader, rec.Code, wantCode, rec.Body.String())
+				}
+				var resp feed.FeedTimelineResponse
+				if wantCode == http.StatusOK {
+					if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return resp
+			}
+			legacyFY := ids(fetchRaw("?tab=for_you&sort=recommended&seed=s1", false, http.StatusOK))
+			if legacyFY[fPrivID] || legacyFY[sPrivID] || !legacyFY[fPubID] || !legacyFY[sPubID] {
+				t.Fatalf("legacy for_you leaked private post or dropped public post: %+v", legacyFY)
+			}
+			legacyFG := ids(fetchRaw("?tab=following", false, http.StatusOK))
+			if legacyFG[fPrivID] || !legacyFG[fPubID] || legacyFG[selfID] {
+				t.Fatalf("legacy following leaked private post: %+v", legacyFG)
+			}
+
+			// 7. Strict input validation for tab, sort, and offset bounds
+			fetchRaw("?tab=unknown_tab", true, http.StatusBadRequest)
+			fetchRaw("?tab=for_you&sort=invalid_sort", true, http.StatusBadRequest)
+			fetchRaw("?tab=following&sort=latest", true, http.StatusBadRequest)
+			fetchRaw("?tab=for_you&offset=501", true, http.StatusBadRequest)
+			fetchRaw("?tab=explore&offset=-1", true, http.StatusBadRequest)
+
+			// 8. Ranking score verification:
+			//    (a) Equal timestamp & engagement: followed post must rank above stranger post.
+			//    (b) Viral 30-day-old post (capped likes=5000) must NOT outrank brand-new followed post.
+			now := time.Now().UTC().Truncate(time.Second)
+			old30d := now.Add(-30 * 24 * time.Hour)
+			exec("UPDATE feed_posts SET created_at=?, updated_at=?, likes_count=0, comments_count=0 WHERE id IN (?,?,?,?)", now, now, fPubID, sPubID, fPrivID, selfID)
+			exec("UPDATE feed_posts SET created_at=?, updated_at=?, likes_count=5000, comments_count=0 WHERE id=?", old30d, old30d, sPubID)
+			ranked := fetch("?tab=for_you&sort=recommended&seed=rank1&limit=10")
+			pos := map[string]int{}
+			for i, p := range ranked.Posts {
+				pos[p.ID] = i
+			}
+			if pos[fPubID] >= pos[sPubID] {
+				t.Fatalf("expected fresh followed post (%s @%d) to outrank 30d viral stranger post (%s @%d)", fPubID, pos[fPubID], sPubID, pos[sPubID])
+			}
+			// Equal timestamp & zero engagement: followed post must beat stranger post.
+			exec("UPDATE feed_posts SET created_at=?, updated_at=?, likes_count=0, comments_count=0 WHERE id=?", now, now, sPubID)
+			rankedTie := fetch("?tab=for_you&sort=recommended&seed=rank2&limit=10")
+			posTie := map[string]int{}
+			for i, p := range rankedTie.Posts {
+				posTie[p.ID] = i
+			}
+			if posTie[fPubID] >= posTie[sPubID] {
+				t.Fatalf("expected followed post (%s @%d) to outrank unfollowed post (%s @%d) at equal age", fPubID, posTie[fPubID], sPubID, posTie[sPubID])
+			}
+
+			// 9. Per-user timeline rate limiter (90 req/min) must enforce 429 on burst abuse.
+			burstUser := createTestUser(t, sqlStore, users, "r3_burst", "Burst", "user")
+			got429 := false
+			for i := 0; i < 95; i++ {
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodGet, "/api/feed?tab=for_you&limit=1", nil)
+				req.Header.Set("X-Feed-Privacy", "1")
+				h.HandleFeedRoot(rec, withClaims(req, burstUser, "default"))
+				if rec.Code == http.StatusTooManyRequests {
+					got429 = true
+					break
+				}
+				if rec.Code != http.StatusOK {
+					t.Fatalf("burst req %d unexpected status %d", i, rec.Code)
+				}
+			}
+			if !got429 {
+				t.Fatal("expected GET /api/feed rate limiter to trigger 429 within 95 requests")
+			}
+		})
+	}
 }

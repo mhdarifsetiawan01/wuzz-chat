@@ -668,7 +668,8 @@ export interface FeedAuthor {
 }
 
 export type FeedPostType = 'standard' | 'announcement' | 'article' | 'sponsored' | string;
-export type FeedTabKey = 'latest' | 'explore' | 'official';
+export type FeedTabKey = 'for_you' | 'following' | 'explore' | 'official';
+export type FeedForYouSort = 'recommended' | 'latest';
 
 export interface FeedPost {
   id: string;

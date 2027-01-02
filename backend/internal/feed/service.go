@@ -163,8 +163,8 @@ func (s *FeedService) GetPostMedia(ctx context.Context, tenantID, postID, viewer
 	return s.repo.GetPostMedia(ctx, tenantID, postID, viewerID)
 }
 
-// ListTimeline mengambil linimasa postingan dengan cursor sematan, waktu dan ID (tab latest dan official) atau seed-based explore (tab explore).
-func (s *FeedService) ListTimeline(ctx context.Context, tenantID, currentUserID, tab, seed, beforeStr string, offset, limit int) (*FeedTimelineResponse, error) {
+// ListTimeline mengambil linimasa postingan sesuai tab (for_you, following, explore, official, serta latest untuk kompatibilitas mundur).
+func (s *FeedService) ListTimeline(ctx context.Context, tenantID, currentUserID, tab, sort, seed, beforeStr string, offset, limit int) (*FeedTimelineResponse, error) {
 	if tenantID == "" {
 		tenantID = "default"
 	}
@@ -174,18 +174,35 @@ func (s *FeedService) ListTimeline(ctx context.Context, tenantID, currentUserID,
 	if limit > 50 {
 		limit = 50
 	}
-	if offset < 0 {
-		offset = 0
+	if offset < 0 || offset > MaxTimelineOffset {
+		return nil, ErrInvalidTimelineParam
 	}
 	tab = strings.ToLower(strings.TrimSpace(tab))
 	if tab == "" {
 		tab = "latest"
 	}
+	switch tab {
+	case "latest", "for_you", "following", "explore", "official":
+	default:
+		return nil, ErrInvalidTimelineParam
+	}
+	sort = strings.ToLower(strings.TrimSpace(sort))
+	if tab == "for_you" {
+		if sort == "" {
+			sort = "recommended"
+		}
+		if sort != "recommended" && sort != "latest" {
+			return nil, ErrInvalidTimelineParam
+		}
+	} else if sort != "" {
+		return nil, ErrInvalidTimelineParam
+	}
 
 	before := parseTimelineCursor(beforeStr)
+	nowUTC := time.Now().UTC()
 
 	// Query limit + 1 untuk mengetahui ketersediaan halaman berikutnya (has_more)
-	posts, err := s.repo.ListTimeline(ctx, tenantID, currentUserID, tab, seed, before, offset, limit+1)
+	posts, err := s.repo.ListTimeline(ctx, tenantID, currentUserID, tab, sort, seed, before, offset, limit+1, nowUTC)
 	if err != nil {
 		return nil, err
 	}
@@ -681,7 +698,7 @@ func (s *FeedService) ListOfficialAdmin(ctx context.Context, tenantID, beforeStr
 		limit = 50
 	}
 	before := parseTimelineCursor(beforeStr)
-	posts, err := s.repo.ListTimeline(ctx, tenantID, "", "official", "", before, 0, limit+1)
+	posts, err := s.repo.ListTimeline(ctx, tenantID, "", "official", "", "", before, 0, limit+1, time.Now().UTC())
 	if err != nil {
 		return nil, err
 	}

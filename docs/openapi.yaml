@@ -63,10 +63,11 @@ paths:
       summary: List authorized posts before pagination
       security: [{BearerAuth: []}]
       parameters:
-        - {in: query, name: tab, schema: {type: string, enum: [latest, explore, official]}}
+        - {in: query, name: tab, schema: {type: string, enum: [for_you, following, explore, official, latest]}}
+        - {in: query, name: sort, description: Sort mode for tab=for_you (recommended by default, or latest)., schema: {type: string, enum: [recommended, latest]}}
         - {in: query, name: seed, schema: {type: string, maxLength: 128}}
-        - {in: query, name: offset, schema: {type: integer, minimum: 0}}
-        - {in: query, name: before, description: Opaque next_cursor for the chronological tabs. Legacy RFC3339 timestamps and unpinned are accepted., schema: {type: string, maxLength: 256}}
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 500}}
+        - {in: query, name: before, description: Opaque next_cursor for chronological tabs (following, official, latest, and for_you with sort=latest). Legacy RFC3339 timestamps and unpinned are accepted., schema: {type: string, maxLength: 256}}
         - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
       responses:
         '200':
@@ -80,6 +81,8 @@ paths:
                   has_more: {type: boolean}
                   next_cursor: {type: string, description: Pass back unchanged as before for latest and official.}
                   latest_official_at: {type: string}
+        '400': {description: Invalid tab, sort, seed, or offset parameter}
+        '429': {description: Timeline rate limit exceeded}
     post:
       summary: Publish a post using owned private upload handles for personal images
       security: [{BearerAuth: []}]

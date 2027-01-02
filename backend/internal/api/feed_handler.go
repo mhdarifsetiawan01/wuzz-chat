@@ -25,6 +25,7 @@ type FeedHandler struct {
 	mediaLimit       *ratelimit.IPRateLimiter
 	accessLimit      *ratelimit.IPRateLimiter
 	profileLimit     *ratelimit.IPRateLimiter
+	timelineLimit    *ratelimit.IPRateLimiter
 	imageTraffic     feedImageTraffic
 	thumbnailTraffic feedImageTraffic
 	thumbnails       *feedThumbnailCache
@@ -39,8 +40,10 @@ func NewFeedHandler(db *sql.DB, driverName string) *FeedHandler {
 // NewFeedHandlerWithService membuat instance FeedHandler dengan FeedService yang telah diinjeksi.
 func NewFeedHandlerWithService(service *feed.FeedService) *FeedHandler {
 	return &FeedHandler{
-		feedService: service, accessLimit: ratelimit.NewIPRateLimiter(30, time.Minute),
-		profileLimit: ratelimit.NewIPRateLimiter(60, time.Minute),
+		feedService:   service,
+		accessLimit:   ratelimit.NewIPRateLimiter(30, time.Minute),
+		profileLimit:  ratelimit.NewIPRateLimiter(60, time.Minute),
+		timelineLimit: ratelimit.NewIPRateLimiter(90, time.Minute),
 	}
 }
 
@@ -210,7 +213,12 @@ func (h *FeedHandler) listAuthorPosts(w http.ResponseWriter, r *http.Request, cl
 
 // listTimeline mengambil linimasa postingan ber-cursor.
 func (h *FeedHandler) listTimeline(w http.ResponseWriter, r *http.Request, claims *auth.UserClaims) {
+	if h.timelineLimit != nil && !h.timelineLimit.Allow(claims.TenantID+":"+claims.UserID) {
+		writeFeedError(w, http.StatusTooManyRequests, "Coba lagi nanti")
+		return
+	}
 	tab := r.URL.Query().Get("tab")
+	sort := r.URL.Query().Get("sort")
 	seed := r.URL.Query().Get("seed")
 	if len(seed) > 128 {
 		writeFeedError(w, 400, "Seed tidak valid")
@@ -229,13 +237,20 @@ func (h *FeedHandler) listTimeline(w http.ResponseWriter, r *http.Request, claim
 
 	offset := 0
 	if offsetStr != "" {
-		if off, err := strconv.Atoi(offsetStr); err == nil && off >= 0 {
-			offset = off
+		off, err := strconv.Atoi(offsetStr)
+		if err != nil || off < 0 || off > feed.MaxTimelineOffset {
+			writeFeedError(w, http.StatusBadRequest, "Parameter offset tidak valid")
+			return
 		}
+		offset = off
 	}
 
-	resp, err := h.feedService.ListTimeline(r.Context(), claims.TenantID, claims.UserID, tab, seed, before, offset, limit)
+	resp, err := h.feedService.ListTimeline(r.Context(), claims.TenantID, claims.UserID, tab, sort, seed, before, offset, limit)
 	if err != nil {
+		if errors.Is(err, feed.ErrInvalidTimelineParam) {
+			writeFeedError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		log.Printf("[Feed] gagal mengambil linimasa: %v", err)
 		writeFeedError(w, http.StatusInternalServerError, "Gagal mengambil linimasa")
 		return

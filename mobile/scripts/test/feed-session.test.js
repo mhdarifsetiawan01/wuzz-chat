@@ -76,6 +76,8 @@ async function raceAcrossTabs() {
   seen.resolve(null);
   session.start();
   session.start();
+  assert.equal(requests.length, 0);
+  session.setFocused(true);
   assert.equal(requests.length, 1);
   requests[0].resolve(page([post('a-latest')], { latest_official_at: official.created_at }));
   await flush();
@@ -87,7 +89,7 @@ async function raceAcrossTabs() {
   assert.deepEqual(session.getSnapshot().posts, []);
   session.setActiveTab('explore');
   session.setActiveTab('official');
-  assert.deepEqual(requests.map(({ query }) => query.tab), ['latest', 'official', 'explore', 'official']);
+  assert.deepEqual(requests.map(({ query }) => query.tab), ['for_you', 'official', 'explore', 'official']);
   assert.ok(requests[1].signal.aborted && requests[2].signal.aborted);
 
   requests[3].resolve(page([official, post('a-invalid')], { latest_official_at: official.created_at }));
@@ -104,7 +106,7 @@ async function raceAcrossTabs() {
   assert.deepEqual(writes.map(w => w.tab), ['official']);
 
   const refresh = session.refreshFeed(3);
-  session.setActiveTab('latest');
+  session.setActiveTab('for_you');
   assert.equal(requests[4].signal.aborted, true);
   assert.equal(session.getSnapshot().scrollY, 125);
   session.saveScroll(3, 999); // Delivered by the old native list.
@@ -128,13 +130,14 @@ async function raceAcrossTabs() {
   await retry;
   assert.deepEqual(session.getSnapshot().posts, []);
   assert.ok(writes.every(w => w.tab === 'official'));
-  session.setActiveTab('latest');
+  session.setActiveTab('for_you');
   assert.equal(session.getSnapshot().scrollY, 125);
 }
 
 async function paginationAndAccountSwitch() {
   const a = fixture('a-');
   a.session.start();
+  a.session.setFocused(true);
   a.session.setActiveTab('explore');
   a.requests[1].resolve(page([post('a-first')], { has_more: true }));
   await flush();
@@ -143,7 +146,7 @@ async function paginationAndAccountSwitch() {
   const latePage = a.session.loadMore(1);
   await a.session.loadMore(1);
   assert.equal(a.requests[2].query.offset, 20);
-  a.session.setActiveTab('latest');
+  a.session.setActiveTab('for_you');
   a.session.setActiveTab('explore');
   assert.equal(a.session.getSnapshot().scrollY, 310);
   assert.equal(a.session.getSnapshot().isLoadingMore, false);
@@ -168,6 +171,7 @@ async function paginationAndAccountSwitch() {
 
   const b = fixture('b-');
   b.session.start();
+  b.session.setFocused(true);
   b.reads[0].resolve([post('b-cache')]);
   a.reads[2].resolve([post('a-cache')]);
   a.requests[3].resolve(page([post('a-latest')]));
@@ -183,6 +187,7 @@ async function paginationAndAccountSwitch() {
 async function mutationsStayScoped() {
   const f = fixture('a-');
   f.session.start();
+  f.session.setFocused(true);
   f.requests[0].resolve(page([post('a-latest')]));
   await flush();
   const creating = f.session.createPost({ content: 'fixture' });
@@ -195,7 +200,7 @@ async function mutationsStayScoped() {
 
   const deleting = f.session.deletePost(official.id);
   assert.deepEqual(f.session.getSnapshot().posts, []);
-  f.session.setActiveTab('latest');
+  f.session.setActiveTab('for_you');
   f.deletion.reject(new Error('offline'));
   await assert.rejects(deleting, /offline/);
   assert.deepEqual(f.session.getSnapshot().posts.map(({ id }) => id), ['a-created', 'a-latest']);
@@ -206,6 +211,7 @@ async function mutationsStayScoped() {
 async function profilePostMutationsShareFeedSession() {
   const f = fixture('a-');
   f.session.start();
+  f.session.setFocused(true);
   f.requests[0].resolve(page([post('a-feed')]));
   await flush();
   const profileId = 'a-profile-only';
@@ -227,6 +233,7 @@ async function profilePostMutationsShareFeedSession() {
 async function creationThroughRefreshAndLogout() {
   const f = fixture('a-');
   f.session.start();
+  f.session.setFocused(true);
   f.reads[0].resolve([official]);
   await flush();
   assert.deepEqual(f.session.getSnapshot().posts, []);
@@ -376,6 +383,78 @@ async function recoverAfterAccessTimeout() {
   }
 }
 
+async function fourTabsAndSortToggle() {
+  const { session, requests, access, creation } = fixture('a-');
+  // Lazy cold-start guard: start() alone must not query Feed until tab is focused
+  session.start();
+  assert.equal(requests.length, 0);
+  session.setFocused(true);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].query.tab, 'for_you');
+  assert.equal(requests[0].query.sort, 'recommended');
+  assert.equal(requests[0].query.offset, 0);
+  requests[0].resolve(page([post('a-fy-1')], { has_more: true }));
+  await flush();
+
+  // Offset pagination on for_you recommended
+  const fyMore = session.loadMore(session.getSnapshot().visit);
+  assert.equal(requests[1].query.tab, 'for_you');
+  assert.equal(requests[1].query.sort, 'recommended');
+  assert.equal(requests[1].query.offset, 20);
+  requests[1].resolve(page([post('a-fy-2')], { has_more: false }));
+  await fyMore;
+
+  // Toggle sort to latest -> resets tab and switches to cursor pagination
+  session.setForYouSort('latest');
+  assert.equal(session.getSnapshot().forYouSort, 'latest');
+  assert.equal(requests[2].query.tab, 'for_you');
+  assert.equal(requests[2].query.sort, 'latest');
+  assert.equal(requests[2].query.offset, undefined);
+  requests[2].resolve(page([post('a-fy-latest')], { has_more: true, next_cursor: 'v1|0|2027-01-01T00:00:00Z|a-fy-latest' }));
+  await flush();
+
+  const fyLatestMore = session.loadMore(session.getSnapshot().visit);
+  assert.equal(requests[3].query.before, 'v1|0|2027-01-01T00:00:00Z|a-fy-latest');
+  requests[3].resolve(page([post('a-fy-latest-2')]));
+  await fyLatestMore;
+
+  // Visit following and explore
+  session.setActiveTab('following');
+  assert.equal(requests[4].query.tab, 'following');
+  requests[4].resolve(page([post('a-follow-1')]));
+  await flush();
+
+  session.setActiveTab('explore');
+  assert.equal(requests[5].query.tab, 'explore');
+  requests[5].resolve(page([post('a-explore-1')]));
+  await flush();
+
+  // Creating a personal post while on 'explore' must target 'for_you', never 'explore'
+  const creatingOnExplore = session.createPost({ content: 'private-safe' });
+  creation.resolve(post('a-created-on-explore'));
+  await creatingOnExplore;
+  assert.deepEqual(session.getSnapshot().tabViews.explore.posts.map(({ id }) => id), ['a-explore-1']);
+  assert.equal(session.getSnapshot().tabViews.for_you.posts[0].id, 'a-created-on-explore');
+
+  // checkAccess must include IDs from all 3 personal tabs
+  const check = session.checkAccess();
+  assert.deepEqual(
+    new Set(access.ids),
+    new Set(['a-created-on-explore', 'a-fy-latest', 'a-fy-latest-2', 'a-follow-1', 'a-explore-1']),
+  );
+  access.resolve({ ids: ['a-created-on-explore', 'a-fy-latest', 'a-fy-latest-2', 'a-follow-1', 'a-explore-1'] });
+  await check;
+
+  // denyPost on 'following' must trigger invalidate across all 3 personal tabs
+  const scope = session.getSnapshot().policy;
+  session.denyPost('a-follow-1', scope);
+  assert.notEqual(session.getSnapshot().policy, scope);
+  assert.equal(session.getSnapshot().tabViews.for_you.posts.length, 0);
+  assert.equal(session.getSnapshot().tabViews.following.posts.length, 0);
+  assert.equal(session.getSnapshot().tabViews.explore.posts.length, 0);
+  session.stop();
+}
+
 let completed = false;
 process.once('beforeExit', () => {
   if (!completed && !process.exitCode) {
@@ -398,6 +477,7 @@ process.once('beforeExit', () => {
   await mutationsStayScoped();
   await profilePostMutationsShareFeedSession();
   await creationThroughRefreshAndLogout();
+  await fourTabsAndSortToggle();
   completed = true;
   console.log('feed-session: PASS');
 })().catch((error) => { console.error(error); process.exitCode = 1; });

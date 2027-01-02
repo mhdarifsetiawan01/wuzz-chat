@@ -110,13 +110,21 @@ const postSelect = postColumns + postWithLikes
 
 // ?1 = JWT tenant, ?2 = viewer. Never apply LIMIT, OFFSET or ranking before this predicate.
 func (r *SQLFeedRepository) visible(ctx context.Context) string {
+	return r.visibleCondition(ctx, false)
+}
+
+func (r *SQLFeedRepository) visibleCondition(ctx context.Context, useFollowJoin bool) string {
 	audience := `u.is_private_account=FALSE`
 	if !feed.LegacyClient(ctx) {
 		audience += " OR p.user_id=?2"
 	}
 	if r.followActive && !feed.LegacyClient(ctx) {
-		audience += ` OR EXISTS (SELECT 1 FROM user_follows f WHERE f.tenant_id=p.tenant_id
+		if useFollowJoin {
+			audience += ` OR f.followee_id IS NOT NULL`
+		} else {
+			audience += ` OR EXISTS (SELECT 1 FROM user_follows f WHERE f.tenant_id=p.tenant_id
  AND f.follower_id=?2 AND f.followee_id=p.user_id AND f.status='accepted')`
+		}
 	}
 	return `p.tenant_id=?1 AND (p.post_type='announcement' OR (
  ?2<>'' AND NOT (u.username=SUBSTR('deleted_' || REPLACE(u.id,'-',''),1,60) AND u.password_hash='')
@@ -171,19 +179,72 @@ func (r *SQLFeedRepository) GetPostForModeration(ctx context.Context, tenantID, 
 	return scanPost(r.db.QueryRowContext(ctx, r.bind(q), tenantID, "", postID))
 }
 
-func (r *SQLFeedRepository) ListTimeline(ctx context.Context, tenantID, currentUserID, tab, seed string, before feed.TimelineCursor, offset, limit int) ([]*feed.FeedPost, error) {
+func (r *SQLFeedRepository) ListTimeline(ctx context.Context, tenantID, currentUserID, tab, sort, seed string, before feed.TimelineCursor, offset, limit int, nowUTC time.Time) ([]*feed.FeedPost, error) {
 	if limit <= 0 {
 		limit = 20
 	}
+	tab = strings.ToLower(strings.TrimSpace(tab))
+	sort = strings.ToLower(strings.TrimSpace(sort))
+	if tab == "following" && !r.followActive {
+		return []*feed.FeedPost{}, nil
+	}
+
 	args := []any{tenantID, currentUserID, limit}
 	q := postSelect + "WHERE "
-	tab = strings.ToLower(strings.TrimSpace(tab))
-	if tab == "official" {
+	switch tab {
+	case "official":
 		q += "p.tenant_id=?1 AND p.post_type='announcement'"
-	} else {
+	case "following":
+		q += "p.post_type<>'announcement' AND " + r.visible(ctx) +
+			" AND EXISTS (SELECT 1 FROM user_follows f WHERE f.tenant_id=p.tenant_id AND f.follower_id=?2 AND f.followee_id=p.user_id AND f.status='accepted')"
+	case "explore":
+		q += "p.post_type<>'announcement' AND u.is_private_account=FALSE AND " + r.visible(ctx)
+	default:
 		q += "p.post_type<>'announcement' AND " + r.visible(ctx)
 	}
-	if tab == "explore" {
+
+	if tab == "for_you" && sort != "latest" {
+		if seed == "" {
+			seed = "for_you_seed"
+		}
+		if nowUTC.IsZero() {
+			nowUTC = time.Now().UTC()
+		}
+		useFollowJoin := r.followActive && !feed.LegacyClient(ctx)
+		followJoin := ""
+		followedExpr := "0"
+		if useFollowJoin {
+			followJoin = ` LEFT JOIN user_follows f ON f.tenant_id=p.tenant_id AND f.follower_id=?2 AND f.followee_id=p.user_id AND f.status='accepted'`
+			followedExpr = `CASE WHEN f.followee_id IS NOT NULL THEN 1 ELSE 0 END`
+		}
+		var nowArg any = nowUTC.UTC().Format("2006-01-02 15:04:05")
+		ageHours := "COALESCE(MAX(0.0, (julianday(substr(?4,1,19)) - julianday(substr(created_at,1,19))) * 24.0), 0.0)"
+		tieBreak := "(id || ?5)"
+		if r.isPostgres() {
+			nowArg = nowUTC.UTC()
+			// created_at is TIMESTAMP WITHOUT TIME ZONE storing UTC; anchor to UTC so
+			// non-UTC PostgreSQL session TimeZone never shifts post age.
+			ageHours = "GREATEST(0.0, EXTRACT(EPOCH FROM (?4::timestamptz - (created_at AT TIME ZONE 'UTC'))) / 3600.0)"
+			tieBreak = "md5(id || ?5)"
+		}
+		score := "((1.0 + (CASE WHEN likes_count > 50 THEN 50 WHEN likes_count > 0 THEN likes_count ELSE 0 END) * 0.5 + (CASE WHEN comments_count > 30 THEN 30 WHEN comments_count > 0 THEN comments_count ELSE 0 END) * 1.0 + (CASE WHEN is_followed = 1 THEN 1.5 ELSE 0.0 END)) / (1.0 + " + ageHours + " * 0.1))"
+		// Filter authorization first and bound the candidate pool with idx_feed_posts_tenant_created
+		// before computing ranking scores so large tables never trigger unbounded full-table sorts.
+		q = `WITH candidates AS (` +
+			`SELECT p.id,p.tenant_id,p.user_id,p.content,p.media_urls,p.post_type,p.is_pinned,p.metadata,` +
+			`p.likes_count,p.comments_count,p.created_at,p.updated_at,` +
+			`u.username,u.display_name,COALESCE(u.avatar_url,'') AS avatar_url,COALESCE(u.role,'') AS role,COALESCE(u.is_verified,FALSE) AS is_verified,` +
+			`CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END AS is_liked,` +
+			followedExpr + ` AS is_followed` +
+			postWithLikes + followJoin +
+			`WHERE p.post_type<>'announcement' AND ` + r.visibleCondition(ctx, useFollowJoin) +
+			` ORDER BY p.is_pinned DESC,p.created_at DESC,p.id DESC LIMIT 500` +
+			`) SELECT id,tenant_id,user_id,content,media_urls,post_type,is_pinned,metadata,` +
+			`likes_count,comments_count,created_at,updated_at,` +
+			`username,display_name,avatar_url,role,is_verified,is_liked FROM candidates` +
+			` ORDER BY is_pinned DESC,` + score + ` DESC,` + tieBreak + ` ASC,created_at DESC,id DESC LIMIT ?3 OFFSET ?6`
+		args = append(args, nowArg, seed, max(0, offset))
+	} else if tab == "explore" {
 		if seed == "" {
 			seed = "explore_seed"
 		}
