@@ -1,10 +1,10 @@
 # 🤝 Domain: User Connections & Private Profile Shield (`USER_CONNECTIONS`)
 
-## Akses Feed Fase 1 · lokal
+## Akses Feed Fase 1
 
 `is_private_account` juga membatasi postingan lama dan baru. Hanya relasi accepted pembaca → penulis membuka akses privat selain bagi pemilik. Hilangnya relasi mencabut akses privat. Blokir membatasi kedua arah termasuk konten publik. Izin DM dan telepon tetap independen. [Spesifikasi Feed](COMMUNITY_FEED.md).
 
-## Hapus Pengikut · Fase 1 lokal
+## Hapus Pengikut · Fase 1
 
 Pemilik daftar Pengikut dapat menghapus relasi masuk yang sudah diterima. `GET /api/follows/followers` menyertakan `follow_id` untuk setiap relasi. Klien yang mendukungnya meminta konfirmasi lalu mengirim `DELETE /api/follows/followers/{user_id}?follow_id=...`. Pemilik dan tenant berasal dari sesi. Transaksi mengunci kedua akun dan mencocokkan ID relasi sehingga konfirmasi lama tidak menghapus follow yang baru. Penghapusan tidak menyentuh arah balik, permintaan tertunda, blokir, riwayat chat, izin membalas atau kuota.
 

@@ -1,12 +1,14 @@
 # ⚙️ Backend Progress Log — Wuzz Chat
 
-## Perbaikan audit lanjutan Feed Fase 1 · lokal
+## Perbaikan audit lanjutan Feed Fase 1 · 1 Januari 2027
 
 Cursor Terbaru dan Resmi memakai kombinasi sematan, waktu dan ID dengan kompatibilitas cursor lama. POST pratinjau menghilangkan URL aset. Kolektor menambah riwayat bucket privat dan API admin menyajikan penghitung pengiriman agregat. Builder dan toolchain menggunakan Go 1.26.12. [Bukti dan batas QA](../plans/active/SOCIAL_NETWORK_R2_QA.md#perbaikan-audit-lanjutan-fase-1).
 
-## Status terkini Feed Fase 1 · 1 Januari 2027
+**Terbukti di VPS.** Backend `2e2a3445` aktif dalam mode Normal. Health dan kesiapan origin lulus, Follow aktif, dan probe anonim pada Feed, gambar, pratinjau serta status penyimpanan mendapat 401 dengan `no-store`. QA dengan sesi sah dan sampel panel penyimpanan masih terbuka. [Bukti deployment](../plans/active/SOCIAL_NETWORK_R2_QA.md#deploy-backend-perbaikan--1-januari-2027).
 
-Backend `3b0170cd` beroperasi dalam mode Normal. Operator melaporkan migrasi dan verify lulus serta sumber lama dicabut. Probe publik mengonfirmasi API dan Follow aktif. Uji SQLite mengulangi bug pagination saat seluruh halaman tersemat atau batas halaman memiliki waktu terbit identik. [Audit lanjutan](../plans/active/SOCIAL_NETWORK_R2_QA.md#audit-lanjutan-setelah-kembali-normal).
+## Aktivasi awal Feed Fase 1 · 1 Januari 2027
+
+Backend `3b0170cd` kembali ke mode Normal setelah migrasi. Operator melaporkan migrasi dan verify lulus serta sumber lama dicabut. Probe publik mengonfirmasi API dan Follow aktif. Uji SQLite mengulangi bug pagination saat seluruh halaman tersemat atau batas halaman memiliki waktu terbit identik. [Audit sebelum perbaikan](../plans/active/SOCIAL_NETWORK_R2_QA.md#audit-lanjutan-setelah-kembali-normal).
 
 ## Deployment Fase 1 · 1 Januari 2027
 

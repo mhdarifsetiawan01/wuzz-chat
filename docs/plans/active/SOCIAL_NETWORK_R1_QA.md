@@ -1,8 +1,8 @@
 # Catatan QA Fase 0 (R1) — isolasi tiga tab Feed Android
 
-**31 Desember 2026 · Fase 0 selesai, seluruh uji lulus · main lokal `b9a02a4`**
+**31 Desember 2026 · Fase 0 selesai, seluruh uji lulus · commit `b9a02a4` di riwayat `main`**
 
-R1 dilewati. Perbaikan ikut R2 setelah Fase 1 dan 2 selesai. Versi tetap `1.59.0 (95)`. Bukti offline di bawah merupakan baseline sebelum penerapan privasi. [Gerbang gabungan R2](SOCIAL_NETWORK_R2_QA.md).
+R1 terpisah dilewati. Perbaikan ikut R2 setelah Fase 1 dan 2 lulus QA. Versi tetap `1.59.0 (95)`. Bukti offline di bawah merupakan baseline sebelum penerapan privasi. Uji ulang tiga tab pada build gabungan tercatat sebagai gerbang R2. [Gerbang gabungan R2](SOCIAL_NETWORK_R2_QA.md#gerbang-sebelum-play).
 
 ## Baseline terbukti di perangkat
 

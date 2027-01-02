@@ -1,10 +1,10 @@
 # 📦 Domain: Media & Attachment Lifecycle (`MEDIA_LIFECYCLE`)
 
-## Gambar postingan pribadi Fase 1 · lokal
+## Gambar postingan pribadi Fase 1
 
 Tiket Feed memerlukan satu INSERT baru yang berhasil. Galat dan konflik menahan URL PUT dan mengembalikan 503. Jalur unggah lain mempertahankan pencatatan best-effort. Log penerbitan tiket dan penyapuan tidak mencetak identitas, URL atau contoh kunci objek.
 
-`purpose=feed` memakai bucket R2 privat terpisah. `public_url` pada tiket adalah handle internal `https://feed.invalid/<key>`. Pengecekan tiket mengikat pemilik, tenant dan tujuan. Penghapusan lewat releaser dan antrean purge mengenali handle ini. GET gambar terbatas pada indeks 0–3 dari post yang lolos pemeriksaan izin. Proxy Go memeriksa magic bytes lagi dan meneruskan stream tanpa menyimpan berkas di VPS. Tidak ada turunan publik. Gambar pengumuman memakai `purpose=official`. [Migrasi wajib dan batas](../OPERATIONS.md#privasi-feed-fase-1).
+`purpose=feed` memakai bucket R2 privat terpisah. `public_url` pada tiket adalah handle internal `https://feed.invalid/<key>`. Pengecekan tiket mengikat pemilik, tenant dan tujuan. Penghapusan lewat releaser dan antrean purge mengenali handle ini. GET gambar terbatas pada indeks 0–3 dari post yang lolos pemeriksaan izin. Proxy Go memeriksa magic bytes lagi dan meneruskan stream tanpa menyimpan berkas di VPS. Tidak ada turunan publik. Gambar pengumuman memakai `purpose=official`. Migrasi produksi lima gambar dan pencabutan URL lama telah diverifikasi. [Bukti migrasi](../plans/active/SOCIAL_NETWORK_R2_QA.md#kesiapan-vps-dan-migrasi).
 
 ## Pemantauan penyimpanan oleh Admin Utama
 

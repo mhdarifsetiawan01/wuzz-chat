@@ -2,7 +2,7 @@
 
 ## Perbaikan audit lanjutan Feed Fase 1 · lokal
 
-Pratinjau personal berbentuk teks. Feed membuang konten saat izin tidak pasti, memakai percobaan ulang terbatas, dan menampilkan tombol **Coba lagi** apabila permintaan gagal. Perubahan dependensi transitif mempertahankan versi aplikasi dan versi framework native. [Bukti dan batas QA](../plans/active/SOCIAL_NETWORK_R2_QA.md#perbaikan-audit-lanjutan-fase-1).
+Pratinjau personal berbentuk teks. Feed membuang konten saat izin tidak pasti, memakai percobaan ulang terbatas, dan menampilkan tombol **Coba lagi** apabila permintaan gagal. Perubahan dependensi transitif mempertahankan versi aplikasi dan versi framework native. APK yang terpasang di RMX3506 berasal dari `3b0170cd`. Perubahan mobile di `2e2a3445` lulus tes lokal dan masih menunggu QA perangkat. [Bukti dan batas QA](../plans/active/SOCIAL_NETWORK_R2_QA.md#perbaikan-audit-lanjutan-fase-1).
 
 ## Audit mobile Feed Fase 1 setelah kembali Normal · 1 Januari 2027
 

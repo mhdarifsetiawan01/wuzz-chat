@@ -5,12 +5,12 @@
 
 ## Prioritas Feed dan profil sosial — 1 Jan 2027
 
-- [x] [Aktivasi Fase 1 dan migrasi](../active/SOCIAL_NETWORK_R2_QA.md#kesiapan-vps-dan-migrasi) lulus. Backend `3b0170cd` kembali Normal. Lima gambar terverifikasi pada R2 privat dan URL publik lama sudah dicabut.
-- [ ] [Perbaikan audit lanjutan Fase 1](../active/SOCIAL_NETWORK_R2_QA.md#perbaikan-audit-lanjutan-fase-1) lulus lokal. Promosi dan deploy menunggu instruksi. QA dua akun pada perangkat serta verifikasi CMS yang tayang masih terbuka.
+- [x] Aktivasi awal Fase 1 dengan `3b0170cd` dan migrasi lulus. Lima gambar terverifikasi pada R2 privat dan URL publik lama sudah dicabut. [Bukti aktivasi](../active/SOCIAL_NETWORK_R2_QA.md#kesiapan-vps-dan-migrasi).
+- [ ] [Backend perbaikan audit lanjutan Fase 1](../active/SOCIAL_NETWORK_R2_QA.md#deploy-backend-perbaikan--1-januari-2027) telah terpasang dan smoke test publik lulus. Lengkapi QA dua akun pada perangkat, verifikasi CMS yang tayang, dan periksa sampel dashboard penyimpanan.
 
 - [x] [Perbaikan audit sebelum aktivasi Fase 1](../active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1) lulus lokal. Verifikasi perangkat dan laporan web tetap di gerbang QA R2.
 
-- [ ] [WuzzChat Social Network](../active/SOCIAL_NETWORK_MASTER_PLAN.md) — [Fase 0 lulus](../active/SOCIAL_NETWORK_R1_QA.md), masuk main lokal `b9a02a4`. R1 ikut R2, tetap `1.59.0 (95)`. Fase 1 termasuk Hapus Pengikut diuji lokal, masih ada [gerbang QA](../active/SOCIAL_NETWORK_R2_QA.md). Fase 2 belum dimulai. Play sesudah keduanya lulus.
+- [ ] WuzzChat Social Network. Fase 0 lulus di `b9a02a4`. Backend Fase 1 aktif dan kandidat Fase 2 `c8451abe` tersedia di GitHub `main`. Deploy backend, lengkapi QA perangkat dan verifikasi web/CMS sebelum mengajukan AAB R2. [Master Plan](../active/SOCIAL_NETWORK_MASTER_PLAN.md) · [Gerbang QA](../active/SOCIAL_NETWORK_R2_QA.md#gerbang-sebelum-play).
 
 - [x] Backup awal, backup final, dan [uji pemulihan arsip asli](../../OPERATIONS.md#backup-lokal-feed-sebelum-migrasi) lulus. Operator mengonfirmasi salinan final terenkripsi tersimpan terpisah.
 - [ ] Uji header cache origin pada respons Feed dan gambar yang diizinkan saat QA. Periksa binding R2 di environment Worker lain bila ada.

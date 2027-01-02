@@ -1,6 +1,6 @@
 # 🔔 Domain: Push Notification & Real-Time Sync (`NOTIFICATION_SYNC`)
 
-## Feed Fase 1 · lokal
+## Feed Fase 1
 
 Push chat untuk referensi Feed memakai label generik termasuk pada data push. Tidak ada push personal baru. Broadcast pengumuman tetap khusus Resmi. `feed_policy_changed` memberi sinyal invalidasi tanpa isi di node dan tenant yang sama. Perubahan pasangan tetap memakai `contact_policy_changed`. [Pemeriksaan ulang di klien](COMMUNITY_FEED.md).
 
