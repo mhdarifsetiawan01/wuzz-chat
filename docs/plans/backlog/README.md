@@ -10,7 +10,7 @@
 
 - [x] [Perbaikan audit sebelum aktivasi Fase 1](../active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1) lulus lokal. Verifikasi perangkat dan laporan web tetap di gerbang QA R2.
 
-- [ ] WuzzChat Social Network. Fase 2 selesai, backend `0531ad8d` aktif dan APK QA build 96 lulus smoke test profil. Pengguna sedang mengajukan AAB R2 `1.61.0 (97)`. Verifikasi web/CMS, klien Play lama dan status publikasi masih terbuka. [Master Plan](../active/SOCIAL_NETWORK_MASTER_PLAN.md) · [QA R2](../active/SOCIAL_NETWORK_R2_QA.md).
+- [ ] WuzzChat Social Network. Fase 2 selesai, backend `0531ad8d` aktif dan APK QA build 96 lulus smoke test profil. AAB R2 `1.61.0 (97)` disetujui Play Console dan VPS mengumumkan `1.61.0 (97)` (`MIN_MOBILE_BUILD=93`). Verifikasi web/CMS dan klien Play lama masih terbuka. [Master Plan](../active/SOCIAL_NETWORK_MASTER_PLAN.md) · [QA R2](../active/SOCIAL_NETWORK_R2_QA.md).
 
 - [x] Backup awal, backup final, dan [uji pemulihan arsip asli](../../OPERATIONS.md#backup-lokal-feed-sebelum-migrasi) lulus. Operator mengonfirmasi salinan final terenkripsi tersimpan terpisah.
 - [ ] Uji header cache origin pada respons Feed dan gambar yang diizinkan saat QA. Periksa binding R2 di environment Worker lain bila ada.
@@ -18,6 +18,10 @@
 ## Tinjauan token R2 Semantic Academy
 
 - [ ] **Ditunda atas keputusan pengguna, 31 Des 2026.** Token build `semantic-academy-web` masih memiliki izin `Workers R2 Storage — Edit` untuk seluruh akun, termasuk bucket privat WuzzChat. Pengguna menerima risiko ini sementara. Peninjauan tidak menghalangi Fase 1 atau migrasi media. Saat pengguna membuka kembali tugas ini, periksa binding dan kebutuhan R2 pada proses build serta deploy Semantic Academy sebelum menyesuaikan izin. Belum ada perubahan token.
+
+## Proteksi Paket PRO Permanen (Lifetime) dari Pembelian Ulang
+
+- [ ] **Dicatat 2 Jan 2027 (ditunda sesuai arahan pengguna).** Pada `backend/internal/store/pro_store.go` (`PurchaseProWithStars`), pembelian Paket PRO mandiri saat ini menjalankan `ON CONFLICT (tenant_id, user_id) DO UPDATE` yang menimpa `valid_until` dan `source`. Jika pengguna yang sudah diberi Pro permanen manual dari `/admin/plans` (`days = 0`, `valid_until = NULL`, `source = 'manual'`) tidak sengaja membeli Paket PRO lagi di aplikasi (Star/Play), status permanennya bisa tertimpa menjadi durasi 30 hari. Rencana perbaikan: tambahkan guard di backend (tolak pembelian jika `plan = 'pro' AND status = 'active' AND valid_until IS NULL`) dan tampilkan status "Pro Permanen" tanpa tombol beli di mobile.
 
 ## Selesai terbaru — Obrolan suara grup, polish gelembung chat, identitas akun & foto grup
 
