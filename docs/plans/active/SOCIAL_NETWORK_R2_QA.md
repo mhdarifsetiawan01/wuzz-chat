@@ -1,15 +1,22 @@
 # QA R2 gabungan · stabilitas Feed, privasi dan profil
 
-**1 Januari 2027 · backend Fase 1 `2e2a3445` aktif dalam mode Normal · versi 1.59.0 (95) dipertahankan.** Migrasi lima gambar dan pencabutan URL lama lulus. QA dua akun di perangkat dan versi web/CMS yang tayang masih perlu dikonfirmasi. [Fase 0](SOCIAL_NETWORK_R1_QA.md) lulus QA di `b9a02a4`. R1 digabung ke R2. Implementasi Fase 2 tersedia di `dev` dan QA Fase 1 dapat berjalan paralel. [Master Plan](SOCIAL_NETWORK_MASTER_PLAN.md).
+**2 Januari 2027 · Fase 2 selesai · perbaikan backend `0531ad8d` aktif di VPS · AAB R2 `1.61.0 (97)` sedang diajukan oleh pengguna.** Migrasi lima gambar dan pencabutan URL lama lulus. QA lanjutan dan verifikasi rilis Play tetap dicatat di halaman ini. [Master Plan](SOCIAL_NETWORK_MASTER_PLAN.md).
+
+## Status pengajuan R2
+
+AAB `1.61.0 (97)` dibuat dari `9665f8bb` pada `main` lokal pukul 13.06 WIB. Commit tersebut memuat perbaikan profil `0531ad8d` dan bundle memuat jalur thumbnail profil. Tanda tangan terverifikasi dengan sertifikat yang sama seperti build 96. Checksum AAB, mapping R8, source map Hermes, metadata build dan catatan rilis cocok dengan arsip. Pengguna melaporkan pengajuan ke Play Console sedang berjalan. Persetujuan, publikasi dan ketersediaan build masih menunggu konfirmasi. Verifikasi VPS terakhir mencatat `LATEST_MOBILE_VERSION=1.59.0`, `LATEST_MOBILE_BUILD=95`, dan `MIN_MOBILE_BUILD=93`.
 
 ## QA profil Fase 2
 
-**Audit pascadeploy · Grid ↔ Daftar.** Backend Fase 2 `5769f42d` aktif di VPS. Pada APK QA build 95 dan profil `@semantic`, lebar tiga kartu pertama bergeser dari sekitar 213 piksel menjadi 355, 142, dan 143 piksel setelah kembali dari Daftar. Dalam satu pengukuran sebelum perbaikan, kartu terdeteksi sekitar 2,46 detik dan foto 3,63 detik setelah membuka profil. Log agregat mencatat 3, 1, dan 3 pengambilan gambar pada Grid awal, Daftar, dan Grid setelah kembali. Tidak ada request detail atau komentar saat pengukuran. AAB build 96 dibangun sebelum perbaikan.
+**Baseline sebelum perbaikan · Grid ↔ Daftar.** Pada backend `5769f42d`, APK QA build 95 dan profil `@semantic`, lebar tiga kartu pertama bergeser dari sekitar 213 piksel menjadi 355, 142, dan 143 piksel setelah kembali dari Daftar. Dalam satu pengukuran, kartu terdeteksi sekitar 2,46 detik dan foto 3,63 detik setelah membuka profil. Log agregat mencatat 3, 1, dan 3 pengambilan gambar pada Grid awal, Daftar, dan Grid setelah kembali. AAB build 96 dibuat sebelum perbaikan dan digantikan sebagai kandidat rilis oleh build 97.
 
 **Verifikasi lokal perbaikan.** TypeScript dan 107 berkas uji mobile lulus. Uji backend memeriksa cuplikan Unicode, JPEG terbatas, satu pembacaan sumber untuk permintaan thumbnail bersamaan, penolakan gambar berdimensi berlebih, serta pencabutan akses ketika thumbnail sudah ada di cache. Siklus privasi serta profil publik dan privat lulus pada SQLite dan PostgreSQL 16.
 
-- [ ] Setelah APK QA dibangun ulang, ulangi Grid → Daftar → Grid pada `@semantic` dan profil sendiri yang berisi postingan. Periksa lebar, posisi scroll dan kartu teks/foto.
-- [ ] Setelah backend pratinjau bisa dijangkau APK, bandingkan waktu tampil dan byte yang dikirim. Buktikan bahwa kartu hanya meminta thumbnail, detail memuat gambar asli sesuai izin, dan pencabutan akses menahan thumbnail yang sudah ada di cache RAM backend. Uji placeholder pada backend lama dan gambar yang tidak didukung.
+**Deploy perbaikan · 2 Januari 2027.** Backend `0531ad8d` sehat pukul 12.15 WIB, tanpa restart atau OOM. Health dan kesiapan origin 200. Konfigurasi Android build 95 mendapat 200 dan build 92 mendapat 426. Feed, pratinjau, dan thumbnail anonim ditolak 401 dengan `no-store`. Image rollback `wuzz-backend-rollback:5769f42d-63780163` tersedia.
+
+- [x] APK QA ARM64 `1.60.0 (96)` dipasang pada RMX3506. Hash perangkat cocok dengan artefak (`be2e1766512e53eb3da0643f6b399c04fa7bd1d77ab93d502e8d584f7a7a5355`). Pada `@semantic` sebagai pengunjung, kolom berukuran 213, 214, dan 213 piksel sebelum dan sesudah Grid → Daftar → Grid, setelah Info, dan setelah kembali dari detail. Kedua profil sendiri yang kosong lulus perpindahan tab dan gulir Info dengan header stabil. HP kembali ke profil Android utama dan log crash WuzzChat kosong pada jendela uji.
+- [x] Pada satu pengukuran pascaperbaikan, Grid terdeteksi sekitar 2,18 detik dan foto 2,98 detik. Grid awal, Daftar dan Grid setelah kembali mendapat 3, 1, dan 3 thumbnail HTTP 200, tanpa request detail atau gambar asli. Satu request detail dan satu gambar asli, keduanya 200, tercatat setelah kartu foto dibuka. Tes backend lokal memastikan pencabutan akses menahan thumbnail yang sudah ada di cache.
+- [ ] QA lanjutan mencakup Grid profil sendiri yang berisi postingan, sampel byte egress di VPS, placeholder pada backend lama dan gambar yang tidak didukung, serta login, Feed dan profil di build APK Play lama.
 
 **Smoke test Android · 2 Januari 2027.** APK ARM64 `1.59.0 (95)` dipasang dengan `adb install -r --user 0` pada RMX3506 (Android 11). Tanda tangan cocok dan SHA-256 APK di perangkat sama dengan artefak build (`b2019df54ba6e99f6ac38eff548ccfa6d21484880ab9cb34ee1fb07e589885eb`). Sesi yang ada langsung membuka navigasi utama. Profil sendiri, tab Grid/Daftar/Info, Pengaturan, Kembali, Feed, Panggilan, dan Obrolan tampil. Peluncuran dingin tercatat 2.858 ms dan log crash selama smoke test tidak mencatat crash aplikasi. Profil 0 dan 10 berbagi biner APK.
 
@@ -257,6 +264,6 @@ Bukti dari tangkapan layar operator menunjukkan `wuzzchat-feed-private` di APAC,
 - [ ] Uji gambar dan pratinjau yang diizinkan lewat sesi produksi, penolakan relay dan akses tanpa JWT, serta header pada jalur aktual. Periksa sampel panel penyimpanan dan ukur egress VPS.
 - [ ] Uji APK tanpa bump hanya bila diminta. Gunakan dua akun dan grup dengan penerima berbeda. Buka kartu chat, detail, komentar dan zoom saat mengubah privasi, menerima, menolak, unfollow, menghapus pengikut, memblokir dan membuka blokir. Uji juga ganti akun, upgrade tanpa menghapus data, offline, timeout dan reconnect.
 - [ ] Ulangi pengujian tiga tab Fase 0 termasuk posisi gulir, penanda Resmi, latensi, MP4 dan audio. Uji CMS, push serta versi lama berdampingan.
-- [ ] Selesaikan [QA profil Fase 2](#qa-profil-fase-2) dan audit kedua fase.
-- [ ] Ikuti [checklist rilis](SOCIAL_NETWORK_MASTER_PLAN.md#6-checklist-setiap-paket-play-store). Pengguna menyiapkan AAB, simbol dan deklarasi Play sesudah seluruh gerbang lulus. Catat versi, build, commit serta review dan ketersediaan publik. MIN/LATEST menunggu otorisasi.
+- [x] Implementasi Fase 2, deploy dan smoke test profil ditutup dengan [bukti QA](#qa-profil-fase-2). Skenario perangkat tambahan tetap terbuka untuk verifikasi rilis.
+- [ ] Pengguna sedang mengajukan [AAB R2 `1.61.0 (97)`](#status-pengajuan-r2). Lanjutkan [checklist rilis](SOCIAL_NETWORK_MASTER_PLAN.md#6-checklist-setiap-paket-play-store) untuk deklarasi, verifikasi review dan ketersediaan publik. MIN/LATEST menunggu otorisasi.
 - [ ] Pantau Crashlytics, laporan pengguna, kegagalan API, biaya media dan kinerja. Hentikan perluasan bila ada kebocoran.

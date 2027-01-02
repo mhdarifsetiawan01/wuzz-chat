@@ -1,12 +1,12 @@
 # WuzzChat Social Network — rencana pengembangan dan rilis Android
 
-**1 Januari 2027 · Fase 0 lulus di `b9a02a4` · backend Fase 1 aktif di VPS pada `2e2a3445` · QA dua akun di perangkat masih terbuka**
+**2 Januari 2027 · Fase 2 selesai · backend `0531ad8d` aktif di VPS · AAB R2 `1.61.0 (97)` sedang diajukan ke Play Console**
 
 [Audit akhir Fase 1](SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1) mencatat perbaikan sebelum aktivasi. [Audit setelah kembali Normal](SOCIAL_NETWORK_R2_QA.md#audit-lanjutan-setelah-kembali-normal) mencatat verifikasi publik, temuan terbuka dan batas pengujian.
 
-[Tindak lanjut Fase 1](SOCIAL_NETWORK_R2_QA.md#perbaikan-audit-lanjutan-fase-1) memuat perubahan server, web dan Android beserta hasil tes lokal. [Deployment backend](SOCIAL_NETWORK_R2_QA.md#deploy-backend-perbaikan--1-januari-2027) terverifikasi dalam mode Normal. QA dua akun dan versi web/CMS yang tayang masih perlu dikonfirmasi. Implementasi Fase 2 tersedia di branch `dev`. Pengguna menyetujui mockup dan pengerjaan paralel dengan QA Fase 1.
+[Tindak lanjut Fase 1](SOCIAL_NETWORK_R2_QA.md#perbaikan-audit-lanjutan-fase-1) memuat perubahan server, web dan Android beserta hasil tes lokal. [Smoke test Fase 2](SOCIAL_NETWORK_R2_QA.md#qa-profil-fase-2) pada RMX3506 mengonfirmasi tata letak Grid/Daftar, Info dan pengambilan thumbnail privat. QA lanjutan untuk build Play lama dan verifikasi web/CMS tetap terbuka.
 
-Versi tetap **1.59.0 (95)**. R1 terpisah dilewati. Paket R2 membawa Fase 0, 1 dan 2. Unggah Google Play sesudah Fase 1 dan 2 selesai serta seluruh gerbang QA lulus. Nomor versi dan build AAB berikutnya ditentukan saat rilis oleh pengguna. [Catatan QA Fase 0](SOCIAL_NETWORK_R1_QA.md).
+R1 digabung ke paket R2 yang membawa Fase 0–2. Pengguna melaporkan pengajuan **`1.61.0 (97)`** sedang berlangsung. Konfigurasi terakhir di VPS mengumumkan `1.59.0 (95)` dengan minimum build 93. [Status pengajuan](SOCIAL_NETWORK_R2_QA.md#status-pengajuan-r2) · [Catatan QA Fase 0](SOCIAL_NETWORK_R1_QA.md).
 
 ## 1. Keputusan produk
 
@@ -129,7 +129,8 @@ Implementasi Fase 1 tersedia di kode. Backend aktif, migrasi lima gambar selesai
 
 - [x] Implementasi profil Android sesuai mockup lokal yang disetujui (`mockup/social-network-fase-2-profil.png`). Tab Profil memakai avatar dan ikon Pengaturan membuka layar pengaturan akun. Profil sendiri menyediakan Edit dan Bagikan. Avatar atau nama di Feed dan pembaca membuka profil penulis. Grid tiga kolom, daftar vertikal, dan Info merupakan bagian R2. Postingan teks mendapat kartu di grid.
 - [x] Tambahkan endpoint daftar per penulis yang memakai izin Feed, urutan terbit dan ID yang stabil, serta hitungan halaman pertama. Postingan lama memakai ID yang sama dengan Feed. Resmi dikecualikan. Pengunjung akun privat yang belum disetujui melihat identitas dasar dan hitungan pengikut/mengikuti. Bio dan hitungan serta isi postingan disembunyikan. Saat diblokir, hitungan relasi juga disembunyikan.
-- [ ] Selesaikan [QA Fase 2](SOCIAL_NETWORK_R2_QA.md#qa-profil-fase-2). Periksa profil sendiri, profil kosong dan terkunci, perpindahan A → B dengan respons terlambat, serta posisi gulir saat kembali dari detail. Uji Pengaturan, edit dan bagikan profil, verifikasi, privasi, permintaan Follow, perangkat tertaut, dompet Star dan Pro. Periksa tema terang/gelap dan ID/EN.
+- [x] Deploy perbaikan Grid dan pratinjau privat. Smoke test Grid → Daftar → Grid, Info dan detail foto di RMX3506 lulus. [Bukti QA Fase 2](SOCIAL_NETWORK_R2_QA.md#qa-profil-fase-2).
+- [ ] Lanjutkan skenario tambahan di [QA R2](SOCIAL_NETWORK_R2_QA.md#qa-profil-fase-2), termasuk profil sendiri yang berisi postingan, perubahan izin pada perangkat, skenario jaringan, lama muat dan egress. Konfirmasi review Play, verifikasi web/CMS dan kompatibilitas klien Play lama.
 
 ## 5. Paket berikutnya
 

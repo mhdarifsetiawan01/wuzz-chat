@@ -10,7 +10,7 @@
 
 - [x] [Perbaikan audit sebelum aktivasi Fase 1](../active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1) lulus lokal. Verifikasi perangkat dan laporan web tetap di gerbang QA R2.
 
-- [ ] WuzzChat Social Network. Fase 0 lulus di `b9a02a4`. Backend Fase 1 aktif dan kandidat Fase 2 `c8451abe` tersedia di GitHub `main`. Deploy backend, lengkapi QA perangkat dan verifikasi web/CMS sebelum mengajukan AAB R2. [Master Plan](../active/SOCIAL_NETWORK_MASTER_PLAN.md) · [Gerbang QA](../active/SOCIAL_NETWORK_R2_QA.md#gerbang-sebelum-play).
+- [ ] WuzzChat Social Network. Fase 2 selesai, backend `0531ad8d` aktif dan APK QA build 96 lulus smoke test profil. Pengguna sedang mengajukan AAB R2 `1.61.0 (97)`. Verifikasi web/CMS, klien Play lama dan status publikasi masih terbuka. [Master Plan](../active/SOCIAL_NETWORK_MASTER_PLAN.md) · [QA R2](../active/SOCIAL_NETWORK_R2_QA.md).
 
 - [x] Backup awal, backup final, dan [uji pemulihan arsip asli](../../OPERATIONS.md#backup-lokal-feed-sebelum-migrasi) lulus. Operator mengonfirmasi salinan final terenkripsi tersimpan terpisah.
 - [ ] Uji header cache origin pada respons Feed dan gambar yang diizinkan saat QA. Periksa binding R2 di environment Worker lain bila ada.
