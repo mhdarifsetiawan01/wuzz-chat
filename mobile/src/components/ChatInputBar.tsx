@@ -23,6 +23,7 @@ import {
   KeyboardAvoidingView,
   Animated,
   Easing,
+  BackHandler,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -113,6 +114,7 @@ export interface ChatInputBarProps {
   stickerDisabled?: boolean;
   focusStickerPackId?: string | null;
   focusStickerNonce?: number;
+  closePickerNonce?: number;
 }
 
 // Sama dengan web (MessageInput.tsx): satu event typing per 2 dtk
@@ -164,6 +166,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
   stickerDisabled = false,
   focusStickerPackId = null,
   focusStickerNonce = 0,
+  closePickerNonce = 0,
 }) => {
   const { colors } = useTheme();
   const { language, t } = useI18n();
@@ -233,6 +236,22 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
       setShowEmojiPicker(true);
     }
   }, [focusStickerPackId, focusStickerNonce]);
+
+  useEffect(() => {
+    if (closePickerNonce > 0) {
+      setShowEmojiPicker(false);
+    }
+  }, [closePickerNonce]);
+
+  // Tombol Back Android menutup panel Emoji/Stiker dulu sebelum keluar dari chat.
+  useEffect(() => {
+    if (!showEmojiPicker) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setShowEmojiPicker(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [showEmojiPicker]);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDuration, setRecordingDuration] = useState(0);
@@ -838,6 +857,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
             onLockedProStickerPress={onLockedProStickerPress ?? (() => {})}
             onLongPressSticker={onLongPressPickerSticker}
             onOpenCatalog={onOpenStickerCatalog ?? (() => {})}
+            onClose={() => setShowEmojiPicker(false)}
             stickerDisabled={stickerDisabled || sendDisabled}
             focusPackId={focusStickerPackId}
             focusPackNonce={focusStickerNonce}

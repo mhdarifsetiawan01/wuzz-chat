@@ -421,6 +421,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const [showStickerCatalog, setShowStickerCatalog] = useState(false);
   const [catalogHighlightPackId, setCatalogHighlightPackId] = useState<string | null>(null);
   const [focusStickerRequest, setFocusStickerRequest] = useState<{ packId: string; nonce: number } | null>(null);
+  const [closePickerNonce, setClosePickerNonce] = useState(0);
   const [proGatePackName, setProGatePackName] = useState<string | null>(null);
 
   useEffect(() => {
@@ -3578,6 +3579,11 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             windowSize={11}
             contentContainerStyle={styles.listContent}
             onScroll={sourceWindow ? undefined : handleScroll}
+            onScrollBeginDrag={() => {
+              if (emojiPickerOpen) {
+                setClosePickerNonce((n) => n + 1);
+              }
+            }}
             scrollEventThrottle={32}
             viewabilityConfig={mentionViewabilityConfigRef.current}
             onViewableItemsChanged={onViewableItemsChangedRef.current}
@@ -3666,6 +3672,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           stickerDisabled={dmRestricted || isGroupLockedForDeletion || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember || slowModeRemainingSec > 0}
           focusStickerPackId={focusStickerRequest?.packId ?? null}
           focusStickerNonce={focusStickerRequest?.nonce ?? 0}
+          closePickerNonce={closePickerNonce}
           onSendAudio={dmRestricted || isGroupLockedForDeletion || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || isMediaBlockedForMember ? undefined : handleSendAudio}
           disabled={(dmConfirmedRestricted && !editingMessage) || isSending || isUploadingMedia || isPreparingMedia || isGroupLockedForDeletion || isForumExpired || isCurrentUserMuted || isAdminOnlyLocked || slowModeRemainingSec > 0}
           sendDisabled={dmRestricted && !editingMessage}

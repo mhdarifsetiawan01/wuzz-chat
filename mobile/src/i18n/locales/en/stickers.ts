@@ -24,6 +24,7 @@ export const stickers = {
   'stickers.emptyFavorites': 'Long-press any sticker to add to Favorites',
   'stickers.emptyCatalog': 'No sticker packs available yet',
   'stickers.snippetLabel': '🎭 Sticker',
+  'stickers.pushSent': '🎭 Sent a sticker',
   'stickers.favoriteAdded': 'Sticker added to Favorites',
   'stickers.favoriteRemoved': 'Sticker removed from Favorites',
   'stickers.favoriteLimitReached': 'Maximum of 100 favorite stickers reached',

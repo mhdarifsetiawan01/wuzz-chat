@@ -2,6 +2,8 @@ import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useTheme, useThemedStyles, type ColorTokens } from '../../theme';
+import { Icon } from '../Icon';
+import { getStatusIconName } from '../MessageStatusIcon';
 
 export interface StickerMessageContentProps {
   imageUrl: string;
@@ -21,14 +23,14 @@ export const StickerMessageContent: React.FC<StickerMessageContentProps> = ({
   const { isDark } = useTheme();
   const styles = useThemedStyles(makeStyles);
 
-  const checkSymbol =
-    receiptStatus === 'sending'
-      ? '🕒'
-      : receiptStatus === 'sent'
-        ? '✓'
-        : receiptStatus === 'delivered' || receiptStatus === 'read'
-          ? '✓✓'
-          : '';
+  const checkColor =
+    receiptStatus === 'read'
+      ? isDark
+        ? '#6ee7b7'
+        : '#047857'
+      : isDark
+        ? 'rgba(248, 250, 252, 0.78)'
+        : '#475569';
 
   return (
     <View style={styles.container}>
@@ -53,19 +55,13 @@ export const StickerMessageContent: React.FC<StickerMessageContentProps> = ({
           <Text style={[styles.timeText, isDark ? styles.timeTextDark : styles.timeTextLight]}>
             {timestampText}
           </Text>
-          {isSelf && checkSymbol ? (
-            <Text
-              style={[
-                styles.checkText,
-                receiptStatus === 'read'
-                  ? styles.checkRead
-                  : isDark
-                    ? styles.timeTextDark
-                    : styles.timeTextLight,
-              ]}
-            >
-              {checkSymbol}
-            </Text>
+          {isSelf && receiptStatus ? (
+            <Icon
+              name={getStatusIconName(receiptStatus)}
+              size={13}
+              color={checkColor}
+              active={receiptStatus === 'read'}
+            />
           ) : null}
         </View>
       )}
@@ -114,13 +110,6 @@ const makeStyles = (colors: ColorTokens) =>
     },
     timeTextLight: {
       color: '#334155',
-    },
-    checkText: {
-      fontSize: 10.5,
-      fontWeight: '700',
-    },
-    checkRead: {
-      color: '#30AFFF',
     },
     failedPill: {
       position: 'absolute',

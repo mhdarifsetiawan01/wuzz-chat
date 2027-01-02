@@ -78,7 +78,12 @@ function getMessagePreview(
   }
 
   let body = '';
-  if (mediaType === 'sticker' || raw === '[Stiker]') {
+  if (
+    mediaType === 'sticker' ||
+    raw === '[Stiker]' ||
+    raw === '🎭 Stiker' ||
+    raw === '🎭 Sticker'
+  ) {
     body = t('stickers.snippetLabel');
   } else if (
     mediaType !== 'video' &&

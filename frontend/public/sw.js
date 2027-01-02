@@ -350,6 +350,9 @@ self.addEventListener('push', (event) => {
               case 'document':
                 body = `📄 ${decrypted}`;
                 break;
+              case 'sticker':
+                body = '🎭 Mengirim stiker';
+                break;
               default:
                 body = decrypted;
             }

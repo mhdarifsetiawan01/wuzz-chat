@@ -12,6 +12,7 @@
 
 import { Platform } from 'react-native';
 import { secureStorage } from './secureStorage';
+import { tStatic } from '../i18n/translate';
 import { isIncomingCallPushStale } from '../utils/callLifecycle';
 import { formatVoiceNotificationBody } from '../utils/voiceSession';
 import {
@@ -164,6 +165,8 @@ function formatMediaSnippet(mediaType?: string): string {
       return '📄 Mengirim dokumen';
     case 'video':
       return '🎥 Mengirim video';
+    case 'sticker':
+      return tStatic('stickers.pushSent');
     case 'voice_room_card':
       return '🎙️ Obrolan suara';
     default:

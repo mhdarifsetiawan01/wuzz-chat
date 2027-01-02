@@ -64,6 +64,7 @@ export const EMOJI_TO_ICON: Record<string, IconName> = {
   '🚪': 'exit',
   '📄': 'file',
   '📂': 'folder',
+  '📦': 'folder',
   '🔗': 'link',
   '🎵': 'music',
   '🎥': 'video',

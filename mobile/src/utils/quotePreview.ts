@@ -36,6 +36,7 @@ export function quotePreviewText(
   language: ResolvedLanguage = 'id',
   emptyLabel: 'chat.quote.message' | 'chat.pinned.defaultSnippet' = 'chat.quote.message',
 ): string {
+  if (source.media_type === 'sticker') return translate(language, 'stickers.snippetLabel');
   if (source.media_type === 'audio') return translate(language, 'chats.item.voiceMessage');
   if (source.media_type === 'video') return translate(language, 'chats.item.video');
   if (source.media_type === 'file') return translate(language, 'chats.item.file');
@@ -47,6 +48,9 @@ export function quotePreviewText(
 // Riwayat balasan lama dapat menyimpan teks ringkasan tanpa metadata sumber.
 export function storedQuotePreviewText(source: QuoteSource, language: ResolvedLanguage): string {
   let { content } = source;
+  if (source.media_type === 'sticker' || content === '[Stiker]' || content === '🎭 Stiker' || content === '🎭 Sticker') {
+    return translate(language, 'stickers.snippetLabel');
+  }
   if (content === '📢 Postingan Komunitas') {
     content = translate(language, 'chats.item.communityPost');
   } else if (content === '🔒 Pesan terenkripsi') {

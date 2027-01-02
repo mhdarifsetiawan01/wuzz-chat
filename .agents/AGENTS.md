@@ -422,6 +422,31 @@ Format standar: `<type>(<optional scope>): <description>`
 6. **Handover Siap Jalan (`HANDOVER.md`)**:
    - Sediakan urutan eksekusi langkah demi langkah dan kriteria berhenti/checkpoint yang jelas sehingga model eksekutor dapat langsung memulai dari Task 1.
 
+---
+
+## 🔔 Mandatory Push Notification / FCM & Cross-Surface Feature Audit Rule (MANDATORY)
+
+**Setiap kali menambahkan fitur baru yang menghasilkan pesan, tipe media baru (`media_type`), atau event interaksi antar pengguna, AI WAJIB mengaudit dan menyinkronkan seluruh jalur notifikasi (FCM/Web Push) serta permukaan lintas-sistem sejak tahap perencanaan dan sebelum dinyatakan selesai.**
+
+### Checklist Wajib (Anti-Terlewat):
+
+1. **Backend Push & FCM (`backend/internal/push/push.go`)**:
+   - Pastikan `switch mediaType` atau formatter event menangani tipe baru secara eksplisit (tidak jatuh ke fallback `"📎 Mengirim lampiran"`).
+   - Jaga aturan privasi DM (masking E2EE di server) dan kompatibilitas mundur payload `data` untuk APK lama.
+2. **Mobile Android Background FCM (`mobile/src/services/notificationBackgroundTask.ts` & `notificationTarget.ts`)**:
+   - Pastikan `formatMediaSnippet(mediaType)` dan `decryptNotificationPayload(data)` menangani tipe pesan/event baru (terlokalisasi ID/EN via `tStatic`) agar notifikasi saat aplikasi di background/killed tidak menampilkan teks generik yang salah.
+   - Pastikan ketuk notifikasi (`notificationTarget.ts`) mengarah ke layar/room yang tepat.
+3. **Web Push Service Worker (`frontend/public/sw.js`)**:
+   - Periksa `switch (customData.media_type)` dan handler `notificationclick` agar selaras dengan backend & mobile.
+4. **Sinkronisasi Permukaan Pesan Lintas-Sistem (khusus `media_type` baru)**:
+   - Daftar Chat: `backend/internal/store/user_store.go` + lokalisasi ID/EN di `mobile/src/components/ChatListItem.tsx`.
+   - Kutipan Balasan: `mobile/src/utils/quotePreview.ts` (sebelum fallback `media_url`).
+   - Galeri Media: `mobile/src/components/ChatMediaGalleryModal.tsx` (masuk atau dikecualikan secara eksplisit).
+   - Siklus Hidup R2 (jika memakai aset persisten): `media_release.go`, `account_eraser.go`, dan `orphanreport/report.go`.
+5. **Kunci dengan Uji Regresi**:
+   - Tambahkan assertion pada unit test (`mobile/scripts/test/*.test.js` dan `backend/internal/push/*_test.go`) sehingga penanganan FCM/notifikasi tidak bisa regresi di masa depan.
+
+
 
 
 

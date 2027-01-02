@@ -78,4 +78,27 @@ assert.ok(
   'MessageBubble harus melewatkan lookup mediaCache untuk pesan stiker',
 );
 
+// 8. Live-device QA guards: BackHandler close picker, safe-area bottom insets di picker, & quotePreview sticker
+assert.ok(
+  inputBarSrc.includes('BackHandler.addEventListener') && inputBarSrc.includes('closePickerNonce'),
+  'ChatInputBar harus menutup picker lewat BackHandler Android dan closePickerNonce',
+);
+assert.ok(
+  pickerSrc.includes('useSafeAreaInsets') && pickerSrc.includes('onClose'),
+  'StickerPickerPanel harus menyertakan safe-area bottom insets dan tombol tutup onClose',
+);
+const quoteSrc = read('utils/quotePreview.ts');
+assert.ok(
+  quoteSrc.includes("source.media_type === 'sticker'") &&
+    quoteSrc.indexOf("source.media_type === 'sticker'") < quoteSrc.indexOf('source.media_url'),
+  'quotePreview.ts harus mengenali media_type sticker sebelum media_url agar tidak tampil sebagai Foto',
+);
+
+// 9. FCM / Push Notification guard: background task & Web SW wajib menangani case 'sticker'
+const bgNotifSrc = read('services/notificationBackgroundTask.ts');
+assert.ok(
+  bgNotifSrc.includes("case 'sticker':"),
+  'notificationBackgroundTask.ts wajib menangani case sticker agar FCM tidak jatuh ke Mengirim lampiran',
+);
+
 console.log('✅ sticker-ui-safety.test.js PASS');

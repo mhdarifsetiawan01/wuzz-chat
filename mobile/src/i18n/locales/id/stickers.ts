@@ -24,6 +24,7 @@ export const stickers = {
   'stickers.emptyFavorites': 'Tekan lama stiker untuk menambahkan ke Favorit',
   'stickers.emptyCatalog': 'Belum ada stiker pack tersedia',
   'stickers.snippetLabel': '🎭 Stiker',
+  'stickers.pushSent': '🎭 Mengirim stiker',
   'stickers.favoriteAdded': 'Stiker ditambahkan ke Favorit',
   'stickers.favoriteRemoved': 'Stiker dihapus dari Favorit',
   'stickers.favoriteLimitReached': 'Maksimal 100 stiker favorit tercapai',

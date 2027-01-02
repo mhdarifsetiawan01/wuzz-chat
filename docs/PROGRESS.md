@@ -1,6 +1,17 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
-## Fitur Stiker Chat (Gratis & PRO) v1 · selesai & lulus Audit 3-Pass di `dev` (3 Januari 2027)
+## Fitur Stiker Chat (Gratis & PRO) v1 · live VPS `6b1ae059`, QA fisik RMX3506 & perbaikan FCM (3 Januari 2027)
+
+- **QA Fisik RMX3506 & Polish UX/UI Mobile (8/8 terverifikasi langsung di HP):**
+  - Penutupan picker stiker: tombol `✕` pada [`StickerPickerPanel.tsx`](../mobile/src/components/stickers/StickerPickerPanel.tsx), intercept tombol Back hardware Android (`BackHandler`) di [`ChatInputBar.tsx`](../mobile/src/components/ChatInputBar.tsx), dan auto-close saat daftar pesan digulir (`onScrollBeginDrag` di [`ChatScreen.tsx`](../mobile/src/screens/ChatScreen.tsx)).
+  - Safe-area bawah picker (`useSafeAreaInsets`), umpan balik inline toast + badge `★` emas saat favorit stiker, memori mode tray terakhir (`Emoji` vs `Stiker`), preview balasan stiker `🎭 Stiker` / `🎭 Sticker` di [`quotePreview.ts`](../mobile/src/utils/quotePreview.ts), pemetaan snippet bahasa di [`ChatListItem.tsx`](../mobile/src/components/ChatListItem.tsx), ikon vector seragam (`📦` → `folder`) di [`IconText.tsx`](../mobile/src/components/IconText.tsx), serta centang baca vector kontras di [`StickerMessageContent.tsx`](../mobile/src/components/stickers/StickerMessageContent.tsx).
+- **Perbaikan Notifikasi / FCM Stiker & Guardrail Permanen:**
+  - [`notificationBackgroundTask.ts`](../mobile/src/services/notificationBackgroundTask.ts) menambahkan `case 'sticker': return tStatic('stickers.pushSent')` (`🎭 Mengirim stiker` / `🎭 Sent a sticker`) agar push DM/background tidak lagi jatuh ke fallback `📎 Mengirim lampiran`; [`frontend/public/sw.js`](../frontend/public/sw.js) diselaraskan dengan `case 'sticker'`.
+  - Regression guard dikunci di [`sticker-ui-safety.test.js`](../mobile/scripts/test/sticker-ui-safety.test.js); aturan permanen **Mandatory Push Notification / FCM & Cross-Surface Feature Audit Rule** ditambahkan ke [`.agents/AGENTS.md`](../.agents/AGENTS.md).
+  - **Backend VPS (`6b1ae059`):** sudah live & sehat di VPS (`wuzz-backend healthy`, migrasi DB & R2 OK, 0 perubahan backend tambahan pada batch polish/FCM ini).
+- **Verifikasi Otomatis:** Mobile `tsc` + `110/110` unit test PASS; `stability-scan.sh` `PASS=6 WARN=1 FAIL=0`; `node --check frontend/public/sw.js` + Frontend `tsc` + `next build` (34/34 rute) PASS.
+
+### Rincian Implementasi Awal & Audit 3-Pass (`6b1ae059`, 3 Januari 2027)
 
 Implementasi **Fitur Stiker Chat (Gratis & PRO) v1** untuk **Mobile (Android/iOS)** + **Admin Web CMS (`/admin/stickers`)** + **Backend Go** selesai dan lulus **Audit 3-Pass** (16 temuan remedi terkunci uji regresi, 0 temuan tersisa di Pass 3):
 - **Mockup Visual Disetujui:** [`mockup/stiker-mobile-alur-android.png`](../mockup/stiker-mobile-alur-android.png) & [`mockup/stiker-admin-web.png`](../mockup/stiker-admin-web.png).
@@ -10,7 +21,7 @@ Implementasi **Fitur Stiker Chat (Gratis & PRO) v1** untuk **Mobile (Android/iOS
   - Server-side `ws.StickerGate` fail-closed (`STICKER_PRO_REQUIRED` + anti-spoof URL/content) pada **WebSocket** maupun **REST `POST /api/messages/forward`**, pencegahan bypass blokir media grup, snippet daftar chat `'🎭 Stiker'`, push grup `'🎭 Mengirim stiker'`, 100% backward-compatible dengan APK Play Store lama (`<= 1.61.0`).
 - **Admin Web (`frontend/app/admin/stickers/` & `AdminShell.tsx`):** Menu **`Stiker Pack`** di grup *Layanan & Monetisasi*, editor pack + multi-upload grid papan catur transparan + auto-save reorder/emoji tag + pratinjau picker mobile real-time + daftar pack berfilter.
 - **Mobile (`mobile/src/components/stickers/`, `services/stickerStore.ts`, `utils/stickerHelpers.ts`, `i18n` ID/EN):** Sticker Picker `Emoji | Stiker` (`Terbaru → Favorit → Pack Gratis → Pack PRO ⭐ → +`), bottom sheet *flush bottom* `Katalog Stiker`, stiker chat tanpa bubble (`StickerMessageContent`), `MessageActionSheet` (*Favorit* & *Lihat Pack*, `statusBarTranslucent`), `StickerProGateBanner` + `ProPlanModal` terbuka di DM & Grup, isolasi `userPlan` per-user + `clearForLogout()` di `AuthContext`, pengecualian galeri media & `mediaCache`, serta retry stiker gagal di DM non-E2EE.
-- **Verifikasi Otomatis:** Backend `go vet`, `go test -race` (`orphanreport`, `store`, `api`, `ws`, `storage`), & full `go test -count=1 ./...` 100% PASS; Frontend `tsc` + `next build` (34/34 rute) PASS; Mobile `tsc` + `110/110` unit test PASS; `stability-scan.sh` `PASS=6 WARN=1 FAIL=0`; `security-scan.sh` `PASS=10 WARN=1 FAIL=0`. Arsip rencana: [`docs/plans/archived/03-01-2027-stickers-free-pro/HANDOVER.md`](plans/archived/03-01-2027-stickers-free-pro/HANDOVER.md). *(Menunggu deploy VPS & Vercel serta build APK berikutnya.)*
+- **Verifikasi Otomatis:** Backend `go vet`, `go test -race` (`orphanreport`, `store`, `api`, `ws`, `storage`), & full `go test -count=1 ./...` 100% PASS; Frontend `tsc` + `next build` (34/34 rute) PASS; Mobile `tsc` + `110/110` unit test PASS; `stability-scan.sh` `PASS=6 WARN=1 FAIL=0`; `security-scan.sh` `PASS=10 WARN=1 FAIL=0`. Arsip rencana: [`docs/plans/archived/03-01-2027-stickers-free-pro/HANDOVER.md`](plans/archived/03-01-2027-stickers-free-pro/HANDOVER.md).
 
 ## Paket R3 — Fase 3 (Empat Tab Feed & Rekomendasi Awal) · terbukti live di VPS `5bcfff9b` & teruji fisik 2 akun di RMX3506 (2 Januari 2027)
 

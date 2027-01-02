@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { StickerItem, StickerPack } from '../../api/stickers';
 import { useI18n } from '../../i18n';
 import { stickerStore, useStickerStore } from '../../services/stickerStore';
@@ -17,6 +18,7 @@ import { useThemedStyles, type ColorTokens } from '../../theme';
 import { spacing } from '../../theme/spacing';
 import { canUserSendSticker } from '../../utils/stickerHelpers';
 import { EmojiPicker } from '../EmojiPicker';
+import { Icon } from '../Icon';
 
 export interface StickerPickerPanelProps {
   height?: number;
@@ -26,6 +28,7 @@ export interface StickerPickerPanelProps {
   onLockedProStickerPress: (sticker: StickerItem, pack: StickerPack) => void;
   onLongPressSticker?: (sticker: StickerItem, pack: StickerPack, isFavorite: boolean) => void;
   onOpenCatalog: () => void;
+  onClose?: () => void;
   stickerDisabled?: boolean;
   initialTab?: 'emoji' | 'sticker';
   focusPackId?: string | null;
@@ -41,6 +44,8 @@ const CELL_SIZE = Math.floor((SCREEN_WIDTH - spacing.md * 2 - spacing.sm * 3) / 
 type ActiveTrayMode = 'emoji' | 'sticker';
 type ActiveStickerSection = 'recent' | 'favorites' | string;
 
+let lastUsedTrayMode: ActiveTrayMode = 'emoji';
+
 interface StickerCellItem {
   sticker: StickerItem;
   pack: StickerPack;
@@ -54,24 +59,52 @@ export const StickerPickerPanel: React.FC<StickerPickerPanelProps> = ({
   onLockedProStickerPress,
   onLongPressSticker,
   onOpenCatalog,
+  onClose,
   stickerDisabled = false,
-  initialTab = 'emoji',
+  initialTab,
   focusPackId = null,
   focusPackNonce = 0,
 }) => {
   const styles = useThemedStyles(makeStyles);
   const { t } = useI18n();
+  const insets = useSafeAreaInsets();
   const storeState = useStickerStore();
 
-  const [trayMode, setTrayMode] = useState<ActiveTrayMode>(initialTab);
+  const [trayMode, setTrayMode] = useState<ActiveTrayMode>(
+    focusPackId ? 'sticker' : initialTab ?? lastUsedTrayMode,
+  );
   const [activeSection, setActiveSection] = useState<ActiveStickerSection>(
     focusPackId || 'recent',
   );
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasAutoSelectedRef = useRef(Boolean(focusPackId));
+
+  const switchTrayMode = (mode: ActiveTrayMode) => {
+    lastUsedTrayMode = mode;
+    setTrayMode(mode);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showInlineToast = (msg: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToastMsg(msg);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMsg(null);
+    }, 1800);
+  };
 
   useEffect(() => {
     if (focusPackId) {
       hasAutoSelectedRef.current = true;
+      lastUsedTrayMode = 'sticker';
       setTrayMode('sticker');
       setActiveSection(focusPackId);
     }
@@ -141,7 +174,12 @@ export const StickerPickerPanel: React.FC<StickerPickerPanelProps> = ({
           onSelectSticker(sticker, pack);
         }}
         onLongPress={() => {
-          onLongPressSticker?.(sticker, pack, isFav);
+          if (onLongPressSticker) {
+            onLongPressSticker(sticker, pack, isFav);
+            showInlineToast(
+              isFav ? t('stickers.favoriteRemoved') : t('stickers.favoriteAdded'),
+            );
+          }
         }}
       >
         <Image
@@ -151,11 +189,15 @@ export const StickerPickerPanel: React.FC<StickerPickerPanelProps> = ({
           cachePolicy="disk"
           transition={100}
         />
-        {!unlocked && (
+        {!unlocked ? (
           <View style={styles.lockBadge}>
             <Text style={styles.lockBadgeText}>🔒</Text>
           </View>
-        )}
+        ) : isFav && activeSection !== 'favorites' ? (
+          <View style={styles.favDotBadge}>
+            <Text style={styles.favDotText}>★</Text>
+          </View>
+        ) : null}
       </TouchableOpacity>
     );
   };
@@ -167,14 +209,16 @@ export const StickerPickerPanel: React.FC<StickerPickerPanelProps> = ({
         ? t('stickers.favorites')
         : currentPack?.name || '';
 
+  const safeBottom = Math.max(insets.bottom, 0);
+
   return (
-    <View style={[styles.container, { height }]}>
-      {/* Top Mode Tabs: Emoji | Stiker */}
+    <View style={[styles.container, { height: height + safeBottom, paddingBottom: safeBottom }]}>
+      {/* Top Mode Tabs: Emoji | Stiker + Close */}
       <View style={styles.topTabBar}>
         <TouchableOpacity
           activeOpacity={0.8}
           style={[styles.topTabBtn, trayMode === 'emoji' && styles.topTabBtnActive]}
-          onPress={() => setTrayMode('emoji')}
+          onPress={() => switchTrayMode('emoji')}
         >
           <Text style={[styles.topTabText, trayMode === 'emoji' && styles.topTabTextActive]}>
             {t('stickers.tabEmoji')}
@@ -183,12 +227,24 @@ export const StickerPickerPanel: React.FC<StickerPickerPanelProps> = ({
         <TouchableOpacity
           activeOpacity={0.8}
           style={[styles.topTabBtn, trayMode === 'sticker' && styles.topTabBtnActive]}
-          onPress={() => setTrayMode('sticker')}
+          onPress={() => switchTrayMode('sticker')}
         >
           <Text style={[styles.topTabText, trayMode === 'sticker' && styles.topTabTextActive]}>
             {t('stickers.tabSticker')}
           </Text>
         </TouchableOpacity>
+        {onClose ? (
+          <TouchableOpacity
+            activeOpacity={0.75}
+            style={styles.closeTrayBtn}
+            onPress={onClose}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.close')}
+          >
+            <Icon name="close" size={16} color={styles.topTabText.color as string} />
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       {trayMode === 'emoji' ? (
@@ -317,6 +373,13 @@ export const StickerPickerPanel: React.FC<StickerPickerPanelProps> = ({
               windowSize={5}
             />
           )}
+          {toastMsg ? (
+            <View style={styles.toastWrap} pointerEvents="none">
+              <View style={styles.toastPill}>
+                <Text style={styles.toastText}>{toastMsg}</Text>
+              </View>
+            </View>
+          ) : null}
         </View>
       )}
     </View>
@@ -355,8 +418,15 @@ const makeStyles = (colors: ColorTokens) =>
       color: colors.accentPrimary,
       fontWeight: '700',
     },
+    closeTrayBtn: {
+      width: 40,
+      height: TAB_BAR_HEIGHT,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     stickerArea: {
       flex: 1,
+      position: 'relative',
     },
     packBarRow: {
       height: PACK_BAR_HEIGHT,
@@ -492,6 +562,40 @@ const makeStyles = (colors: ColorTokens) =>
     },
     lockBadgeText: {
       fontSize: 10,
+    },
+    favDotBadge: {
+      position: 'absolute',
+      right: 2,
+      bottom: 2,
+      width: 16,
+      height: 16,
+      borderRadius: 8,
+      backgroundColor: 'rgba(15, 23, 42, 0.7)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    favDotText: {
+      fontSize: 9.5,
+      color: '#f59e0b',
+      fontWeight: '800',
+    },
+    toastWrap: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: spacing.sm,
+      alignItems: 'center',
+    },
+    toastPill: {
+      backgroundColor: 'rgba(15, 23, 42, 0.88)',
+      borderRadius: 999,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs + 2,
+    },
+    toastText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: '#ffffff',
     },
     stateBox: {
       flex: 1,
