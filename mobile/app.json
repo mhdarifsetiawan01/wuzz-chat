@@ -3,13 +3,13 @@
     "name": "WuzzChat",
     "slug": "wuzz-chat",
     "scheme": "wuzzchat",
-    "version": "1.59.0",
+    "version": "1.60.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "95",
+      "buildNumber": "96",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "WuzzChat memerlukan izin akses mikrofon untuk melakukan panggilan suara dan mengirim pesan audio.",
         "UIBackgroundModes": [
@@ -19,7 +19,7 @@
     },
     "android": {
       "package": "com.wuzzchat.mobile",
-      "versionCode": 95,
+      "versionCode": 96,
       "allowBackup": false,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
