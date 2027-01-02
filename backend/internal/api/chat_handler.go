@@ -289,6 +289,7 @@ func (h *ChatHandler) ClearConversation(w http.ResponseWriter, r *http.Request) 
 
 // GetUserProfile mengambil profil publik user lain berdasarkan ID atau username.
 func (h *ChatHandler) GetUserProfile(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	claims, ok := auth.GetUserFromContext(r.Context())
 	if !ok {
 		http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)

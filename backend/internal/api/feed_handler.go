@@ -24,6 +24,7 @@ type FeedHandler struct {
 	tickets      uploadTicketOwnerLookup
 	mediaLimit   *ratelimit.IPRateLimiter
 	accessLimit  *ratelimit.IPRateLimiter
+	profileLimit *ratelimit.IPRateLimiter
 	imageTraffic feedImageTraffic
 }
 
@@ -37,6 +38,7 @@ func NewFeedHandler(db *sql.DB, driverName string) *FeedHandler {
 func NewFeedHandlerWithService(service *feed.FeedService) *FeedHandler {
 	return &FeedHandler{
 		feedService: service, accessLimit: ratelimit.NewIPRateLimiter(30, time.Minute),
+		profileLimit: ratelimit.NewIPRateLimiter(60, time.Minute),
 	}
 }
 
@@ -117,6 +119,10 @@ func (h *FeedHandler) RouteFeedRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	parts := strings.Split(rawPath, "/")
+	if len(parts) == 2 && parts[0] == "authors" {
+		h.listAuthorPosts(w, r, claims, parts[1])
+		return
+	}
 	postID := parts[0]
 
 	// 1. /api/feed/{id}
@@ -161,6 +167,32 @@ func (h *FeedHandler) RouteFeedRequest(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeFeedError(w, http.StatusNotFound, "Endpoint tidak ditemukan")
 	}
+}
+
+func (h *FeedHandler) listAuthorPosts(w http.ResponseWriter, r *http.Request, claims *auth.UserClaims, authorID string) {
+	if r.Method != http.MethodGet {
+		writeFeedError(w, http.StatusMethodNotAllowed, "Method tidak diizinkan")
+		return
+	}
+	if !h.profileLimit.Allow(claims.TenantID + ":" + claims.UserID) {
+		writeFeedError(w, http.StatusTooManyRequests, "Coba lagi nanti")
+		return
+	}
+	cursor := r.URL.Query().Get("before")
+	if len(authorID) > 64 || strings.ContainsRune(authorID, 0) || !feed.ValidAuthorPostsCursor(cursor) {
+		writeFeedError(w, http.StatusBadRequest, "Parameter profil tidak valid")
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	resp, err := h.feedService.ListAuthorPosts(r.Context(), claims.TenantID, claims.UserID, authorID, cursor, limit)
+	if err != nil {
+		writeFeedError(w, http.StatusServiceUnavailable, "Postingan belum dapat dimuat")
+		return
+	}
+	for _, post := range resp.Posts {
+		h.projectMedia(r, post)
+	}
+	writeFeedJSON(w, http.StatusOK, resp)
 }
 
 // listTimeline mengambil linimasa postingan ber-cursor.

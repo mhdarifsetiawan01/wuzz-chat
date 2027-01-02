@@ -81,6 +81,29 @@ func TestFeedTimelineStableCursor(t *testing.T) {
 				len(list(stamp.Add(time.Second).Format(time.RFC3339Nano), 20).Posts) != 3 {
 				t.Fatal("end boundary or legacy cursor changed")
 			}
+
+			if _, err := db.Exec(`INSERT INTO feed_posts(id, tenant_id, user_id, content, post_type, created_at, updated_at)
+				VALUES ('official','default',$1,'excluded','announcement',$2,$2)`, owner.ID, stamp); err != nil {
+				t.Fatal(err)
+			}
+			cursor = ""
+			prev := ""
+			for i := 0; i < 6; i += 2 {
+				page, err := service.ListAuthorPosts(ctx, "default", owner.ID, owner.ID, cursor, 2)
+				if err != nil || len(page.Posts) != 2 || page.HasMore != (i < 4) {
+					t.Fatalf("author cursor offset %d: %+v %v", i, page, err)
+				}
+				if i == 0 && (page.Total == nil || *page.Total != 6) || i > 0 && page.Total != nil {
+					t.Fatalf("count visible only on the first page: %+v", page)
+				}
+				for _, post := range page.Posts {
+					if post.PostType == "announcement" || (prev != "" && post.ID >= prev) {
+						t.Fatalf("expected a unique personal post in descending ID order: %s after %s", post.ID, prev)
+					}
+					prev = post.ID
+				}
+				cursor = page.NextCursor
+			}
 		})
 	}
 }
@@ -223,6 +246,24 @@ func testFeedPrivacy(t *testing.T, driver, dsn string) {
 				t.Fatalf("timeline %s visibility %v", tab, want)
 			}
 		}
+		var profile feed.AuthorPostsResponse
+		body := request(guest, "default", "GET", "/authors/"+owner.ID+"?limit=1", "", 200)
+		if err := json.Unmarshal([]byte(body), &profile); err != nil {
+			t.Fatal(err)
+		}
+		expected := 0
+		if want {
+			expected = 1
+			if len(profile.Posts) == 1 {
+				found := profile.Posts[0]
+				if found.ID != post.ID || len(found.MediaURLs) != 1 || found.MediaURLs[0] != "/api/feed"+path+"/media/0" {
+					t.Fatalf("profile projected a different post or image path: %+v", found)
+				}
+			}
+		}
+		if profile.Total == nil || *profile.Total != expected || len(profile.Posts) != expected || profile.HasMore {
+			t.Fatalf("profile visibility want %v, got %s", want, body)
+		}
 		ids := request(guest, "default", "POST", "/access", fmt.Sprintf(`{"ids":[%q,"missing"]}`, post.ID), 200)
 		if strings.Contains(ids, post.ID) != want {
 			t.Fatal("batch visibility")
@@ -242,6 +283,16 @@ func testFeedPrivacy(t *testing.T, driver, dsn string) {
 		}
 	}
 	check(true)
+	for _, tenant := range []string{"other", "default"} {
+		authorID := owner.ID
+		if tenant == "default" {
+			authorID = "missing"
+		}
+		if body := request(guest, tenant, "GET", "/authors/"+authorID, "", 200); !strings.Contains(body, `"total":0`) || strings.Contains(body, "secret") {
+			t.Fatalf("invisible author response: %s", body)
+		}
+	}
+	request(guest, "default", "GET", "/authors/"+owner.ID+"?before=invalid", "", 400)
 	exec("UPDATE users SET is_private_account=TRUE WHERE id=?", owner.ID)
 	check(false)
 	// An authorized public post must fill page one even behind a newer hidden post.
@@ -264,6 +315,11 @@ func testFeedPrivacy(t *testing.T, driver, dsn string) {
 	h.RouteFeedRequest(legacy, withClaims(httptest.NewRequest("GET", "/api/feed"+path, nil), guest, "default"))
 	if legacy.Code != 404 || strings.Contains(legacy.Body.String(), "secret") {
 		t.Fatal("legacy client received private content")
+	}
+	legacy = httptest.NewRecorder()
+	h.RouteFeedRequest(legacy, withClaims(httptest.NewRequest("GET", "/api/feed/authors/"+owner.ID, nil), guest, "default"))
+	if legacy.Code != 200 || !strings.Contains(legacy.Body.String(), `"total":0`) || strings.Contains(legacy.Body.String(), "secret") {
+		t.Fatal("legacy client received private profile posts")
 	}
 	repo.SetFollowActive(false)
 	check(false)

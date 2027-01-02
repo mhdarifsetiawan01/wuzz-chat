@@ -31,8 +31,9 @@ export interface UserMetadata {
 export interface User {
   id: string;
   follower_count?: number;
-  /** Owner response only; never request another account's following list. */
+  /** Profile count; the following list remains owner-only. */
   following_count?: number;
+  social_profile_access?: boolean;
   username: string;
   display_name: string;
   avatar_url?: string;

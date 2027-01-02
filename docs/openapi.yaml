@@ -104,6 +104,34 @@ paths:
               schema: {$ref: '#/components/schemas/FeedPost'}
         '400': {description: Invalid post or attachment}
         '503': {description: Storage verification unavailable}
+  /api/feed/authors/{author_id}:
+    parameters:
+      - $ref: '#/components/parameters/FeedPrivacy'
+      - {in: path, name: author_id, required: true, schema: {type: string, minLength: 1, maxLength: 64}}
+    get:
+      summary: List an author's visible personal posts
+      description: Returns personal posts newest first with ID as a tie-breaker. Feed audience and tenant checks apply on every page. Announcements are excluded. An unavailable author yields an empty page.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {in: query, name: before, description: Pass next_cursor back unchanged., schema: {type: string, maxLength: 256}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 30, default: 20}}
+      responses:
+        '200':
+          description: Authorized page with private no-store caching
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [posts, has_more]
+                properties:
+                  posts: {type: array, items: {$ref: '#/components/schemas/FeedPost'}}
+                  total: {type: integer, minimum: 0, description: Visible post count on the first page}
+                  has_more: {type: boolean}
+                  next_cursor: {type: string, description: Present when another page is available}
+        '400': {description: Invalid author ID or cursor}
+        '401': {description: Invalid session}
+        '429': {description: Rate limited per viewer and tenant}
+        '503': {description: Cannot verify the session or list the posts}
   /api/feed/access:
     parameters:
       - $ref: '#/components/parameters/FeedPrivacy'
@@ -2202,7 +2230,7 @@ paths:
       tags:
         - Conversations & Chat
       summary: 'Get a User Profile'
-      description: 'By id or username (leading @ allowed), within the caller tenant. After follow cutover, follower_count is visible to visitors; following_count is included only for the owner. P2 keeps profile counts gated.'
+      description: 'By ID or username (leading @ allowed) within the caller tenant. With Follow active, private profile details require ownership or accepted follow. Blocks in either direction suppress details and counts.'
       security:
         - BearerAuth: []
       parameters:
@@ -2218,6 +2246,10 @@ paths:
           description: 'Username'
           schema:
             type: string
+        - in: query
+          name: social
+          description: Use 1 for social profile access status and aggregate following count.
+          schema: {type: string, enum: ['1']}
       responses:
         '200':
           description: Profile
@@ -8105,11 +8137,14 @@ components:
         follower_count:
           type: integer
           minimum: 0
-          description: Accepted incoming follows after rollout; absent while P2 gate is closed.
+          description: Accepted incoming follows when Follow is active and counts are visible.
         following_count:
           type: integer
           minimum: 0
-          description: Only on own profile after rollout; always omitted for visitors.
+          description: Accepted outgoing follow count. Returned to the owner or on social profile requests where counts are visible.
+        social_profile_access:
+          type: boolean
+          description: On social profile requests with Follow active, whether the viewer can see profile details.
         id:
           type: string
           example: usr_abc12345

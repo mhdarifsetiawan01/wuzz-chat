@@ -16,27 +16,31 @@ import { BottomSheetModal } from '../BottomSheetModal';
 import { contactError, FollowFeedback } from './FollowFeedback';
 import type { FollowList } from '../../api/follows';
 
-export function FollowProfileActions({ profile, status, onStartChat, onOpenList, onPrivacy, onEditProfile, renderBetweenCountsAndActions, menuVisible, onCloseMenu,
-  onCopyUsername, usernameCopied, onReport }: {
+export function FollowProfileActions({ profile, status, onStartChat, onOpenList, onPrivacy, onEditProfile, menuVisible, onCloseMenu,
+  onCopyUsername, usernameCopied, onReport, postCount, onShareProfile, restricted, unavailable, hideCounts }: {
   profile: User;
   status: ReturnType<typeof useContactStatus>;
   onStartChat: (conversation: ConversationItem) => void;
   onOpenList?: (kind: FollowList) => void;
   onPrivacy: () => void;
   onEditProfile?: () => void;
-  renderBetweenCountsAndActions?: React.ReactNode;
   menuVisible: boolean;
   onCloseMenu: () => void;
   onCopyUsername: () => void;
   usernameCopied: boolean;
   onReport: () => void;
+  postCount?: number | null;
+  onShareProfile?: () => void;
+  restricted?: boolean;
+  unavailable?: boolean;
+  hideCounts?: boolean;
 }) {
   const { user } = useAuth();
   const self = user?.id === profile.id;
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const { startCall } = useCall();
-  const pending = useFollowResource('profile-incoming', options => followsApi.list('incoming', null, options, 1), self);
+  const pending = useFollowResource('profile-incoming', options => followsApi.list('incoming', null, options, 1), self && !onShareProfile);
   const [showRequest, setShowRequest] = useState(false);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -79,16 +83,21 @@ export function FollowProfileActions({ profile, status, onStartChat, onOpenList,
   });
   const retry = () => { setError(null); void status.refresh(); };
   const followerCount = profile.follower_count;
-  const countLabel = (value: number | undefined) => value === undefined ? '—' : value.toLocaleString();
+  const countLabel = (value: number | null | undefined) => value == null ? '—' : value.toLocaleString();
+  const postStat = postCount === undefined ? null : <View style={styles.ownerCount}>
+    <Text style={styles.countValue}>{countLabel(postCount)}</Text>
+    <Text style={styles.countLabel}>{t('feed.social.posts')}</Text>
+  </View>;
   if (self) {
     const hasRequests = Boolean(pending.data?.items.length);
     return <View style={styles.content}>
       <View style={styles.ownerCounts}>
+        {postStat}
         {([
-          ['followers', t('follow.followers'), followerCount],
-          ['following', t('follow.followingCount'), profile.following_count],
+          ['followers', t('feed.social.followers'), followerCount],
+          ['following', t('feed.social.following'), profile.following_count],
         ] as const).map(([kind, title, count]) => (
-          <TouchableOpacity key={kind} style={[styles.ownerCount, kind === 'following' && styles.countDivider]}
+          <TouchableOpacity key={kind} style={[styles.ownerCount, (kind === 'following' || postStat) && styles.countDivider]}
             accessibilityRole="button" accessibilityLabel={`${countLabel(count)} ${title}`}
             disabled={!onOpenList} onPress={() => onOpenList?.(kind)}>
             <Text style={styles.countValue}>{countLabel(count)}</Text>
@@ -96,15 +105,18 @@ export function FollowProfileActions({ profile, status, onStartChat, onOpenList,
           </TouchableOpacity>
         ))}
       </View>
-      {renderBetweenCountsAndActions}
       <QuickActionBar style={styles.actionBar}>
         {onEditProfile ? (
-          <QuickActionTile shape="pill" variant="primary" icon="edit" label={t('settings.editProfileA11y')} onPress={onEditProfile} />
+          <QuickActionTile compact style={styles.actionTile} variant="tinted" icon="edit" label={t('feed.social.editProfile')} onPress={onEditProfile} />
         ) : null}
-        <QuickActionTile shape="pill" icon="lock" label={t('follow.profilePrivacy')} onPress={onPrivacy} />
-        <QuickActionTile shape="pill" icon="userPlus" label={t('follow.profileRequests')} indicator={hasRequests}
-          accessibilityLabel={t(hasRequests ? 'follow.newRequests' : 'follow.requests')}
-          onPress={onOpenList ? () => onOpenList('incoming') : undefined} />
+        {onShareProfile ? <QuickActionTile compact style={styles.actionTile} icon="share" label={t('common.share')}
+          accessibilityLabel={t('settings.shareProfileA11y')} onPress={onShareProfile} />
+          : <>
+            <QuickActionTile compact style={styles.actionTile} icon="lock" label={t('follow.profilePrivacy')} onPress={onPrivacy} />
+            <QuickActionTile compact style={styles.actionTile} icon="userPlus" label={t('follow.profileRequests')} indicator={hasRequests}
+              accessibilityLabel={t(hasRequests ? 'follow.newRequests' : 'follow.requests')}
+              onPress={onOpenList ? () => onOpenList('incoming') : undefined} />
+          </>}
       </QuickActionBar>
     </View>;
   }
@@ -137,20 +149,30 @@ export function FollowProfileActions({ profile, status, onStartChat, onOpenList,
     ]);
   };
   return <View style={styles.content}>
-    <View style={styles.contactCounts}>
-      <Text style={styles.countLabel}><Text style={styles.countValue}>{countLabel(followerCount)}</Text> {t('follow.followers')}</Text>
-      {relationship?.is_mutual && !blocked ? <Text style={styles.mutual}>· {t('follow.friends')}</Text> : null}
-    </View>
-    <QuickActionBar style={styles.actionBar}>
-      <QuickActionTile shape="pill" icon="chat" label={t('follow.message')} variant={!emphasis && canMessage ? 'primary' : 'default'}
-        disabled={busy || !canMessage} onPress={startChat} />
-      <QuickActionTile shape="pill" icon="call" label={t('follow.phone')} disabled={busy || !canCall}
-        onPress={() => act(() => startCall('', profile.id, profile.display_name, profile.avatar_url))} />
-      <QuickActionTile shape="pill" icon="user" label={relationshipLabel} isLoading={busy || checkingContact}
-        variant={emphasis && !blocked ? 'primary' : 'default'} disabled={busy || !relationship || blocked}
+    {!hideCounts && !unavailable && !blocked ? <View style={styles.ownerCounts}>
+      {postStat}
+      <View style={[styles.ownerCount, postStat && styles.countDivider]}>
+        <Text style={styles.countValue}>{countLabel(followerCount)}</Text>
+        <Text style={styles.countLabel}>{t('feed.social.followers')}</Text>
+      </View>
+      {profile.following_count !== undefined ? <View style={[styles.ownerCount, styles.countDivider]}>
+        <Text style={styles.countValue}>{countLabel(profile.following_count)}</Text>
+        <Text style={styles.countLabel}>{t('feed.social.following')}</Text>
+      </View> : null}
+    </View> : null}
+    {relationship?.is_mutual && !blocked && !unavailable && !hideCounts ? (
+      <Text style={styles.hint}>{t('follow.friends')}</Text>
+    ) : null}
+    {!unavailable && !blocked ? <QuickActionBar style={styles.actionBar}>
+      <QuickActionTile compact style={styles.actionTile} icon="user" label={relationshipLabel} isLoading={busy || checkingContact}
+        variant={emphasis ? 'tinted' : 'default'} disabled={busy || !relationship}
         onPress={reviewFirst ? () => setShowRequest(true) : confirmFollow} />
-    </QuickActionBar>
-    {hint ? <Text style={styles.hint}>{t(hint)}</Text> : null}
+      {(!restricted || canMessage) ? <QuickActionTile compact style={styles.actionTile} icon="chat" label={t('follow.message')} variant={!emphasis && canMessage ? 'tinted' : 'default'}
+        disabled={busy || !canMessage} onPress={startChat} /> : null}
+      {(!restricted || canCall) ? <QuickActionTile compact style={styles.actionTile} icon="call" label={t('follow.phone')} disabled={busy || !canCall}
+        onPress={() => act(() => startCall('', profile.id, profile.display_name, profile.avatar_url))} /> : null}
+    </QuickActionBar> : null}
+    {hint && !restricted ? <Text style={styles.hint}>{t(hint)}</Text> : null}
     <FollowFeedback error={error || status.error} retry={retry} />
     <BottomSheetModal visible={menuVisible || showRequest} onClose={closeMenu}
       title={t(showRequest ? 'follow.incoming' : 'follow.profileActions')}>
@@ -174,50 +196,27 @@ export function FollowProfileActions({ profile, status, onStartChat, onOpenList,
 const makeStyles = (colors: ColorTokens, _scheme: ResolvedScheme) => {
   return StyleSheet.create({
     content: { marginBottom: spacing.sm, gap: 10 },
-    contactCounts: {
-      alignSelf: 'center',
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 6,
-      paddingHorizontal: 14,
-      paddingVertical: 6,
-      minHeight: 32,
-      borderRadius: 999,
-      backgroundColor: colors.bgSurface,
-      borderWidth: 1,
-      borderColor: colors.cardBorderSoft,
-      elevation: 0,
-    },
     ownerCounts: {
-      alignSelf: 'center',
+      alignSelf: 'stretch',
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      paddingHorizontal: 6,
-      paddingVertical: 4,
       marginHorizontal: spacing.lg,
-      borderRadius: 999,
-      backgroundColor: colors.bgSurface,
-      borderWidth: 1,
-      borderColor: colors.cardBorderSoft,
-      elevation: 0,
     },
     ownerCount: {
-      flexDirection: 'row',
+      flex: 1,
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 5,
-      minHeight: 28,
-      paddingVertical: 2,
-      paddingHorizontal: 12,
+      gap: spacing.xs,
+      minHeight: 44,
+      paddingVertical: spacing.xs,
+      paddingHorizontal: spacing.xs,
     },
     countDivider: { borderStartWidth: 1, borderStartColor: colors.borderDefault },
-    countValue: { color: colors.textPrimary, fontSize: 13.5, fontWeight: '800' },
+    countValue: { color: colors.textPrimary, fontSize: 17, fontWeight: '800' },
     countLabel: { color: colors.textSecondary, fontSize: 12.5, fontWeight: '500', textAlign: 'center' },
-    mutual: { color: colors.colorInfoText, fontSize: 12.5, fontWeight: '700' },
     actionBar: { gap: 8 },
+    actionTile: { minHeight: 44, minWidth: 0, paddingHorizontal: spacing.sm },
     hint: { color: colors.textSecondary, fontSize: 12, textAlign: 'center', paddingHorizontal: spacing.lg, marginTop: 2 },
   });
 };

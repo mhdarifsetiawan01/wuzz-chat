@@ -3,6 +3,7 @@ import { hasUnreadOfficialAnnouncement } from '../utils/officialAnnouncement';
 
 const PAGE_SIZE = 20;
 const MAX_POSTS = 150;
+const MAX_ACCESS_IDS = 400;
 const TABS: FeedTabKey[] = ['latest', 'explore', 'official'];
 const RETRY_DELAYS_MS = [2000, 5000, 12000];
 
@@ -69,6 +70,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
   const liking = new Map<string, Partial<FeedPost>>();
   const deleting = new Set<string>();
   const deleted = new Set<string>();
+  let postChanges = new Map<string, { patch: Partial<FeedPost> | null; at: number }>();
   let activeTab: FeedTabKey = 'latest';
   let visit = 0;
   let policy = {};
@@ -124,6 +126,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
     return {
       ...tabViews[activeTab],
       policy, foreground,
+      postChanges,
       tabViews,
       activeTab,
       visit,
@@ -267,9 +270,20 @@ export function createFeedSession(io: FeedSessionIO | null) {
   }
 
   function patchPost(id: string, patch: Partial<FeedPost>) {
+    rememberPostChange(id, { ...postChanges.get(id)?.patch, ...patch });
     if (request) request.patches.set(id, { ...request.patches.get(id), ...patch });
     for (const key of TABS) {
       tabs[key].posts = tabs[key].posts.map((post) => post.id === id ? { ...post, ...patch } : post);
+    }
+  }
+
+  function rememberPostChange(id: string, patch: Partial<FeedPost> | null) {
+    postChanges = new Map(postChanges);
+    postChanges.delete(id);
+    postChanges.set(id, { patch, at: Date.now() });
+    if (postChanges.size > MAX_POSTS) {
+      const oldest = postChanges.keys().next().value;
+      if (oldest !== undefined) postChanges.delete(oldest);
     }
   }
 
@@ -287,6 +301,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
     session.abort();
     session = new AbortController();
     liking.clear();
+    postChanges = new Map();
     previews.clear();
     for (const tab of [tabs.latest, tabs.explore]) {
       Object.assign(tab, newTab(), { visited: tab.visited, scrollY: tab.scrollY });
@@ -311,10 +326,17 @@ export function createFeedSession(io: FeedSessionIO | null) {
     const current = new AbortController();
     checking = current;
     try {
-      const result = await io.access([...ids], current.signal);
-      if (current !== checking) return;
-      const allowed = new Set(result.ids);
-      if ([...ids].some(id => !allowed.has(id))) invalidate();
+      const posts = [...ids];
+      for (let start = 0; start < posts.length; start += MAX_ACCESS_IDS) {
+        const batch = posts.slice(start, start + MAX_ACCESS_IDS);
+        const result = await io.access(batch, current.signal);
+        if (current !== checking) return;
+        const allowed = new Set(result.ids);
+        if (batch.some(id => !allowed.has(id))) {
+          invalidate();
+          return;
+        }
+      }
     } catch (error) {
       if (current === checking) recover(error);
     } finally {
@@ -451,6 +473,7 @@ export function createFeedSession(io: FeedSessionIO | null) {
         await io.delete(id, account.signal);
         if (account !== writes) return false;
         deleted.add(id);
+        rememberPostChange(id, null);
         for (const tab of Object.values(tabs)) tab.posts = tab.posts.filter((post) => post.id !== id);
         void io.deleteStored(id);
         return true;

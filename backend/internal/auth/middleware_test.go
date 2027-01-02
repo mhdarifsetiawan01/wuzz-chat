@@ -82,7 +82,7 @@ func TestFeedSessionGuard(t *testing.T) {
 		{nil, 503}, {policyChecker{err: context.DeadlineExceeded}, 503}, {policyChecker{revoked: true}, 401}, {policyChecker{}, 204},
 	} {
 		SetTokenChecker(tc.checker)
-		for _, route := range [][2]string{{"GET", "/api/feed"}, {"GET", "/api/feed/p/media/0"}, {"PATCH", "/api/auth/me/contact-privacy"}, {"POST", "/api/follows/requests/id"}, {"DELETE", "/api/follows/followers/id?follow_id=row"}, {"POST", "/api/connections/block/id"}, {"POST", "/api/media/signed-upload-url?purpose=feed"}, {"POST", "/api/link-preview"}} {
+		for _, route := range [][2]string{{"GET", "/api/feed"}, {"GET", "/api/feed/p/media/0"}, {"GET", "/api/users/profile?id=user&social=1"}, {"PATCH", "/api/auth/me/contact-privacy"}, {"POST", "/api/follows/requests/id"}, {"DELETE", "/api/follows/followers/id?follow_id=row"}, {"POST", "/api/connections/block/id"}, {"POST", "/api/media/signed-upload-url?purpose=feed"}, {"POST", "/api/link-preview"}} {
 			r := httptest.NewRequest(route[0], route[1], nil)
 			r.Header.Set("Authorization", "Bearer "+token)
 			w := httptest.NewRecorder()

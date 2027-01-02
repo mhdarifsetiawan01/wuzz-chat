@@ -168,13 +168,14 @@ export interface QuickActionTileProps {
   icon: IconName;
   label: string;
   onPress?: () => void;
-  variant?: 'default' | 'primary' | 'danger';
+  variant?: 'default' | 'primary' | 'tinted' | 'danger';
   /** 'card' (default kotak membulat untuk grid 4-tile) | 'pill' (pil bulat penuh ramping untuk tombol aksi profil). */
   shape?: 'card' | 'pill';
   disabled?: boolean;
   isLoading?: boolean;
   badge?: number;
   compact?: boolean;
+  style?: StyleProp<ViewStyle>;
   indicator?: boolean;
   accessibilityLabel?: string;
 }
@@ -189,6 +190,7 @@ export const QuickActionTile: React.FC<QuickActionTileProps> = ({
   isLoading = false,
   badge,
   compact = false,
+  style,
   indicator = false,
   accessibilityLabel,
 }) => {
@@ -196,13 +198,15 @@ export const QuickActionTile: React.FC<QuickActionTileProps> = ({
   const styles = useThemedStyles(makeStyles);
 
   const isPrimary = variant === 'primary';
+  const isTinted = variant === 'tinted';
   const isDanger = variant === 'danger';
   const isPill = shape === 'pill';
-  const iconColor = isPrimary
-    ? colors.textOnAccent
-    : isDanger
-      ? colors.colorErrorText
-      : colors.accentPrimary;
+  const iconColor = {
+    default: colors.accentPrimary,
+    primary: colors.textOnAccent,
+    tinted: colors.colorInfoText,
+    danger: colors.colorErrorText,
+  }[variant];
 
   return (
     <TouchableOpacity
@@ -210,7 +214,9 @@ export const QuickActionTile: React.FC<QuickActionTileProps> = ({
         styles.tile,
         isPill ? styles.tilePill : compact ? styles.tileCompact : styles.tileRegular,
         isPrimary && styles.tilePrimary,
+        isTinted && styles.tileTinted,
         isDanger && styles.tileDanger,
+        style,
         disabled && styles.tileDisabled,
       ]}
       onPress={onPress}
@@ -224,7 +230,7 @@ export const QuickActionTile: React.FC<QuickActionTileProps> = ({
         {isLoading ? (
           <ActivityIndicator
             size="small"
-            color={isPrimary ? colors.textOnAccent : colors.accentPrimary}
+            color={iconColor}
           />
         ) : (
           <Icon name={icon} size={isPill || compact ? 15 : 20} color={iconColor} />
@@ -240,6 +246,7 @@ export const QuickActionTile: React.FC<QuickActionTileProps> = ({
           styles.tileLabel,
           (compact || isPill) && styles.tileLabelCompact,
           isPrimary && styles.tileLabelPrimary,
+          isTinted && styles.tileLabelTinted,
           isDanger && styles.tileLabelDanger,
         ]}
         numberOfLines={compact && !isPill ? undefined : 1}
@@ -404,6 +411,10 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
       backgroundColor: isDark ? colors.accentFill : '#147ae6',
       borderColor: isDark ? colors.accentFill : '#147ae6',
     },
+    tileTinted: {
+      backgroundColor: colors.tintAccent20,
+      borderColor: colors.tintAccent30,
+    },
     tileDanger: {
       backgroundColor: colors.tintError10,
       borderColor: colors.tintError20,
@@ -450,6 +461,9 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     tileLabelCompact: { flexShrink: 1, textAlign: 'center' },
     tileLabelPrimary: {
       color: colors.textOnAccent,
+    },
+    tileLabelTinted: {
+      color: colors.colorInfoText,
     },
     tileLabelDanger: {
       color: colors.colorErrorText,

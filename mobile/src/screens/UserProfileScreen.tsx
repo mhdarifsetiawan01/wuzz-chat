@@ -6,14 +6,14 @@ import { appConfigStore, useFollowContactEnabled } from '../services/appConfigSt
  * and permission-driven action buttons (Chat, Voice Call, or Edit Profile).
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getUserErrorMessage } from '../utils/errorNormalizer';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   ActivityIndicator,
-  AppState,
   RefreshControl,
-  ScrollView,
+  FlatList,
+  type ViewToken,
   Share,
   StyleSheet,
   Text,
@@ -21,7 +21,7 @@ import {
   View,
 } from 'react-native';
 import { safeOpenUrl } from '../utils/linkUtils';
-import { onContactsChanged, profileMatchesTarget } from '../utils/followState';
+import { profileMatchesTarget } from '../utils/followState';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { User, ConversationItem, ConnectionStatusResponse, ConnectionStatus } from '../api/types';
 import { getUserProfile, getUserPublicKey, startDirectChat } from '../api/users';
@@ -38,8 +38,12 @@ import { ReportModal } from '../components/ReportModal';
 import { connectionsApi } from '../api/connections';
 import { generateSafetyNumber, isContactSafetyVerified } from '../services/e2eeService';
 import { useAuth } from '../context/AuthContext';
+import { useFeed } from '../context/FeedContext';
+import { useProfilePosts } from '../hooks/useProfilePosts';
+import { ProfileModeTabs, ProfilePostRow, type ProfileMode } from '../components/feed/ProfilePostRow';
+import type { FeedPost } from '../api/types';
 import { verificationApi, VerificationMeResponse } from '../api/verification';
-import { starsApi } from '../api/stars';
+import { formatStars, starsApi } from '../api/stars';
 import { proApi, ProOffer } from '../api/pro';
 import {
   getProfileVerificationDisplay,
@@ -50,21 +54,27 @@ import { useI18n } from '../i18n';
 import { useCall } from '../context/CallContext';
 import { useConnection } from '../context/ConnectionContext';
 import { useContactStatus } from '../hooks/useFollowResource';
-import { websocketClient } from '../services/websocket';
 import { radius, shadows, spacing, useTheme, useThemedStyles, ColorTokens, ResolvedScheme, makeTypography } from '../theme';
 import { Icon } from '../components/Icon';
 import { GroupedRow, GroupedSection, QuickActionBar, QuickActionTile } from '../components/ui/GroupedList';
 import { ProfileHeroBackdrop } from '../components/ui/ProfileHeroBackdrop';
-import { BentoHighlightCard } from '../components/ui/BentoHighlightCard';
 import { ProPlanModal } from '../components/pro/ProPlanModal';
 import * as Clipboard from 'expo-clipboard';
+
+type ProfileListRow = { kind: 'tabs' } | { kind: 'posts'; posts: FeedPost[] };
+const profileViewability = { itemVisiblePercentThreshold: 10 };
+const stickyProfileTabs = [1];
+const PROFILE_ACCESS_RECHECK_MS = 30_000;
+const profileText = (value: unknown) => typeof value === 'string' ? value : '';
 
 export interface UserProfileScreenProps {
   onOpenFollowList?: (kind: FollowList) => void;
   userId?: string;
   username?: string;
   initialUser?: User;
-  onBack: () => void;
+  onBack?: () => void;
+  onOpenSettings?: () => void;
+  onOpenPost: (id: string) => void;
   onStartChat: (conversation: ConversationItem) => void;
   onOpenVerification?: () => void;
   onOpenStarsWallet?: () => void;
@@ -76,6 +86,8 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   initialUser,
   onOpenFollowList,
   onBack,
+  onOpenSettings,
+  onOpenPost,
   onStartChat,
   onOpenVerification,
   onOpenStarsWallet,
@@ -87,6 +99,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   const insets = useSafeAreaInsets();
   const { user: currentUser, token, updateCurrentUser, e2eeKeyPair } = useAuth();
   const { startCall } = useCall();
+  const { policy, foreground, toggleLike } = useFeed();
   const {
     checkConnectionStatus,
     sendFriendRequest,
@@ -114,10 +127,6 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   const [showUnfriendConfirm, setShowUnfriendConfirm] = useState<boolean>(false);
   const [showBlockConfirm, setShowBlockConfirm] = useState<boolean>(false);
   const [showReport, setShowReport] = useState<boolean>(false);
-  const [isHeroScrolled, setIsHeroScrolled] = useState<boolean>(false);
-  useEffect(() => {
-    setIsHeroScrolled(false);
-  }, [profileScope]);
   const [profileMenuScope, setProfileMenuScope] = useState<string | null>(null);
   const [expandedBioScope, setExpandedBioScope] = useState<string | null>(null);
   const [peerPublicKey, setPeerPublicKey] = useState<string | null>(null);
@@ -137,6 +146,8 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   });
 
   const isSelf = Boolean(currentUser && user && currentUser.id === user.id);
+  const [mode, setMode] = useState<ProfileMode>('grid');
+  const showSelfInfo = isSelf && mode === 'info';
   const [verifStatus, setVerifStatus] = useState<VerificationMeResponse | null>(null);
   const [starBalance, setStarBalance] = useState<number | null>(null);
   const [proOffer, setProOffer] = useState<ProOffer | null>(null);
@@ -146,7 +157,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   const pendingHighlightsRefreshRef = useRef<boolean>(false);
 
   const refreshSelfHighlights = useCallback((force = false) => {
-    if (!isSelf) {
+    if (!showSelfInfo) {
       highlightsCtrlRef.current?.abort();
       lastHighlightsFetchRef.current = 0;
       setStarBalance(null);
@@ -169,7 +180,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
       setStarBalance(walletRes.status === 'fulfilled' ? walletRes.value.balance : null);
       setProOffer(proRes.status === 'fulfilled' ? proRes.value : null);
     });
-  }, [isSelf]);
+  }, [showSelfInfo]);
 
   useEffect(() => {
     refreshSelfHighlights(true);
@@ -178,7 +189,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     };
   }, [refreshSelfHighlights]);
 
-  // Refresh Bento Star/PRO saat kembali dari layar Stars atau saat layar kembali fokus (dengan cooldown 15 dtk)
+  // Refresh Info when returning from the wallet, with a short cooldown.
   useFocusEffect(
     useCallback(() => {
       if (!isSelf) return;
@@ -189,7 +200,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   );
 
   useEffect(() => {
-    if (!isSelf) {
+    if (!showSelfInfo) {
       setVerifStatus(null);
       return;
     }
@@ -205,9 +216,10 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
       })
       .catch(() => {});
     return () => ctrl.abort();
-  }, [isSelf, user?.is_verified, user?.display_name]);
+  }, [showSelfInfo, user?.is_verified, user?.display_name]);
   const isPrivate = Boolean(user?.is_private_account || (!followEnabled && connStatus?.is_private_account));
 
+  const [audience, setAudience] = useState<{ policy: object; scope: string }>();
   const profileGeneration = useRef(0);
   const latestProfileScope = useRef(profileScope);
   latestProfileScope.current = profileScope;
@@ -219,6 +231,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     if (!targetIdentifier) return;
     if (isRefresh) {
       setIsRefreshing(true);
+      if (followEnabled && currentUser?.id !== latestUser.current?.id) setAudience(undefined);
     } else if (!latestUser.current) {
       setIsLoading(true);
     }
@@ -234,9 +247,10 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
         skipAuth: true,
         signal: request.signal,
         headers: { Authorization: `Bearer ${token}` },
-      });
+      }, true);
       if (scope !== latestProfileScope.current || generation !== profileGeneration.current) return;
       setUser(data);
+      setAudience({ policy, scope });
       if (currentUser?.id === data.id && updateCurrentUser) {
         updateCurrentUser(data);
       } else if (!followEnabled && data?.id) {
@@ -249,23 +263,21 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
       }
     } catch (err: any) {
       if (scope !== latestProfileScope.current || generation !== profileGeneration.current) return;
+      setAudience(undefined);
       console.warn('[UserProfileScreen] Failed to fetch profile:', err);
-      if (!latestUser.current) {
-        setErrorMessage(err?.message || 'Gagal memuat profil pengguna.');
-      }
+      setErrorMessage(err?.message || t('feed.profile.loadFailed'));
     } finally {
       if (profileRequest.current === request) profileRequest.current = null;
       if (scope === latestProfileScope.current && generation === profileGeneration.current) { setIsLoading(false); setIsRefreshing(false); }
     }
-  }, [targetIdentifier, profileScope, currentUser?.id, updateCurrentUser, checkConnectionStatus, token, setUser, followEnabled]);
+  }, [targetIdentifier, profileScope, currentUser?.id, updateCurrentUser, checkConnectionStatus, token, setUser, followEnabled, policy, t]);
 
   const loadProfile = useRef(fetchProfile);
   loadProfile.current = fetchProfile;
-  const consumedInitialProfileScope = useRef<string | null>(null);
-  const hasInitialProfile = Boolean(validInitialUser);
-
   useEffect(() => {
-    setUser(validInitialUser || null); setConnStatus(null); setErrorMessage(null);
+    setUser(validInitialUser || null);
+    setConnStatus(null);
+    setErrorMessage(null);
     if (!followEnabled) void loadProfile.current();
     return () => {
       profileGeneration.current++;
@@ -274,37 +286,26 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   }, [profileScope]);
 
   useFocusEffect(useCallback(() => {
-    if (!followEnabled) return;
-    const refresh = () => { void loadProfile.current(); };
-    // Deep links already loaded the same profile to resolve its username.
-    if (hasInitialProfile && consumedInitialProfileScope.current !== profileScope) {
-      consumedInitialProfileScope.current = profileScope;
-      setIsLoading(false);
-    } else {
-      refresh();
-    }
-    const offContacts = onContactsChanged(refresh);
-    const offPolicy = websocketClient.on('contact_policy_changed', refresh);
-    const appState = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
-    let initialSocketState = true;
-    const offSocket = websocketClient.onStateChange(state => {
-      if (!initialSocketState && state === 'connected') refresh();
-      initialSocketState = false;
-    });
+    if (!followEnabled || !foreground) return;
+    void loadProfile.current();
+    // Bio and Info remain visible even when there are no post IDs to revalidate.
+    const recheck = setInterval(() => {
+      if (!profileRequest.current && latestUser.current?.id !== currentUser?.id) {
+        void loadProfile.current();
+      }
+    }, PROFILE_ACCESS_RECHECK_MS);
     return () => {
-      offContacts();
-      offPolicy();
-      offSocket();
-      appState.remove();
+      clearInterval(recheck);
+      setAudience(undefined);
       profileGeneration.current++;
       profileRequest.current?.abort();
     };
-  }, [followEnabled, hasInitialProfile, profileScope]));
+  }, [followEnabled, foreground, policy, profileScope, currentUser?.id]));
 
   // Nomor Keamanan E2EE: hanya untuk profil orang lain, setelah kunci publik kedua pihak tersedia.
   const myPublicKeyJWK = e2eeKeyPair?.publicKeyJWK;
   useEffect(() => {
-    if (isSelf || !user?.id || !myPublicKeyJWK) return;
+    if (isSelf || mode !== 'info' || !user?.id || !myPublicKeyJWK) return;
     let mounted = true;
     (async () => {
       try {
@@ -324,7 +325,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     return () => {
       mounted = false;
     };
-  }, [isSelf, user?.id, user?.public_key, myPublicKeyJWK]);
+  }, [isSelf, mode, user?.id, user?.public_key, myPublicKeyJWK]);
 
   const handleOpenLink = useCallback(async (url?: string) => {
     if (!url) return;
@@ -600,19 +601,59 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     }
   }, [user, isSelf, isPrivate, connStatus, startCall]);
 
-  const metadata = user?.metadata || {};
-  const socialLinks = metadata.social_links || {};
-  const bio = user?.bio || metadata.bio || (!followEnabled ? user?.status_message : '') || '';
-  const role = user?.role || metadata.role || '';
-  const location = metadata.location || '';
-  const website = metadata.website || '';
+  const audienceReady = audience?.policy === policy && audience.scope === profileScope;
+  const socialAllowed = isSelf || (foreground && audienceReady && user?.social_profile_access === true);
+  const locked = !isSelf && audienceReady && user?.social_profile_access === false;
+  const unavailable = locked && user?.follower_count === undefined;
+  const profilePosts = useProfilePosts(user?.id, socialAllowed || (!followEnabled && !isPrivate));
+  const showProfileModes = !locked && (socialAllowed || !followEnabled);
+  const list = useRef<FlatList<ProfileListRow>>(null);
+  const heroHeight = useRef(0);
+  const scrollY = useRef(0);
+  const viewportHeight = useRef(0);
+  const restoreOffset = useRef(false);
+  const { setVisibleIds } = profilePosts;
+  const visiblePostIds = useMemo(() => new Set(profilePosts.visibleIds), [profilePosts.visibleIds]);
+  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken<ProfileListRow>[] }) => {
+    setVisibleIds(viewableItems.flatMap(({ item }) => item.kind === 'posts' ? item.posts.map(post => post.id) : []));
+  }).current;
+  const rows = useMemo(() => {
+    const result: ProfileListRow[] = showProfileModes ? [{ kind: 'tabs' }] : [];
+    if (mode === 'info') return result;
+    const size = mode === 'grid' ? 3 : 1;
+    for (let index = 0; index < profilePosts.posts.length; index += size) {
+      result.push({ kind: 'posts', posts: profilePosts.posts.slice(index, index + size) });
+    }
+    return result;
+  }, [profilePosts.posts, mode, showProfileModes]);
+  const changeMode = (next: ProfileMode) => {
+    if (next === mode) return;
+    restoreOffset.current = false;
+    if (scrollY.current > heroHeight.current) {
+      scrollY.current = heroHeight.current;
+      list.current?.scrollToOffset({ offset: scrollY.current, animated: false });
+    }
+    setMode(next);
+  };
+  const openPost = useCallback((id: string) => {
+    restoreOffset.current = scrollY.current > 0;
+    onOpenPost(id);
+  }, [onOpenPost]);
 
-  const hasSocialLinks = Boolean(
-    socialLinks.instagram ||
-    socialLinks.youtube ||
-    socialLinks.linkedin ||
-    socialLinks.tiktok
-  );
+  const showMetadata = socialAllowed || !followEnabled;
+  const metadata = (showMetadata ? user?.metadata : undefined) || {};
+  const socialLinks = {
+    instagram: profileText(metadata.social_links?.instagram),
+    youtube: profileText(metadata.social_links?.youtube),
+    linkedin: profileText(metadata.social_links?.linkedin),
+    tiktok: profileText(metadata.social_links?.tiktok),
+  };
+  const bio = profileText(showMetadata ? user?.bio : '') || profileText(metadata.bio)
+    || (!followEnabled ? profileText(user?.status_message) : '');
+  const role = profileText(showMetadata ? user?.role : '') || profileText(metadata.role);
+  const location = profileText(metadata.location);
+  const website = profileText(metadata.website);
+  const hasSocialLinks = Object.values(socialLinks).some(Boolean);
 
   const handleCopyUsername = useCallback(async () => {
     if (!user?.username) return;
@@ -640,109 +681,94 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
     return { icon: 'userPlus' as const, label: 'Teman', onPress: handleSendFriendRequest };
   })();
 
-  const hasExtraInfo = Boolean(location || website);
-  const infoItemsCount =
-    (user?.username && !followEnabled ? 1 : 0) + (bio ? 1 : 0) + (location ? 1 : 0) + (website ? 1 : 0);
+  const hasProfileInfo =
+    Boolean((user?.username && !followEnabled) || role || bio || location || website);
   const openEditor = (section: EditProfileSection) => {
     setEditModalSection(section);
     setShowEditModal(true);
   };
 
-  const showStarBento = isSelf && starBalance !== null && Boolean(onOpenStarsWallet);
-  const showProBento = isSelf && Boolean(proOffer?.enabled);
-  const proBentoValue = (() => {
+  const showStarWallet = isSelf && starBalance !== null && Boolean(onOpenStarsWallet);
+  const showProPlan = isSelf && Boolean(proOffer?.enabled);
+  const proPlanStatus = (() => {
     if (!proOffer) return '';
     if (proOffer.current_plan === 'pro') {
       const validMs = proOffer.valid_until ? new Date(proOffer.valid_until).getTime() : Number.NaN;
       const daysLeft = Number.isFinite(validMs)
         ? Math.max(0, Math.ceil((validMs - Date.now()) / 86400000))
         : null;
-      return daysLeft !== null && daysLeft > 0 ? `Aktif • ${daysLeft} hr` : 'Aktif';
+      return daysLeft !== null && daysLeft > 0 ? t('feed.social.proDays', { days: String(daysLeft) }) : t('feed.social.proActive');
     }
-    return 'Upgrade PRO';
+    return t('feed.social.proUpgrade');
   })();
 
-  const topIconColor = isHeroScrolled ? colors.textPrimary : colors.textOnAccent;
-  const topIconBtnStyle = [styles.topIconBtn, isHeroScrolled && styles.topBtnScrolled];
-  const topTextBtnStyle = [styles.topTextBtn, isHeroScrolled && styles.topBtnScrolled];
-  const topEditTextStyle = [styles.topEditText, isHeroScrolled && styles.topEditTextScrolled];
-
-  const bentoNode = showStarBento || showProBento ? (
-    <View style={styles.bentoRow}>
-      {showStarBento ? (
-        <BentoHighlightCard
-          tone="amber"
+  const walletAndPlan = showStarWallet || showProPlan ? (
+    <GroupedSection>
+      {showStarWallet && starBalance !== null ? (
+        <GroupedRow
           icon="star"
-          label="Saldo Star"
-          value={`${starBalance!.toLocaleString()} ★`}
-          subtext="Top up & Riwayat →"
-          compactRow={!showProBento}
+          title={t('settings.starBalance')}
+          value={formatStars(starBalance)}
+          isLast={!showProPlan}
           onPress={() => {
             pendingHighlightsRefreshRef.current = true;
             onOpenStarsWallet?.();
           }}
         />
       ) : null}
-      {showProBento ? (
-        <BentoHighlightCard
-          tone="violet"
+      {showProPlan ? (
+        <GroupedRow
           icon="sparkle"
-          label="Paket PRO"
-          value={proBentoValue}
-          subtext="Voice 24 Jam →"
-          compactRow={!showStarBento}
+          title={t('feed.social.proPlan')}
+          value={proPlanStatus}
           onPress={() => setShowProModal(true)}
+          isLast
         />
       ) : null}
-    </View>
+    </GroupedSection>
   ) : null;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
-      {/* Hero Mesh hanya statis di layar loading/error (tanpa ScrollView); saat profil termuat, Hero ikut tergulung di dalam ScrollView */}
-      {isLoading || (errorMessage && !user) ? (
-        <ProfileHeroBackdrop variant="azureMesh" height={138 + insets.top} />
-      ) : null}
-
-      {/* Top Bar kaca terang di atas Hero Banner; otomatis beralih ke surface solid saat di-scroll */}
-      <View
-        pointerEvents="box-none"
-        style={[styles.topBar, { paddingTop: insets.top + 6, height: insets.top + 54 }]}
-      >
-        <TouchableOpacity
-          onPress={onBack}
-          style={topIconBtnStyle}
-          activeOpacity={0.75}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          accessibilityRole="button"
-          accessibilityLabel="Kembali"
-        >
-          <Icon name="back" size={21} color={topIconColor} />
-        </TouchableOpacity>
+      <View style={[styles.topBar, { paddingTop: insets.top, minHeight: insets.top + 56 }]}>
+        <View pointerEvents="none" style={[styles.profileTitleSlot, { top: insets.top }]}>
+          <Text accessibilityRole="header" style={styles.profileTitle}>{t('tabs.profile')}</Text>
+        </View>
+        {onBack ? (
+          <TouchableOpacity onPress={onBack} style={styles.topIconBtn} activeOpacity={0.75}
+            accessibilityRole="button" accessibilityLabel={t('common.back')}>
+            <Icon name="back" size={21} color={colors.textPrimary} />
+          </TouchableOpacity>
+        ) : null}
         <View style={styles.topBarSpacer} />
         <View style={styles.topRightSlot}>
-          {followEnabled && user ? (
+          {onOpenSettings ? (
+            <TouchableOpacity onPress={onOpenSettings} style={styles.topIconBtn}
+              accessibilityRole="button" accessibilityLabel={t('tabs.settings')}>
+              <Icon name="settings" size={22} color={colors.textPrimary} />
+            </TouchableOpacity>
+          ) : followEnabled && user ? (
             <>
               <TouchableOpacity
                 onPress={handleShareProfile}
-                style={topIconBtnStyle}
+                style={styles.topIconBtn}
                 activeOpacity={0.75}
                 accessibilityRole="button"
                 accessibilityLabel={t('common.share')}
               >
-                <Icon name="qr" size={18} color={topIconColor} />
+                <Icon name="qr" size={18} color={colors.textPrimary} />
               </TouchableOpacity>
               {isSelf ? (
-                <TouchableOpacity onPress={() => openEditor('main')} style={topTextBtnStyle}
+                <TouchableOpacity onPress={() => openEditor('main')} style={styles.topTextBtn}
                   activeOpacity={0.75}
                   accessibilityRole="button" accessibilityLabel={t('settings.editProfileA11y')}>
-                  <Text style={topEditTextStyle}>{t('common.edit')}</Text>
+                  <Text style={styles.topEditText}>{t('common.edit')}</Text>
                 </TouchableOpacity>
               ) : (
-                <TouchableOpacity onPress={() => setProfileMenuScope(profileScope)} style={topIconBtnStyle}
+                <TouchableOpacity onPress={() => setProfileMenuScope(profileScope)} style={styles.topIconBtn}
                   activeOpacity={0.75}
                   accessibilityRole="button" accessibilityLabel={t('follow.profileActions')}>
-                  <Icon name="more" size={19} color={topIconColor} />
+                  <Icon name="more" size={19} color={colors.textPrimary} />
                 </TouchableOpacity>
               )}
             </>
@@ -752,22 +778,22 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                 setEditModalSection('main');
                 setShowEditModal(true);
               }}
-              style={topTextBtnStyle}
+              style={styles.topTextBtn}
               activeOpacity={0.75}
               accessibilityRole="button"
-              accessibilityLabel="Edit Profil"
+              accessibilityLabel={t('settings.editProfileA11y')}
             >
-              <Text style={topEditTextStyle}>Edit</Text>
+              <Text style={styles.topEditText}>{t('common.edit')}</Text>
             </TouchableOpacity>
           ) : user ? (
             <TouchableOpacity
               onPress={handleShareProfile}
-              style={topIconBtnStyle}
+              style={styles.topIconBtn}
               activeOpacity={0.75}
               accessibilityRole="button"
-              accessibilityLabel="Bagikan Profil"
+              accessibilityLabel={t('common.share')}
             >
-              <Icon name="qr" size={18} color={topIconColor} />
+              <Icon name="qr" size={18} color={colors.textPrimary} />
             </TouchableOpacity>
           ) : (
             <View style={styles.topSpacerBtn} />
@@ -779,7 +805,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
       {isLoading ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.accentPrimary} />
-          <Text style={styles.loadingText}>Memuat profil...</Text>
+          <Text style={styles.loadingText}>{t('common.loading')}</Text>
         </View>
       ) : errorMessage && !user ? (
         <View style={styles.errorContainer}>
@@ -790,48 +816,60 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
             onPress={() => fetchProfile(false)}
             activeOpacity={0.8}
           >
-            <Text style={styles.retryButtonText}>Coba Lagi</Text>
+            <Text style={styles.retryButtonText}>{t('common.retry')}</Text>
           </TouchableOpacity>
         </View>
       ) : user ? (
-        <ScrollView
+        <FlatList
+          ref={list}
+          data={rows}
+          keyExtractor={row => row.kind === 'tabs' ? 'profile-tabs' : `post-${row.posts[0].id}`}
+          renderItem={({ item }) => item.kind === 'tabs'
+            ? <ProfileModeTabs mode={mode} onChange={changeMode} />
+            : <ProfilePostRow posts={item.posts} grid={mode === 'grid'}
+              visible={visiblePostIds.has(item.posts[0].id)} onOpen={openPost} onLike={toggleLike} />}
+          stickyHeaderIndices={showProfileModes ? stickyProfileTabs : undefined}
+          removeClippedSubviews={false}
+          initialNumToRender={4}
+          viewabilityConfig={profileViewability}
+          maxToRenderPerBatch={4}
+          windowSize={5}
+          onViewableItemsChanged={onViewableItemsChanged}
+          onLayout={event => { viewportHeight.current = event.nativeEvent.layout.height; }}
+          onContentSizeChange={(_, height) => {
+            if (restoreOffset.current && profilePosts.posts.length > 0) {
+              restoreOffset.current = false;
+              scrollY.current = Math.min(scrollY.current, Math.max(0, height - viewportHeight.current));
+              list.current?.scrollToOffset({ offset: scrollY.current, animated: false });
+            }
+          }}
           style={styles.scrollView}
-          contentContainerStyle={[
-            styles.modernScrollContent,
-            {
-              paddingTop: insets.top + 86,
-              paddingBottom: Math.max(insets.bottom + 28, 36),
-            },
-          ]}
+          contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + (onOpenSettings ? 108 : 28), 36) }}
           onScroll={(e) => {
-            const next = e.nativeEvent.contentOffset.y >= 92;
-            if (next !== isHeroScrolled) setIsHeroScrolled(next);
+            if (!restoreOffset.current) scrollY.current = e.nativeEvent.contentOffset.y;
           }}
           scrollEventThrottle={32}
           refreshControl={
             <RefreshControl
               refreshing={isRefreshing}
-              progressViewOffset={insets.top + 54}
               onRefresh={() => {
                 void fetchProfile(true);
                 void contact.refresh();
                 refreshSelfHighlights(true);
+                if (isSelf || !followEnabled) void profilePosts.refresh();
               }}
               tintColor={colors.accentPrimary}
             />
           }
           showsVerticalScrollIndicator={false}
-        >
-          {/* Hero Azure Mesh dengan potongan tegas tepat di tengah avatar (siap custom bannerSource) */}
-          <ProfileHeroBackdrop variant="azureMesh" height={138 + insets.top} />
-
-          {/* Hero Identity Header (avatar elevated di tepi bawah Azure Mesh) */}
+          ListHeaderComponent={<View onLayout={event => { heroHeight.current = event.nativeEvent.layout.height; }}>
+          <ProfileHeroBackdrop height={156} />
           <View style={[styles.modernHero, followEnabled && styles.compactHero]}>
             <View style={[styles.modernAvatarRing, followEnabled && styles.compactAvatarRing]}>
               <Avatar
                 name={user.display_name || user.username}
                 avatarUrl={user.avatar_url}
-                size={92}
+                size={80}
                 shape="circle"
                 isOnline={isSelf}
               />
@@ -868,12 +906,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                     <Text style={styles.compactUsername}>{t('follow.private')}</Text>
                   </View> : null}
                 </View>
-                {role ? <Text style={styles.modernSubtitle} numberOfLines={1}>{role}</Text> : null}
               </>
-            ) : role ? (
-              <Text style={styles.modernSubtitle} numberOfLines={1}>
-                {role}
-              </Text>
             ) : !isPrivate || isSelf ? (
               <TouchableOpacity onPress={handleCopyUsername} activeOpacity={0.7}>
                 <Text style={styles.modernSubtitleMuted}>
@@ -890,7 +923,7 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
             ) : null}
           </View>
 
-          {/* Baris Pengikut, Bento (khusus self), & Tombol Pill Aksi */}
+          {/* Relationship counts and actions */}
           {followEnabled ? (
             <FollowProfileActions
               key={profileScope}
@@ -900,7 +933,11 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
               onOpenList={onOpenFollowList}
               onPrivacy={() => openEditor('privacy')}
               onEditProfile={isSelf ? () => openEditor('main') : undefined}
-              renderBetweenCountsAndActions={isSelf ? bentoNode : undefined}
+              postCount={socialAllowed ? profilePosts.total ?? null : undefined}
+              onShareProfile={isSelf && onOpenSettings ? handleShareProfile : undefined}
+              restricted={locked}
+              unavailable={unavailable}
+              hideCounts={!isSelf && !audienceReady}
               menuVisible={profileMenuScope === profileScope}
               onCloseMenu={() => setProfileMenuScope(null)}
               onCopyUsername={handleCopyUsername}
@@ -909,26 +946,28 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
             />
           ) : isSelf ? (
             <>
-              {bentoNode}
               <QuickActionBar style={styles.modernActionBar}>
                 <QuickActionTile
-                  shape="pill"
+                  compact
+                  style={styles.profileActionTile}
                   icon="edit"
-                  label={t('settings.editProfileA11y')}
-                  variant="primary"
+                  label={t('feed.social.editProfile')}
+                  variant="tinted"
                   onPress={() => {
                     setEditModalSection('main');
                     setShowEditModal(true);
                   }}
                 />
                 <QuickActionTile
-                  shape="pill"
+                  compact
+                  style={styles.profileActionTile}
                   icon="share"
                   label={t('common.share')}
                   onPress={handleShareProfile}
                 />
                 <QuickActionTile
-                  shape="pill"
+                  compact
+                  style={styles.profileActionTile}
                   icon="lock"
                   label={t('settings.sectionPrivacy')}
                   onPress={() => {
@@ -941,16 +980,19 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           ) : showFullActions ? (
             <QuickActionBar style={styles.modernActionBar}>
               <QuickActionTile
-                shape="pill"
+                compact
+                style={styles.profileActionTile}
                 icon="chat"
                 label={t('chat.pinned.defaultSender')}
-                variant="primary"
+                variant="tinted"
                 onPress={handleSendMessage}
                 isLoading={isStartingChat}
               />
-              <QuickActionTile shape="pill" icon="call" label={t('tabs.calls')} onPress={handleStartCall} />
+              <QuickActionTile compact style={styles.profileActionTile}
+                icon="call" label={t('tabs.calls')} onPress={handleStartCall} />
               <QuickActionTile
-                shape="pill"
+                compact
+                style={styles.profileActionTile}
                 icon={friendTileMeta.icon}
                 label={friendTileMeta.label}
                 onPress={friendTileMeta.onPress}
@@ -1002,6 +1044,9 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
             </View>
           )}
 
+          {bio ? <Text style={styles.profileBio} numberOfLines={3}>{bio}</Text> : null}
+          </View>}
+          ListFooterComponent={mode === 'info' && showProfileModes ? <>
           {/* Baris Kontekstual Verifikasi Akun (Khusus isSelf) */}
           {(() => {
             if (!shouldShowProfileVerificationRow(verifStatus, isSelf) || !verifStatus) return null;
@@ -1023,8 +1068,8 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
           })()}
 
           {/* Kartu Info Profil (Bio + Compact Horizontal Info Chips Lokasi & Tautan) */}
-          {infoItemsCount > 0 ? (
-            <GroupedSection title="INFO PROFIL">
+          {hasProfileInfo ? (
+            <GroupedSection title={t('feed.social.profileInfo')}>
               {!followEnabled && user.username ? (
                 <GroupedRow
                   title={`@${user.username}`}
@@ -1038,8 +1083,13 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                   }
                   showChevron={false}
                   onPress={handleCopyUsername}
-                  isLast={!bio && !hasExtraInfo}
+                  isLast={!role && !bio && !location && !website}
                 />
+              ) : null}
+
+              {role ? (
+                <GroupedRow icon="briefcase" title={t('feed.social.occupation')} subtitle={role}
+                  isLast={!bio && !location && !website} />
               ) : null}
 
               {bio ? (
@@ -1048,43 +1098,20 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
                   titleExpanded={expandedBioScope === profileScope}
                   subtitle={t('follow.profileBio')}
                   showChevron={false}
-                  isLast={!hasExtraInfo}
+                  isLast={!location && !website}
                   onPress={followEnabled ? () => setExpandedBioScope(expandedBioScope === profileScope ? null : profileScope) : undefined}
                 />
               ) : null}
 
-              {hasExtraInfo ? (
-                <View style={styles.infoChipsRow}>
-                  {location ? (
-                    <View style={styles.infoChip}>
-                      <Icon name="globe" size={14} color={colors.accentPrimary} />
-                      <Text style={styles.infoChipText} numberOfLines={1}>
-                        {location}
-                      </Text>
-                    </View>
-                  ) : null}
-                  {website ? (
-                    <TouchableOpacity
-                      style={[styles.infoChip, styles.infoChipInteractive]}
-                      onPress={() => handleOpenLink(website)}
-                      activeOpacity={0.75}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Buka ${website}`}
-                    >
-                      <Icon name="link" size={14} color={colors.accentPrimary} />
-                      <Text style={[styles.infoChipText, styles.infoChipLinkText]} numberOfLines={1}>
-                        {website}
-                      </Text>
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
-              ) : null}
+              {location ? <GroupedRow icon="mapPin" title={t('feed.social.location')} subtitle={location} isLast={!website} /> : null}
+              {website ? <GroupedRow icon="link" title={t('feed.social.website')} subtitle={website}
+                onPress={() => void handleOpenLink(website)} isLast /> : null}
             </GroupedSection>
           ) : null}
 
           {/* Kartu Tautan Sosial — Chip Ringkas Interaktif */}
           {hasSocialLinks ? (
-            <GroupedSection title="TAUTAN SOSIAL">
+            <GroupedSection title={t('feed.social.socialLinks')}>
               <View style={styles.socialChipsWrap}>
                 {[
                   socialLinks.instagram
@@ -1158,23 +1185,25 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
             </GroupedSection>
           ) : null}
 
+          {walletAndPlan}
+
           {/* Kartu Keamanan & Enkripsi End-to-End */}
           <GroupedSection>
             <GroupedRow
               icon="shield"
               iconColor={colors.colorOnline}
               iconBg={colors.tintSuccess10}
-              title="Enkripsi End-to-End"
+              title={t('feed.social.encryption')}
               subtitle={
                 canVerifySafety
-                  ? 'Ketuk untuk memverifikasi Nomor Keamanan perangkat.'
-                  : 'Pesan dan panggilan diamankan dengan enkripsi E2EE.'
+                  ? t('feed.social.verifySafety')
+                  : t('feed.social.encrypted')
               }
               value={
                 canVerifySafety
                   ? isSafetyVerified
-                    ? 'Terverifikasi'
-                    : 'Verifikasi'
+                    ? t('feed.social.verified')
+                    : t('feed.social.verify')
                   : undefined
               }
               valueColor={isSafetyVerified ? colors.colorOnline : colors.accentPrimary}
@@ -1208,10 +1237,37 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
               />
             </GroupedSection>
           ) : null}
-        </ScrollView>
+          </> : profilePosts.posts.length > 0 ? (
+            profilePosts.loading ? <ActivityIndicator style={styles.profileState} color={colors.accentPrimary} />
+              : profilePosts.hasMore ? <TouchableOpacity style={styles.profileState} accessibilityRole="button"
+                onPress={() => void profilePosts.loadMore()}>
+                <Text style={styles.profileStateTitle}>{t('feed.social.more')}</Text>
+              </TouchableOpacity> : null
+          ) : locked ? (
+            <View style={[styles.profileState, styles.lockedProfileState]}>
+              <Icon name="lock" size={28} color={colors.textSecondary} />
+              <Text style={styles.profileStateTitle}>{t(unavailable ? 'feed.social.unavailable' : 'feed.social.privateTitle')}</Text>
+              {!unavailable ? <Text style={styles.profileStateText}>{t('feed.social.privateBody')}</Text> : null}
+            </View>
+          ) : errorMessage && !audienceReady && !isSelf ? (
+            <TouchableOpacity style={styles.profileState} accessibilityRole="button" onPress={() => void fetchProfile()}>
+              <Text style={styles.profileStateTitle}>{t('feed.profile.loadFailed')}</Text>
+              <Text style={styles.profileStateText}>{t('common.retry')}</Text>
+            </TouchableOpacity>
+          ) : profilePosts.loading || (!audienceReady && followEnabled && !isSelf) ? (
+            <ActivityIndicator style={styles.profileState} color={colors.accentPrimary} />
+          ) : profilePosts.error ? (
+            <TouchableOpacity style={styles.profileState} onPress={() => void profilePosts.refresh()} accessibilityRole="button">
+              <Text style={styles.profileStateTitle}>{t('feed.social.error')}</Text>
+              <Text style={styles.profileStateText}>{t('common.retry')}</Text>
+            </TouchableOpacity>
+          ) : (
+            <Text style={[styles.profileState, styles.profileStateText]}>{t('feed.social.empty')}</Text>
+          )}
+        />
       ) : null}
 
-      {!isSelf && user && currentUser && peerPublicKey && e2eeKeyPair?.publicKeyJWK ? (
+      {showSafetyModal && !isSelf && (socialAllowed || !followEnabled) && user && currentUser && peerPublicKey && e2eeKeyPair?.publicKeyJWK ? (
         <SafetyNumberModal
           visible={showSafetyModal}
           onClose={() => setShowSafetyModal(false)}
@@ -1630,6 +1686,14 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     letterSpacing: 0.8,
     marginBottom: spacing.sm,
   },
+  profileActionTile: { minHeight: 44, minWidth: 0 },
+  profileTitleSlot: { position: 'absolute', left: 100, right: 100, height: 56, alignItems: 'center', justifyContent: 'center' },
+  profileTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: '700' },
+  profileBio: { color: colors.textPrimary, textAlign: 'center', marginHorizontal: spacing.lg, marginBottom: spacing.md },
+  profileState: { margin: spacing.lg, padding: spacing.md, alignItems: 'center', gap: spacing.sm },
+  lockedProfileState: { borderWidth: 1, borderColor: colors.borderDefault, borderRadius: radius.lg, paddingVertical: spacing.xxl },
+  profileStateTitle: { color: colors.textPrimary, fontWeight: '700', textAlign: 'center' },
+  profileStateText: { color: colors.textSecondary, textAlign: 'center' },
   bioText: {
     fontSize: 15,
     color: colors.textPrimary,
@@ -1787,76 +1851,48 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     color: colors.textOnAccent,
   },
   topBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 54,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: spacing.md,
-    backgroundColor: 'transparent',
-    zIndex: 20,
+    backgroundColor: colors.bgBase,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderDefault,
   },
   topBarSpacer: {
     flex: 1,
   },
   topIconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.heroGlassBtnBg,
-    borderWidth: 1,
-    borderColor: colors.heroGlassBtnBorder,
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
   topSpacerBtn: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
   },
   topTextBtn: {
-    minWidth: 56,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.heroGlassBtnBg,
-    borderWidth: 1,
-    borderColor: colors.heroGlassBtnBorder,
-    paddingHorizontal: 14,
+    minWidth: 44,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  topBtnScrolled: {
-    backgroundColor: colors.bgSurface,
-    borderColor: colors.cardBorderSoft,
+    paddingHorizontal: spacing.xs,
   },
   topEditText: {
     fontSize: 14,
     fontWeight: '700',
-    color: colors.textOnAccent,
-  },
-  topEditTextScrolled: {
-    color: colors.textPrimary,
-  },
-  topBarTitle: {
-    flex: 1,
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.textPrimary,
-    marginLeft: spacing.xs,
+    color: colors.colorInfoText,
   },
   topRightSlot: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-  },
-  modernScrollContent: {
-    position: 'relative',
   },
   modernHero: {
     alignItems: 'center',
     paddingHorizontal: spacing.xl,
-    paddingTop: spacing.xs,
+    paddingTop: spacing.lg,
     paddingBottom: spacing.md,
   },
   compactHero: { paddingBottom: spacing.sm },
@@ -1880,57 +1916,12 @@ const makeStyles = (colors: ColorTokens, scheme: ResolvedScheme) => {
     marginBottom: 10,
     elevation: 2,
   },
-  bentoRow: {
-    flexDirection: 'row',
-    paddingHorizontal: spacing.lg,
-    gap: 10,
-    marginTop: 2,
-    marginBottom: 2,
-  },
-  infoChipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-  },
-  infoChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: colors.bgInput,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    maxWidth: '100%',
-  },
-  infoChipInteractive: {
-    backgroundColor: colors.tintAccent10,
-    borderColor: colors.bentoAzureBorder,
-  },
-  infoChipText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    color: colors.textPrimary,
-    flexShrink: 1,
-  },
-  infoChipLinkText: {
-    color: colors.colorInfoText,
-  },
   modernDisplayName: {
     fontSize: 23,
     fontWeight: '700',
     color: colors.textPrimary,
     letterSpacing: -0.3,
     maxWidth: '88%',
-  },
-  modernSubtitle: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: colors.textSecondary,
-    marginTop: 4,
   },
   modernSubtitleMuted: {
     fontSize: 13.5,

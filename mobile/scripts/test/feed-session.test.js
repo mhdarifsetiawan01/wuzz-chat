@@ -203,6 +203,27 @@ async function mutationsStayScoped() {
   assert.deepEqual(f.session.getSnapshot().posts, [official]);
 }
 
+async function profilePostMutationsShareFeedSession() {
+  const f = fixture('a-');
+  f.session.start();
+  f.requests[0].resolve(page([post('a-feed')]));
+  await flush();
+  const profileId = 'a-profile-only';
+  const beforeLike = f.session.getSnapshot();
+  await f.session.toggleLike(profileId);
+  assert.equal(beforeLike.postChanges.has(profileId), false);
+  assert.deepEqual(f.session.getSnapshot().postChanges.get(profileId).patch, { is_liked: true, likes_count: 1 });
+  f.session.updatePostCommentsCount(profileId, 3);
+  assert.deepEqual(f.session.getSnapshot().postChanges.get(profileId).patch, { is_liked: true, likes_count: 1, comments_count: 3 });
+  const deleting = f.session.deletePost(profileId);
+  f.deletion.resolve();
+  assert.equal(await deleting, true);
+  assert.equal(f.session.getSnapshot().postChanges.get(profileId).patch, null);
+  f.session.invalidate(false);
+  assert.equal(f.session.getSnapshot().postChanges.has(profileId), false);
+  f.session.stop();
+}
+
 async function creationThroughRefreshAndLogout() {
   const f = fixture('a-');
   f.session.start();
@@ -375,6 +396,7 @@ process.once('beforeExit', () => {
   await raceAcrossTabs();
   await paginationAndAccountSwitch();
   await mutationsStayScoped();
+  await profilePostMutationsShareFeedSession();
   await creationThroughRefreshAndLogout();
   completed = true;
   console.log('feed-session: PASS');

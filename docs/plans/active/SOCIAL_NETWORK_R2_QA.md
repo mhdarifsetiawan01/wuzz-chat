@@ -1,6 +1,25 @@
 # QA R2 gabungan · stabilitas Feed, privasi dan profil
 
-**1 Januari 2027 · backend Fase 1 aktif · versi 1.59.0 (95) dipertahankan.** [Fase 0](SOCIAL_NETWORK_R1_QA.md) lulus QA di `b9a02a4`. R1 digabung ke R2. Fase 2 menunggu instruksi. [Master Plan](SOCIAL_NETWORK_MASTER_PLAN.md).
+**1 Januari 2027 · backend Fase 1 `2e2a3445` aktif dalam mode Normal · versi 1.59.0 (95) dipertahankan.** Migrasi lima gambar dan pencabutan URL lama lulus. QA dua akun di perangkat dan versi web/CMS yang tayang masih perlu dikonfirmasi. [Fase 0](SOCIAL_NETWORK_R1_QA.md) lulus QA di `b9a02a4`. R1 digabung ke R2. Implementasi Fase 2 tersedia di `dev` dan QA Fase 1 dapat berjalan paralel. [Master Plan](SOCIAL_NETWORK_MASTER_PLAN.md).
+
+## QA profil Fase 2
+
+**Smoke test Android · 2 Januari 2027.** APK ARM64 `1.59.0 (95)` dipasang dengan `adb install -r --user 0` pada RMX3506 (Android 11). Tanda tangan cocok dan SHA-256 APK di perangkat sama dengan artefak build (`b2019df54ba6e99f6ac38eff548ccfa6d21484880ab9cb34ee1fb07e589885eb`). Sesi yang ada langsung membuka navigasi utama. Profil sendiri, tab Grid/Daftar/Info, Pengaturan, Kembali, Feed, Panggilan, dan Obrolan tampil. Peluncuran dingin tercatat 2.858 ms dan log crash selama smoke test tidak mencatat crash aplikasi. Profil 0 dan 10 berbagi biner APK.
+
+APK memakai API produksi dan daftar postingan profil menampilkan **Gagal memuat postingan**. Pengujian data profil, pagination dan perubahan izin pada perangkat menunggu backend Fase 2 yang bisa dijangkau APK.
+
+**Revisi desain · APK QA 2 Januari 2027.** Build ARM64 `1.59.0 (95)` dengan SHA-256 `768bffee7223e4dd23306a710975b57ce79636541253f261124938229c5563cb` terpasang di profil utama RMX3506. Tanda tangan cocok dan hash perangkat terverifikasi. TypeScript, 107 berkas uji mobile, ekspor bundle Android, dan Gradle lulus.
+
+- [x] Pada tema gelap, Info digulir sampai Pekerjaan, Saldo Star, Paket Pro, dan E2EE tampil. Posisi dan sampel warna latar header tetap sama saat konten bergerak. Edit dan Bagikan terlihat di profil sendiri. Log crash selama jendela uji tidak mencatat crash aplikasi.
+- [x] Rute pengunjung dapat dibuka dari Feed dan dapat kembali. Kontrol Edit, Saldo Star, serta Paket Pro tidak tampil pada layar pengunjung yang diuji.
+- [x] Uji dua akun nyata pada RMX3506, profil Android 0 dan 10, dengan APK revisi dan backend Fase 1 produksi. Akun profil 0 privat dan akun profil 10 publik saat mulai. Dari akun pengunjung, status awal kedua akun tampil sesuai. Alihkan profil 10 ke privat, buka ulang profilnya dari akun profil 0, dan amati badge privat. Pulihkan profil 10 ke publik. Sakelar dan tampilan pengunjung kembali menunjukkan status semula. Kontrol pemilik tidak tampil pada kunjungan yang diuji.
+- [ ] Ulangi scroll Info pada tema terang dan pada profil pengunjung yang berhak melihat Info dari backend Fase 2.
+- [x] Smoke test backend 2 Januari 2027 lulus di SQLite dan PostgreSQL 16 lokal. Cakupan meliputi akses profil privat, persetujuan Follow, pencabutan akses saat pagination, blokir dua arah, isolasi tenant, respons API klien lama, dan pengiriman gambar dengan storage tiruan. Hitungan, pengecualian Resmi, urutan dengan waktu terbit yang sama, migrasi startup, serta pemeriksaan sesi juga lulus. PostgreSQL sementara dihentikan dan direktori tes dihapus.
+- [x] Suite Go dijalankan dengan listener loopback dan PostgreSQL 16 sementara. Dari 37 paket uji, 36 lulus pada putaran pertama. Dua fixture `internal/store` untuk Pro dan Voice memakai placeholder SQL khusus SQLite. Setelah fixture diperbaiki, seluruh paket `internal/store` lulus di PostgreSQL (190 tes dan 77 subtes), dan kedua tes terkait lulus di SQLite. Tiga tes inventaris dan migrasi Feed lulus dengan socket PostgreSQL tersendiri. Dua tes integrasi Groq dilewati karena kunci tidak tersedia. Seluruh PostgreSQL uji, data sementara, dan cache Go sementara dibersihkan.
+- [ ] Pada APK QA, uji profil sendiri, akun publik, akun privat tertunda/disetujui, akun kosong, serta blokir dua arah. Uji tema terang/gelap dan bahasa ID/EN. Cek bahwa data pribadi pemilik keluar hanya pada profil sendiri.
+- [ ] Dari Feed dan pembaca, ketuk avatar/nama penulis. Ubah Grid → Daftar → Info. Buka kartu teks dan foto dari halaman kedua lalu kembali dan cek mode serta posisi gulir. Uji perpindahan A → B, pergantian akun, offline, perubahan privasi, dan respons tertunda.
+- [ ] Cek like, komentar dan penghapusan dari detail yang sama pada Feed dan profil. Buka Pengaturan dari ikon, edit/bagikan profil, verifikasi, privasi, permintaan Follow, perangkat tertaut, dompet Star serta Pro. Periksa tombol Kembali dan rute lama.
+- [ ] Catat waktu muat dan egress gambar pada profil dengan banyak postingan. Cek bahwa grid dan daftar hanya mengambil satu gambar per kartu saat masuk viewport. Lengkapi QA dua akun Fase 1 dan kompatibilitas APK lama sebelum rilis.
 
 ## Kesiapan VPS dan migrasi
 
@@ -36,7 +55,7 @@
 
 Pembaruan ARM64 melalui `adb install -r --user 0` berhasil pada profil utama. Profil 0 dan 10 sudah memiliki aplikasi dan berbagi APK. SHA-256 keduanya cocok dengan hasil build `2267cbed2c150790de4fa42c614e70393ff29b3e3b88336ccf7345b5d8fe62c7`. Tidak ada pencopotan atau penghapusan data. Kedua profil ini tidak dapat dipakai untuk membandingkan dua versi APK.
 
-**Tes lokal.** TypeScript mobile, `feed-session`, `feed-privacy`, `feed-preview` dan `remove-follower` lulus. **Belum diuji** peluncuran, sesi setelah pembaruan, interaksi dua HP dan akses media pada backend Fase 1. Backend produksi belum diperbarui.
+**Tes lokal.** TypeScript mobile, `feed-session`, `feed-privacy`, `feed-preview` dan `remove-follower` lulus. **Belum tercatat pada pemasangan ini** uji peluncuran, sesi setelah pembaruan, interaksi dua HP dan akses media pada backend Fase 1. Pemasangan ini memakai build sebelum perubahan mobile di `2e2a3445`.
 
 ## Audit akhir Fase 1
 
@@ -83,7 +102,7 @@ Setelah perbaikan, `-race` lulus untuk empat tes Follow dan Feed, sebelas tes in
 
 ## Audit lanjutan setelah kembali Normal
 
-**1 Januari 2027 · commit `3b0170cd`.** Checkout lokal dan referensi `main` cocok dengan revisi yang tercatat di VPS. Pemeriksaan baca-saja sebelumnya menemukan container sehat, 0 restart, tanpa OOM, memori 8,7 MiB dari batas 512 MiB dan disk tersisa 21 GiB saat diukur. Probe publik terbaru lulus. Pemeriksaan anonim sebelumnya menolak empat URL R2 lama, satu URL Supabase lama, dan lima URL S3 R2 privat. Pemeriksaan ulang URL objek pada sesi ini tidak menghasilkan bukti baru karena skrip berhenti pada validasi awal.
+**Baseline audit 1 Januari 2027 · commit `3b0170cd`.** Saat audit ini, checkout lokal dan referensi `main` cocok dengan revisi VPS. Pemeriksaan baca-saja menemukan container sehat, 0 restart, tanpa OOM, memori 8,7 MiB dari batas 512 MiB dan disk tersisa 21 GiB. Probe publik saat itu lulus. Pemeriksaan anonim sebelumnya menolak empat URL R2 lama, satu URL Supabase lama, dan lima URL S3 R2 privat. Pemeriksaan ulang URL objek pada sesi ini tidak menghasilkan bukti baru karena skrip berhenti pada validasi awal. [Perbaikan dan status deployment](#perbaikan-audit-lanjutan-fase-1).
 
 **Tes otomatis ulang.** Suite Go mencatat 876 lulus, 6 dilewati dan 0 gagal di 37 paket. Pengujian terarah dengan PostgreSQL 16 sementara lulus 6 kasus tingkat atas dengan `-race`, termasuk 3 kasus inventaris/migrasi yang dilewati suite utama. Kasus lain yang dilewati adalah dua tes Groq dan audit grup PostgreSQL. TypeScript mobile, 106/106 berkas uji mobile dan build Next.js lulus. Pemindaian proyek mencatat 10 lulus dan 1 peringatan keamanan pada konfigurasi klien Firebase terlacak, serta 6 lulus dan 1 kelompok peringatan stabilitas terkait `statusBarTranslucent` di modal. Kedua pemindaian mencatat nol kegagalan aturan.
 
@@ -101,22 +120,28 @@ Setelah perbaikan, `-race` lulus untuk empat tes Follow dan Feed, sebelas tes in
 
 ## Perbaikan audit lanjutan Fase 1
 
-**Lokal di dev.** Pratinjau pribadi hanya menampilkan teks di Android dan menghilangkan URL aset pada respons POST untuk melindungi klien yang sudah beredar. Cursor baru menelusuri urutan sematan, waktu dan ID melalui filter izin yang sama. Klien lama tetap bisa mengirim cursor waktu atau `unpinned`. Pemuatan Feed personal gagal secara tertutup dan bisa pulih lewat maksimal tiga percobaan otomatis atau tombol **Coba lagi**. Backoff 2, 5 dan 12 detik memiliki jitter hingga 1 detik.
+Pratinjau pribadi hanya menampilkan teks di Android dan menghilangkan URL aset pada respons POST untuk melindungi klien yang sudah beredar. Cursor baru menelusuri urutan sematan, waktu dan ID melalui filter izin yang sama. Klien lama tetap bisa mengirim cursor waktu atau `unpinned`. Pemuatan Feed personal gagal secara tertutup dan bisa pulih lewat maksimal tiga percobaan otomatis atau tombol **Coba lagi**. Backoff 2, 5 dan 12 detik memiliki jitter hingga 1 detik.
 
 Dashboard Admin Utama mendapat riwayat harian terpisah untuk bucket privat serta penghitung pengiriman sejak backend dimulai. Kolektor memakai satu jadwal yang sudah ada. Penghitung menyimpan jumlah, kegagalan, byte dan durasi di memori tanpa rincian akun atau objek. Gunakan pengamatan ini untuk memutuskan kebutuhan thumbnail privat dan ukur biaya aktual di R2 serta penyedia VPS.
 
-Backend memakai Go 1.26.12, web Next.js 16.5.3 beserta patch transitif, dan mobile mendapat patch transitif yang kompatibel dengan Expo serta React Native saat ini. Nomor versi aplikasi tetap `1.59.0 (95)`. Versi binary produksi yang sedang berjalan belum terverifikasi dan perubahan ini masih lokal.
+Backend memakai Go 1.26.12, web Next.js 16.5.3 beserta patch transitif, dan mobile mendapat patch transitif yang kompatibel dengan Expo serta React Native saat ini. Nomor versi aplikasi tetap `1.59.0 (95)`. Status penayangan web dan QA APK perbaikan masih terbuka.
 
 **Bukti lokal.** Suite Go pada 37 paket yang dijalankan bertahap mencatat 880 lulus, 3 dilewati dan 0 gagal di tingkat teratas. Tes kolektor tambahan lulus dan mengonfirmasi riwayat dua bucket terpisah. Tes race lulus untuk pagination dan siklus privasi pada SQLite serta PostgreSQL 16, Hapus Pengikut, sesi, pratinjau, status admin dan simulasi migrasi. Build web 33 halaman, TypeScript mobile, 106 berkas uji mobile dan ekspor JavaScript Android lokal lulus. Tes regresi Feed dijalankan ulang setelah menambah pemeriksaan pembatasan laju dan pembatalan timer.
 
 **Advisori tersisa.** Pemindaian Go 1.26.12 menemukan nol advisori pada jalur yang dipanggil dan satu di modul yang tidak terpakai oleh jalur yang dideteksi. Audit npm web mencatat nol temuan. Audit npm mobile berubah dari 37 menjadi 26 paket terdampak (0 kritis, 10 tinggi, 16 sedang). Peta sumber ekspor Android tidak memuat kode dari `@grpc/grpc-js`, `@firebase/firestore`, `css-select`, `domutils` atau `zod` yang ditandai audit. Peta tersebut hanya mencakup JavaScript Android yang diekspor. Versi framework native tetap dipertahankan sambil menunggu verifikasi dependensi native dan perangkat.
 
+### Deploy backend perbaikan · 1 Januari 2027
+
+**Terbukti di produksi.** Dengan izin pengguna, checkout VPS dipromosikan ke `2e2a3445`. Image dibangun dengan Go 1.26.12 saat container sebelumnya masih aktif. Container backend diganti pukul 17.26 WIB dan berstatus healthy pukul 17.27 WIB. Restart 0 dan OOM false. Health dan readiness origin 200. Image yang sebelumnya aktif disimpan dengan tag `wuzz-backend-rollback:3b0170cd-9d21bd2b`.
+
+Probe publik mengembalikan health dan konfigurasi 200. Follow dan penegakan kebijakan kontak aktif. Feed, rute gambar, POST pratinjau dan status penyimpanan menolak akses anonim dengan 401 dan `no-store`. Versi publik `1.59.0 (95)` menggunakan minimum build 93. Konfigurasi container memuat bucket privat. Snapshot memori backend 8,363 MiB dari 512 MiB dengan ruang disk VPS 21 GiB. Log startup menunjukkan R2 terinisialisasi dan belum menunjukkan kegagalan kolektor atau galat fatal saat diperiksa. Akses gambar dengan dua akun dan sampel dashboard Admin masih perlu diuji menggunakan sesi sah.
+
 ## Audit dan batas operasional
 
 - Query daftar menyaring hak per tenant sebelum limit. Pemeriksaan ID mengembalikan hanya ID. Like dan komentar memeriksa ulang di transaksi. Penghapusan moderasi memakai jalur staf khusus. Profil dan pencarian saat ini tidak mengembalikan postingan.
-- Setiap GET berkas memakai JWT. Tidak ada URL GET bertanda tangan yang dikirim ke aplikasi. Thumbnail personal memakai jalur yang sama dengan gambar penuh. Risiko tersisa tertinggi adalah **URL objek lama yang masih publik**. Menahan URL dari respons API tidak menonaktifkan tautan yang sudah tersebar. Ikuti [runbook](../../OPERATIONS.md#privasi-feed-fase-1) sebelum aktivasi.
+- Setiap GET gambar personal di API memakai JWT. Aplikasi menerima jalur API dan memakai jalur yang sama untuk pratinjau dan gambar penuh. Lima URL publik lama yang terinventaris sudah dicabut dan penolakan aksesnya tercatat. Cakupan bukti terbatas pada URL dan objek yang diperiksa. [Verifikasi pascamigrasi](#kesiapan-vps-dan-migrasi).
 - Perubahan izin di server berlaku untuk permintaan berikutnya. Perangkat bergantung pada event lokal, perubahan siklus aplikasi dan pemeriksaan foreground tiap 30 detik dengan timeout 6 detik. Event yang hilang dapat membuat konten yang sudah tampil bertahan hingga pemeriksaan berikutnya. Kegagalan pemeriksaan membuang snapshot pribadi. Tidak ada jaminan penarikan berkas lokal lama atau pesan terenkripsi terdahulu.
-- Selama transisi, APK lama menerima teks publik dan Resmi di kode lokal. Pembaruan wajib direncanakan pada rilis R2 setelah build baru tersedia bagi semua pengguna sasaran. Hapus Pengikut disetujui untuk Fase 1. Penghapusan relasi mencabut akses privat.
+- Dalam tes kompatibilitas, APK lama menerima teks publik dan Resmi. Uji APK lama di perangkat produksi masih terbuka. Pembaruan wajib direncanakan pada rilis R2 setelah build baru tersedia bagi semua pengguna sasaran. Hapus Pengikut disetujui untuk Fase 1. Penghapusan relasi mencabut akses privat.
 
 ### Inventaris media lama · 31 Desember 2026
 
@@ -221,9 +246,10 @@ Bukti dari tangkapan layar operator menunjukkan `wuzzchat-feed-private` di APAC,
 - [ ] Periksa binding R2 pada environment Worker lain bila ada.
 - [ ] Saat QA, verifikasi Nginx dan respons aktual Feed serta gambar pada dua akun dengan hak berbeda. Pastikan `Cache-Control: private, no-store` dan tidak ada penggunaan ulang konten lintas akun.
 - [x] Operator memeriksa keterbacaan, tanda format dan ukuran lima gambar asli pada kedua penyedia.
-- [ ] Konfirmasi kepemilikan objek tanpa tiket bila ada dan bandingkan checksum sumber dengan salinan privat saat migrasi. Perbarui inventaris dan cek kuota akun sebelum migrasi. Uji migrasi dan pemulihan objek, penolakan URL asli lama, semua thumbnail, cache CDN, relay dan akses tanpa JWT. Verifikasi konfigurasi R2 privat dan pemantauan egress.
+- [x] Backup final, uji pemulihan, apply, verify dan pemeriksaan URL anonim pascapenghapusan lulus untuk lima gambar yang terinventaris. [Bukti migrasi](#kesiapan-vps-dan-migrasi).
+- [ ] Uji gambar dan pratinjau yang diizinkan lewat sesi produksi, penolakan relay dan akses tanpa JWT, serta header pada jalur aktual. Periksa sampel panel penyimpanan dan ukur egress VPS.
 - [ ] Uji APK tanpa bump hanya bila diminta. Gunakan dua akun dan grup dengan penerima berbeda. Buka kartu chat, detail, komentar dan zoom saat mengubah privasi, menerima, menolak, unfollow, menghapus pengikut, memblokir dan membuka blokir. Uji juga ganti akun, upgrade tanpa menghapus data, offline, timeout dan reconnect.
 - [ ] Ulangi pengujian tiga tab Fase 0 termasuk posisi gulir, penanda Resmi, latensi, MP4 dan audio. Uji CMS, push serta versi lama berdampingan.
-- [ ] Fase 2 profil dan navigasi, hanya setelah instruksi terpisah. Selesaikan tes dan audit kedua fase.
+- [ ] Selesaikan [QA profil Fase 2](#qa-profil-fase-2) dan audit kedua fase.
 - [ ] Ikuti [checklist rilis](SOCIAL_NETWORK_MASTER_PLAN.md#6-checklist-setiap-paket-play-store). Pengguna menyiapkan AAB, simbol dan deklarasi Play sesudah seluruh gerbang lulus. Catat versi, build, commit serta review dan ketersediaan publik. MIN/LATEST menunggu otorisasi.
 - [ ] Pantau Crashlytics, laporan pengguna, kegagalan API, biaya media dan kinerja. Hentikan perluasan bila ada kebocoran.

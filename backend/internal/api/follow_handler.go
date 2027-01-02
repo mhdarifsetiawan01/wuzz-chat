@@ -209,11 +209,12 @@ func (h *FollowHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	writeConnectionJSON(w, 200, out)
 }
 
-// profileCounts adds only owner-authorized fields to an existing profile payload.
+// profileCounts applies the profile audience before writing the identity payload.
 func (h *FollowHandler) profileCounts(w http.ResponseWriter, r *http.Request, actor, target string, profile any) bool {
 	if h == nil || !h.Ready {
 		return false
 	}
+	w.Header().Set("Cache-Control", "private, no-store")
 	counts, err := h.Service.Counts(r.Context(), actor, target)
 	if err != nil {
 		followError(w, err)
@@ -229,10 +230,25 @@ func (h *FollowHandler) profileCounts(w http.ResponseWriter, r *http.Request, ac
 		followError(w, connection.ErrContactUnavailable)
 		return true
 	}
-	fields["follower_count"], _ = json.Marshal(counts.Followers)
+	fields["is_private_account"], _ = json.Marshal(counts.Private)
+	delete(fields, "follower_count")
 	delete(fields, "following_count")
-	if counts.Following != nil {
-		fields["following_count"], _ = json.Marshal(*counts.Following)
+	if !counts.Blocked {
+		fields["follower_count"], _ = json.Marshal(counts.Followers)
+		if counts.Following != nil || r.URL.Query().Get("social") == "1" {
+			fields["following_count"], _ = json.Marshal(counts.FollowingTotal)
+		}
+	}
+	if actor != target {
+		delete(fields, "active_device_id")
+	}
+	if !counts.CanViewProfile {
+		for _, key := range []string{"bio", "metadata", "status_message", "role", "created_at", "last_seen"} {
+			delete(fields, key)
+		}
+	}
+	if r.URL.Query().Get("social") == "1" {
+		fields["social_profile_access"], _ = json.Marshal(counts.CanViewProfile)
 	}
 	writeConnectionJSON(w, 200, fields)
 	return true

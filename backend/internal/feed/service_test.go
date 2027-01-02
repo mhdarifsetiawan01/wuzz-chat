@@ -545,3 +545,7 @@ func (m *mockFeedRepository) GetPostForModeration(ctx context.Context, t, id str
 func (*mockFeedRepository) VisibleIDs(context.Context, string, string, []string) ([]string, error) {
 	return nil, nil
 }
+
+func (*mockFeedRepository) ListAuthorPosts(context.Context, string, string, string, feed.TimelineCursor, int) ([]*feed.FeedPost, int, error) {
+	panic("unexpected ListAuthorPosts call")
+}

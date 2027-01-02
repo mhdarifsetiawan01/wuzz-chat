@@ -317,6 +317,8 @@ export const ICONS = {
     ],
   },
   // Info & kontrol
+  grid: { outline: ['M4 4h6v6H4z', 'M14 4h6v6h-6z', 'M4 14h6v6H4z', 'M14 14h6v6h-6z'] },
+  list: { outline: ['M4 6h.01', 'M4 12h.01', 'M4 18h.01', 'M8 6h12', 'M8 12h12', 'M8 18h12'] },
   info: { outline: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z', 'M12 11v5', 'M12 8v.01'] },
   more: { outline: ['M12 6v.01', 'M12 12v.01', 'M12 18v.01'] },
   pause: { outline: ['M8 5v14', 'M16 5v14'] },

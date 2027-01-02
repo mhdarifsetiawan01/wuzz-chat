@@ -88,11 +88,12 @@ func (r *SQLFeedRepository) bind(q string) string {
 }
 
 const postFrom = ` FROM feed_posts p JOIN users u ON u.id=p.user_id AND u.tenant_id=p.tenant_id `
-const postSelect = `SELECT p.id,p.tenant_id,p.user_id,p.content,p.media_urls,p.post_type,p.is_pinned,p.metadata,
+const postColumns = `SELECT p.id,p.tenant_id,p.user_id,p.content,p.media_urls,p.post_type,p.is_pinned,p.metadata,
  p.likes_count,p.comments_count,p.created_at,p.updated_at,
  u.username,u.display_name,COALESCE(u.avatar_url,''),COALESCE(u.role,''),COALESCE(u.is_verified,FALSE),
- CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END` + postFrom +
-	`LEFT JOIN feed_likes l ON l.tenant_id=p.tenant_id AND l.post_id=p.id AND l.user_id=?2 `
+ CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END`
+const postWithLikes = postFrom + `LEFT JOIN feed_likes l ON l.tenant_id=p.tenant_id AND l.post_id=p.id AND l.user_id=?2 `
+const postSelect = postColumns + postWithLikes
 
 // ?1 = JWT tenant, ?2 = viewer. Never apply LIMIT, OFFSET or ranking before this predicate.
 func (r *SQLFeedRepository) visible(ctx context.Context) string {
@@ -113,13 +114,14 @@ func (r *SQLFeedRepository) visible(ctx context.Context) string {
  AND (` + audience + `)))`
 }
 
-func scanPost(row interface{ Scan(...any) error }) (*feed.FeedPost, error) {
+func scanPost(row interface{ Scan(...any) error }, extra ...any) (*feed.FeedPost, error) {
 	var p feed.FeedPost
 	var mediaRaw, metaRaw string
 	var liked int
-	err := row.Scan(&p.ID, &p.TenantID, &p.UserID, &p.Content, &mediaRaw, &p.PostType, &p.IsPinned, &metaRaw,
+	fields := []any{&p.ID, &p.TenantID, &p.UserID, &p.Content, &mediaRaw, &p.PostType, &p.IsPinned, &metaRaw,
 		&p.LikesCount, &p.CommentsCount, &p.CreatedAt, &p.UpdatedAt,
-		&p.Author.Username, &p.Author.DisplayName, &p.Author.AvatarURL, &p.Author.Role, &p.Author.IsVerified, &liked)
+		&p.Author.Username, &p.Author.DisplayName, &p.Author.AvatarURL, &p.Author.Role, &p.Author.IsVerified, &liked}
+	err := row.Scan(append(fields, extra...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, feed.ErrPostNotFound
 	}
@@ -193,6 +195,41 @@ func (r *SQLFeedRepository) ListTimeline(ctx context.Context, tenantID, currentU
 		posts = append(posts, post)
 	}
 	return posts, rows.Err()
+}
+
+func (r *SQLFeedRepository) ListAuthorPosts(ctx context.Context, tenantID, viewerID, authorID string, before feed.TimelineCursor, limit int) ([]*feed.FeedPost, int, error) {
+	args := []any{tenantID, viewerID, authorID, limit}
+	query := postColumns
+	if before.ID == "" {
+		// Every private/personal row for this author has the same audience. The
+		// count is only returned with an authorized row, in the same snapshot.
+		query += `,(SELECT COUNT(*) FROM feed_posts WHERE tenant_id=?1 AND user_id=?3 AND post_type<>'announcement')`
+	}
+	query += postWithLikes + `WHERE p.user_id=?3 AND p.post_type<>'announcement' AND ` + r.visible(ctx)
+	if before.ID != "" {
+		query += ` AND (p.created_at,p.id)<(?5,?6)`
+		args = append(args, before.CreatedAt, before.ID)
+	}
+	query += ` ORDER BY p.created_at DESC,p.id DESC LIMIT ?4`
+	rows, err := r.db.QueryContext(ctx, r.bind(query), args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var posts []*feed.FeedPost
+	var total int
+	var extra []any
+	if before.ID == "" {
+		extra = []any{&total}
+	}
+	for rows.Next() {
+		post, err := scanPost(rows, extra...)
+		if err != nil {
+			return nil, 0, err
+		}
+		posts = append(posts, post)
+	}
+	return posts, total, rows.Err()
 }
 
 func (r *SQLFeedRepository) checkInteraction(ctx context.Context, tx *sql.Tx, tenant, viewer, id string, author *feed.FeedAuthor) error {

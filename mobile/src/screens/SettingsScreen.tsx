@@ -345,6 +345,10 @@ export const SettingsScreen: React.FC = () => {
 
       {/* Top bar mengambang: QR/Bagikan di kiri, Edit di kanan */}
       <View style={styles.topBar}>
+        <TouchableOpacity style={styles.topIconBtn} onPress={() => navigation.goBack()}
+          accessibilityRole="button" accessibilityLabel={t('common.back')}>
+          <Icon name="back" size={21} color={colors.textPrimary} />
+        </TouchableOpacity>
         <TouchableOpacity
           style={styles.topIconBtn}
           onPress={handleShareMyProfile}
@@ -370,7 +374,7 @@ export const SettingsScreen: React.FC = () => {
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom + 112, 124) },
+          { paddingBottom: Math.max(insets.bottom + 24, 36) },
         ]}
         showsVerticalScrollIndicator={false}
       >
@@ -489,7 +493,7 @@ export const SettingsScreen: React.FC = () => {
             title={followEnabled ? t('follow.requests') : t('settings.friendsAndRequests')}
             badge={!followEnabled && pendingCount > 0 ? pendingCount : undefined}
             value={!followEnabled && pendingCount === 0 ? t('settings.friendsCount', { count: friends.length }) : undefined}
-            onPress={() => navigation.navigate('FriendsList')}
+            onPress={() => navigation.navigate('FriendsList', followEnabled ? { initialList: 'incoming' } : undefined)}
             isLast
           />
         </GroupedSection>

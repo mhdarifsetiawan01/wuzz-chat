@@ -62,6 +62,7 @@ export const common = {
   'tabs.chats': 'Obrolan',
   'tabs.feed': 'Feed',
   'tabs.calls': 'Panggilan',
+  'tabs.profile': 'Profil',
   'tabs.settings': 'Pengaturan',
 
   // Pengaturan bahasa

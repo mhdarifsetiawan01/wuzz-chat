@@ -16,6 +16,13 @@ import {
 } from './types';
 
 export const feedApi = {
+  getAuthorPosts(authorId: string, signal: AbortSignal, before?: string) {
+    const query = new URLSearchParams({ limit: '18' });
+    if (before) query.set('before', before);
+    return apiClient<Pick<FeedTimelineResponse, 'posts' | 'has_more' | 'next_cursor'> & { total?: number }>(
+      `/api/feed/authors/${encodeURIComponent(authorId)}?${query.toString()}`, { method: 'GET', signal },
+    );
+  },
   access(ids: string[], signal: AbortSignal) {
     return apiClient<{ ids: string[] }>('/api/feed/access', {
       method: 'POST', signal, body: JSON.stringify({ ids }), timeoutMs: 6000,

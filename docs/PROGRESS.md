@@ -1,8 +1,16 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
-## Perbaikan audit lanjutan Feed Fase 1 · lokal
+## Profil sosial Fase 2 · implementasi lokal
 
-Pratinjau personal berbentuk teks, pagination memakai batas stabil, dan Feed mencoba pulih setelah timeout dengan konten lama tetap dibuang. Dashboard mendapat pengukuran bucket privat dan pengiriman gambar. Toolchain Go, Next.js dan dependensi transitif diperbarui. [Bukti dan batas QA](plans/active/SOCIAL_NETWORK_R2_QA.md#perbaikan-audit-lanjutan-fase-1).
+Android mendapat tab Profil, grid, daftar, Info, dan akses profil penulis dari Feed serta pembaca. Halaman akun privat mengikuti matriks akses dan blokir. Backend menambah daftar per penulis ber-cursor, indeks parsial dan hitungan dari sumber Feed yang sama. Kompilasi Go, `go vet`, smoke test SQLite dan PostgreSQL 16, build web, dan 107 berkas uji mobile lulus. APK QA `1.59.0 (95)` terpasang di RMX3506. Scroll Info pada tema gelap dan perubahan status privat lewat dua akun sudah diuji. Verifikasi postingan profil di Grid dan Daftar menunggu backend Fase 2 yang dapat dijangkau APK. [Gerbang QA R2](plans/active/SOCIAL_NETWORK_R2_QA.md#qa-profil-fase-2).
+
+Verifikasi sebelum deploy mencakup 37 paket Go. Setelah memperbaiki placeholder SQL pada dua fixture Pro dan Voice, seluruh paket `internal/store` lulus ulang di PostgreSQL 16 dan kedua tes terkait lulus di SQLite. Tiga tes inventaris dan migrasi Feed lulus pada PostgreSQL terisolasi. Dua tes integrasi Groq dilewati karena kunci tidak tersedia.
+
+Revisi UI profil menempatkan header solid di luar area gulir dan membuat baris tab menempel saat Info digulir. Tombol profil sendiri dan pengunjung memakai bentuk ringkas. Pekerjaan / Headline pindah ke Info. Saldo Star dan Paket Pro memakai baris berlabel dengan tampilan khusus pemilik. APK QA `1.59.0 (95)` lulus build dan terpasang di profil utama RMX3506. Pemeriksaan scroll Info tema gelap dan 107 berkas uji mobile lulus.
+
+## Perbaikan audit lanjutan Feed Fase 1 · backend aktif 1 Januari 2027
+
+Pratinjau personal berbentuk teks, pagination memakai batas stabil, dan Feed mencoba pulih setelah timeout dengan konten lama tetap dibuang. Dashboard mendapat pengukuran bucket privat dan pengiriman gambar. Toolchain Go, Next.js dan dependensi transitif diperbarui. Backend `2e2a3445` sehat di VPS dan smoke test publik lulus. QA dua akun, versi web/CMS yang tayang dan sampel dashboard masih terbuka. [Bukti deployment](plans/active/SOCIAL_NETWORK_R2_QA.md#deploy-backend-perbaikan--1-januari-2027).
 
 ## Feed Fase 1 kembali Normal · 1 Januari 2027
 

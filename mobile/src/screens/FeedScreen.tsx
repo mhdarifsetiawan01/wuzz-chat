@@ -231,6 +231,9 @@ const AccountFeedScreen: React.FC = () => {
 
         {/* Post Author Header */}
         <View style={styles.postAuthorRow}>
+          <TouchableOpacity style={styles.postIdentityButton} accessibilityRole="button" accessibilityLabel={authorName}
+            disabled={!(item.author?.id || item.user_id)}
+            onPress={() => navigation.navigate('UserProfile', { userId: item.author?.id || item.user_id })}>
           <Avatar
             name={authorName}
             avatarUrl={item.author?.avatar_url}
@@ -254,6 +257,7 @@ const AccountFeedScreen: React.FC = () => {
             </View>
           </View>
 
+          </TouchableOpacity>
           {/* Laporkan (postingan orang lain) */}
           {!(item.author?.id === user?.id || item.user_id === user?.id) && (
             <TouchableOpacity
@@ -722,6 +726,7 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
     color: colors.colorInfoText,
     letterSpacing: 0.2,
   },
+  postIdentityButton: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: spacing.md },
   postAuthorRow: {
     flexDirection: 'row',
     alignItems: 'center',

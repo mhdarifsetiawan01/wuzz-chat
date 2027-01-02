@@ -20,7 +20,7 @@ export type TabParamList = {
   Chats: undefined;
   Feed: undefined;
   Calls: undefined;
-  Settings: undefined;
+  Profile: undefined;
 };
 
 export type TabNavigationProp<T extends keyof TabParamList> =
@@ -35,6 +35,7 @@ export type TabScreenProps<T extends keyof TabParamList> =
 export type RootStackParamList = {
   /** Entry point: the bottom tab container */
   MainTabs: undefined;
+  AccountSettings: undefined;
   /** Full-screen chat room — rendered over the tab bar */
   Chat: {
     conversation: ConversationItem;

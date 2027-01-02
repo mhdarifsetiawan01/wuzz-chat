@@ -130,10 +130,10 @@ func TestProStore_PurchaseStackingIdempotencyAndRevoke(t *testing.T) {
 	}
 
 	// 8. User berutang Star (star_debts.amount > 0) wajib ditolak ErrStarsDebt meski saldo >= harga PRO
-	if _, err := ms.DB().ExecContext(ctx, `UPDATE star_wallets SET balance = 500 WHERE user_id = ?`, u.ID); err != nil {
+	if _, err := ms.DB().ExecContext(ctx, `UPDATE star_wallets SET balance = 500 WHERE user_id = $1`, u.ID); err != nil {
 		t.Fatalf("set wallet balance: %v", err)
 	}
-	if _, err := ms.DB().ExecContext(ctx, `INSERT INTO star_debts (tenant_id, user_id, amount, updated_at) VALUES ('default', ?, 50, ?)`, u.ID, now); err != nil {
+	if _, err := ms.DB().ExecContext(ctx, `INSERT INTO star_debts (tenant_id, user_id, amount, updated_at) VALUES ('default', $1, 50, $2)`, u.ID, now); err != nil {
 		t.Fatalf("insert star_debts: %v", err)
 	}
 	if _, err := ps.PurchaseProWithStars(ctx, "default", u.ID, "idem_debt_1", store.ProPayMethodStar); !errors.Is(err, store.ErrStarsDebt) {

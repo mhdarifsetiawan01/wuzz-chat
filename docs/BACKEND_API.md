@@ -658,7 +658,7 @@ Mencari user lain berdasarkan awalan username atau display name untuk memulai ch
 ---
 
 #### 9. `GET /api/users/profile?id=<uuid>` atau `?username=<name>`
-Melihat detail profil publik user lain.
+Melihat profil dalam tenant pemanggil. Respons memakai `private, no-store` dan pemeriksaan pencabutan sesi wajib berhasil. Saat Follow aktif, pengunjung akun privat tanpa persetujuan mendapat identitas dasar dan jumlah pengikut. Bio, metadata, status, peran profil dan waktu aktivitas disembunyikan. Blokir kedua arah menyembunyikan rincian dan angka. `social=1` menambahkan `social_profile_access` dan jumlah mengikuti jika angka dapat dilihat. Daftar pengikut dan mengikuti tetap khusus pemilik.
 - **Autentikasi**: `Bearer <token>`
 - **Success Response (200 OK)**:
   ```json
@@ -2096,8 +2096,9 @@ Mengambil detail memori grup terkurasi lengkap beserta butir keputusan, bukti ku
 
 Modul linimasa sosial komunitas sesuai izin pembaca mendukung cursor pagination, reaksi suka (*atomic toggle*), komentar, pengumuman resmi disematkan (*sticky pinning*), serta otorisasi berjenjang berbasis prefix `wuzz_` (`wuzz_admin`, `wuzz_moderator`, `user`).
 
-**Privasi Fase 1 · lokal.** JWT wajib melalui header Authorization. Jika status pencabutan sesi tak dapat dipastikan, Feed, Follow, privasi kontak, mutasi koneksi, tiket unggah dan POST pratinjau mengembalikan 503. Token yang diketahui sudah dicabut tetap menghasilkan 401. Detail laporan staf untuk postingan pribadi dengan lampiran menghilangkan `content.media_urls` dan memberi keterangan melalui `content.note`. `X-Feed-Privacy: 1` menyatakan dukungan akses yang bisa dicabut dan berbagi referensi. Tanpa header ini klien tidak memperoleh postingan privat atau gambar pribadi. Selain Resmi, berlaku tenant, blokir dua arah, lalu pemilik, publik atau Follow accepted pembaca ke penulis. Respons memakai `private, no-store`. Post hilang atau tidak diizinkan memberi 404 pada detail, interaksi dan gambar.
+**Privasi Fase 1.** JWT wajib melalui header Authorization. Jika status pencabutan sesi tak dapat dipastikan, Feed, Follow, privasi kontak, mutasi koneksi, tiket unggah dan POST pratinjau mengembalikan 503. Token yang diketahui sudah dicabut tetap menghasilkan 401. Detail laporan staf untuk postingan pribadi dengan lampiran menghilangkan `content.media_urls` dan memberi keterangan melalui `content.note`. `X-Feed-Privacy: 1` menyatakan dukungan akses yang bisa dicabut dan berbagi referensi. Tanpa header ini klien tidak memperoleh postingan privat atau gambar pribadi. Selain Resmi, berlaku tenant, blokir dua arah, lalu pemilik, publik atau Follow accepted pembaca ke penulis. Respons memakai `private, no-store`. Post hilang atau tidak diizinkan memberi 404 pada detail, interaksi dan gambar.
 
+- `GET /api/feed/authors/{author_id}?before=<cursor>&limit=<limit>` mengembalikan `posts`, `has_more`, dan `next_cursor` jika ada halaman berikutnya. Halaman pertama juga berisi `total` untuk postingan yang bisa dibaca, termasuk nol. Urutan `created_at DESC, id DESC` tidak bergantung pada sematan. Izin Feed berlaku setiap halaman dan Resmi dikecualikan. Default 20, maksimum 30 per halaman, dan maksimum 60 permintaan per menit per pengguna/tenant. Cursor asli dikirim sebagai `before`.
 - `GET /api/feed/{id}` mengembalikan detail termasuk tautan relatif gambar. Setiap penerima share memeriksa dengan sesinya sendiri.
 - `POST /api/feed/access` menerima `{"ids":["id1","id2"]}` (1–400 ID, 1–64 byte per ID, body maksimum 32 KiB) dan mengembalikan hanya ID yang diizinkan, misalnya `{"ids":["id1"]}`. Maksimum 30 permintaan per menit per pengguna/tenant.
 - `GET /api/feed/{id}/media/{index}` untuk gambar pribadi termasuk thumbnail dan tampilan penuh, indeks 0–3, tanpa redirect, maksimum 240 per menit per pengguna/tenant.

@@ -140,7 +140,7 @@ func RequireJWT() func(http.Handler) http.Handler {
 
 			// Cek apakah token masuk dalam daftar revocation
 			path := r.URL.Path
-			strictSession := strictFeed || path == "/api/auth/me/contact-privacy" ||
+			strictSession := strictFeed || path == "/api/users/profile" || path == "/api/auth/me/contact-privacy" ||
 				strings.HasPrefix(path, "/api/follows/") || path == "/api/media/signed-upload-url" ||
 				(path == "/api/link-preview" && r.Method == http.MethodPost) ||
 				(r.Method != http.MethodGet && (path == "/api/connections" || strings.HasPrefix(path, "/api/connections/")))

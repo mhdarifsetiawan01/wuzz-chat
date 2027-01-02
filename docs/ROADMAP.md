@@ -2,7 +2,7 @@
 
 ### Feed dan profil sosial — rencana 31 Des 2026
 
-[WuzzChat Social Network](plans/active/SOCIAL_NETWORK_MASTER_PLAN.md) menggabungkan R1 dan R2. Fase 0 lulus seluruh uji dan digabung ke main lokal di `b9a02a4`. Fase 1 mencakup privasi berbasis Follow dan Hapus Pengikut, keduanya diuji lokal. [Audit Fase 1](plans/active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1) sudah ditindaklanjuti dan diuji lokal. Migrasi dan QA perangkat masih tertunda. Fase 2 profil dan navigasi belum dimulai. Versi tetap `1.59.0 (95)`. Play sesudah Fase 1 dan 2 lulus. Empat tab, konten campuran, aktivitas, Story dan Highlights tetap di paket berikutnya. Reels ditunda.
+R1 digabung ke R2. Fase 0 lulus seluruh uji dan masuk `main` di `b9a02a4`. Backend Fase 1 `2e2a3445` aktif di VPS dan migrasi lima gambar lulus. Implementasi profil dan navigasi Fase 2 selesai di `dev`. Verifikasi web/CMS dan sebagian QA dua akun masih terbuka. Play menyusul setelah Fase 1 dan 2 lulus QA. Versi APK QA `1.59.0 (95)`. Empat tab, konten campuran, aktivitas, Story dan Highlights dijadwalkan di paket berikutnya. Reels ditunda. [Master Plan](plans/active/SOCIAL_NETWORK_MASTER_PLAN.md) · [QA R2](plans/active/SOCIAL_NETWORK_R2_QA.md).
 
 ### Tab Pengumuman Resmi (`Resmi`), Web Admin CMS & Polish Obrolan Suara (28 Des 2026)
 

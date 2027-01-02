@@ -1,10 +1,14 @@
 # Dokumentasi Keamanan & Performa Backend — Wuzz Chat
 
-## Feed Fase 1 · lokal
+## Profil sosial Fase 2
+
+Daftar profil memakai filter Feed yang sama untuk tenant, blokir, dan akses akun privat. Respons profil dan postingan memakai `private, no-store`. API membatasi ukuran halaman dan laju permintaan serta memakai indeks per penulis. Android meminta 18 postingan per halaman, memuat satu gambar per kartu setelah masuk viewport, dan memakai jalur gambar Feed yang memeriksa izin. Profil pengunjung yang tetap terbuka diperiksa ulang setiap 30 detik ketika aplikasi aktif, termasuk saat Info atau profil kosong tidak punya ID postingan untuk diperiksa. Biaya penyimpanan R2 berasal dari objek Feed yang sama. Egress gambar tetap melewati VPS. Pengukuran egress dan latensi di produksi masih menjadi bagian QA R2.
+
+## Feed Fase 1
 
 Galat pemeriksaan sesi menghentikan operasi sensitif. INSERT tiket privat diperiksa tanpa SELECT tambahan. POST pratinjau personal menghindari cache URL bersama dan dapat menambah permintaan ke situs eksternal. Aplikasi membatasi tiga permintaan pratinjau bersamaan dan server tetap menerapkan kuota per pengguna. [Hasil audit dan pengujian](plans/active/SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1).
 
-Filter akses di SQL, indeks parsial blokir dua arah dan satu permintaan pemeriksaan hingga 400 ID menghindari query izin per kartu. GET gambar memakai stream melalui API sehingga ada biaya bandwidth VPS. Uji beban PostgreSQL dan konsumsi bandwidth produksi belum dilakukan. Lihat [spesifikasi](domains/COMMUNITY_FEED.md) dan [gerbang migrasi media](OPERATIONS.md#privasi-feed-fase-1).
+Filter akses di SQL, indeks parsial blokir dua arah dan satu permintaan pemeriksaan hingga 400 ID menghindari query izin per kartu. GET gambar memakai stream melalui API sehingga ada biaya bandwidth VPS. Panel penyimpanan mendapat riwayat bucket privat dan penghitung agregat pengiriman gambar. Uji beban PostgreSQL, sampel panel dan pengukuran bandwidth produksi masih terbuka. [Spesifikasi](domains/COMMUNITY_FEED.md) · [Bukti deployment](plans/active/SOCIAL_NETWORK_R2_QA.md#deploy-backend-perbaikan--1-januari-2027).
 
 ## Sanitasi Error & Anti-Info-Disclosure Client/Backend (30 Desember 2026)
 

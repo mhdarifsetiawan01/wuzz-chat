@@ -21,6 +21,7 @@ import {
   NewChatScreen,
   NewGroupScreen,
   UserProfileScreen,
+  SettingsScreen,
   FriendsListScreen,
   PostReaderScreen,
   GameScreen,
@@ -58,12 +59,14 @@ export const AppNavigator: React.FC = () => {
       initialRouteName="MainTabs"
       screenOptions={defaultScreenOptions}
     >
-      {/* 1. Main Tabs — Bottom Tab Navigator (Chats | Calls | Settings) */}
+      {/* 1. Main Tabs */}
       <Stack.Screen
         name="MainTabs"
         component={MainTabNavigator}
         options={{ animation: 'none' }}
       />
+
+      <Stack.Screen name="AccountSettings" component={SettingsScreen} />
 
       {/* 2. Active Chat Room — slides over tab bar (tab bar hidden naturally) */}
       <Stack.Screen
@@ -231,6 +234,7 @@ export const AppNavigator: React.FC = () => {
       {/* 6. User Profile Screen (Public / Identity) */}
       <Stack.Screen
         name="UserProfile"
+        getId={({ params }) => params.userId ?? params.username}
         options={{
           animation: 'slide_from_right',
           gestureEnabled: true,
@@ -238,11 +242,13 @@ export const AppNavigator: React.FC = () => {
       >
         {({ route, navigation }) => (
           <UserProfileScreen
+            key={route.params.userId ?? route.params.username ?? route.key}
             userId={route.params.userId}
             username={route.params.username}
             initialUser={route.params.initialUser}
             onOpenFollowList={(initialList) => navigation.navigate('FriendsList', { initialList })}
             onBack={() => navigation.goBack()}
+            onOpenPost={(postId) => navigation.push('PostReader', { postId })}
             onStartChat={(conv) => {
               navigation.navigate('Chat', { conversation: conv });
             }}
@@ -292,6 +298,7 @@ export const AppNavigator: React.FC = () => {
         {({ route, navigation }) => (
           <PostReaderScreen
             postId={route.params.postId}
+            onOpenProfile={userId => navigation.navigate('UserProfile', { userId })}
             onBack={() => navigation.goBack()}
           />
         )}

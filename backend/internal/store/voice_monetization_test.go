@@ -40,7 +40,7 @@ func TestVoiceMonetization_TicketAndExtendAtomic(t *testing.T) {
 	}
 	// Beri utang Star pada debtor
 	if _, err := ms.DB().ExecContext(ctx, `
-		INSERT INTO star_debts (tenant_id, user_id, amount, updated_at) VALUES ('default', ?, 5, ?)`,
+		INSERT INTO star_debts (tenant_id, user_id, amount, updated_at) VALUES ('default', $1, 5, $2)`,
 		debtor.ID, now); err != nil {
 		t.Fatalf("insert star_debt: %v", err)
 	}
@@ -86,7 +86,7 @@ func TestVoiceMonetization_TicketAndExtendAtomic(t *testing.T) {
 	// Verifikasi creator_earnings dikreditkan ke creator.ID (bukan hostAdmin.ID)
 	var earnCount int
 	if err := ms.DB().QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM creator_earnings WHERE creator_id = ? AND item_type = ? AND item_id = ?`,
+		SELECT COUNT(*) FROM creator_earnings WHERE creator_id = $1 AND item_type = $2 AND item_id = $3`,
 		creator.ID, store.StarItemVoiceTicket, room.ID).Scan(&earnCount); err != nil || earnCount != 1 {
 		t.Fatalf("creator_earnings tiket harus 1 baris untuk creator, got %d err=%v", earnCount, err)
 	}
@@ -113,7 +113,7 @@ func TestVoiceMonetization_TicketAndExtendAtomic(t *testing.T) {
 	// Pastikan 0 baris creator_earnings untuk voice_duration_extend (100% platform)
 	var extEarnCount int
 	if err := ms.DB().QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM creator_earnings WHERE item_type = ? AND item_id = ?`,
+		SELECT COUNT(*) FROM creator_earnings WHERE item_type = $1 AND item_id = $2`,
 		store.StarItemVoiceDurationExtend, room.ID).Scan(&extEarnCount); err != nil || extEarnCount != 0 {
 		t.Fatalf("voice_duration_extend wajib 0 baris creator_earnings, got %d err=%v", extEarnCount, err)
 	}

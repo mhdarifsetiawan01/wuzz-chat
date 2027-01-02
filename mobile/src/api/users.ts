@@ -11,10 +11,10 @@ import { User, StartDirectChatResponse, PublicKeyResponse, UpdatePublicKeyRespon
  * Fetch a user's full public profile by ID or username
  * @param identifier User UUID or @username
  */
-export async function getUserProfile(identifier: string, options?: RequestOptions): Promise<User> {
+export async function getUserProfile(identifier: string, options?: RequestOptions, social = false): Promise<User> {
   const isId = !identifier.startsWith('@') && identifier.includes('-');
   const queryParam = isId ? `id=${encodeURIComponent(identifier)}` : `username=${encodeURIComponent(identifier.replace(/^@/, ''))}`;
-  return apiClient<User>(`/api/users/profile?${queryParam}`, {
+  return apiClient<User>(`/api/users/profile?${queryParam}${social ? '&social=1' : ''}`, {
     ...options,
     method: 'GET',
   });

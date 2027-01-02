@@ -33,19 +33,21 @@ import { useI18n } from '../i18n';
 export interface PostReaderScreenProps {
   postId: string;
   onBack: () => void;
+  onOpenProfile: (userId: string) => void;
 }
 
-export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, onBack }) => {
+export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, onBack, onOpenProfile }) => {
   const styles = useThemedStyles(makeStyles);
   const { language, t } = useI18n();
   const insets = useSafeAreaInsets();
   const { user, token } = useAuth();
-  const { posts, toggleLike, deletePost } = useFeed();
+  const { postChanges, toggleLike, deletePost } = useFeed();
 
   const detail = useFeedPost(postId);
-  const local = posts.find(p => p.id === postId);
-  const post = detail?.post && local ? { ...detail.post, is_liked: local.is_liked,
-    likes_count: local.likes_count, comments_count: local.comments_count } : detail?.post;
+  const change = postChanges.get(postId);
+  const post = detail?.post && change?.patch === null ? undefined
+    : detail?.post && change?.patch && change.at >= detail.requestedAt ? { ...detail.post, ...change.patch }
+    : detail?.post;
 
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -79,6 +81,7 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, onBa
   }
 
   const authorName = official ? t('feed.official.name') : post.author?.display_name || post.author?.username || 'Pengguna';
+  const authorId = official ? undefined : post.author?.id || post.user_id;
   const canModerate =
     Boolean(user) &&
     (post.author?.id === user!.id ||
@@ -111,7 +114,9 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, onBa
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.authorRow}>
+        <TouchableOpacity style={styles.authorRow} accessibilityRole={official ? undefined : 'button'}
+          accessibilityLabel={authorName} disabled={!authorId}
+          onPress={authorId ? () => onOpenProfile(authorId) : undefined}>
           <Avatar name={authorName} avatarUrl={official ? undefined : post.author?.avatar_url} size={48} shape="circle" />
           <View style={styles.authorInfo}>
             <View style={styles.authorNameRow}>
@@ -125,7 +130,7 @@ export const PostReaderScreen: React.FC<PostReaderScreenProps> = ({ postId, onBa
               {formatPostTime(post.created_at, Date.now(), language)}
             </Text>
           </View>
-        </View>
+        </TouchableOpacity>
 
         {official && officialMeta ? (
           <>

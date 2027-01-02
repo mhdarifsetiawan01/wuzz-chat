@@ -229,6 +229,38 @@ func (s *FeedService) ListTimeline(ctx context.Context, tenantID, currentUserID,
 	}, nil
 }
 
+func (s *FeedService) ListAuthorPosts(ctx context.Context, tenantID, viewerID, authorID, cursor string, limit int) (*AuthorPostsResponse, error) {
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	if limit < 1 {
+		limit = 20
+	}
+	limit = min(limit, 30)
+	before := parseTimelineCursor(cursor)
+	posts, total, err := s.repo.ListAuthorPosts(ctx, tenantID, viewerID, authorID, before, limit+1)
+	if err != nil {
+		return nil, err
+	}
+	result := &AuthorPostsResponse{HasMore: len(posts) > limit}
+	if before.ID == "" {
+		result.Total = &total
+	}
+	if result.HasMore {
+		posts = posts[:limit]
+		result.NextCursor = timelineCursor(posts[len(posts)-1])
+	}
+	if posts == nil {
+		posts = []*FeedPost{}
+	}
+	result.Posts = posts
+	return result, nil
+}
+
+func ValidAuthorPostsCursor(cursor string) bool {
+	return cursor == "" || parseTimelineCursor(cursor).ID != ""
+}
+
 // ToggleLike melakukan toggle suka/batal suka pada postingan.
 func (s *FeedService) ToggleLike(ctx context.Context, tenantID, postID, userID string) (*ToggleLikeResult, error) {
 	if tenantID == "" {

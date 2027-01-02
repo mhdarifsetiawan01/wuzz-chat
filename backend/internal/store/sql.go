@@ -500,6 +500,7 @@ func (s *SQLMessageStore) autoMigrate() error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_feed_posts_tenant_created ON feed_posts(tenant_id, is_pinned DESC, created_at DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_feed_posts_tenant_user ON feed_posts(tenant_id, user_id);`,
+		`CREATE INDEX IF NOT EXISTS idx_feed_posts_author_page ON feed_posts(tenant_id, user_id, created_at DESC, id DESC) WHERE post_type<>'announcement';`,
 		`CREATE INDEX IF NOT EXISTS idx_feed_posts_tenant_type_created ON feed_posts(tenant_id, post_type, is_pinned DESC, created_at DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_feed_posts_tenant_type_latest ON feed_posts(tenant_id, post_type, created_at DESC);`,
 

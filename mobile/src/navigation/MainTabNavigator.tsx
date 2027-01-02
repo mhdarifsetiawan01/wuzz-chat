@@ -3,7 +3,7 @@
  * Aurora Floating Pill Bottom Tab Navigation
  *
  * Architecture:
- *  - 4 tabs: Chats | Feed | Calls | Settings
+ *  - 4 tabs: Chats | Feed | Calls | Profile
  *  - Floating pill bar with sliding capsule indicator, safe-area insets, unread badge
  *  - Chats tab integrates with ConversationContext for live unread badge count
  */
@@ -29,7 +29,9 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { TabParamList, RootStackParamList } from './types';
 import { RecentChatsScreen } from '../screens/RecentChatsScreen';
 import { CallsHistoryScreen } from '../screens/CallsHistoryScreen';
-import { SettingsScreen } from '../screens/SettingsScreen';
+import { UserProfileScreen } from '../screens/UserProfileScreen';
+import { Avatar } from '../components/Avatar';
+import { useAuth } from '../context/AuthContext';
 import { FeedScreen } from '../screens/FeedScreen';
 import { spacing, radius, useTheme, useThemedStyles, ColorTokens, ResolvedScheme } from '../theme';
 import { useI18n, type TranslationKey } from '../i18n';
@@ -61,7 +63,7 @@ const TAB_CONFIGS: TabConfig[] = [
   { key: 'Chats',    labelKey: 'tabs.chats',    icon: 'chat' },
   { key: 'Feed',     labelKey: 'tabs.feed',     icon: 'feed' },
   { key: 'Calls',    labelKey: 'tabs.calls',    icon: 'call' },
-  { key: 'Settings', labelKey: 'tabs.settings', icon: 'settings' },
+  { key: 'Profile',  labelKey: 'tabs.profile',  icon: 'user' },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -86,6 +88,7 @@ const TabItem: React.FC<TabItemProps> = ({
 }) => {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
+  const { user } = useAuth();
   const focus = useRef(new Animated.Value(isFocused ? 1 : 0)).current;
   const press = useRef(new Animated.Value(1)).current;
 
@@ -134,12 +137,14 @@ const TabItem: React.FC<TabItemProps> = ({
         <Animated.View
           style={{ opacity: iconOpacity, transform: [{ translateY: iconLift }, { scale: iconScale }] }}
         >
-          <Icon
+          {cfg.key === 'Profile' && user ? (
+            <Avatar name={user.display_name || user.username} avatarUrl={user.avatar_url} size={26} shape="circle" />
+          ) : <Icon
             name={cfg.icon}
             size={ICON_SIZE}
             active={isFocused}
             color={isFocused ? colors.accentHover : colors.textMuted}
-          />
+          />}
         </Animated.View>
         {badge > 0 && (
           <View style={styles.badge}>
@@ -293,6 +298,23 @@ function ChatsTabScreen() {
   );
 }
 
+function ProfileTabScreen() {
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const { user } = useAuth();
+  if (!user) return null;
+  return <UserProfileScreen
+    key={user.id}
+    userId={user.id}
+    initialUser={user}
+    onOpenSettings={() => navigation.navigate('AccountSettings')}
+    onOpenPost={postId => navigation.navigate('PostReader', { postId })}
+    onOpenFollowList={initialList => navigation.navigate('FriendsList', { initialList })}
+    onStartChat={conversation => navigation.navigate('Chat', { conversation })}
+    onOpenVerification={() => navigation.navigate('Verification')}
+    onOpenStarsWallet={() => navigation.navigate('Stars')}
+  />;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Main Tab Navigator
 // ─────────────────────────────────────────────────────────────────────────────
@@ -313,7 +335,7 @@ export const MainTabNavigator: React.FC = () => {
       <Tab.Screen name="Chats"    component={ChatsTabScreen} />
       <Tab.Screen name="Feed"     component={FeedScreen} />
       <Tab.Screen name="Calls"    component={CallsHistoryScreen} />
-      <Tab.Screen name="Settings" component={SettingsScreen} />
+      <Tab.Screen name="Profile" component={ProfileTabScreen} />
     </Tab.Navigator>
   );
 };

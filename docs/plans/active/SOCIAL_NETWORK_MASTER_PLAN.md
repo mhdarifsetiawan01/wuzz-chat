@@ -1,10 +1,10 @@
 # WuzzChat Social Network — rencana pengembangan dan rilis Android
 
-**1 Januari 2027 · Fase 0 lulus di `b9a02a4` · backend Fase 1 aktif di `3b0170cd` · QA dua perangkat tertunda**
+**1 Januari 2027 · Fase 0 lulus di `b9a02a4` · backend Fase 1 aktif di VPS pada `2e2a3445` · QA dua akun di perangkat masih terbuka**
 
 [Audit akhir Fase 1](SOCIAL_NETWORK_R2_QA.md#audit-akhir-fase-1) mencatat perbaikan sebelum aktivasi. [Audit setelah kembali Normal](SOCIAL_NETWORK_R2_QA.md#audit-lanjutan-setelah-kembali-normal) mencatat verifikasi publik, temuan terbuka dan batas pengujian.
 
-[Tindak lanjut Fase 1](SOCIAL_NETWORK_R2_QA.md#perbaikan-audit-lanjutan-fase-1) memuat perbaikan lokal dan dampaknya pada QA rilis.
+[Tindak lanjut Fase 1](SOCIAL_NETWORK_R2_QA.md#perbaikan-audit-lanjutan-fase-1) memuat perubahan server, web dan Android beserta hasil tes lokal. [Deployment backend](SOCIAL_NETWORK_R2_QA.md#deploy-backend-perbaikan--1-januari-2027) terverifikasi dalam mode Normal. QA dua akun dan versi web/CMS yang tayang masih perlu dikonfirmasi. Implementasi Fase 2 tersedia di branch `dev`. Pengguna menyetujui mockup dan pengerjaan paralel dengan QA Fase 1.
 
 Versi tetap **1.59.0 (95)**. R1 terpisah dilewati. Paket R2 membawa Fase 0, 1 dan 2. Unggah Google Play sesudah Fase 1 dan 2 selesai serta seluruh gerbang QA lulus. Nomor versi dan build AAB berikutnya ditentukan saat rilis oleh pengguna. [Catatan QA Fase 0](SOCIAL_NETWORK_R1_QA.md).
 
@@ -60,7 +60,7 @@ Fase 0 mempertahankan tampilan tiga tab. Pertahankan tes regresi saat privasi da
 
 ## 4. R2 — privasi dan profil sosial
 
-Aturan [Feed komunitas](../../domains/COMMUNITY_FEED.md) menggunakan [Follow](FOLLOW_RELATIONSHIPS_AND_CONTACT_PRIVACY.md). Matriks ini berlaku untuk postingan pribadi lama dan baru dalam tenant yang sama. Resmi tetap terpisah. Implementasi lokal belum diaktifkan di produksi.
+Aturan [Feed komunitas](../../domains/COMMUNITY_FEED.md) menggunakan [Follow](FOLLOW_RELATIONSHIPS_AND_CONTACT_PRIVACY.md). Backend produksi menerapkan matriks ini pada postingan pribadi lama dan baru dalam tenant yang sama. Resmi tetap terpisah.
 
 | Pengunjung | Postingan akun publik | Postingan akun privat |
 |---|---|---|
@@ -71,7 +71,7 @@ Aturan [Feed komunitas](../../domains/COMMUNITY_FEED.md) menggunakan [Follow](FO
 
 ### Fase 1 — akses di server dan klien
 
-Backend aktif. Perubahan SQL, media, invalidasi akses, chat dan notifikasi diuji lokal. [Gerbang QA R2](SOCIAL_NETWORK_R2_QA.md#gerbang-sebelum-play) memuat skenario perangkat dan produksi yang masih terbuka. Fase 2 menunggu instruksi tersendiri.
+Implementasi Fase 1 tersedia di kode. Backend aktif, migrasi lima gambar selesai dan akses anonim ditolak pada probe produksi. Perubahan SQL, media, invalidasi akses, chat dan notifikasi diuji lokal. [Gerbang QA R2](SOCIAL_NETWORK_R2_QA.md#gerbang-sebelum-play) memuat skenario perangkat dan produksi yang masih terbuka.
 
 - [x] Uji filter sebelum pagination dan pencabutan izin di SQLite serta PostgreSQL 16 dengan simulasi penyimpanan privat. Uji detail, komentar, like, gambar, tenant, pembaca lama, blokir, moderasi dan Resmi.
 - [x] Uji pergantian sesi, pencabutan saat pagination, cache offline, pembatalan mutasi, format share dan pembatasan header gambar. Pertahankan regresi tiga tab.
@@ -109,6 +109,7 @@ Backend aktif. Perubahan SQL, media, invalidasi akses, chat dan notifikasi diuji
 - [x] Penghapusan tepat 5 objek publik lama (`4 R2` di `wuzzchat` + `1 Supabase` di `chat-media`) dan verifikasi pasca-hapus lulus pada 1 Januari 2027: seluruh 10 endpoint anonim (`4 R2-lama` HTTP 404, `1 Supabase-lama` HTTP 400 `not_found`, `5 R2-privat` HTTP 400) `DITOLAK`, serta `verify` ulang lulus (`Posts=5 Images=5 Bytes=5758532`). Mode Penuh masih aktif dan backend berhenti.
 - [x] Backend `3b0170cd` dinyalakan kembali dalam Maintenance Penuh (1 Januari 2027 pukul 02.33.31 WIB). `/health` 200, `/internal/maintenance/ready` 200, whitelist 2 akun penguji siap, dan API publik tetap 503.
 - [x] Maintenance Fitur terverifikasi, lalu pengguna mengembalikan mode Normal. Probe publik memastikan health dan konfigurasi kembali tersedia.
+- [x] Deploy backend perbaikan `2e2a3445`. Health dan kesiapan origin lulus, Follow aktif, dan Feed, gambar, pratinjau POST serta status penyimpanan menolak akses anonim dengan 401 dan `no-store`.
 - [ ] Lengkapi QA dua akun dan konfirmasi versi web/CMS yang tayang.
 - [ ] Periksa binding Worker di environment lain bila ada. Verifikasi cache Nginx dan respons API Feed saat QA.
 
@@ -118,17 +119,17 @@ Backend aktif. Perubahan SQL, media, invalidasi akses, chat dan notifikasi diuji
 
 **Gerbang menyeluruh dari rencana awal.** Centang hanya sesudah seluruh bagian per butir terbukti.
 
-- [ ] Terapkan aturan yang sama pada postingan lama dan baru, profil, daftar, pencarian, detail, like, komentar, berbagi, notifikasi, thumbnail dan media asli. Pertahankan isolasi tenant dan izin moderasi. Izin DM dan telepon tetap mengikuti kebijakan kontak.
+- [ ] Verifikasi aturan yang sama pada postingan lama dan baru di linimasa, detail, like, komentar, berbagi, notifikasi, pratinjau dan media asli. Periksa isolasi tenant, izin moderasi serta kebijakan kontak untuk DM dan telepon. Daftar postingan di profil dan pencarian wajib memakai kebijakan yang sama saat tersedia.
 - [ ] Uji perubahan publik ↔ privat, persetujuan, unfollow, penghapusan pengikut dan blokir dua arah saat halaman terbuka. Cabut akses di server, bersihkan tampilan serta cache terkait dan tolak hasil lama. Bila hak atas konten terbatas belum dapat dipastikan, jangan tampilkan konten dari cache.
-- [ ] Uji akses langsung ke URL media dan turunannya. Tentukan cara melindungi objek lama, masa berlaku tautan dan pembersihan cache CDN sebelum mengaktifkan privasi. Menyembunyikan kartu saja tidak melindungi berkas.
-- [ ] Ubah [format berbagi ke chat](../../../mobile/src/utils/feedShare.ts) agar tidak menyalin isi yang bisa menjadi privat. Format lama menyertakan hingga 250 karakter. Gunakan referensi dan periksa hak penerima saat membuka pratinjau. [Cache kartu chat](../../../mobile/src/components/SharedPostCard.tsx) pada baseline memakai ID post saja. Uji pindah akun, grup dengan hak akses berbeda dan perubahan privasi setelah pesan dikirim.
+- [ ] Uji akses langsung ke URL media dan pratinjaunya dengan dua sesi yang memiliki hak berbeda. Pencabutan lima URL lama dan penolakan GET anonim sudah tercatat. Periksa header dan pemakaian ulang cache lintas akun pada jalur API produksi.
+- [ ] Uji [format berbagi referensi ke chat](../../../mobile/src/utils/feedShare.ts) dan pemeriksaan hak penerima saat [kartu chat](../../../mobile/src/components/SharedPostCard.tsx) mengambil detail. Cakup pindah akun, grup dengan hak akses berbeda dan perubahan privasi setelah pesan dikirim.
 - [ ] Uji klien lama, pembaruan tanpa membersihkan data dan perangkat offline. Catat batas pencabutan akses untuk kutipan yang sudah terkirim, berkas yang sudah diunduh dan cache lama. Tentukan mitigasi serta komunikasi ke pengguna sebelum aktivasi. Jangan menjanjikan penarikan salinan yang sudah diterima.
 
 ### Fase 2 — profil dan navigasi
 
-- [ ] Sediakan daftar postingan per penulis dengan pagination stabil dan jumlah postingan. Gunakan satu sumber data. Uji profil sendiri, profil kosong, profil terkunci, buka profil dari avatar/nama, berpindah A → B dan kembali dari detail.
-- [ ] Tampilkan jumlah postingan, pengikut dan mengikuti. Usulan desain awal memakai grid tiga kolom, daftar vertikal, kartu teks dan bagian Info. Gunakan daftar terpisah atau ganti key saat mengubah jumlah kolom FlatList. Ikuti [desain mobile](../../../mobile/DESIGN.md) dalam tema terang/gelap dan bahasa ID/EN.
-- [ ] Uji akses Pengaturan, edit dan bagikan profil, verifikasi, privasi, perangkat tertaut, dompet Star dan Pro. Saldo serta kontrol pribadi hanya terlihat oleh pemilik. Periksa rute lama dan tombol Kembali.
+- [x] Implementasi profil Android sesuai mockup lokal yang disetujui (`mockup/social-network-fase-2-profil.png`). Tab Profil memakai avatar dan ikon Pengaturan membuka layar pengaturan akun. Profil sendiri menyediakan Edit dan Bagikan. Avatar atau nama di Feed dan pembaca membuka profil penulis. Grid tiga kolom, daftar vertikal, dan Info merupakan bagian R2. Postingan teks mendapat kartu di grid.
+- [x] Tambahkan endpoint daftar per penulis yang memakai izin Feed, urutan terbit dan ID yang stabil, serta hitungan halaman pertama. Postingan lama memakai ID yang sama dengan Feed. Resmi dikecualikan. Pengunjung akun privat yang belum disetujui melihat identitas dasar dan hitungan pengikut/mengikuti. Bio dan hitungan serta isi postingan disembunyikan. Saat diblokir, hitungan relasi juga disembunyikan.
+- [ ] Selesaikan [QA Fase 2](SOCIAL_NETWORK_R2_QA.md#qa-profil-fase-2). Periksa profil sendiri, profil kosong dan terkunci, perpindahan A → B dengan respons terlambat, serta posisi gulir saat kembali dari detail. Uji Pengaturan, edit dan bagikan profil, verifikasi, privasi, permintaan Follow, perangkat tertaut, dompet Star dan Pro. Periksa tema terang/gelap dan ID/EN.
 
 ## 5. Paket berikutnya
 
@@ -148,7 +149,7 @@ Batasi teks dan caption postingan pribadi baru hingga **500 karakter**. Batas in
 - Tampilkan penghitung langsung. Beri tahu jika teks melebihi batas dan pertahankan draf agar bisa diringkas. Tanpa media, teks tetap wajib. Dengan media, caption boleh kosong. Batas komentar dan pengumuman Resmi tidak ikut berubah.
 - Pertahankan seluruh isi postingan lama. Sebelum mengubah validasi server, uji penanganan kiriman dari APK lama yang masih mengizinkan 1.000 karakter. Uji 499, 500 dan 501 karakter, emoji gabungan, spasi, baris baru, tautan dan teks lama 1.000 karakter.
 
-**Keputusan yang masih terbuka.** Finalisasi desain profil serta informasi publik akun privat sebelum R2, batas teks, carousel dan video sebelum R4, serta audiens Story dan retensi sebelum R6–R7. Tinjau biaya R2 dan kuota Free/Pro sesuai [rencana monetisasi](../backlog/ADS_AND_REWARDS_PLAN.md). Rencana sosial ini tidak mengaktifkan iklan, hadiah atau kuota baru.
+**Keputusan yang masih terbuka.** Finalisasi batas teks, carousel, dan video sebelum R4, serta audiens Story dan retensi sebelum R6–R7. Tinjau biaya R2 dan kuota Free/Pro sesuai [rencana monetisasi](../backlog/ADS_AND_REWARDS_PLAN.md). Rencana sosial ini tidak mengaktifkan iklan, hadiah atau kuota baru.
 
 ## 6. Checklist setiap paket Play Store
 

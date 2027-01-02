@@ -64,6 +64,7 @@ export const common: Record<keyof typeof idCommon, string> = {
   'tabs.chats': 'Chats',
   'tabs.feed': 'Feed',
   'tabs.calls': 'Calls',
+  'tabs.profile': 'Profile',
   'tabs.settings': 'Settings',
 
   // Language settings

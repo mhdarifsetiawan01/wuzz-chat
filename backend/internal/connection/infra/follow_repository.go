@@ -449,24 +449,34 @@ func (r *SQLConnectionRepository) ListFollows(ctx context.Context, t, actor, kin
 	}
 	return items, rows.Err()
 }
-func (r *SQLConnectionRepository) FollowCounts(ctx context.Context, t, target string, self bool) (*connection.FollowCounts, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
+func (r *SQLConnectionRepository) FollowCounts(ctx context.Context, t, actor, target string) (*connection.FollowCounts, error) {
+	var out connection.FollowCounts
+	err := r.db.QueryRowContext(ctx, r.q(`WITH profile AS (
+		SELECT tenant_id,id,COALESCE(is_private_account,FALSE) AS private,CAST(? AS VARCHAR(64)) AS viewer
+		FROM users WHERE tenant_id=? AND id=?
+		AND NOT(username=SUBSTR('deleted_' || REPLACE(id,'-',''),1,60) AND password_hash='')
+	), audience AS (
+		SELECT p.*, EXISTS(SELECT 1 FROM user_connections b WHERE b.tenant_id=p.tenant_id AND b.status='blocked'
+			AND ((b.requester_id=p.viewer AND b.receiver_id=p.id) OR (b.receiver_id=p.viewer AND b.requester_id=p.id))) AS blocked
+		FROM profile p
+	)
+	SELECT p.private,p.blocked,
+		NOT p.blocked AND (NOT p.private OR p.id=p.viewer OR EXISTS(
+			SELECT 1 FROM user_follows f WHERE f.tenant_id=p.tenant_id AND f.follower_id=p.viewer
+			AND f.followee_id=p.id AND f.status='accepted')),
+		CASE WHEN p.blocked THEN 0 ELSE (SELECT COUNT(*) FROM user_follows f
+			WHERE f.tenant_id=p.tenant_id AND f.followee_id=p.id AND f.status='accepted'`+visibleFollowUsers+`) END,
+		CASE WHEN p.blocked THEN 0 ELSE (SELECT COUNT(*) FROM user_follows f
+			WHERE f.tenant_id=p.tenant_id AND f.follower_id=p.id AND f.status='accepted'`+visibleFollowUsers+`) END
+	FROM audience p`), actor, t, target).Scan(&out.Private, &out.Blocked, &out.CanViewProfile, &out.Followers, &out.FollowingTotal)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, connection.ErrConnectionNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
-	if _, err = r.contactUser(ctx, tx, t, target); err != nil {
-		return nil, err
+	if actor == target {
+		out.Following = &out.FollowingTotal
 	}
-	var incoming, outgoing int
-	err = tx.QueryRowContext(ctx, r.q(`SELECT COALESCE(SUM(CASE WHEN f.followee_id=? THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN f.follower_id=? THEN 1 ELSE 0 END),0)
-	FROM user_follows f WHERE f.tenant_id=? AND f.status='accepted' AND (f.follower_id=? OR f.followee_id=?)`+visibleFollowUsers), target, target, t, target, target).Scan(&incoming, &outgoing)
-	if err != nil {
-		return nil, err
-	}
-	out := &connection.FollowCounts{Followers: incoming}
-	if self {
-		out.Following = &outgoing
-	}
-	return out, nil
+	return &out, nil
 }

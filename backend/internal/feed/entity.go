@@ -131,6 +131,13 @@ type FeedTimelineResponse struct {
 	LatestOfficialAt string      `json:"latest_official_at,omitempty"`
 }
 
+type AuthorPostsResponse struct {
+	Posts      []*FeedPost `json:"posts"`
+	NextCursor string      `json:"next_cursor,omitempty"`
+	HasMore    bool        `json:"has_more"`
+	Total      *int        `json:"total,omitempty"`
+}
+
 // FeedCommentsResponse adalah struktur respon daftar komentar postingan ber-cursor.
 type FeedCommentsResponse struct {
 	Comments   []*FeedComment `json:"comments"`

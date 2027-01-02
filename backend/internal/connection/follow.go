@@ -86,8 +86,12 @@ type FollowPage struct {
 	HasMore    bool         `json:"has_more"`
 }
 type FollowCounts struct {
-	Followers int  `json:"follower_count"`
-	Following *int `json:"following_count,omitempty"`
+	Followers      int  `json:"follower_count"`
+	Following      *int `json:"following_count,omitempty"`
+	FollowingTotal int  `json:"-"`
+	Private        bool `json:"-"`
+	Blocked        bool `json:"-"`
+	CanViewProfile bool `json:"-"`
 }
 type FollowCursor struct {
 	Tenant string    `json:"t"`
@@ -105,7 +109,7 @@ type FollowRepository interface {
 	Relationship(context.Context, string, string, string) (*Relationship, error)
 	ListFollows(context.Context, string, string, string, FollowCursor, int) ([]FollowItem, error)
 	ContactPrivacy(context.Context, string, string, *PrivacyPatch) (*ContactPrivacy, error)
-	FollowCounts(context.Context, string, string, bool) (*FollowCounts, error)
+	FollowCounts(context.Context, string, string, string) (*FollowCounts, error)
 }
 
 type FollowService struct {
@@ -219,7 +223,7 @@ func (s *FollowService) Privacy(ctx context.Context, actor string, patch *Privac
 	return p, err
 }
 func (s *FollowService) Counts(ctx context.Context, actor, target string) (*FollowCounts, error) {
-	return s.repo.FollowCounts(ctx, tenantshared.MustFromContext(ctx).TenantID(), target, actor == target)
+	return s.repo.FollowCounts(ctx, tenantshared.MustFromContext(ctx).TenantID(), actor, target)
 }
 func (s *FollowService) List(ctx context.Context, actor, kind, cursor string, limit int) (*FollowPage, error) {
 	if kind != "followers" && kind != "following" && kind != "incoming" && kind != "outgoing" {

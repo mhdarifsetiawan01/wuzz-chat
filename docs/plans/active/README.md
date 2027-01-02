@@ -1,6 +1,6 @@
 # Rencana aktif
 
-> **Fase 0 lulus uji teknis.** [WuzzChat Social Network](SOCIAL_NETWORK_MASTER_PLAN.md) memasuki persiapan rilis Android R1. [Catatan QA R1](SOCIAL_NETWORK_R1_QA.md) memuat hasil uji, batas verifikasi perangkat dan langkah publikasi. Fase 1 belum dimulai.
+> **WuzzChat Social Network.** Fase 0 lulus. Backend Fase 1 `2e2a3445` aktif di VPS dalam mode Normal dan migrasi lima gambar selesai. Implementasi Fase 2 selesai di `dev`. Verifikasi web/CMS dan sebagian QA perangkat masih terbuka. R1 digabung ke R2 dengan versi APK QA `1.59.0 (95)`. [Master Plan](SOCIAL_NETWORK_MASTER_PLAN.md) · [QA Fase 0](SOCIAL_NETWORK_R1_QA.md) · [QA R2](SOCIAL_NETWORK_R2_QA.md).
 
 - Rencana terakhir **WS Room Leave & Media-Safe Background Idle Disconnect** telah diarsipkan ke [31-12-2026-ws-room-leave-bg-idle](../archived/31-12-2026-ws-room-leave-bg-idle/HANDOVER.md) (*`backend/internal/ws/` + `mobile/src/`, `Hub.LeaveRoom` + `TypeLeave` per-room backward-compatible, `wsBackgroundPolicy.ts` melindungi Call/Podcast/Meeting/Live via `mediaSessionGuard` + `activeMediaLock`, `leaveRoom` t=0ms + 5s background idle disconnect + wake instan `ensureConnected()` + auto-resync `ConversationContext` saat reconnect, lulus audit 2-pass `DEC-04`/`DEC-05`, backend `go vet`/`go test -race ./internal/ws/...` 100% PASS, mobile `tsc` 0 error & `101/101` unit test PASS, `stability-scan.sh` `PASS=6 WARN=1 FAIL=0`, `security-scan.sh` `PASS=10 WARN=1 FAIL=0`*).
 

@@ -146,7 +146,8 @@ func TestFollowTransitions(t *testing.T) {
 				t.Fatalf("private pending %+v", r)
 			}
 			counts, err := e.svc.Counts(e.ctx, "a", "b")
-			if err != nil || counts.Followers != 0 || counts.Following != nil {
+			if err != nil || counts.Followers != 0 || counts.Following != nil || counts.FollowingTotal != 1 ||
+				!counts.Private || counts.CanViewProfile || counts.Blocked {
 				t.Fatalf("pending counts %+v %v", counts, err)
 			}
 			if _, err = e.svc.Review(e.ctx, "c", old, "accept"); !errors.Is(err, connection.ErrForbidden) {
@@ -166,8 +167,13 @@ func TestFollowTransitions(t *testing.T) {
 				t.Fatal("public conversion approved request")
 			}
 			e.review("b", r.OutgoingRequestID, "accept")
+			e.private("b", true)
+			counts, err = e.svc.Counts(e.ctx, "a", "b")
+			if err != nil || !counts.CanViewProfile || counts.Following != nil || counts.FollowingTotal != 1 {
+				t.Fatalf("approved guest counts %+v %v", counts, err)
+			}
 			counts, err = e.svc.Counts(e.ctx, "b", "b")
-			if err != nil || counts.Followers != 1 || counts.Following == nil || *counts.Following != 1 {
+			if err != nil || counts.Followers != 1 || counts.Following == nil || *counts.Following != 1 || !counts.CanViewProfile {
 				t.Fatalf("owner counts %+v %v", counts, err)
 			}
 			e.private("a", true)
