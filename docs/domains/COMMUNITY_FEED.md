@@ -23,6 +23,8 @@ Backend produksi menerapkan kebijakan ini sejak 1 Januari 2027. Kelima gambar la
 
 Grid dan daftar menampilkan postingan personal terbaru, termasuk postingan lama. Tab Info berisi rincian profil yang diizinkan. Pengumuman Resmi dikecualikan dari daftar dan hitungan. Postingan, detail, like, dan komentar memakai ID dan endpoint yang sama dengan Feed. Pengunjung tanpa persetujuan pada akun privat melihat identitas dasar serta hitungan pengikut dan mengikuti. Bio, hitungan postingan, isi postingan, dan detail akun disembunyikan. Blokir dua arah juga menyembunyikan hitungan relasi.
 
+Kartu profil memakai cuplikan teks dan satu thumbnail privat yang diminta saat baris masuk layar. Detail, gambar asli, dan komentar dimuat saat pengguna membuka kartu. Thumbnail memakai pemeriksaan tenant, blokir dan audiens pada setiap permintaan. Format atau ukuran yang tidak didukung menampilkan ikon gambar. Grid memakai lebar kolom tetap dan key baris terpisah untuk Grid dan Daftar.
+
 Dokumen ini adalah spesifikasi definitif untuk domain **Community Social Feed & User Acquisition Engine** pada Wuzz Chat.
 
 ---

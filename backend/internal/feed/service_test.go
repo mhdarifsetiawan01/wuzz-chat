@@ -546,6 +546,10 @@ func (*mockFeedRepository) VisibleIDs(context.Context, string, string, []string)
 	return nil, nil
 }
 
-func (*mockFeedRepository) ListAuthorPosts(context.Context, string, string, string, feed.TimelineCursor, int) ([]*feed.FeedPost, int, error) {
+func (*mockFeedRepository) GetPostMedia(context.Context, string, string, string) ([]string, error) {
+	panic("unexpected GetPostMedia call")
+}
+
+func (*mockFeedRepository) ListAuthorPosts(context.Context, string, string, string, feed.TimelineCursor, int, bool) ([]*feed.FeedPost, int, error) {
 	panic("unexpected ListAuthorPosts call")
 }

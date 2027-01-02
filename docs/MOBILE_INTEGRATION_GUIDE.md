@@ -4,6 +4,8 @@
 
 Navigasi bawah terdiri dari Obrolan, Feed, Panggilan dan Profil. Ikon Pengaturan pada Profil membuka pengaturan akun. Profil pengunjung dan pembaca postingan memakai stack sehingga tombol Kembali menuju layar asal. Grid, Daftar dan Info berbagi daftar postingan per penulis. Android meminta halaman baru dari server dan memeriksa kembali akses saat kembali ke profil. Daftar pribadi hanya berada di memori sesi. Saat akun atau kebijakan berubah, hasil lama dibuang. [Kontrak API](BACKEND_API.md#311-community-social-feed) · [QA perangkat](plans/active/SOCIAL_NETWORK_R2_QA.md#qa-profil-fase-2).
 
+Grid dan Daftar meminta `view=preview` dan memuat thumbnail privat tanpa cache klien. Jika backend belum menyediakan thumbnail atau format gambar tidak didukung, kartu menampilkan ikon gambar. Ketuk kartu untuk membaca detail dan gambar asli. Selama pergantian Grid dan Daftar, baris memakai key yang berbeda sedangkan tab tetap di posisi yang sama.
+
 ## Hapus Pengikut · Fase 1 lokal
 
 Tampilkan aksi hanya di daftar Pengikut dengan `status=accepted` dan `follow_id`. Konfirmasi nama akun lalu panggil `followsApi.removeFollower(user.id, follow_id, options)` dengan sesi yang sama. Server lama tanpa ID relasi tetap bisa menampilkan daftar. Setelah 404, segarkan daftar dan minta konfirmasi ulang sebelum menghapus relasi baru. Unfollow menghapus arah keluar. [Kontrak Follow](domains/USER_CONNECTIONS.md).

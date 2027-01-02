@@ -26,6 +26,14 @@ assert.match(screen, /ListHeaderComponent=\{<View/);
 assert.match(screen, /showProfileModes \? \[\{ kind: 'tabs' \}\]/);
 assert.match(modesStyle, /backgroundColor:\s*colors\.bgBase/);
 
+// The same post must have distinct cell identities in these two layouts.
+assert.match(screen, /kind: mode, posts: profilePosts\.posts\.slice/);
+assert.match(screen, /keyExtractor=\{row => .*`\$\{row\.kind\}-\$\{row\.posts\[0\]\.id\}`/);
+assert.match(screen, /<ProfilePostRow posts=\{item\.posts\} grid=\{item\.kind === 'grid'\}/);
+assert.match(tabs, /tileWidth: \{ width: '[\d.]+%', flexShrink: 0 \}/);
+assert.match(tabs, /feedThumbnailSource\(preview_image_url/);
+assert.doesNotMatch(tabs, /feedImageSource\(|media_urls/);
+
 const heroStart = screen.indexOf('ListHeaderComponent=');
 const infoStart = screen.indexOf("ListFooterComponent={mode === 'info' && showProfileModes");
 assert.ok(heroStart >= 0 && infoStart > heroStart);

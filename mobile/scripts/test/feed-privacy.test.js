@@ -15,4 +15,10 @@ for (const raw of ['https://other.example'+path, '//other.example'+path, path+'?
 }
 assert.equal(feedImage.feedImageSource(path, base, null), undefined);
 assert.deepEqual(feedImage.feedImageSource(path, base, 'b'), {uri: base+path, headers:{Authorization:'Bearer b', 'X-Feed-Privacy': '1'}});
+const thumbnail = '/api/feed/same-id/thumbnail/0';
+for (const unsafe of [path, 'https://other.example'+thumbnail, '//other.example'+thumbnail, thumbnail+'?x', thumbnail+'#x', '/api/feed/../thumbnail/0']) {
+  assert.equal(feedImage.feedThumbnailSource(unsafe, base, 'token'), undefined);
+}
+assert.equal(feedImage.feedThumbnailSource(thumbnail, base, null), undefined);
+assert.deepEqual(feedImage.feedThumbnailSource(thumbnail, base, 'b'), {uri: base+thumbnail, headers:{Authorization:'Bearer b', 'X-Feed-Privacy': '1'}});
 console.log('feed-privacy: PASS');

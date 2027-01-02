@@ -53,6 +53,7 @@ func (s *feedImageTraffic) snapshot() feedImageSample {
 func (h *FeedHandler) SetPrivateMedia(media *storage.R2Storage, tickets uploadTicketOwnerLookup) {
 	h.media, h.tickets = media, tickets
 	h.mediaLimit = ratelimit.NewIPRateLimiter(240, time.Minute)
+	h.thumbnails = newFeedThumbnailCache()
 }
 
 func (h *FeedHandler) ownsImages(r *http.Request, c *auth.UserClaims, urls []string) bool {
@@ -93,7 +94,30 @@ func (h *FeedHandler) projectMedia(r *http.Request, p *feed.FeedPost) {
 	p.MediaURLs = paths
 }
 
-func (h *FeedHandler) serveImage(w http.ResponseWriter, r *http.Request, c *auth.UserClaims, id, index string) {
+func (h *FeedHandler) profilePostPreview(r *http.Request, p *feed.FeedPost) feed.ProfilePostPreview {
+	item := feed.ProfilePostPreview{
+		ID: p.ID, UserID: p.UserID, PostType: p.PostType, Content: p.Content,
+		LikesCount: p.LikesCount, CommentsCount: p.CommentsCount, IsLiked: p.IsLiked,
+	}
+	if text := []rune(item.Content); len(text) > feed.ProfilePreviewTextLimit {
+		item.Content = string(text[:feed.ProfilePreviewTextLimit]) + "…"
+	}
+	if !feed.LegacyClient(r.Context()) {
+		for i, handle := range p.MediaURLs[:min(len(p.MediaURLs), 4)] {
+			if !h.media.IsFeedObject(handle) {
+				continue
+			}
+			item.HasImage = true
+			if supportsFeedThumbnail(handle) {
+				item.PreviewImageURL = "/api/feed/" + p.ID + "/thumbnail/" + strconv.Itoa(i)
+				break
+			}
+		}
+	}
+	return item
+}
+
+func (h *FeedHandler) serveImage(w http.ResponseWriter, r *http.Request, c *auth.UserClaims, id, index string, thumbnail bool) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
@@ -110,15 +134,33 @@ func (h *FeedHandler) serveImage(w http.ResponseWriter, r *http.Request, c *auth
 		http.NotFound(w, r)
 		return
 	}
-	p, err := h.feedService.GetPostByID(r.Context(), c.TenantID, id, c.UserID)
-	if err != nil || p == nil || p.PostType == feed.PostTypeAnnouncement || i >= len(p.MediaURLs) {
+	media, err := h.feedService.GetPostMedia(r.Context(), c.TenantID, id, c.UserID)
+	if err != nil || i >= len(media) {
 		http.NotFound(w, r)
 		return
 	}
-	handle := p.MediaURLs[i]
+	handle := media[i]
 	started := time.Now()
 	var sent int64
 	var complete bool
+	if thumbnail {
+		defer func() { h.thumbnailTraffic.record(started, sent, complete) }()
+		if h.thumbnails == nil || !h.media.IsFeedObject(handle) || !supportsFeedThumbnail(handle) {
+			http.NotFound(w, r)
+			return
+		}
+		key := feedThumbnailKey{tenant: c.TenantID, post: id, handle: handle}
+		data, err := h.thumbnails.get(r.Context(), key, h.media.OpenFeedImage)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+		n, err := w.Write(data)
+		sent, complete = int64(n), err == nil && n == len(data)
+		return
+	}
 	defer func() { h.imageTraffic.record(started, sent, complete) }()
 	res, err := h.media.OpenFeedImage(r.Context(), handle)
 	if err != nil {

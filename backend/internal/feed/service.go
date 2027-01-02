@@ -156,6 +156,13 @@ func (s *FeedService) GetPostByID(ctx context.Context, tenantID, postID, current
 	return post, nil
 }
 
+func (s *FeedService) GetPostMedia(ctx context.Context, tenantID, postID, viewerID string) ([]string, error) {
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	return s.repo.GetPostMedia(ctx, tenantID, postID, viewerID)
+}
+
 // ListTimeline mengambil linimasa postingan dengan cursor sematan, waktu dan ID (tab latest dan official) atau seed-based explore (tab explore).
 func (s *FeedService) ListTimeline(ctx context.Context, tenantID, currentUserID, tab, seed, beforeStr string, offset, limit int) (*FeedTimelineResponse, error) {
 	if tenantID == "" {
@@ -229,7 +236,7 @@ func (s *FeedService) ListTimeline(ctx context.Context, tenantID, currentUserID,
 	}, nil
 }
 
-func (s *FeedService) ListAuthorPosts(ctx context.Context, tenantID, viewerID, authorID, cursor string, limit int) (*AuthorPostsResponse, error) {
+func (s *FeedService) ListAuthorPosts(ctx context.Context, tenantID, viewerID, authorID, cursor string, limit int, preview bool) (*AuthorPostsResponse, error) {
 	if tenantID == "" {
 		tenantID = "default"
 	}
@@ -238,7 +245,7 @@ func (s *FeedService) ListAuthorPosts(ctx context.Context, tenantID, viewerID, a
 	}
 	limit = min(limit, 30)
 	before := parseTimelineCursor(cursor)
-	posts, total, err := s.repo.ListAuthorPosts(ctx, tenantID, viewerID, authorID, before, limit+1)
+	posts, total, err := s.repo.ListAuthorPosts(ctx, tenantID, viewerID, authorID, before, limit+1, preview)
 	if err != nil {
 		return nil, err
 	}

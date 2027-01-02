@@ -13,6 +13,7 @@ type FeedRepository interface {
 
 	// GetPostByID mengambil postingan tunggal beserta data author dan status like pemanggil.
 	GetPostByID(ctx context.Context, tenantID, postID, currentUserID string) (*FeedPost, error)
+	GetPostMedia(ctx context.Context, tenantID, postID, viewerID string) ([]string, error)
 
 	GetPostForModeration(ctx context.Context, tenantID, postID string) (*FeedPost, error)
 
@@ -21,7 +22,7 @@ type FeedRepository interface {
 	// ListTimeline mengambil daftar postingan linimasa ber-cursor atau acak/explore.
 	ListTimeline(ctx context.Context, tenantID, currentUserID, tab, seed string, before TimelineCursor, offset, limit int) ([]*FeedPost, error)
 
-	ListAuthorPosts(ctx context.Context, tenantID, viewerID, authorID string, before TimelineCursor, limit int) ([]*FeedPost, int, error)
+	ListAuthorPosts(ctx context.Context, tenantID, viewerID, authorID string, before TimelineCursor, limit int, preview bool) ([]*FeedPost, int, error)
 
 	// ToggleLike melakukan switch suka/batal suka secara atomic dan mengembalikan state terkini.
 	ToggleLike(ctx context.Context, tenantID, postID, userID string) (liked bool, likesCount int, err error)

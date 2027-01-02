@@ -4,9 +4,16 @@
 
 ## QA profil Fase 2
 
+**Audit pascadeploy · Grid ↔ Daftar.** Backend Fase 2 `5769f42d` aktif di VPS. Pada APK QA build 95 dan profil `@semantic`, lebar tiga kartu pertama bergeser dari sekitar 213 piksel menjadi 355, 142, dan 143 piksel setelah kembali dari Daftar. Dalam satu pengukuran sebelum perbaikan, kartu terdeteksi sekitar 2,46 detik dan foto 3,63 detik setelah membuka profil. Log agregat mencatat 3, 1, dan 3 pengambilan gambar pada Grid awal, Daftar, dan Grid setelah kembali. Tidak ada request detail atau komentar saat pengukuran. AAB build 96 dibangun sebelum perbaikan.
+
+**Verifikasi lokal perbaikan.** TypeScript dan 107 berkas uji mobile lulus. Uji backend memeriksa cuplikan Unicode, JPEG terbatas, satu pembacaan sumber untuk permintaan thumbnail bersamaan, penolakan gambar berdimensi berlebih, serta pencabutan akses ketika thumbnail sudah ada di cache. Siklus privasi serta profil publik dan privat lulus pada SQLite dan PostgreSQL 16.
+
+- [ ] Setelah APK QA dibangun ulang, ulangi Grid → Daftar → Grid pada `@semantic` dan profil sendiri yang berisi postingan. Periksa lebar, posisi scroll dan kartu teks/foto.
+- [ ] Setelah backend pratinjau bisa dijangkau APK, bandingkan waktu tampil dan byte yang dikirim. Buktikan bahwa kartu hanya meminta thumbnail, detail memuat gambar asli sesuai izin, dan pencabutan akses menahan thumbnail yang sudah ada di cache RAM backend. Uji placeholder pada backend lama dan gambar yang tidak didukung.
+
 **Smoke test Android · 2 Januari 2027.** APK ARM64 `1.59.0 (95)` dipasang dengan `adb install -r --user 0` pada RMX3506 (Android 11). Tanda tangan cocok dan SHA-256 APK di perangkat sama dengan artefak build (`b2019df54ba6e99f6ac38eff548ccfa6d21484880ab9cb34ee1fb07e589885eb`). Sesi yang ada langsung membuka navigasi utama. Profil sendiri, tab Grid/Daftar/Info, Pengaturan, Kembali, Feed, Panggilan, dan Obrolan tampil. Peluncuran dingin tercatat 2.858 ms dan log crash selama smoke test tidak mencatat crash aplikasi. Profil 0 dan 10 berbagi biner APK.
 
-APK memakai API produksi dan daftar postingan profil menampilkan **Gagal memuat postingan**. Pengujian data profil, pagination dan perubahan izin pada perangkat menunggu backend Fase 2 yang bisa dijangkau APK.
+Saat smoke test awal, APK memakai backend produksi Fase 1 dan menampilkan **Gagal memuat postingan**. Backend Fase 2 kemudian dideploy untuk QA profil.
 
 **Revisi desain · APK QA 2 Januari 2027.** Build ARM64 `1.59.0 (95)` dengan SHA-256 `768bffee7223e4dd23306a710975b57ce79636541253f261124938229c5563cb` terpasang di profil utama RMX3506. Tanda tangan cocok dan hash perangkat terverifikasi. TypeScript, 107 berkas uji mobile, ekspor bundle Android, dan Gradle lulus.
 

@@ -13,13 +13,17 @@ import {
   FeedPost,
   FeedTabKey,
   FeedTimelineResponse,
+  ProfilePostPreview,
 } from './types';
 
 export const feedApi = {
   getAuthorPosts(authorId: string, signal: AbortSignal, before?: string) {
-    const query = new URLSearchParams({ limit: '18' });
+    const query = new URLSearchParams({ view: 'preview', limit: '12' });
     if (before) query.set('before', before);
-    return apiClient<Pick<FeedTimelineResponse, 'posts' | 'has_more' | 'next_cursor'> & { total?: number }>(
+    return apiClient<Pick<FeedTimelineResponse, 'has_more' | 'next_cursor'> & {
+      posts: Array<ProfilePostPreview & Pick<FeedPost, 'media_urls'>>;
+      total?: number;
+    }>(
       `/api/feed/authors/${encodeURIComponent(authorId)}?${query.toString()}`, { method: 'GET', signal },
     );
   },

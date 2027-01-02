@@ -115,6 +115,7 @@ paths:
       parameters:
         - {in: query, name: before, description: Pass next_cursor back unchanged., schema: {type: string, maxLength: 256}}
         - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 30, default: 20}}
+        - {in: query, name: view, description: Use preview to get excerpts and thumbnail paths for profile cards., schema: {type: string, enum: [preview]}}
       responses:
         '200':
           description: Authorized page with private no-store caching
@@ -124,7 +125,13 @@ paths:
                 type: object
                 required: [posts, has_more]
                 properties:
-                  posts: {type: array, items: {$ref: '#/components/schemas/FeedPost'}}
+                  posts:
+                    type: array
+                    description: ProfilePostPreview items when view is preview; FeedPost items otherwise.
+                    items:
+                      anyOf:
+                        - $ref: '#/components/schemas/FeedPost'
+                        - $ref: '#/components/schemas/ProfilePostPreview'
                   total: {type: integer, minimum: 0, description: Visible post count on the first page}
                   has_more: {type: boolean}
                   next_cursor: {type: string, description: Present when another page is available}
@@ -196,6 +203,23 @@ paths:
               schema: {type: string, format: binary}
         '404': {description: Hidden or absent}
         '429': {description: Rate limited}
+  /api/feed/{id}/thumbnail/{index}:
+    parameters:
+      - $ref: '#/components/parameters/FeedPrivacy'
+      - $ref: '#/components/parameters/FeedID'
+      - {in: path, name: index, required: true, schema: {type: integer, minimum: 0, maximum: 3}}
+    get:
+      summary: Fetch an authorized private profile thumbnail
+      description: Rechecks tenant, block, and audience rules on each request. JPEG up to 320 pixels per side and 64 KiB with private no-store headers.
+      security: [{BearerAuth: []}]
+      responses:
+        '200':
+          description: Private thumbnail with no redirect
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        '404': {description: Hidden, absent, or thumbnail unavailable}
+        '429': {description: Shared limit for original images and thumbnails}
   /api/feed/{id}/like:
     parameters:
       - $ref: '#/components/parameters/FeedPrivacy'
@@ -7496,6 +7520,19 @@ components:
           type: array
           description: Personal images use authenticated relative paths. Official media retains its public format.
           items: {type: string}
+        likes_count: {type: integer}
+        comments_count: {type: integer}
+        is_liked: {type: boolean}
+    ProfilePostPreview:
+      type: object
+      required: [id, user_id, post_type, content, has_image, likes_count, comments_count, is_liked]
+      properties:
+        id: {type: string}
+        user_id: {type: string}
+        post_type: {type: string}
+        content: {type: string, maxLength: 241, description: Up to 240 characters followed by an ellipsis when truncated.}
+        has_image: {type: boolean}
+        preview_image_url: {type: string, description: Optional authenticated relative path for one thumbnail.}
         likes_count: {type: integer}
         comments_count: {type: integer}
         is_liked: {type: boolean}

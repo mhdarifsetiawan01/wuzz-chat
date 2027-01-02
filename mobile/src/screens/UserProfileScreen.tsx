@@ -41,7 +41,7 @@ import { useAuth } from '../context/AuthContext';
 import { useFeed } from '../context/FeedContext';
 import { useProfilePosts } from '../hooks/useProfilePosts';
 import { ProfileModeTabs, ProfilePostRow, type ProfileMode } from '../components/feed/ProfilePostRow';
-import type { FeedPost } from '../api/types';
+import type { ProfilePostPreview } from '../api/types';
 import { verificationApi, VerificationMeResponse } from '../api/verification';
 import { formatStars, starsApi } from '../api/stars';
 import { proApi, ProOffer } from '../api/pro';
@@ -61,7 +61,7 @@ import { ProfileHeroBackdrop } from '../components/ui/ProfileHeroBackdrop';
 import { ProPlanModal } from '../components/pro/ProPlanModal';
 import * as Clipboard from 'expo-clipboard';
 
-type ProfileListRow = { kind: 'tabs' } | { kind: 'posts'; posts: FeedPost[] };
+type ProfileListRow = { kind: 'tabs' } | { kind: 'grid' | 'list'; posts: ProfilePostPreview[] };
 const profileViewability = { itemVisiblePercentThreshold: 10 };
 const stickyProfileTabs = [1];
 const PROFILE_ACCESS_RECHECK_MS = 30_000;
@@ -615,14 +615,14 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
   const { setVisibleIds } = profilePosts;
   const visiblePostIds = useMemo(() => new Set(profilePosts.visibleIds), [profilePosts.visibleIds]);
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken<ProfileListRow>[] }) => {
-    setVisibleIds(viewableItems.flatMap(({ item }) => item.kind === 'posts' ? item.posts.map(post => post.id) : []));
+    setVisibleIds(viewableItems.flatMap(({ item }) => item.kind === 'tabs' ? [] : item.posts.map(post => post.id)));
   }).current;
   const rows = useMemo(() => {
     const result: ProfileListRow[] = showProfileModes ? [{ kind: 'tabs' }] : [];
     if (mode === 'info') return result;
     const size = mode === 'grid' ? 3 : 1;
     for (let index = 0; index < profilePosts.posts.length; index += size) {
-      result.push({ kind: 'posts', posts: profilePosts.posts.slice(index, index + size) });
+      result.push({ kind: mode, posts: profilePosts.posts.slice(index, index + size) });
     }
     return result;
   }, [profilePosts.posts, mode, showProfileModes]);
@@ -823,10 +823,10 @@ export const UserProfileScreen: React.FC<UserProfileScreenProps> = ({
         <FlatList
           ref={list}
           data={rows}
-          keyExtractor={row => row.kind === 'tabs' ? 'profile-tabs' : `post-${row.posts[0].id}`}
+          keyExtractor={row => row.kind === 'tabs' ? 'profile-tabs' : `${row.kind}-${row.posts[0].id}`}
           renderItem={({ item }) => item.kind === 'tabs'
             ? <ProfileModeTabs mode={mode} onChange={changeMode} />
-            : <ProfilePostRow posts={item.posts} grid={mode === 'grid'}
+            : <ProfilePostRow posts={item.posts} grid={item.kind === 'grid'}
               visible={visiblePostIds.has(item.posts[0].id)} onOpen={openPost} onLike={toggleLike} />}
           stickyHeaderIndices={showProfileModes ? stickyProfileTabs : undefined}
           removeClippedSubviews={false}

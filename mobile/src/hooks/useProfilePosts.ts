@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useIsFocused } from '@react-navigation/native';
 import { feedApi } from '../api/feedApi';
-import type { FeedPost } from '../api/types';
+import type { ProfilePostPreview } from '../api/types';
 import { useFeed } from '../context/FeedContext';
 
 const ACCESS_BATCH_SIZE = 400;
-type ProfilePost = { post: FeedPost; requestedAt: number };
+const PREVIEW_TEXT_LIMIT = 240;
+type ProfilePost = { post: ProfilePostPreview; requestedAt: number };
 type Page = { items: ProfilePost[]; total?: number; cursor?: string };
 type Snapshot = Page & { scope: object; loading: boolean; error: boolean };
 
@@ -43,7 +44,23 @@ export function useProfilePosts(authorId: string | undefined, allowed: boolean) 
         if (!post?.id || post.user_id !== authorId || post.post_type === 'announcement' || seen.has(post.id)) return false;
         seen.add(post.id);
         return true;
-      }).map(post => ({ post, requestedAt }));
+      }).map(post => {
+        // The previous backend ignores view=preview. Keep only card data and
+        // never use its original media URLs as thumbnails during rollout.
+        const content = typeof post.content === 'string' ? post.content : '';
+        const text = Array.from(content);
+        return { requestedAt, post: {
+          id: post.id,
+          user_id: post.user_id,
+          post_type: post.post_type,
+          content: text.length > PREVIEW_TEXT_LIMIT ? `${text.slice(0, PREVIEW_TEXT_LIMIT).join('')}…` : content,
+          has_image: post.has_image === true || (Array.isArray(post.media_urls) && post.media_urls.length > 0),
+          preview_image_url: post.preview_image_url,
+          likes_count: post.likes_count,
+          comments_count: post.comments_count,
+          is_liked: post.is_liked,
+        } };
+      });
       const page: Page = {
         items: more ? [...previous!.items, ...fresh] : fresh,
         total: more ? previous?.total : response.total,
@@ -116,7 +133,13 @@ export function useProfilePosts(authorId: string | undefined, allowed: boolean) 
   const posts = useMemo(() => visibleItems?.flatMap(({ post, requestedAt }) => {
     const change = postChanges.get(post.id);
     if (change?.patch === null) return [];
-    return [change && change.at >= requestedAt ? { ...post, ...change.patch } : post];
+    if (!change || !change.patch || change.at < requestedAt) return [post];
+    return [{
+      ...post,
+      likes_count: change.patch.likes_count ?? post.likes_count,
+      comments_count: change.patch.comments_count ?? post.comments_count,
+      is_liked: change.patch.is_liked ?? post.is_liked,
+    }];
   }) ?? [], [visibleItems, postChanges]);
 
   return {

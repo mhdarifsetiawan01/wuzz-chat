@@ -2,11 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { getBaseApiUrl } from '../../api/config';
-import type { FeedPost } from '../../api/types';
+import type { ProfilePostPreview } from '../../api/types';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../i18n';
 import { radius, spacing, useTheme, useThemedStyles, type ColorTokens } from '../../theme';
-import { feedImageSource } from '../../utils/feedImage';
+import { feedThumbnailSource } from '../../utils/feedImage';
 import { Icon } from '../Icon';
 
 export type ProfileMode = 'grid' | 'list' | 'info';
@@ -29,7 +29,7 @@ export function ProfileModeTabs({ mode, onChange }: { mode: ProfileMode; onChang
 }
 
 export const ProfilePostRow = React.memo(function ProfilePostRow({ posts, grid, visible, onOpen, onLike }: {
-  posts: FeedPost[];
+  posts: ProfilePostPreview[];
   grid: boolean;
   visible: boolean;
   onOpen: (id: string) => void;
@@ -39,10 +39,9 @@ export const ProfilePostRow = React.memo(function ProfilePostRow({ posts, grid, 
   const { colors } = useTheme();
   const { t } = useI18n();
   const { token } = useAuth();
-  const images = useMemo(() => posts.map(post => {
-    const url = Array.isArray(post.media_urls) ? post.media_urls[0] : undefined;
-    return { url, source: url ? feedImageSource(url, getBaseApiUrl(), token) : undefined };
-  }), [posts, token]);
+  const images = useMemo(() => posts.map(({ preview_image_url }) => preview_image_url
+    ? feedThumbnailSource(preview_image_url, getBaseApiUrl(), token)
+    : undefined), [posts, token]);
   const [hasEnteredViewport, setHasEnteredViewport] = useState(visible);
   useEffect(() => {
     if (visible) setHasEnteredViewport(true);
@@ -50,16 +49,17 @@ export const ProfilePostRow = React.memo(function ProfilePostRow({ posts, grid, 
   return (
     <View style={grid ? styles.gridRow : styles.listRow}>
       {posts.map((post, index) => {
-        const { url, source } = images[index];
+        const source = images[index];
         return (
-          <View key={post.id} style={grid ? styles.tile : styles.card}>
+          <View key={post.id} style={grid ? [styles.tileWidth, styles.tile] : styles.card}>
             <Pressable accessibilityRole="button" accessibilityLabel={post.content || t('feed.social.openPost')}
               onPress={() => onOpen(post.id)} style={grid && styles.tileContent}>
-              {post.content && (!grid || !source) ? <Text numberOfLines={grid ? 4 : 6}
+              {post.content && (!grid || !post.has_image) ? <Text numberOfLines={grid ? 4 : 6}
                 style={grid ? styles.tileText : styles.body}>{post.content}</Text> : null}
-              {source ? <View style={grid ? styles.tileImage : styles.cardImage}>
-                {visible || hasEnteredViewport ? <Image source={source} cachePolicy="none" recyclingKey={url}
-                  style={styles.tileImage} contentFit="cover" /> : null}
+              {post.has_image ? <View style={[styles.imagePlaceholder, grid ? styles.tileImage : styles.cardImage]}>
+                <Icon name="image" size={22} color={colors.textSecondary} />
+                {source && (visible || hasEnteredViewport) ? <Image source={source} cachePolicy="none" recyclingKey={source.uri}
+                  style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
               </View> : null}
             </Pressable>
             {!grid && (
@@ -80,7 +80,7 @@ export const ProfilePostRow = React.memo(function ProfilePostRow({ posts, grid, 
           </View>
         );
       })}
-      {grid && Array.from({ length: 3 - posts.length }, (_, index) => <View key={index} style={styles.tileSpacer} />)}
+      {grid && Array.from({ length: 3 - posts.length }, (_, index) => <View key={index} style={styles.tileWidth} />)}
     </View>
   );
 });
@@ -91,11 +91,12 @@ const makeStyles = (colors: ColorTokens) => StyleSheet.create({
   tabActive: { borderBottomColor: colors.accentPrimary },
   tabText: { color: colors.textSecondary, fontWeight: '600', fontSize: 13, flexShrink: 1 },
   tabTextActive: { color: colors.textPrimary },
-  gridRow: { flexDirection: 'row', gap: spacing.xs, marginHorizontal: spacing.lg, marginBottom: spacing.xs },
-  tile: { flex: 1, aspectRatio: 1, backgroundColor: colors.bgSurface, borderRadius: radius.sm, overflow: 'hidden' },
-  tileSpacer: { flex: 1 },
+  gridRow: { flexDirection: 'row', justifyContent: 'space-between', marginHorizontal: spacing.lg, marginBottom: spacing.xs },
+  tileWidth: { width: '32.5%', flexShrink: 0 },
+  tile: { aspectRatio: 1, backgroundColor: colors.bgSurface, borderRadius: radius.sm, overflow: 'hidden' },
   tileContent: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   tileText: { color: colors.textPrimary, padding: spacing.sm, fontSize: 13, textAlign: 'center' },
+  imagePlaceholder: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bgSurface },
   tileImage: { width: '100%', height: '100%' },
   listRow: { marginHorizontal: spacing.lg, marginBottom: spacing.md },
   card: { backgroundColor: colors.bgSurface, borderColor: colors.borderDefault, borderWidth: 1, borderRadius: radius.md, overflow: 'hidden' },

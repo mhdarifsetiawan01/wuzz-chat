@@ -37,8 +37,9 @@ type bucketStorageStatus struct {
 }
 
 type feedStorageStatus struct {
-	Bucket  *bucketStorageStatus `json:"bucket"`
-	Traffic feedImageSample      `json:"traffic"`
+	Bucket     *bucketStorageStatus `json:"bucket"`
+	Traffic    feedImageSample      `json:"traffic"`
+	Thumbnails feedImageSample      `json:"thumbnails"`
 }
 
 type storageStatusReader interface {
@@ -97,8 +98,9 @@ func (h *StorageStatusHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	data.Bucket = h.bucketStatus(historyCtx, h.bucketScope, now)
 	if h.feed != nil {
 		data.Feed = &feedStorageStatus{
-			Bucket:  h.bucketStatus(historyCtx, h.feedScope, now),
-			Traffic: h.feed.imageTraffic.snapshot(),
+			Bucket:     h.bucketStatus(historyCtx, h.feedScope, now),
+			Traffic:    h.feed.imageTraffic.snapshot(),
+			Thumbnails: h.feed.thumbnailTraffic.snapshot(),
 		}
 	}
 	cancelHistory()

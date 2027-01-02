@@ -687,6 +687,18 @@ export interface FeedPost {
   updated_at: string;
 }
 
+export interface ProfilePostPreview {
+  id: string;
+  user_id?: string;
+  post_type: FeedPostType;
+  content: string;
+  has_image: boolean;
+  preview_image_url?: string;
+  likes_count: number;
+  comments_count: number;
+  is_liked: boolean;
+}
+
 export interface FeedComment {
   id: string;
   tenant_id: string;

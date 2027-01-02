@@ -6,10 +6,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -89,7 +94,7 @@ func TestFeedTimelineStableCursor(t *testing.T) {
 			cursor = ""
 			prev := ""
 			for i := 0; i < 6; i += 2 {
-				page, err := service.ListAuthorPosts(ctx, "default", owner.ID, owner.ID, cursor, 2)
+				page, err := service.ListAuthorPosts(ctx, "default", owner.ID, owner.ID, cursor, 2, false)
 				if err != nil || len(page.Posts) != 2 || page.HasMore != (i < 4) {
 					t.Fatalf("author cursor offset %d: %+v %v", i, page, err)
 				}
@@ -154,12 +159,18 @@ func testFeedPrivacy(t *testing.T, driver, dsn string) {
 	repo.SetFollowActive(true)
 	svc := feed.NewFeedService(repo)
 	h := api.NewFeedHandlerWithService(svc)
-	png := []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("a", 600))
+	var original bytes.Buffer
+	if err := png.Encode(&original, image.NewRGBA(image.Rect(0, 0, 640, 480))); err != nil {
+		t.Fatal(err)
+	}
+	var originReads atomic.Int64
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/private/") || r.URL.Query().Get("X-Amz-Signature") == "" || r.Header.Get("Authorization") != "" {
 			t.Errorf("invalid storage request")
 		}
-		w.Write(png)
+		originReads.Add(1)
+		w.Header().Set("Content-Length", strconv.Itoa(original.Len()))
+		w.Write(original.Bytes())
 	}))
 	defer upstream.Close()
 	cfg := storage.R2Config{Endpoint: upstream.URL, AccessKeyID: "test", SecretAccessKey: "test", Bucket: "public", FeedBucket: "private", PublicBaseURL: "https://media.example"}
@@ -215,7 +226,8 @@ func testFeedPrivacy(t *testing.T, driver, dsn string) {
 	if json.Unmarshal(rec.Body.Bytes(), &ticket) != nil || !r2.PrivateFeed().IsFeedObject(ticket.URL) || !strings.Contains(ticket.Signed, "/private/") {
 		t.Fatalf("ticket %d %s", rec.Code, rec.Body.String())
 	}
-	payload := func(url string) string { return fmt.Sprintf(`{"content":"secret","media_urls":[%q]}`, url) }
+	content := "secret " + strings.Repeat("界", feed.ProfilePreviewTextLimit) + " END OF POST"
+	payload := func(url string) string { return fmt.Sprintf(`{"content":%q,"media_urls":[%q]}`, content, url) }
 	request(guest, "default", "POST", "", payload(ticket.URL), 400)
 	request(owner, "default", "POST", "", payload(ticket.URL+"?x"), 400)
 	request(owner, "default", "POST", "", payload("https://media.example/old.png"), 400)
@@ -224,6 +236,24 @@ func testFeedPrivacy(t *testing.T, driver, dsn string) {
 		t.Fatal(err)
 	}
 	path := "/" + post.ID
+	previewPath := "/authors/" + owner.ID + "?view=preview"
+	thumbnailPath := path + "/thumbnail/0"
+	if post.Content != content {
+		t.Fatal("full detail must retain all post text")
+	}
+	before := originReads.Load()
+	for range 2 {
+		body := request(guest, "default", "GET", thumbnailPath, "", 200)
+		cfg, err := jpeg.DecodeConfig(strings.NewReader(body))
+		if err != nil || cfg.Width != 320 || cfg.Height != 240 || len(body) > 64<<10 {
+			t.Fatalf("expected bounded JPEG, received %+v, %d bytes: %v", cfg, len(body), err)
+		}
+	}
+	if originReads.Load() != before+1 {
+		t.Fatal("repeated thumbnail request read the original again")
+	}
+	request(guest, "other", "GET", thumbnailPath, "", 404)
+	request(guest, "default", "GET", path+"/thumbnail/1", "", 404)
 	if len(post.MediaURLs) != 1 || post.MediaURLs[0] != "/api/feed"+path+"/media/0" {
 		t.Fatalf("media projection %v", post.MediaURLs)
 	}
@@ -264,13 +294,26 @@ func testFeedPrivacy(t *testing.T, driver, dsn string) {
 		if profile.Total == nil || *profile.Total != expected || len(profile.Posts) != expected || profile.HasMore {
 			t.Fatalf("profile visibility want %v, got %s", want, body)
 		}
+		var preview feed.AuthorPostPreviewsResponse
+		body = request(guest, "default", "GET", previewPath, "", 200)
+		if err := json.Unmarshal([]byte(body), &preview); err != nil || len(preview.Posts) != expected || preview.Total == nil || *preview.Total != expected {
+			t.Fatalf("preview visibility want %v, got %s: %v", want, body, err)
+		}
+		if want {
+			item := preview.Posts[0]
+			if item.ID != post.ID || !item.HasImage || item.PreviewImageURL != "/api/feed"+thumbnailPath ||
+				item.Content != string([]rune(content)[:feed.ProfilePreviewTextLimit])+"…" ||
+				strings.Contains(body, `"media_urls"`) || strings.Contains(body, `"metadata"`) {
+				t.Fatalf("unexpected preview payload: %s", body)
+			}
+		}
 		ids := request(guest, "default", "POST", "/access", fmt.Sprintf(`{"ids":[%q,"missing"]}`, post.ID), 200)
 		if strings.Contains(ids, post.ID) != want {
 			t.Fatal("batch visibility")
 		}
-		for _, suffix := range []string{"", "/comments", "/media/0"} {
+		for _, suffix := range []string{"", "/comments", "/media/0", "/thumbnail/0"} {
 			body := request(guest, "default", "GET", path+suffix, "", status)
-			if want && suffix == "/media/0" && !bytes.Equal([]byte(body), png) {
+			if want && suffix == "/media/0" && !bytes.Equal([]byte(body), original.Bytes()) {
 				t.Fatal("image mismatch")
 			}
 			if !want && strings.Contains(body, "secret") {
@@ -344,4 +387,5 @@ func testFeedPrivacy(t *testing.T, driver, dsn string) {
 	exec("UPDATE users SET is_private_account=TRUE WHERE id=?", owner.ID)
 	request(staff, "default", "DELETE", path, "", 200)
 	request(owner, "default", "GET", path, "", 404)
+	request(owner, "default", "GET", thumbnailPath, "", 404)
 }

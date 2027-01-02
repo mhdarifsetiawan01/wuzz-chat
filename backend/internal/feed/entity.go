@@ -9,16 +9,16 @@ import (
 // ─── Domain Sentinel Errors ──────────────────────────────────────────────────
 
 var (
-	ErrPostNotFound        = errors.New("postingan tidak ditemukan")
-	ErrCommentNotFound     = errors.New("komentar tidak ditemukan")
-	ErrContentEmpty        = errors.New("konten postingan tidak boleh kosong")
-	ErrContentTooLong      = errors.New("konten postingan melebihi batas maksimal 1.000 karakter")
-	ErrCommentEmpty        = errors.New("konten komentar tidak boleh kosong")
-	ErrCommentTooLong      = errors.New("konten komentar melebihi batas maksimal 500 karakter")
-	ErrTooManyMedia        = errors.New("lampiran media melebihi batas maksimal 4 item")
-	ErrInvalidMediaURL            = errors.New("lampiran media tidak valid: hanya gambar (JPG, PNG, WebP, GIF, HEIC) yang diperbolehkan")
+	ErrPostNotFound                 = errors.New("postingan tidak ditemukan")
+	ErrCommentNotFound              = errors.New("komentar tidak ditemukan")
+	ErrContentEmpty                 = errors.New("konten postingan tidak boleh kosong")
+	ErrContentTooLong               = errors.New("konten postingan melebihi batas maksimal 1.000 karakter")
+	ErrCommentEmpty                 = errors.New("konten komentar tidak boleh kosong")
+	ErrCommentTooLong               = errors.New("konten komentar melebihi batas maksimal 500 karakter")
+	ErrTooManyMedia                 = errors.New("lampiran media melebihi batas maksimal 4 item")
+	ErrInvalidMediaURL              = errors.New("lampiran media tidak valid: hanya gambar (JPG, PNG, WebP, GIF, HEIC) yang diperbolehkan")
 	ErrMediaVerificationUnavailable = errors.New("gagal memverifikasi lampiran gambar, coba lagi sebentar lagi")
-	ErrUnauthorizedAction         = errors.New("tidak memiliki hak akses untuk tindakan ini")
+	ErrUnauthorizedAction           = errors.New("tidak memiliki hak akses untuk tindakan ini")
 	ErrCommentsDisabled             = errors.New("komentar dinonaktifkan untuk pengumuman ini")
 	ErrInvalidOfficialPayload       = errors.New("payload pengumuman resmi tidak valid")
 	ErrInvalidVideoURL              = errors.New("lampiran video tidak valid: hanya MP4/WebM/MOV yang diizinkan")
@@ -136,6 +136,27 @@ type AuthorPostsResponse struct {
 	NextCursor string      `json:"next_cursor,omitempty"`
 	HasMore    bool        `json:"has_more"`
 	Total      *int        `json:"total,omitempty"`
+}
+
+const ProfilePreviewTextLimit = 240
+
+type ProfilePostPreview struct {
+	ID              string `json:"id"`
+	UserID          string `json:"user_id"`
+	PostType        string `json:"post_type"`
+	Content         string `json:"content"`
+	HasImage        bool   `json:"has_image"`
+	PreviewImageURL string `json:"preview_image_url,omitempty"`
+	LikesCount      int    `json:"likes_count"`
+	CommentsCount   int    `json:"comments_count"`
+	IsLiked         bool   `json:"is_liked"`
+}
+
+type AuthorPostPreviewsResponse struct {
+	Posts      []ProfilePostPreview `json:"posts"`
+	NextCursor string               `json:"next_cursor,omitempty"`
+	HasMore    bool                 `json:"has_more"`
+	Total      *int                 `json:"total,omitempty"`
 }
 
 // FeedCommentsResponse adalah struktur respon daftar komentar postingan ber-cursor.

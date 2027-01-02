@@ -2,7 +2,9 @@
 
 ## Profil sosial Fase 2
 
-Daftar profil memakai filter Feed yang sama untuk tenant, blokir, dan akses akun privat. Respons profil dan postingan memakai `private, no-store`. API membatasi ukuran halaman dan laju permintaan serta memakai indeks per penulis. Android meminta 18 postingan per halaman, memuat satu gambar per kartu setelah masuk viewport, dan memakai jalur gambar Feed yang memeriksa izin. Profil pengunjung yang tetap terbuka diperiksa ulang setiap 30 detik ketika aplikasi aktif, termasuk saat Info atau profil kosong tidak punya ID postingan untuk diperiksa. Biaya penyimpanan R2 berasal dari objek Feed yang sama. Egress gambar tetap melewati VPS. Pengukuran egress dan latensi di produksi masih menjadi bagian QA R2.
+Daftar profil memakai filter Feed yang sama untuk tenant, blokir, dan akses akun privat. Respons profil dan postingan memakai `private, no-store`. API membatasi ukuran halaman dan laju permintaan serta memakai indeks per penulis. Android meminta 12 cuplikan per halaman dan memuat maksimal satu thumbnail per kartu setelah baris masuk viewport. Profil pengunjung yang tetap terbuka diperiksa ulang setiap 30 detik ketika aplikasi aktif, termasuk saat Info atau profil kosong tidak punya ID postingan untuk diperiksa.
+
+Backend memeriksa izin setiap permintaan gambar. Thumbnail JPEG dibatasi 320 piksel per sisi dan 64 KiB. Pembuatan thumbnail dibatasi dua pekerjaan paralel dengan sumber maksimal 8 MiB dan delapan juta piksel. Cache RAM privat maksimum 128 thumbnail selama dua menit dan memakai hasil yang sama untuk permintaan bersamaan terhadap gambar yang sama. Gambar asli dibaca dari R2 saat cache kosong. Cache tidak menyimpan objek tambahan di R2 dan respons melarang cache di klien. Penghitung admin memisahkan pengiriman asli dan thumbnail. Ukur ulang byte yang dikirim melalui VPS dan latensi di HP setelah deploy.
 
 ## Feed Fase 1
 

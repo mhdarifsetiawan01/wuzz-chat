@@ -88,10 +88,23 @@ func (r *SQLFeedRepository) bind(q string) string {
 }
 
 const postFrom = ` FROM feed_posts p JOIN users u ON u.id=p.user_id AND u.tenant_id=p.tenant_id `
-const postColumns = `SELECT p.id,p.tenant_id,p.user_id,p.content,p.media_urls,p.post_type,p.is_pinned,p.metadata,
+const postColumnTail = `,
  p.likes_count,p.comments_count,p.created_at,p.updated_at,
  u.username,u.display_name,COALESCE(u.avatar_url,''),COALESCE(u.role,''),COALESCE(u.is_verified,FALSE),
  CASE WHEN l.user_id IS NOT NULL THEN 1 ELSE 0 END`
+const postColumns = `SELECT p.id,p.tenant_id,p.user_id,p.content,p.media_urls,p.post_type,p.is_pinned,p.metadata` + postColumnTail
+
+const profilePreviewPrefix = `SELECT p.id,p.tenant_id,p.user_id,`
+const profilePreviewSuffix = `,p.media_urls,p.post_type,FALSE,''` + postColumnTail
+
+var profilePreviewExcerpt = fmt.Sprintf(`substr(p.content,1,%d)`, feed.ProfilePreviewTextLimit+1)
+var profilePreviewColumns = profilePreviewPrefix + profilePreviewExcerpt + profilePreviewSuffix
+
+// SQL_ASCII can contain UTF-8 bytes but substr counts them individually. Let Go
+// count runes for those databases so a prefix never splits a Unicode character.
+var postgresProfilePreviewColumns = profilePreviewPrefix + `CASE WHEN current_setting('server_encoding')='SQL_ASCII'
+	THEN p.content ELSE ` + profilePreviewExcerpt + ` END` + profilePreviewSuffix
+
 const postWithLikes = postFrom + `LEFT JOIN feed_likes l ON l.tenant_id=p.tenant_id AND l.post_id=p.id AND l.user_id=?2 `
 const postSelect = postColumns + postWithLikes
 
@@ -141,6 +154,15 @@ func scanPost(row interface{ Scan(...any) error }, extra ...any) (*feed.FeedPost
 func (r *SQLFeedRepository) GetPostByID(ctx context.Context, tenantID, postID, currentUserID string) (*feed.FeedPost, error) {
 	q := postSelect + "WHERE p.id=?3 AND " + r.visible(ctx)
 	return scanPost(r.db.QueryRowContext(ctx, r.bind(q), tenantID, currentUserID, postID))
+}
+
+func (r *SQLFeedRepository) GetPostMedia(ctx context.Context, tenantID, postID, viewerID string) ([]string, error) {
+	var raw string
+	query := `SELECT p.media_urls` + postFrom + `WHERE p.id=?3 AND p.post_type<>'announcement' AND ` + r.visible(ctx)
+	if err := r.db.QueryRowContext(ctx, r.bind(query), tenantID, viewerID, postID).Scan(&raw); err != nil {
+		return nil, err
+	}
+	return feed.ParseMediaURLs(raw), nil
 }
 
 // Only the staff deletion service uses this lookup. Never return the row to the caller.
@@ -197,9 +219,15 @@ func (r *SQLFeedRepository) ListTimeline(ctx context.Context, tenantID, currentU
 	return posts, rows.Err()
 }
 
-func (r *SQLFeedRepository) ListAuthorPosts(ctx context.Context, tenantID, viewerID, authorID string, before feed.TimelineCursor, limit int) ([]*feed.FeedPost, int, error) {
+func (r *SQLFeedRepository) ListAuthorPosts(ctx context.Context, tenantID, viewerID, authorID string, before feed.TimelineCursor, limit int, preview bool) ([]*feed.FeedPost, int, error) {
 	args := []any{tenantID, viewerID, authorID, limit}
 	query := postColumns
+	if preview {
+		query = profilePreviewColumns
+		if r.isPostgres() {
+			query = postgresProfilePreviewColumns
+		}
+	}
 	if before.ID == "" {
 		// Every private/personal row for this author has the same audience. The
 		// count is only returned with an authorized row, in the same snapshot.

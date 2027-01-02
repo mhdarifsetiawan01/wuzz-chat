@@ -19,13 +19,15 @@ import (
 
 // FeedHandler menangani request HTTP untuk linimasa sosial komunitas.
 type FeedHandler struct {
-	feedService  *feed.FeedService
-	media        *storage.R2Storage
-	tickets      uploadTicketOwnerLookup
-	mediaLimit   *ratelimit.IPRateLimiter
-	accessLimit  *ratelimit.IPRateLimiter
-	profileLimit *ratelimit.IPRateLimiter
-	imageTraffic feedImageTraffic
+	feedService      *feed.FeedService
+	media            *storage.R2Storage
+	tickets          uploadTicketOwnerLookup
+	mediaLimit       *ratelimit.IPRateLimiter
+	accessLimit      *ratelimit.IPRateLimiter
+	profileLimit     *ratelimit.IPRateLimiter
+	imageTraffic     feedImageTraffic
+	thumbnailTraffic feedImageTraffic
+	thumbnails       *feedThumbnailCache
 }
 
 // NewFeedHandler membuat instance baru FeedHandler menggunakan SQL database dan driver.
@@ -139,8 +141,8 @@ func (h *FeedHandler) RouteFeedRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. /api/feed/{id}/{action}
-	if len(parts) == 3 && parts[1] == "media" && r.Method == http.MethodGet {
-		h.serveImage(w, r, claims, postID, parts[2])
+	if len(parts) == 3 && (parts[1] == "media" || parts[1] == "thumbnail") && r.Method == http.MethodGet {
+		h.serveImage(w, r, claims, postID, parts[2], parts[1] == "thumbnail")
 		return
 	}
 	if len(parts) != 2 {
@@ -184,9 +186,20 @@ func (h *FeedHandler) listAuthorPosts(w http.ResponseWriter, r *http.Request, cl
 		return
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	resp, err := h.feedService.ListAuthorPosts(r.Context(), claims.TenantID, claims.UserID, authorID, cursor, limit)
+	preview := r.URL.Query().Get("view") == "preview"
+	resp, err := h.feedService.ListAuthorPosts(r.Context(), claims.TenantID, claims.UserID, authorID, cursor, limit, preview)
 	if err != nil {
 		writeFeedError(w, http.StatusServiceUnavailable, "Postingan belum dapat dimuat")
+		return
+	}
+	if preview {
+		items := make([]feed.ProfilePostPreview, 0, len(resp.Posts))
+		for _, post := range resp.Posts {
+			items = append(items, h.profilePostPreview(r, post))
+		}
+		writeFeedJSON(w, http.StatusOK, feed.AuthorPostPreviewsResponse{
+			Posts: items, NextCursor: resp.NextCursor, HasMore: resp.HasMore, Total: resp.Total,
+		})
 		return
 	}
 	for _, post := range resp.Posts {
