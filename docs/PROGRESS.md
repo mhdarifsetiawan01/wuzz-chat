@@ -1,20 +1,22 @@
 # Laporan Status & Dokumentasi Proyek — Wuzz Chat
 
-## Paket R3 — Fase 3 (Empat Tab Feed & Rekomendasi Awal) · tes otomatis lokal lulus 2 Januari 2027
+## Paket R3 — Fase 3 (Empat Tab Feed & Rekomendasi Awal) · terbukti live di VPS `5bcfff9b` & teruji fisik 2 akun di RMX3506 (2 Januari 2027)
 
-Implementasi **Paket R3 — Fase 3** di branch `dev` (belum di-commit, belum di-push, dan belum di-deploy ke VPS; uji perangkat fisik menunggu QA R3):
+Implementasi & hardening **Paket R3 — Fase 3** (`5bcfff9b`) sudah live di VPS produksi (`healthy`, `restarts=0`, `oom=false`, `/health` 200, `/api/feed` anonim 401 `no-store`) dan **terbukti di HP fisik RMX3506** (APK `1.61.0 (97)` tanpa bump, SHA-256 `1a06a91ef28b08b7614bdbcaf78db548e371cfa5178485d7b9b752eff7adaa74`):
 - **Backend (`feed`, `feed/infra`, `api`)**:
-  - `GET /api/feed` mempertahankan 100% kompatibilitas mundur `tab=latest`, tanpa `tab`, dan header `X-Feed-Privacy: 1`.
-  - Tab `for_you` mendukung `sort=recommended` (default, skor V1 pure SQL dual-dialect SQLite & PostgreSQL memakai `nowUTC` dari Go + `seed` + `offset`, filter izin `r.visible(ctx)` sebelum ranking/pagination) dan `sort=latest` (keyset cursor `v1|...`).
+  - `GET /api/feed` mempertahankan 100% kompatibilitas mundur `tab=latest`, tanpa `tab`, dan header `X-Feed-Privacy: 1` (teramati live klien `1.58.0`/`1.58.1` tetap `HTTP 200`).
+  - Tab `for_you` mendukung `sort=recommended` (default, CTE kandidat terindeks `LIMIT 500` + 1x `LEFT JOIN user_follows`, skor V1 pure SQL dual-dialect SQLite & PostgreSQL memakai `nowUTC` dari Go + anchor `AT TIME ZONE 'UTC'`, cap engagement `likes<=50` / `comments<=30`, follow boost, dan `seed` + `offset<=500`) dan `sort=latest` (keyset cursor `v1|...`).
   - Tab `following` hanya menampilkan akun yang diikuti (`user_follows.status='accepted'`, tanpa postingan sendiri), fail-closed `[]` bila `!followActive`, urut terbaru dengan cursor `v1|...`.
   - Tab `explore` menambahkan filter wajib `u.is_private_account=FALSE` agar postingan akun privat tidak pernah muncul di Jelajah.
   - Tab `official` tetap 100% identik (CMS, masking, unread dot, offline cache khusus Resmi).
+  - Rate limit `90/menit` per `(tenant_id, user_id)` (`429`) dan validasi ketat `400` untuk `tab`, `sort`, serta `offset > 500`.
 - **Mobile (`feedSession.ts`, `feedApi.ts`, `FeedContext.tsx`, `FeedScreen.tsx`, `i18n`)**:
-  - `FeedTabKey` diperbarui ke `'for_you' | 'following' | 'explore' | 'official'`, ditambah `forYouSort` & `setForYouSort`, serta cakupan `invalidate()`, `checkAccess()`, dan `denyPost()` pada ketiga tab personal (`for_you`, `following`, `explore`).
+  - `FeedTabKey` diperbarui ke `'for_you' | 'following' | 'explore' | 'official'`, ditambah `forYouSort` & `setForYouSort`, *lazy load* saat Feed fokus (`0` kueri `/api/feed` saat cold start di tab Chats), target `createPost` personal selalu `for_you`, serta cakupan `invalidate()`, `checkAccess()`, dan `denyPost()` pada ketiga tab personal (`for_you`, `following`, `explore`).
   - `FeedScreen.tsx` memakai 4 tab horizontal scrollable tanpa emoji mentah (`Untuk Anda` | `Mengikuti` | `Jelajah` | `Resmi`), toggle `Rekomendasi | Terbaru` di tab `Untuk Anda` (kontras WCAG AA `colorInfoText` + reset gulir `FlatList`), empty state khusus `Mengikuti` dengan tombol `Buka Jelajah`, serta mempertahankan 4 `FlatList` terisolasi ala Fase 0.
-- **Hardening Audit (Security, Performance, Stability & Cost)**:
-  - Rate limit `90/menit` per pengguna di `GET /api/feed`, validasi ketat `400` untuk `tab`/`sort`/`offset>500`, CTE kandidat `LIMIT 500` + 1x `LEFT JOIN user_follows` (menggantikan full-scan & 2x correlated `EXISTS`), cap engagement (`likes<=50`, `comments<=30`), perbaikan pergeseran timezone PostgreSQL (`created_at AT TIME ZONE 'UTC'`), *lazy load* Feed di mobile saat fokus (hemat kueri cold start), dan target `createPost` selalu `for_you` agar akun privat tak pernah tampil di `explore`.
-- **Dokumentasi & Kontrak**: `docs/openapi.yaml` & `backend/internal/api/openapi.yaml` (identik), `docs/domains/COMMUNITY_FEED.md`, `docs/BACKEND_API.md`, `docs/plans/active/SOCIAL_NETWORK_MASTER_PLAN.md`, dan `docs/PROGRESS.md` disinkronkan.
+- **Bukti Pengujian Otomatis & Perangkat Fisik (RMX3506)**:
+  - **Otomatis:** `go vet` & full `go test -count=1 ./...` 100% PASS; `-race` pada SQLite & PostgreSQL 16 (`timezone=Asia/Jakarta`) untuk `TestFeedTimelineStableCursor`, `TestFeedPrivacyLifecycle`, `TestFeedFourTabsR3`, & `TestOpenAPISpecCopiesInSync` 100% PASS; `mobile npx tsc --noEmit` & `107/107` unit test PASS; `frontend next build` (33/33) PASS; `security-scan.sh` `PASS=10 WARN=1 FAIL=0`, `stability-scan.sh` `PASS=6 WARN=1 FAIL=0`.
+  - **Fisik RMX3506 (2 profil Android: Profil 0 `@mhdarifsetiawan` akun privat vs Profil 10 `@mastwofficial` 0-following):** cold start lazy load (`NO_FEED_QUERY_ON_COLD_START` di log VPS), 4 tab & toggle `Rekomendasi`/`Terbaru` + reset gulir, Mode Gelap EN & Mode Terang ID (4 tab muat penuh di 720px, kontras chip tajam), empty state `Following` + tombol `Open Explore`, stres pull-to-refresh `Official` → 3 tab personal (`official_leak=0`), buat postingan uji privat dari `Explore` (`P0_EXPLORE_MATCH=0`, `P0_FOLLOWING_MATCH=0`, `P0_FOR_YOU_LATEST_MATCH=1`, dan `private_leak=0` di seluruh 4 tab Profil 10) lalu hapus bersih (`DELETE 200`, `AFTER_DELETE_MATCH=0`), serta `WUZZCHAT_CRASH_ZERO`.
+- **Dokumentasi & Kontrak**: `docs/openapi.yaml` & `backend/internal/api/openapi.yaml` (identik), `docs/domains/COMMUNITY_FEED.md`, `docs/BACKEND_API.md`, `docs/plans/active/SOCIAL_NETWORK_MASTER_PLAN.md`, `docs/plans/active/README.md`, `docs/PROJECT_STATE.md`, `docs/PROGRESS.md`, dan `PROMPT.md` disinkronkan.
 
 ## Profil sosial Fase 2 · selesai 2 Januari 2027
 
