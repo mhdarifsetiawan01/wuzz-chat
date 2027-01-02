@@ -2,7 +2,7 @@
 
 ### Feed dan profil sosial — rencana 31 Des 2026
 
-R1 digabung ke R2. Fase 0 lulus di `b9a02a4` dan migrasi lima gambar Fase 1 lulus. Fase 2 selesai dengan backend `0531ad8d` di VPS dan smoke test APK QA `1.60.0 (96)`. Pengguna sedang mengajukan AAB R2 `1.61.0 (97)` ke Play Console. Verifikasi web/CMS dan kompatibilitas klien Play lama masih terbuka. Empat tab Feed, konten campuran, aktivitas, Story dan Highlights dijadwalkan di paket berikutnya. Reels ditunda. [Master Plan](plans/active/SOCIAL_NETWORK_MASTER_PLAN.md) · [QA R2](plans/active/SOCIAL_NETWORK_R2_QA.md).
+R1 digabung ke R2. Fase 0 lulus di `b9a02a4` dan migrasi lima gambar Fase 1 lulus. Fase 2 selesai dengan backend `0531ad8d` di VPS dan smoke test APK QA `1.60.0 (96)`. AAB R2 `1.61.0 (97)` sudah disetujui di Play Console dan VPS mengumumkan `1.61.0 (97)` (`MIN_MOBILE_BUILD=93`). Verifikasi web/CMS dan kompatibilitas klien Play lama masih terbuka. Empat tab Feed, konten campuran, aktivitas, Story dan Highlights dijadwalkan di paket berikutnya. Reels ditunda. [Master Plan](plans/active/SOCIAL_NETWORK_MASTER_PLAN.md) · [QA R2](plans/active/SOCIAL_NETWORK_R2_QA.md).
 
 ### Tab Pengumuman Resmi (`Resmi`), Web Admin CMS & Polish Obrolan Suara (28 Des 2026)
 

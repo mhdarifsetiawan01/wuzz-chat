@@ -1,8 +1,8 @@
 # PLAY_STORE_MIGRATION.md — Persiapan Rilis Play Store & Play In-App Updates
 
-### Pengajuan R2 · 2 Januari 2027
+### Rilis R2 · 2 Januari 2027
 
-Pengguna sedang mengajukan AAB R2 `1.61.0 (97)` dari `9665f8bb` ke Play Console. AAB ini memuat perbaikan Grid dan thumbnail yang diuji pada APK QA `1.60.0 (96)`. Status persetujuan, publikasi dan ketersediaan menunggu konfirmasi. Gatekeeper terakhir terverifikasi pada `LATEST_MOBILE_VERSION=1.59.0`, `LATEST_MOBILE_BUILD=95`, dan `MIN_MOBILE_BUILD=93`. Pembaruan wajib R2 diterapkan setelah ketersediaan bagi seluruh pengguna sasaran terverifikasi dan operator mengotorisasi perubahan. [Status dan bukti QA R2](plans/active/SOCIAL_NETWORK_R2_QA.md#status-pengajuan-r2).
+AAB R2 `1.61.0 (97)` dari `9665f8bb` sudah disetujui di Play Console. AAB ini memuat perbaikan Grid dan thumbnail yang diuji pada APK QA `1.60.0 (96)`. Env VPS telah diperbarui dan terverifikasi live pada `LATEST_MOBILE_VERSION=1.61.0`, `LATEST_MOBILE_BUILD=97`, dan `MIN_MOBILE_BUILD=93` (`GET /health` 200, `GET /api/app/version?platform=android&channel=play` 200). Pembaruan wajib R2 (`MIN_MOBILE_BUILD`) diterapkan setelah ketersediaan bagi seluruh pengguna sasaran terverifikasi dan operator mengotorisasi perubahan. [Status dan bukti QA R2](plans/active/SOCIAL_NETWORK_R2_QA.md#status-pengajuan-r2).
 
 > **Status 27 Desember 2026.** AAB **`1.55.0 (90)`** sudah **LIVE di Google Play Production** untuk Indonesia, Malaysia, Singapura, dan Thailand (termasuk aset poster baru `04-obrolan-suara.png` / `04-group-voice.png`). Produk one-time product **`star_verified_30d`** sudah **Active** di Play Console untuk keempat negara. VPS memakai `MIN_MOBILE_BUILD=90`, `LATEST_MOBILE_BUILD=90`, dan `LATEST_MOBILE_VERSION=1.55.0` (terverifikasi live: `GET /health` `200`, probe Android build `89` → `426 APP_UPDATE_REQUIRED`, build `90` → `200`). [Runbook Play Console](OPERATIONS.md#4-play-console).
 

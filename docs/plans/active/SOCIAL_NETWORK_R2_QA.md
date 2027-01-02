@@ -1,10 +1,10 @@
 # QA R2 gabungan · stabilitas Feed, privasi dan profil
 
-**2 Januari 2027 · Fase 2 selesai · perbaikan backend `0531ad8d` aktif di VPS · AAB R2 `1.61.0 (97)` sedang diajukan oleh pengguna.** Migrasi lima gambar dan pencabutan URL lama lulus. QA lanjutan dan verifikasi rilis Play tetap dicatat di halaman ini. [Master Plan](SOCIAL_NETWORK_MASTER_PLAN.md).
+**2 Januari 2027 · Fase 2 selesai · perbaikan backend `0531ad8d` aktif di VPS · AAB R2 `1.61.0 (97)` disetujui Play Console dan VPS mengumumkan `1.61.0 (97)`.** Migrasi lima gambar dan pencabutan URL lama lulus. QA lanjutan dan verifikasi rilis Play tetap dicatat di halaman ini. [Master Plan](SOCIAL_NETWORK_MASTER_PLAN.md).
 
 ## Status pengajuan R2
 
-AAB `1.61.0 (97)` dibuat dari `9665f8bb` pada `main` lokal pukul 13.06 WIB. Commit tersebut memuat perbaikan profil `0531ad8d` dan bundle memuat jalur thumbnail profil. Tanda tangan terverifikasi dengan sertifikat yang sama seperti build 96. Checksum AAB, mapping R8, source map Hermes, metadata build dan catatan rilis cocok dengan arsip. Pengguna melaporkan pengajuan ke Play Console sedang berjalan. Persetujuan, publikasi dan ketersediaan build masih menunggu konfirmasi. Verifikasi VPS terakhir mencatat `LATEST_MOBILE_VERSION=1.59.0`, `LATEST_MOBILE_BUILD=95`, dan `MIN_MOBILE_BUILD=93`.
+AAB `1.61.0 (97)` dibuat dari `9665f8bb` pada `main` lokal pukul 13.06 WIB. Commit tersebut memuat perbaikan profil `0531ad8d` dan bundle memuat jalur thumbnail profil. Tanda tangan terverifikasi dengan sertifikat yang sama seperti build 96. Checksum AAB, mapping R8, source map Hermes, metadata build dan catatan rilis cocok dengan arsip. Pengguna mengonfirmasi AAB sudah disetujui di Play Console pada 2 Januari 2027. Atas instruksi pengguna, env VPS diperbarui menjadi `LATEST_MOBILE_VERSION=1.61.0` dan `LATEST_MOBILE_BUILD=97` (`MIN_MOBILE_BUILD=93` tetap) lalu diterapkan via `docker compose up -d`; verifikasi live `GET /health` mengembalikan `200` dan `GET /api/app/version?platform=android&channel=play` mengembalikan `{"min_build":93,"latest_build":97,"latest_version":"1.61.0",...}`. Kenaikan `MIN_MOBILE_BUILD` tetap menunggu otorisasi operator.
 
 ## QA profil Fase 2
 
@@ -265,5 +265,5 @@ Bukti dari tangkapan layar operator menunjukkan `wuzzchat-feed-private` di APAC,
 - [ ] Uji APK tanpa bump hanya bila diminta. Gunakan dua akun dan grup dengan penerima berbeda. Buka kartu chat, detail, komentar dan zoom saat mengubah privasi, menerima, menolak, unfollow, menghapus pengikut, memblokir dan membuka blokir. Uji juga ganti akun, upgrade tanpa menghapus data, offline, timeout dan reconnect.
 - [ ] Ulangi pengujian tiga tab Fase 0 termasuk posisi gulir, penanda Resmi, latensi, MP4 dan audio. Uji CMS, push serta versi lama berdampingan.
 - [x] Implementasi Fase 2, deploy dan smoke test profil ditutup dengan [bukti QA](#qa-profil-fase-2). Skenario perangkat tambahan tetap terbuka untuk verifikasi rilis.
-- [ ] Pengguna sedang mengajukan [AAB R2 `1.61.0 (97)`](#status-pengajuan-r2). Lanjutkan [checklist rilis](SOCIAL_NETWORK_MASTER_PLAN.md#6-checklist-setiap-paket-play-store) untuk deklarasi, verifikasi review dan ketersediaan publik. MIN/LATEST menunggu otorisasi.
+- [x] [AAB R2 `1.61.0 (97)`](#status-pengajuan-r2) disetujui di Play Console dan VPS `LATEST_MOBILE_VERSION=1.61.0` / `LATEST_MOBILE_BUILD=97` aktif (2 Januari 2027). Kenaikan `MIN_MOBILE_BUILD` menunggu verifikasi ketersediaan publik penuh dan otorisasi operator.
 - [ ] Pantau Crashlytics, laporan pengguna, kegagalan API, biaya media dan kinerja. Hentikan perluasan bila ada kebocoran.

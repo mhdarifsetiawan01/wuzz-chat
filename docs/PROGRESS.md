@@ -6,7 +6,7 @@ Backend `0531ad8d` aktif di VPS. APK QA `1.60.0 (96)` lulus perpindahan Grid, Da
 
 Verifikasi sebelum deploy mencakup 37 paket Go. Setelah memperbaiki placeholder SQL pada dua fixture Pro dan Voice, seluruh paket `internal/store` lulus ulang di PostgreSQL 16 dan kedua tes terkait lulus di SQLite. Tiga tes inventaris dan migrasi Feed lulus pada PostgreSQL terisolasi. Dua tes integrasi Groq dilewati karena kunci tidak tersedia.
 
-Revisi UI profil menempatkan header solid di luar area gulir dan membuat baris tab menempel saat Info digulir. Pekerjaan atau Headline pindah ke Info. Saldo Star dan Paket Pro tampil khusus pemilik. Pengguna sedang mengajukan AAB R2 `1.61.0 (97)` dari `9665f8bb` ke Play Console. [Status pengajuan dan verifikasi tersisa](plans/active/SOCIAL_NETWORK_R2_QA.md#status-pengajuan-r2).
+Revisi UI profil menempatkan header solid di luar area gulir dan membuat baris tab menempel saat Info digulir. Pekerjaan atau Headline pindah ke Info. Saldo Star dan Paket Pro tampil khusus pemilik. AAB R2 `1.61.0 (97)` dari `9665f8bb` sudah disetujui di Play Console, dan env VPS telah diperbarui serta terverifikasi live pada `LATEST_MOBILE_VERSION=1.61.0`, `LATEST_MOBILE_BUILD=97` (`MIN_MOBILE_BUILD=93`). [Status rilis dan verifikasi tersisa](plans/active/SOCIAL_NETWORK_R2_QA.md#status-pengajuan-r2).
 
 ## Perbaikan audit lanjutan Feed Fase 1 · backend aktif 1 Januari 2027
 
